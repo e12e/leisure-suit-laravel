@@ -1,0 +1,70 @@
+name: Deploy GitHub Pages Demo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Racket
+        uses: Bogdanp/setup-racket@v1.16
+        with:
+          architecture: 'x64'
+          distribution: 'full'
+          variant: 'CS'
+          version: 'stable'
+
+      - name: Install Racket package dependencies
+        run: |
+          raco pkg install --auto --batch --name anaphoric https://github.com/SuzanneSoy/anaphoric.git
+          raco pkg install --auto --batch brag ollama racketscript-compiler
+
+      - name: Link local lsl package
+        run: raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run Racket test suite
+        run: raco test tests/
+
+      - name: Build static browser bundle
+        run: python3 scripts/build_browser.py
+
+      - name: Smoke test browser bundle
+        run: node scripts/smoke_browser_bundle.mjs
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -3,6 +3,7 @@
  */
 
 import { createTransport } from "./transport.js";
+import { initSpeechControls } from "./speech.js";
 
 const SCUMM_VERBS = [
   { id: "look", label: "LOOK" },
@@ -190,6 +191,12 @@ function appendTranscriptEntry(commandLabel, response) {
     dom.transcript.firstElementChild?.remove();
   }
   dom.transcript.scrollTop = dom.transcript.scrollHeight;
+
+  window.dispatchEvent(
+    new CustomEvent("lsl:turn", {
+      detail: { label: commandLabel, response },
+    }),
+  );
 }
 
 function computeHotspotRect(thing, roomHotspots, fallbackIndex) {
@@ -611,6 +618,7 @@ async function initApp() {
   renderVerbButtons();
   updateSentenceBar();
   setupEventListeners();
+  initSpeechControls(window.lslApp);
 
   try {
     const transport = await createTransport();
