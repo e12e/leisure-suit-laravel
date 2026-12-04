@@ -1,0 +1,474 @@
+#lang racket/base
+
+(require db
+         json
+         racket/port
+         racket/string
+         racket/path
+         racket/file
+         web-server/http
+         web-server/servlet-env
+         net/url
+         "../../core/world.rkt"
+         "../../core/actions.rkt"
+         "../../core/rulebooks.rkt"
+         "../../core/parser.rkt"
+         "db.rkt")
+
+(provide
+ make-lsl-handler
+ start-lsl-server)
+
+;; ---------------------------------------------------------------------------
+;; JSON & Payload Normalization Helpers
+;; ---------------------------------------------------------------------------
+
+(define (->jsexpr v)
+  (cond
+    [(hash? v)
+     (for/fold ([acc (hasheq)])
+               ([(k val) (in-hash v)])
+       (define sym-k
+         (cond
+           [(symbol? k) k]
+           [(string? k) (string->symbol k)]
+           [else (string->symbol (format "~a" k))]))
+       (hash-set acc sym-k (->jsexpr val)))]
+    [(list? v) (map ->jsexpr v)]
+    [(eq? v 'null) 'null]
+    [(symbol? v) (symbol->string v)]
+    [(or (string? v) (number? v) (boolean? v)) v]
+    [else (format "~a" v)]))
+
+(define (json-val->scheme v)
+  (cond
+    [(eq? v 'null) #f]
+    [(hash? v)
+     (for/fold ([acc (hasheq)])
+               ([(k val) (in-hash v)])
+       (define sym-k
+         (cond
+           [(symbol? k) k]
+           [(string? k) (string->symbol k)]
+           [else (string->symbol (format "~a" k))]))
+       (hash-set acc sym-k (json-val->scheme val)))]
+    [(list? v) (map json-val->scheme v)]
+    [else v]))
+
+(define (json-payload->hasheq v)
+  (define normalized (json-val->scheme v))
+  (if (hash? normalized) normalized (hasheq)))
+
+(define (read-json-body req)
+  (define raw (request-post-data/raw req))
+  (cond
+    [(or (not raw) (= (bytes-length raw) 0))
+     (values (hasheq) #f)]
+    [else
+     (define trimmed (str-trim (bytes->string/utf-8 raw)))
+     (if (string=? trimmed "")
+         (values (hasheq) #f)
+         (with-handlers ([exn:fail?
+                          (lambda (_e)
+                            (values #f "Invalid JSON body."))])
+           (define parsed (bytes->jsexpr raw))
+           (cond
+             [(eq? parsed 'null) (values (hasheq) #f)]
+             [(hash? parsed) (values (json-payload->hasheq parsed) #f)]
+             [else (values #f "JSON body must be an object.")])))]))
+
+;; ---------------------------------------------------------------------------
+;; HTTP Request & Response Helpers
+;; ---------------------------------------------------------------------------
+
+(define cors-headers
+  (list (make-header #"Access-Control-Allow-Origin" #"*")
+        (make-header #"Access-Control-Allow-Methods" #"GET, POST, PUT, PATCH, DELETE, OPTIONS")
+        (make-header #"Access-Control-Allow-Headers" #"Content-Type")))
+
+(define (status->reason-bytes status)
+  (case status
+    [(200) #"OK"]
+    [(201) #"Created"]
+    [(204) #"No Content"]
+    [(400) #"Bad Request"]
+    [(401) #"Unauthorized"]
+    [(403) #"Forbidden"]
+    [(404) #"Not Found"]
+    [(405) #"Method Not Allowed"]
+    [(409) #"Conflict"]
+    [(422) #"Unprocessable Entity"]
+    [(500) #"Internal Server Error"]
+    [(501) #"Not Implemented"]
+    [else (if (< status 400) #"OK" #"Error")]))
+
+(define (json-response status data [extra-headers '()])
+  (response/full status
+                 (status->reason-bytes status)
+                 (current-seconds)
+                 #"application/json; charset=utf-8"
+                 extra-headers
+                 (list (jsexpr->bytes (->jsexpr data)))))
+
+(define (empty-response status [extra-headers '()])
+  (response/full status
+                 (status->reason-bytes status)
+                 (current-seconds)
+                 #"text/plain; charset=utf-8"
+                 extra-headers
+                 '()))
+
+(define (request-method-string req)
+  (string-upcase (bytes->string/utf-8 (request-method req))))
+
+(define (path/param->segment pp)
+  (define p (path/param-path pp))
+  (cond
+    [(eq? p 'up) ".."]
+    [(eq? p 'same) "."]
+    [(string? p) p]
+    [else (format "~a" p)]))
+
+(define (request-raw-segments req)
+  (define raw (map path/param->segment (url-path (request-uri req))))
+  ;; Drop a single trailing empty segment produced by "/" or "/foo/"
+  (let loop ([xs raw] [acc '()])
+    (cond
+      [(null? xs) (reverse acc)]
+      [(and (null? (cdr xs)) (string=? (car xs) "")) (reverse acc)]
+      [else (loop (cdr xs) (cons (car xs) acc))])))
+
+(define (request-path-string req)
+  (define segs (request-raw-segments req))
+  (if (null? segs)
+      "/"
+      (string-append "/" (string-join segs "/"))))
+
+(define (api-path? path-str)
+  (or (string=? path-str "/api")
+      (str-prefix? path-str "/api/")))
+
+;; ---------------------------------------------------------------------------
+;; Static File Serving
+;; ---------------------------------------------------------------------------
+
+(define (static-mime-type file-path)
+  (define ext
+    (let ([e (path-get-extension file-path)])
+      (if e (string-downcase (bytes->string/utf-8 e)) "")))
+  (cond
+    [(string=? ext ".html") #"text/html; charset=utf-8"]
+    [(string=? ext ".css") #"text/css; charset=utf-8"]
+    [(string=? ext ".js") #"application/javascript; charset=utf-8"]
+    [(string=? ext ".svg") #"image/svg+xml"]
+    [(string=? ext ".json") #"application/json; charset=utf-8"]
+    [else #"application/octet-stream"]))
+
+(define (allowed-root-static-file? name)
+  (or (string-suffix? (string-downcase name) ".html")
+      (string-suffix? (string-downcase name) ".css")
+      (string-suffix? (string-downcase name) ".js")
+      (string-suffix? (string-downcase name) ".svg")
+      (string-suffix? (string-downcase name) ".json")))
+
+(define (static-route-segments? segs)
+  (cond
+    [(null? segs) #t] ; "/" -> index.html
+    [(string=? (car segs) "assets") (pair? (cdr segs))]
+    [(null? (cdr segs)) (allowed-root-static-file? (car segs))]
+    [else #f]))
+
+(define (unsafe-segment? seg)
+  (or (string=? seg "")
+      (string=? seg ".")
+      (string=? seg "..")
+      (str-contains? seg "..")
+      (str-contains? seg "\\")
+      (str-contains? seg "/")))
+
+(define (path-within-dir? root-dir candidate)
+  (define root-parts (explode-path (simple-form-path root-dir)))
+  (define cand-parts (explode-path (simple-form-path candidate)))
+  (and (>= (length cand-parts) (length root-parts))
+       (let loop ([rp root-parts] [cp cand-parts])
+         (cond
+           [(null? rp) #t]
+           [(equal? (car rp) (car cp)) (loop (cdr rp) (cdr cp))]
+           [else #f]))))
+
+(define (serve-static-file static-dir segs)
+  (define rel-segs (if (null? segs) (list "index.html") segs))
+  (cond
+    [(ormap unsafe-segment? rel-segs)
+     (json-response 403 (hasheq 'ok #f 'status 403 'messages (list "Forbidden static path.")))]
+    [else
+     (define root-path (simple-form-path static-dir))
+     (define candidate (apply build-path root-path rel-segs))
+     (cond
+       [(not (path-within-dir? root-path candidate))
+        (json-response 403 (hasheq 'ok #f 'status 403 'messages (list "Forbidden static path.")))]
+       [(not (file-exists? candidate))
+        (json-response 404 (hasheq 'ok #f 'status 404 'messages (list "Static file not found.")))]
+       [else
+        (define content (file->bytes candidate))
+        (response/full 200
+                       #"OK"
+                       (current-seconds)
+                       (static-mime-type candidate)
+                       '()
+                       (list content))])]))
+
+;; ---------------------------------------------------------------------------
+;; Action Result Serialization & Execution
+;; ---------------------------------------------------------------------------
+
+(define (action-result->payload res #:include-vocab? [include-vocab? #t])
+  (define st (action-result-state res))
+  (define base
+    (hasheq 'ok (if (action-result-ok? res) #t #f)
+            'status (action-result-status res)
+            'messages (action-result-messages res)
+            'diffs (->jsexpr (action-result-diffs res))
+            'scene (->jsexpr (action-result-scene res))))
+  (if include-vocab?
+      (hash-set base 'vocabulary (->jsexpr (valid-vocabulary st)))
+      base))
+
+(define (finish-action-response conn res #:include-vocab? [include-vocab? #t] #:headers [headers '()])
+  (when (action-result-ok? res)
+    (save-world-state! conn (action-result-state res)))
+  (json-response (action-result-status res)
+                 (action-result->payload res #:include-vocab? include-vocab?)
+                 headers))
+
+(define (error-with-scene status msg state headers #:include-vocab? [include-vocab? #t])
+  (define base
+    (hasheq 'ok #f
+            'status status
+            'messages (list msg)
+            'diffs '()
+            'scene (->jsexpr (build-scene-data state))))
+  (json-response status
+                 (if include-vocab?
+                     (hash-set base 'vocabulary (->jsexpr (valid-vocabulary state)))
+                     base)
+                 headers))
+
+(define (run-command-string conn state raw-cmd headers)
+  (define parsed (parse-command state raw-cmd))
+  (cond
+    [(parse-ok? parsed)
+     (define res (execute-action state (parse-ok-action parsed)))
+     (finish-action-response conn res #:include-vocab? #t #:headers headers)]
+    [(parse-ambiguous? parsed)
+     (json-response 400
+                    (hasheq 'ok #f
+                            'status 400
+                            'messages (list (parse-ambiguous-prompt parsed))
+                            'candidates (parse-ambiguous-candidates parsed)
+                            'diffs '()
+                            'scene (->jsexpr (build-scene-data state))
+                            'vocabulary (->jsexpr (valid-vocabulary state)))
+                    headers)]
+    [(parse-error? parsed)
+     (error-with-scene 400 (parse-error-message parsed) state headers)]
+    [else
+     (error-with-scene 400 "Unable to parse command." state headers)]))
+
+(define (non-empty-token val)
+  (cond
+    [(not val) #f]
+    [(symbol? val) val]
+    [(string? val) (if (string=? (str-trim val) "") #f val)]
+    [else val]))
+
+(define (handle-api-action conn state body headers)
+  (define cmd (hash-ref body 'command #f))
+  (define verb-raw (hash-ref body 'verb #f))
+  (cond
+    [(and cmd (string? cmd))
+     (run-command-string conn state cmd headers)]
+    [verb-raw
+     (define verb-sym (as-sym verb-raw))
+     (if (not verb-sym)
+         (error-with-scene 400 "Invalid 'verb' in request body." state headers)
+         (let* ([direct (non-empty-token (hash-ref body 'direct #f))]
+                [indirect (non-empty-token (hash-ref body 'indirect #f))]
+                [payload (json-payload->hasheq (hash-ref body 'payload (hasheq)))]
+                [res (execute-action state (action verb-sym direct indirect payload))])
+           (finish-action-response conn res #:include-vocab? #t #:headers headers)))]
+    [else
+     (error-with-scene 400 "Missing 'command' or 'verb' in request body." state headers)]))
+
+(define (handle-api-intent conn state body ai-intent-fn headers)
+  (define raw-text (hash-ref body 'text #f))
+  (cond
+    [(or (not raw-text)
+         (not (string? raw-text))
+         (string=? (str-trim raw-text) ""))
+     (error-with-scene 400 "Missing 'text' in request body." state headers)]
+    [(not ai-intent-fn)
+     (run-command-string conn state raw-text headers)]
+    [else
+     (define ai-out (ai-intent-fn state raw-text))
+     (cond
+       [(not ai-out)
+        (run-command-string conn state raw-text headers)]
+       [(action-result? ai-out)
+        (finish-action-response conn ai-out #:include-vocab? #t #:headers headers)]
+       [(action? ai-out)
+        (define res (execute-action state ai-out))
+        (finish-action-response conn res #:include-vocab? #t #:headers headers)]
+       [(parse-ok? ai-out)
+        (define res (execute-action state (parse-ok-action ai-out)))
+        (finish-action-response conn res #:include-vocab? #t #:headers headers)]
+       [(parse-ambiguous? ai-out)
+        (json-response 400
+                       (hasheq 'ok #f
+                               'status 400
+                               'messages (list (parse-ambiguous-prompt ai-out))
+                               'candidates (parse-ambiguous-candidates ai-out)
+                               'diffs '()
+                               'scene (->jsexpr (build-scene-data state))
+                               'vocabulary (->jsexpr (valid-vocabulary state)))
+                       headers)]
+       [(parse-error? ai-out)
+        (error-with-scene 400 (parse-error-message ai-out) state headers)]
+       [(hash? ai-out)
+        (define norm (json-payload->hasheq ai-out))
+        (if (hash-has-key? norm 'verb)
+            (handle-api-action conn state norm headers)
+            (json-response (hash-ref norm 'status 200) norm headers))]
+       [else
+        (error-with-scene 500 "Unexpected response from AI intent handler." state headers)])]))
+
+(define (invoke-voice-fn ai-voice-fn req state conn)
+  (cond
+    [(procedure-arity-includes? ai-voice-fn 3) (ai-voice-fn req state conn)]
+    [(procedure-arity-includes? ai-voice-fn 2) (ai-voice-fn req state)]
+    [(procedure-arity-includes? ai-voice-fn 1) (ai-voice-fn req)]
+    [else (ai-voice-fn)]))
+
+(define (handle-api-voice conn state req ai-voice-fn headers)
+  (if (not ai-voice-fn)
+      (json-response 501
+                     (hasheq 'ok #f
+                             'status 501
+                             'messages (list "Voice pipeline not configured."))
+                     headers)
+      (let ([voice-out (invoke-voice-fn ai-voice-fn req state conn)])
+        (cond
+          [(response? voice-out) voice-out]
+          [(action-result? voice-out)
+           (finish-action-response conn voice-out #:include-vocab? #t #:headers headers)]
+          [(hash? voice-out)
+           (define norm (json-payload->hasheq voice-out))
+           (json-response (hash-ref norm 'status 200) norm headers)]
+          [else
+           (error-with-scene 500 "Unexpected response from voice handler." state headers)]))))
+
+;; ---------------------------------------------------------------------------
+;; Handler Factory & Servlet Entry Point
+;; ---------------------------------------------------------------------------
+
+(define (make-lsl-handler spec conn
+                          #:static-dir [static-dir #f]
+                          #:ai-intent-fn [ai-intent-fn #f]
+                          #:ai-voice-fn [ai-voice-fn #f])
+  (lambda (req)
+    (define method-str (request-method-string req))
+    (define segs (request-raw-segments req))
+    (define path-str (request-path-string req))
+    (define is-api? (api-path? path-str))
+    (define resp-headers (if is-api? cors-headers '()))
+    (cond
+      [(string=? method-str "OPTIONS")
+       (empty-response 204 cors-headers)]
+
+      ;; API routes
+      [(and (string=? method-str "GET") (string=? path-str "/api/scene"))
+       (define state (load-world-state conn spec))
+       (json-response 200
+                      (hasheq 'scene (->jsexpr (build-scene-data state))
+                              'vocabulary (->jsexpr (valid-vocabulary state)))
+                      resp-headers)]
+
+      [(and (string=? method-str "POST") (string=? path-str "/api/action"))
+       (define state (load-world-state conn spec))
+       (define-values (body err) (read-json-body req))
+       (if err
+           (error-with-scene 400 err state resp-headers)
+           (handle-api-action conn state body resp-headers))]
+
+      [(and (string=? method-str "POST") (string=? path-str "/api/intent"))
+       (define state (load-world-state conn spec))
+       (define-values (body err) (read-json-body req))
+       (if err
+           (error-with-scene 400 err state resp-headers)
+           (handle-api-intent conn state body ai-intent-fn resp-headers))]
+
+      [(and (string=? method-str "POST") (string=? path-str "/api/voice"))
+       (define state (load-world-state conn spec))
+       (handle-api-voice conn state req ai-voice-fn resp-headers)]
+
+      [(and (string=? method-str "POST") (string=? path-str "/api/reset"))
+       (define state (reset-world-state! conn spec))
+       (json-response 200
+                      (hasheq 'ok #t
+                              'status 200
+                              'scene (->jsexpr (build-scene-data state))
+                              'vocabulary (->jsexpr (valid-vocabulary state)))
+                      resp-headers)]
+
+      [is-api?
+       (define state (load-world-state conn spec))
+       (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
+
+      ;; Root & Static Files
+      [(and (string=? method-str "GET") static-dir (static-route-segments? segs))
+       (serve-static-file static-dir segs)]
+
+      [(and (string=? method-str "GET") (string=? path-str "/"))
+       (define state (load-world-state conn spec))
+       (define rdef (world-room spec (world-state-current-room state)))
+       (define route (if rdef (room-def-route rdef) "/"))
+       (json-response 200
+                      (hasheq 'title (world-spec-title spec)
+                              'route route
+                              'scene (->jsexpr (build-scene-data state))
+                              'vocabulary (->jsexpr (valid-vocabulary state)))
+                      '())]
+
+      ;; World Resource & Room Intent Dispatch
+      [else
+       (define state (load-world-state conn spec))
+       (define-values (body err) (read-json-body req))
+       (if err
+           (error-with-scene 400 err state '() #:include-vocab? #f)
+           (let ([res (dispatch-http-intent state method-str path-str body)])
+             (finish-action-response conn res #:include-vocab? #f)))])))
+
+(define (start-lsl-server spec
+                          #:port [port 8080]
+                          #:db [db-path "lsl-world.sqlite"]
+                          #:static-dir [static-dir #f]
+                          #:ai-intent-fn [ai-intent-fn #f]
+                          #:ai-voice-fn [ai-voice-fn #f])
+  (define conn (open-world-db db-path spec))
+  (define handler
+    (make-lsl-handler spec
+                      conn
+                      #:static-dir static-dir
+                      #:ai-intent-fn ai-intent-fn
+                      #:ai-voice-fn ai-voice-fn))
+  (dynamic-wind
+    void
+    (lambda ()
+      (serve/servlet handler
+                     #:port port
+                     #:stateless? #f
+                     #:launch-browser? #f
+                     #:listen-ip "127.0.0.1"
+                     #:servlet-regexp #rx""))
+    (lambda ()
+      (disconnect conn))))

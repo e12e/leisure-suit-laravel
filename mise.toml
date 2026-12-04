@@ -18,6 +18,10 @@ run = '"/Applications/Racket v9.3/bin/raco" pkg install --link --auto --batch --
 description = "Run all rackunit tests"
 run = '"/Applications/Racket v9.3/bin/raco" test tests/'
 
+[tasks.serve]
+description = "Start the native Racket HTTP + SQLite server for Leftys CRUD Bar"
+run = '"/Applications/Racket v9.3/bin/racket" adapters/server/main.rkt'
+
 [tasks.download-whisper-model]
 description = "Download whisper.cpp GGML model into git-ignored models/"
 run = '/Users/e12e/.local/share/mise/shims/python3 scripts/download_whisper_model.py'
