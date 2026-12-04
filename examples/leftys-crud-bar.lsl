@@ -37,6 +37,10 @@ The Dumpster is a scenery in The Back Alley.
 The description of The Dumpster is "A rusted steel dumpster smelling faintly of stale hops.".
 The hotspot of The Dumpster is at 16, 48 size 26 by 34.
 
+The Bar Map is a thing in The Back Alley.
+The description of The Bar Map is "A hand-inked floorplan of Lefty's: /alley (The Back Alley, east), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope).".
+The hotspot of The Bar Map is at 78, 38 size 12 by 16.
+
 Lefty is a person in Leftys Bar.
 The description of Lefty is "The sharp-eyed bartender guarding both the taps and the VIP rope.".
 The hotspot of Lefty is at 46, 34 size 16 by 32.
