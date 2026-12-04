@@ -2,7 +2,11 @@
  * Leisure Suit Laravel — Unified Adventure / Browse / Wizard Frontend (PR 24)
  */
 
-import { createTransport } from "./transport.js";
+import {
+  createTransport,
+  isStaticSandboxOrigin,
+  getConfiguredEdgeUrl,
+} from "./transport.js";
 import { initSpeechControls } from "./speech.js";
 import {
   createStageController,
@@ -12,6 +16,8 @@ import {
   normalizeGraphicsStyle,
   computeHotspotOverlayRect,
   computeExitHotspotRect,
+  hasManifestRoom,
+  isSafeBackdropUrl,
 } from "./stage.js";
 import { createModesController } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
@@ -153,6 +159,7 @@ const dom = {
   authDialog: document.getElementById("auth-dialog"),
   musicSlot: document.getElementById("music-controls-slot"),
   speechSlot: document.getElementById("speech-controls-slot"),
+  edgeSandboxLink: document.getElementById("edge-sandbox-link"),
 };
 
 function clamp(num, min, max) {
@@ -245,20 +252,29 @@ async function setGraphicsStyle(nextStyle) {
 
 function resolveSafeBackdropSrc(scene) {
   const room = scene?.room || {};
+  const rawBackdrop = typeof room.backdrop === "string" ? room.backdrop.trim() : "";
+  if (rawBackdrop.startsWith("https://") && isSafeBackdropUrl(rawBackdrop)) {
+    return rawBackdrop;
+  }
   if (appState.stageManifest) {
-    const cfg = resolveRoomConfig(appState.stageManifest, scene);
-    const activePlate = resolveStylePlate(cfg, appState.graphicsStyle);
-    if (appState.graphicsStyle === "noir" && (activePlate?.webp || activePlate?.png)) {
-      return activePlate.webp || activePlate.png;
+    if (hasManifestRoom(appState.stageManifest, scene)) {
+      const cfg = resolveRoomConfig(appState.stageManifest, scene);
+      const activePlate = resolveStylePlate(cfg, appState.graphicsStyle);
+      if (appState.graphicsStyle === "noir" && (activePlate?.webp || activePlate?.png)) {
+        return activePlate.webp || activePlate.png;
+      }
+      if (cfg?.svgFallback) {
+        return cfg.svgFallback;
+      }
+      if (activePlate?.png || cfg?.plate?.png) {
+        return activePlate?.png || cfg.plate.png;
+      }
     }
-    if (cfg?.svgFallback) {
-      return cfg.svgFallback;
-    }
-    if (activePlate?.png || cfg?.plate?.png) {
-      return activePlate?.png || cfg.plate.png;
+    const defaultCfg = resolveRoomConfig(appState.stageManifest, appState.stageManifest.defaultRoom);
+    if (defaultCfg?.svgFallback) {
+      return defaultCfg.svgFallback;
     }
   }
-  const rawBackdrop = typeof room.backdrop === "string" ? room.backdrop.trim() : "";
   if (EXISTING_SVG_BACKDROPS.has(rawBackdrop)) {
     return `./assets/${rawBackdrop}`;
   }
@@ -543,7 +559,14 @@ function renderStatusStrip(scene, response) {
   dom.statusLedger.textContent = formatLedgerSummary(worldId, scene);
   dom.statusHttp.textContent = `HTTP ${status}`;
   dom.statusHttp.dataset.statusKind = ok ? "ok" : "err";
-  dom.statusMode.textContent = appState.transport?.modeLabel || "LOCAL ES6 + IndexedDB";
+  const edgeHost =
+    typeof window !== "undefined" &&
+    !isStaticSandboxOrigin() &&
+    appState.transport?.mode === "local" &&
+    window.location?.protocol === "https:"
+      ? "EDGE WORKER (Passkeys Active)"
+      : null;
+  dom.statusMode.textContent = edgeHost || appState.transport?.modeLabel || "LOCAL SANDBOX";
 }
 
 function updateHeaderTheme(worldId, scene) {
@@ -1029,6 +1052,17 @@ async function importPublishedState(snapshot) {
 
 async function initApp() {
   applyDocumentGraphicsStyle(loadSavedGraphicsStyle());
+  if (dom.edgeSandboxLink) {
+    const isSandbox = isStaticSandboxOrigin();
+    const edgeUrl = getConfiguredEdgeUrl() || "https://leisure-suit-laravel-edge.incus.workers.dev/";
+    if (isSandbox) {
+      dom.edgeSandboxLink.href = edgeUrl;
+      dom.edgeSandboxLink.textContent = "Open Edge App (Passkeys)";
+    } else {
+      dom.edgeSandboxLink.href = "https://e12e.github.io/leisure-suit-laravel/";
+      dom.edgeSandboxLink.textContent = "Open Static Sandbox";
+    }
+  }
   renderVerbButtons();
   updateSentenceBar();
   setupEventListeners();

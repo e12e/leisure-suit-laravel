@@ -9,6 +9,14 @@ import {
   DEFAULT_GRAPHICS_STYLE,
   GRAPHICS_STYLES,
   ROOM_ID_ALIASES,
+  ROOM_MOTIFS,
+  PROP_ICONS,
+  hasManifestRoom,
+  inferRoomMotif,
+  inferPropIcon,
+  isSafeBackdropUrl,
+  renderProceduralBackdrop,
+  renderPropClipart,
   normalizeGraphicsStyle,
   resolveStylePlate,
   resolveStyleForeground,
@@ -2019,6 +2027,108 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   assert.equal(drawImageCalls[1].imageSmoothingEnabled, false);
   assert.equal(drawImageCalls[2].src, "./assets/vip-fg.png");
   assert.ok(!sciRestored.lastRenderOrder.includes("noir-grade"));
+
+  controller.destroy();
+}
+
+// ---------------------------------------------------------------------------
+// 11. Wave A: Procedural Room Synthesizer & Clipart Prop Engine (visuals.js)
+// ---------------------------------------------------------------------------
+{
+  assert.ok(ROOM_MOTIFS.includes("diner"));
+  assert.ok(ROOM_MOTIFS.includes("office"));
+  assert.ok(PROP_ICONS.length >= 20, `Expected >= 20 clipart icons, got ${PROP_ICONS.length}`);
+
+  assert.equal(hasManifestRoom(manifest, "back-alley"), true);
+  assert.equal(hasManifestRoom(manifest, { id: "diner-booth", route: "/diner" }), false);
+  assert.equal(
+    hasManifestRoom(manifest, { id: "back-alley", backdrop: "motif:diner" }),
+    false,
+    "Explicit motif override bypasses built-in plate",
+  );
+
+  assert.equal(inferRoomMotif({ id: "midnight-diner", name: "Starlight Diner" }), "diner");
+  assert.equal(inferRoomMotif({ id: "precinct", backdrop: "motif:office" }), "office");
+  assert.equal(inferRoomMotif({ id: "custom-99", description: "Neon street corner" }), "street");
+
+  assert.equal(inferPropIcon({ kind: "drink", name: "Cold Espresso" }), "drink");
+  assert.equal(inferPropIcon({ kind: "record", name: "Terminal Kiosk", properties: { icon: "computer" } }), "computer");
+  assert.equal(inferPropIcon({ kind: "evidence", name: "Brass Key" }), "key");
+
+  assert.equal(isSafeBackdropUrl("https://example.com/plate.webp"), true);
+  assert.equal(isSafeBackdropUrl("./assets/bar-plate.webp"), true);
+  assert.equal(isSafeBackdropUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeBackdropUrl("data:image/svg+xml,<svg/>"), false);
+  assert.equal(isSafeBackdropUrl("http://insecure.example/a.png"), false);
+  assert.equal(isSafeBackdropUrl("//evil.example/a.png"), false);
+
+  const { stageFrame, ctx, ops, drawImageCalls } = createRecordingCanvasAndStageFrame();
+  ctx.createLinearGradient = () => ({ addColorStop() {} });
+  ctx.createRadialGradient = () => ({ addColorStop() {} });
+  ctx.strokeRect = () => {};
+  ctx.fillText = () => {};
+
+  const scheduler = createFakeScheduler();
+  const controller = createStageController({
+    stageFrame,
+    manifest,
+    reducedMotion: true,
+    ...scheduler,
+    async loadImageImpl(src) {
+      return { src, width: 1280, height: 720 };
+    },
+  });
+
+  const snapSci = await controller.setScene(
+    {
+      room: {
+        id: "night-diner",
+        name: "Night Owl Diner",
+        route: "/diner",
+        description: "Chrome stools and coffee pot",
+        hotspots: {},
+      },
+      things: [
+        { id: "coffee-mug", kind: "drink", name: "Coffee Mug" },
+        { id: "jukebox", kind: "machine", name: "Vintage Jukebox" },
+      ],
+    },
+    { ambient: false },
+  );
+
+  assert.ok(snapSci.lastRenderOrder.includes("procedural-plate"));
+  assert.equal(controller.getRoomConfig()?.procedural, true);
+  assert.equal(controller.getRoomConfig()?.motif, "diner");
+  assert.ok(ops.some((o) => o.op === "arc"), "procedural entities draw scaled clipart arcs");
+
+  await controller.setGraphicsStyle("noir");
+  const snapNoir = controller.getState();
+  assert.equal(snapNoir.graphicsStyle, "noir");
+  assert.ok(snapNoir.lastRenderOrder.includes("procedural-plate"));
+  assert.ok(snapNoir.lastRenderOrder.includes("noir-grade"));
+
+  // Custom safe https:// backdrop URL loads via loadImageImpl
+  drawImageCalls.length = 0;
+  await controller.setScene(
+    {
+      room: {
+        id: "custom-skyline",
+        name: "Skyline Deck",
+        route: "/skyline",
+        backdrop: "https://cdn.example.com/skyline.webp",
+        hotspots: {},
+      },
+      things: [],
+    },
+    { ambient: false },
+  );
+  assert.equal(drawImageCalls[0]?.src, "https://cdn.example.com/skyline.webp");
+
+  // Direct frozen-context safety checks
+  assert.doesNotThrow(() => {
+    renderProceduralBackdrop(Object.freeze({}), 1280, 720, { id: "diner" }, "noir", 0, true);
+    renderPropClipart(Object.freeze({}), "key", 100, 100, 1, "sci", "Key");
+  });
 
   controller.destroy();
 }

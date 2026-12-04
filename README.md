@@ -17,8 +17,9 @@ That remark suggested mapping Laravel's web primitives (schemas, relations, rout
 
 ## Live Demo & Deployment Targets
 
-- **GitHub Pages Static Sandbox:** <https://e12e.github.io/leisure-suit-laravel/>
-- **Cloudflare Workers + D1 Edge Target:** `adapters/edge/cloudflare/` (`.github/workflows/deploy-edge.yml`)
+- **Primary Edge App (WebAuthn Passkeys + Multi-Tenant Sites + MCP):** <https://leisure-suit-laravel-edge.incus.workers.dev/>
+- **GitHub Pages Static Sandbox (Browser IndexedDB):** <https://e12e.github.io/leisure-suit-laravel/>
+- **Edge Deployment Target Source:** `adapters/edge/cloudflare/` (`.github/workflows/deploy-edge.yml`)
 
 The static GitHub Pages bundle compiles `core/` and all three showcase `#lang lsl` worlds via RacketScript into ES6 JavaScript (`dist/`), persisting state per world in browser `IndexedDB` (`lsl-leftys-db`) with `#world=` / `?world=` deep-linking and optional Web Speech push-to-talk / read-aloud controls. On GitHub Pages, `adapters/browser/web/auth.js` displays a notice explaining that passkey accounts require the Cloudflare Workers Edge deployment.
 

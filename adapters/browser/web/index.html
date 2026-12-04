@@ -20,14 +20,14 @@
       </div>
 
       <div class="header-controls">
-        <div class="world-picker">
+        <div class="world-picker" title="Switch which #lang lsl world or application is loaded">
           <label for="world-select">World</label>
-          <select id="world-select" name="world">
+          <select id="world-select" name="world" aria-describedby="world-picker-note">
             <option value="leftys-bar">Lefty's CRUD Bar</option>
             <option value="blog-wiki">LSL Blog &amp; Wiki</option>
             <option value="tiny-linkedin">Tiny LinkedIn</option>
           </select>
-          <span id="world-picker-note" class="hint-text" hidden></span>
+          <span id="world-picker-note" class="hint-text">Selects active .lsl app</span>
         </div>
 
         <div class="graphics-picker">
@@ -39,14 +39,24 @@
         </div>
 
         <nav class="mode-switcher" aria-label="Interface mode">
-          <button type="button" id="mode-adventure-btn" class="action-btn mode-btn" data-mode="adventure" aria-pressed="true">Adventure</button>
-          <button type="button" id="mode-browse-btn" class="action-btn mode-btn" data-mode="browse" aria-pressed="false">Browse Site</button>
-          <button type="button" id="mode-wizard-btn" class="action-btn mode-btn" data-mode="wizard" aria-pressed="false">Wizard / Build Site</button>
+          <button type="button" id="mode-adventure-btn" class="action-btn mode-btn" data-mode="adventure" aria-pressed="true" title="Play the world as a Sierra/SCUMM adventure game">Adventure</button>
+          <button type="button" id="mode-browse-btn" class="action-btn mode-btn" data-mode="browse" aria-pressed="false" title="Browse routes, pages, and search the same live world as a website">Browse Site</button>
+          <button type="button" id="mode-wizard-btn" class="action-btn mode-btn" data-mode="wizard" aria-pressed="false" title="Edit #lang lsl specs, create/update records, and inspect routes on the active world">Wizard / Build Site</button>
         </nav>
 
         <button type="button" id="open-map-btn" class="action-btn">Bar Map</button>
         <div id="auth-slot" class="auth-slot" data-slot="auth"></div>
       </div>
+    </div>
+
+    <div class="header-discovery-row" aria-label="Project documentation and deployment links">
+      <span class="discovery-note">Switching modes preserves your active world state.</span>
+      <nav class="discovery-links" aria-label="External project links">
+        <a id="github-repo-link" href="https://github.com/e12e/leisure-suit-laravel" target="_blank" rel="noopener noreferrer">GitHub Source</a>
+        <a id="provenance-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md" target="_blank" rel="noopener noreferrer">Provenance</a>
+        <a id="tutorial-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md" target="_blank" rel="noopener noreferrer">Tutorial</a>
+        <a id="edge-sandbox-link" href="https://leisure-suit-laravel-edge.incus.workers.dev/" rel="noopener noreferrer">Open Edge App (Passkeys)</a>
+      </nav>
     </div>
 
     <dl class="status-strip" aria-label="World status">

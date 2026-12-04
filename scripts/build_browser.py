@@ -40,6 +40,7 @@ REQUIRED_WEB_FILES = (
     "transport.js",
     "speech.js",
     "auth.js",
+    "visuals.js",
     "mod-parser.js",
     "tracker.js",
     "assets/leftys-theme.mod",

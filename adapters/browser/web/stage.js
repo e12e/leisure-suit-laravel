@@ -9,6 +9,28 @@
  *   z=4  Synchronized DOM <button> hotspot overlays (#hotspot-layer)
  */
 
+import {
+  ROOM_MOTIFS,
+  PROP_ICONS,
+  inferRoomMotif,
+  inferPropIcon,
+  isSafeBackdropUrl,
+  buildProceduralRoomConfig,
+  renderProceduralBackdrop,
+  renderPropClipart,
+} from "./visuals.js";
+
+export {
+  ROOM_MOTIFS,
+  PROP_ICONS,
+  inferRoomMotif,
+  inferPropIcon,
+  isSafeBackdropUrl,
+  buildProceduralRoomConfig,
+  renderProceduralBackdrop,
+  renderPropClipart,
+};
+
 export const DEFAULT_STAGE_WIDTH = 1280;
 export const DEFAULT_STAGE_HEIGHT = 720;
 export const DEFAULT_MANIFEST_URL = "./assets/manifest.json";
@@ -357,6 +379,100 @@ export function resolveRoomConfig(manifest, roomOrSceneOrId, backdropName = null
 
   const firstKey = Object.keys(rooms)[0];
   return firstKey ? rooms[firstKey] : null;
+}
+
+/**
+ * Determine whether a room or scene directly resolves to an explicit pre-rendered
+ * manifest room entry (priorities 1..4) without falling back to defaultRoom.
+ */
+export function hasManifestRoom(manifest, roomOrSceneOrId, backdropName = null) {
+  const rooms = manifest?.rooms || {};
+  const aliases = manifest?.backdropAliases || {};
+  const roomAliases = manifest?.roomAliases || {};
+
+  let roomObj = null;
+  let idCandidate = "";
+  let routeCandidate = "";
+
+  if (typeof roomOrSceneOrId === "string") {
+    idCandidate = roomOrSceneOrId.trim();
+    if (idCandidate.startsWith("/")) {
+      routeCandidate = idCandidate;
+    }
+  } else if (roomOrSceneOrId && typeof roomOrSceneOrId === "object") {
+    roomObj =
+      roomOrSceneOrId.room && typeof roomOrSceneOrId.room === "object"
+        ? roomOrSceneOrId.room
+        : roomOrSceneOrId;
+    if (typeof roomObj.id === "string") {
+      idCandidate = roomObj.id.trim();
+    }
+    if (typeof roomObj.route === "string") {
+      routeCandidate = roomObj.route.trim();
+    }
+  }
+
+  const rawBackdrop =
+    typeof backdropName === "string" && backdropName.trim()
+      ? backdropName.trim()
+      : typeof roomObj?.backdrop === "string"
+        ? roomObj.backdrop.trim()
+        : "";
+  if (/^motif:/i.test(rawBackdrop) || /^https:\/\//i.test(rawBackdrop)) {
+    return false;
+  }
+
+  if (idCandidate && Object.prototype.hasOwnProperty.call(rooms, idCandidate)) {
+    return true;
+  }
+
+  const backdropCandidates = [];
+  if (rawBackdrop) {
+    backdropCandidates.push(stripAssetPrefix(rawBackdrop));
+  }
+  if (idCandidate && /\.svg$/i.test(idCandidate)) {
+    backdropCandidates.push(stripAssetPrefix(idCandidate));
+  }
+  for (const file of backdropCandidates) {
+    if (!file) {
+      continue;
+    }
+    const aliasedKey = Object.prototype.hasOwnProperty.call(aliases, file)
+      ? aliases[file]
+      : null;
+    if (aliasedKey && Object.prototype.hasOwnProperty.call(rooms, aliasedKey)) {
+      return true;
+    }
+    const stem = stripSvgExtension(file);
+    if (stem && Object.prototype.hasOwnProperty.call(rooms, stem)) {
+      return true;
+    }
+  }
+
+  if (idCandidate && !idCandidate.startsWith("/")) {
+    const idStem = stripSvgExtension(stripAssetPrefix(idCandidate));
+    if (idStem && Object.prototype.hasOwnProperty.call(rooms, idStem)) {
+      return true;
+    }
+  }
+
+  const strippedRoute = stripLeadingSlashes(routeCandidate);
+  if (strippedRoute && Object.prototype.hasOwnProperty.call(rooms, strippedRoute)) {
+    return true;
+  }
+
+  if (idCandidate) {
+    const mappedId = Object.prototype.hasOwnProperty.call(roomAliases, idCandidate)
+      ? roomAliases[idCandidate]
+      : Object.prototype.hasOwnProperty.call(ROOM_ID_ALIASES, idCandidate)
+        ? ROOM_ID_ALIASES[idCandidate]
+        : null;
+    if (mappedId && Object.prototype.hasOwnProperty.call(rooms, mappedId)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -1253,13 +1369,22 @@ export function renderParticles(ctx, particles, effectConfig, width, height, red
   callCtxMethod(ctx, "restore");
 }
 
-function renderEntityMarkers(ctx, entities, roomHotspots, roomConfig, width, height) {
+function renderEntityMarkers(
+  ctx,
+  entities,
+  roomHotspots,
+  roomConfig,
+  width,
+  height,
+  graphicsStyle = "sci",
+) {
   if (!ctx || typeof ctx !== "object" || Object.isFrozen(ctx) || !Array.isArray(entities) || entities.length === 0) {
     return;
   }
   const safeWidth = resolvePositiveDimension(width, DEFAULT_STAGE_WIDTH);
   const safeHeight = resolvePositiveDimension(height, DEFAULT_STAGE_HEIGHT);
   const accent = roomConfig?.palette?.accent || "#ffbe55";
+  const isProceduralRoom = Boolean(roomConfig?.procedural);
   callCtxMethod(ctx, "save");
   let fallbackIndex = 0;
   for (const thing of entities) {
@@ -1284,6 +1409,12 @@ function renderEntityMarkers(ctx, entities, roomHotspots, roomConfig, width, hei
     const cx = ((rect.x + rect.w / 2) / 100) * safeWidth;
     const cy = ((rect.y + rect.h / 2) / 100) * safeHeight;
     if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+      continue;
+    }
+    if (isProceduralRoom || thing?.properties?.icon) {
+      const iconKey = inferPropIcon(thing);
+      const scale = computeDepthScale(rect.y + rect.h / 2, roomConfig?.walkBounds);
+      renderPropClipart(ctx, iconKey, cx, cy, scale, graphicsStyle, thing?.name || "");
       continue;
     }
     setCtxProp(ctx, "fillStyle", accent);
@@ -1626,6 +1757,19 @@ export function createStageController(options = {}) {
   }
 
   async function loadPlateImage(roomConfig, style = graphicsStyle) {
+    if (roomConfig?.procedural) {
+      if (roomConfig.customBackdropUrl && isSafeBackdropUrl(roomConfig.customBackdropUrl)) {
+        try {
+          const customImg = await loadCachedImage(roomConfig.customBackdropUrl);
+          if (customImg) {
+            return customImg;
+          }
+        } catch (err) {
+          options.onError?.(err);
+        }
+      }
+      return null;
+    }
     const activePlate = resolveStylePlate(roomConfig, style);
     const candidates = [
       activePlate?.webp,
@@ -1717,13 +1861,24 @@ export function createStageController(options = {}) {
     );
     const renderOrder = [];
 
-    // z=0: Clear canvas, ambient base fill, and room plate
+    // z=0: Clear canvas, ambient base fill, and room plate (or procedural motif)
     callCtxMethod(ctx, "clearRect", 0, 0, width, height);
     setCtxProp(ctx, "fillStyle", currentRoomConfig?.palette?.ambient || "#090b1a");
     callCtxMethod(ctx, "fillRect", 0, 0, width, height);
     if (plateImage) {
       callCtxMethod(ctx, "drawImage", plateImage, 0, 0, width, height);
       renderOrder.push("plate");
+    } else if (currentRoomConfig?.procedural) {
+      renderProceduralBackdrop(
+        ctx,
+        width,
+        height,
+        currentScene?.room || currentRoomConfig,
+        graphicsStyle,
+        _nowMs,
+        reducedMotion,
+      );
+      renderOrder.push("procedural-plate");
     }
 
     // z=1: Ambient particles (static atmospheric frame when reducedMotion is active)
@@ -1733,7 +1888,7 @@ export function createStageController(options = {}) {
       renderOrder.push("particles");
     }
 
-    // z=2: Scene entity markers + floor shadow + depth-scaled protagonist sprite
+    // z=2: Scene entity markers / vector clipart + floor shadow + depth-scaled protagonist sprite
     if (currentEntities.length > 0) {
       renderEntityMarkers(
         ctx,
@@ -1742,6 +1897,7 @@ export function createStageController(options = {}) {
         currentRoomConfig,
         width,
         height,
+        graphicsStyle,
       );
       renderOrder.push("entities");
     }
@@ -1997,7 +2153,10 @@ export function createStageController(options = {}) {
       roomOrKey !== undefined && roomOrKey !== null
         ? roomOrKey
         : scenePayload?.room || roomOptions.room || manifest.defaultRoom;
-    const resolved = resolveRoomConfig(manifest, effectiveTarget, roomOptions.backdrop);
+    const isManifestMatch = hasManifestRoom(manifest, effectiveTarget, roomOptions.backdrop);
+    const resolved = isManifestMatch
+      ? resolveRoomConfig(manifest, effectiveTarget, roomOptions.backdrop)
+      : buildProceduralRoomConfig(effectiveTarget, manifest, roomOptions.backdrop);
     const nextRoomKey = resolved?.id || null;
 
     const poly = resolved?.walkPolygon;
@@ -2048,6 +2207,10 @@ export function createStageController(options = {}) {
       currentScene = scenePayload.scene;
       currentEntities = scenePayload.entities;
       currentHotspots = scenePayload.hotspots;
+    } else if (!roomOptions.preserveScene) {
+      currentScene = null;
+      currentEntities = [];
+      currentHotspots = {};
     }
     currentRoomConfig = resolved;
     currentRoomKey = nextRoomKey;
@@ -2244,8 +2407,12 @@ export function createStageController(options = {}) {
       stageFrame.dataset.graphicsStyle = normalized;
     }
     if (stageReady && currentRoomKey) {
-      return applyRoomState(currentRoomKey, {
+      const target = currentRoomConfig?.procedural
+        ? currentScene?.room || currentRoomConfig
+        : currentRoomKey;
+      return applyRoomState(target, {
         preservePosition: true,
+        preserveScene: true,
         ambient: lastRoomAmbient,
       });
     }
