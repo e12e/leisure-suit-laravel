@@ -7,10 +7,13 @@
          racket/file
          racket/path
          racket/promise
+         racket/runtime-path
          web-server/http
          (only-in "../examples/leftys-crud-bar.lsl" world-spec)
          "../adapters/server/db.rkt"
          "../adapters/server/http.rkt")
+
+(define-runtime-path real-web-dir "../adapters/browser/web")
 
 (define (make-test-request method-str path-str [json-body #f])
   (define body-bytes
@@ -266,8 +269,49 @@
 
       ;; Path traversal is blocked
       (define r-trav (handler (make-test-request "GET" "/assets/../index.html")))
-      (check-equal? (response-code r-trav) 403))
+      (check-equal? (response-code r-trav) 403)
+
+      (define r-trav-root (handler (make-test-request "GET" "/../index.html")))
+      (check-equal? (response-code r-trav-root) 403)
+
+      ;; Missing static file -> 404
+      (define r-missing (handler (make-test-request "GET" "/missing.js")))
+      (check-equal? (response-code r-missing) 404))
     (lambda ()
       (disconnect conn)
       (when (directory-exists? tmp-dir)
         (delete-directory/files tmp-dir)))))
+
+(test-case "serves real adapters/browser/web static frontend bundle"
+  (define conn (open-world-db ":memory:" world-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler (make-lsl-handler world-spec conn #:static-dir real-web-dir))
+
+      (define r-root (handler (make-test-request "GET" "/")))
+      (check-equal? (response-code r-root) 200)
+      (check-equal? (response-mime r-root) #"text/html; charset=utf-8")
+
+      (define r-css (handler (make-test-request "GET" "/style.css")))
+      (check-equal? (response-code r-css) 200)
+      (check-equal? (response-mime r-css) #"text/css; charset=utf-8")
+
+      (for-each
+       (lambda (js-path)
+         (define r (handler (make-test-request "GET" js-path)))
+         (check-equal? (response-code r) 200)
+         (check-equal? (response-mime r) #"application/javascript; charset=utf-8"))
+       '("/app.js" "/transport.js" "/storage.js"))
+
+      (for-each
+       (lambda (svg-path)
+         (define r (handler (make-test-request "GET" svg-path)))
+         (check-equal? (response-code r) 200)
+         (check-equal? (response-mime r) #"image/svg+xml"))
+       '("/assets/alley.svg" "/assets/bar.svg" "/assets/vip.svg"))
+
+      (define r-trav (handler (make-test-request "GET" "/assets/../app.js")))
+      (check-equal? (response-code r-trav) 403))
+    (lambda ()
+      (disconnect conn))))

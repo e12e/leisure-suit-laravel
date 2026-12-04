@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="Inside Lefty's CRUD Bar with mahogany counter, neon sign, and VIP door">
+  <defs>
+    <linearGradient id="bar-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1d1018"/>
+      <stop offset="65%" stop-color="#2c1720"/>
+      <stop offset="100%" stop-color="#190e14"/>
+    </linearGradient>
+    <linearGradient id="mahogany" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7c3a23"/>
+      <stop offset="30%" stop-color="#5c2817"/>
+      <stop offset="100%" stop-color="#36140b"/>
+    </linearGradient>
+    <linearGradient id="bar-floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#261614"/>
+      <stop offset="100%" stop-color="#130b0c"/>
+    </linearGradient>
+    <radialGradient id="neon-wash" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ff4d6d" stop-opacity="0.45"/>
+      <stop offset="55%" stop-color="#ff9f43" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ff9f43" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vip-lamp" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffd166" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffd166" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Back Wall & Wainscoting -->
+  <rect x="0" y="0" width="800" height="320" fill="url(#bar-wall)"/>
+  <rect x="0" y="255" width="800" height="65" fill="#231214" stroke="#3c1f20" stroke-width="2"/>
+
+  <!-- Wood Floor & Brass Rail -->
+  <rect x="0" y="320" width="800" height="130" fill="url(#bar-floor)"/>
+  <g stroke="#341e1b" stroke-width="1.5" opacity="0.65">
+    <line x1="0" y1="352" x2="800" y2="352"/>
+    <line x1="0" y1="388" x2="800" y2="388"/>
+    <line x1="0" y1="426" x2="800" y2="426"/>
+  </g>
+
+  <!-- Neon Wash & "LEFTY'S" Sign -->
+  <ellipse cx="415" cy="96" rx="195" ry="72" fill="url(#neon-wash)"/>
+  <rect x="292" y="42" width="246" height="58" rx="8" fill="#120911" stroke="#ff4d6d" stroke-width="3"/>
+  <rect x="298" y="48" width="234" height="46" rx="5" fill="none" stroke="#ffbe55" stroke-width="1.5" opacity="0.7"/>
+  <text x="415" y="80" text-anchor="middle" font-family="monospace" font-size="28" font-weight="bold" letter-spacing="4" fill="#ffcf6b">LEFTY'S</text>
+
+  <!-- Backbar Mirror & Shelves of Bottles -->
+  <rect x="238" y="114" width="356" height="142" fill="#161422" stroke="#5b2b1d" stroke-width="5"/>
+  <rect x="248" y="124" width="336" height="122" fill="#1e1c2e"/>
+  <rect x="248" y="166" width="336" height="7" fill="#5b2b1d"/>
+  <rect x="248" y="212" width="336" height="7" fill="#5b2b1d"/>
+
+  <!-- Bottles on Top Shelf -->
+  <g stroke="#0e0c14" stroke-width="1">
+    <rect x="268" y="138" width="12" height="28" rx="2" fill="#d97b29"/>
+    <rect x="271" y="132" width="6" height="6" fill="#d97b29"/>
+    <rect x="290" y="142" width="13" height="24" rx="2" fill="#3da35d"/>
+    <rect x="294" y="135" width="5" height="7" fill="#3da35d"/>
+    <rect x="314" y="135" width="14" height="31" rx="3" fill="#e0a93b"/>
+    <rect x="318" y="129" width="6" height="6" fill="#e0a93b"/>
+    <rect x="340" y="140" width="11" height="26" rx="2" fill="#c9425b"/>
+    <rect x="466" y="138" width="13" height="28" rx="2" fill="#57a0d3"/>
+    <rect x="490" y="136" width="14" height="30" rx="2" fill="#e39d3b"/>
+    <rect x="516" y="142" width="12" height="24" rx="2" fill="#89c255"/>
+    <rect x="540" y="139" width="13" height="27" rx="2" fill="#d9534f"/>
+  </g>
+  <!-- Bottles on Bottom Shelf -->
+  <g stroke="#0e0c14" stroke-width="1">
+    <rect x="266" y="185" width="13" height="27" rx="2" fill="#e8b84b"/>
+    <rect x="288" y="187" width="11" height="25" rx="2" fill="#9b4dca"/>
+    <rect x="312" y="183" width="14" height="29" rx="2" fill="#d45b3b"/>
+    <rect x="478" y="186" width="12" height="26" rx="2" fill="#3b9a8d"/>
+    <rect x="502" y="182" width="14" height="30" rx="2" fill="#e3b24d"/>
+    <rect x="528" y="188" width="12" height="24" rx="2" fill="#c74363"/>
+  </g>
+
+  <!-- VIP Door at Back Right / North -->
+  <ellipse cx="662" cy="186" rx="68" ry="86" fill="url(#vip-lamp)"/>
+  <rect x="618" y="114" width="88" height="162" fill="#2a111a" stroke="#6d3a24" stroke-width="4"/>
+  <rect x="628" y="124" width="68" height="142" fill="#3a1622" stroke="#a67c37" stroke-width="2"/>
+  <rect x="638" y="84" width="48" height="20" rx="3" fill="#170a12" stroke="#f0b649" stroke-width="2"/>
+  <text x="662" y="98" text-anchor="middle" font-family="monospace" font-size="11" font-weight="bold" fill="#ffd166">VIP</text>
+  <!-- Velvet Rope -->
+  <rect x="606" y="226" width="8" height="58" fill="#d6a545"/>
+  <circle cx="610" cy="224" r="6" fill="#ffd166"/>
+  <rect x="708" y="226" width="8" height="58" fill="#d6a545"/>
+  <circle cx="712" cy="224" r="6" fill="#ffd166"/>
+  <path d="M614 238 Q661 268 708 238" fill="none" stroke="#9e1c36" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Alley Door on Far East / Right -->
+  <polygon points="736,138 792,126 792,334 736,312" fill="#23141c" stroke="#57313d" stroke-width="3"/>
+  <polygon points="746,154 780,146 780,204 746,206" fill="#36486b" opacity="0.7"/>
+  <rect x="744" y="108" width="42" height="16" rx="2" fill="#140c14" stroke="#6ee7b7" stroke-width="1.5"/>
+  <text x="765" y="119" text-anchor="middle" font-family="monospace" font-size="9" font-weight="bold" fill="#8ef5cb">ALLEY</text>
+  <circle cx="745" cy="238" r="3.5" fill="#d6a545"/>
+
+  <!-- Mahogany Bar Counter (aligned with Lefty y:153..297 & drinks y:247..306) -->
+  <rect x="190" y="250" width="430" height="18" rx="3" fill="#9c4c2a" stroke="#36140b" stroke-width="2"/>
+  <rect x="200" y="268" width="410" height="72" fill="url(#mahogany)" stroke="#2b1008" stroke-width="2"/>
+  <!-- Counter Panels -->
+  <rect x="220" y="280" width="82" height="44" fill="#471c10" stroke="#7c3a23" stroke-width="1.5"/>
+  <rect x="322" y="280" width="82" height="44" fill="#471c10" stroke="#7c3a23" stroke-width="1.5"/>
+  <rect x="424" y="280" width="82" height="44" fill="#471c10" stroke="#7c3a23" stroke-width="1.5"/>
+  <rect x="526" y="280" width="68" height="44" fill="#471c10" stroke="#7c3a23" stroke-width="1.5"/>
+  <!-- Brass Foot Rail -->
+  <rect x="184" y="336" width="442" height="6" rx="3" fill="#d6a545"/>
+
+  <!-- Barstools (including Larry's zone at x:160..256) -->
+  <g>
+    <rect x="194" y="294" width="38" height="10" rx="4" fill="#8b2635" stroke="#2d0c12" stroke-width="1.5"/>
+    <rect x="209" y="304" width="8" height="44" fill="#c79b3b"/>
+    <ellipse cx="213" cy="348" rx="18" ry="5" fill="#171216"/>
+  </g>
+  <g>
+    <rect x="314" y="294" width="38" height="10" rx="4" fill="#8b2635" stroke="#2d0c12" stroke-width="1.5"/>
+    <rect x="329" y="304" width="8" height="44" fill="#c79b3b"/>
+    <ellipse cx="333" cy="348" rx="18" ry="5" fill="#171216"/>
+  </g>
+  <g>
+    <rect x="438" y="294" width="38" height="10" rx="4" fill="#8b2635" stroke="#2d0c12" stroke-width="1.5"/>
+    <rect x="453" y="304" width="8" height="44" fill="#c79b3b"/>
+    <ellipse cx="457" cy="348" rx="18" ry="5" fill="#171216"/>
+  </g>
+
+  <!-- Brass Tap Handle & Coasters on Counter -->
+  <rect x="342" y="220" width="10" height="30" fill="#d6a545"/>
+  <circle cx="347" cy="216" r="6" fill="#ffcf6b"/>
+  <rect x="488" y="248" width="24" height="4" fill="#c99c4a"/>
+  <rect x="562" y="248" width="24" height="4" fill="#c99c4a"/>
+
+  <!-- Left Lounge Booth Corner -->
+  <rect x="18" y="218" width="112" height="122" rx="6" fill="#4f1824" stroke="#220a10" stroke-width="3"/>
+  <rect x="18" y="280" width="124" height="60" rx="4" fill="#6b1f2e"/>
+  <rect x="56" y="250" width="86" height="12" rx="2" fill="#7c3a23"/>
+  <rect x="92" y="262" width="12" height="78" fill="#2d1712"/>
+</svg>
