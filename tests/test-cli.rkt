@@ -240,15 +240,20 @@
       (when (file-exists? tmp-db)
         (delete-file tmp-db)))))
 
-(test-case "serve prints PR 9 placeholder message and unknown command returns 1"
+(test-case "serve forwards port/db to serve-fn and unknown command returns 1"
   (define out1 (open-output-string))
   (define err1 (open-output-string))
+  (define captured #f)
   (check-equal?
-   (run-artisan '("serve" "--port" "8080") #:spec world-spec #:out out1 #:err err1)
+   (run-artisan '("serve" "--port" "9090" "--db" "custom.sqlite")
+                #:spec world-spec
+                #:out out1
+                #:err err1
+                #:serve-fn (lambda (#:spec _s #:port p #:db d)
+                             (set! captured (list p d))))
    0)
   (check-equal? (get-output-string err1) "")
-  (check-true (string-contains? (get-output-string out1)
-                                "HTTP server not yet wired; implement PR 9 (adapters/server/main.rkt)"))
+  (check-equal? captured '(9090 "custom.sqlite"))
 
   (define out2 (open-output-string))
   (define err2 (open-output-string))

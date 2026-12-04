@@ -345,7 +345,7 @@
     (lambda ()
       (disconnect conn))))
 
-(define (cmd-serve sub-args spec out _err)
+(define (cmd-serve sub-args spec out _err [serve-fn #f])
   (define port 8080)
   (define db-path default-db-path)
   (command-line
@@ -361,19 +361,22 @@
              (set! db-path path)]
    #:args ()
    (void))
-  (define start-fn
-    (with-handlers ([exn:fail? (lambda (_e) #f)])
-      (and (file-exists? server-main-path)
-           (or (dynamic-require server-main-path 'start-server (lambda () #f))
-               (dynamic-require server-main-path 'serve-world (lambda () #f))
-               (dynamic-require server-main-path 'run-server (lambda () #f))))))
   (cond
-    [(procedure? start-fn)
-     (start-fn #:spec spec #:port port #:db db-path)
+    [(procedure? serve-fn)
+     (serve-fn #:spec spec #:port port #:db db-path)
      0]
     [else
-     (displayln "HTTP server not yet wired; implement PR 9 (adapters/server/main.rkt)" out)
-     0]))
+     (define start-fn
+       (with-handlers ([exn:fail? (lambda (_e) #f)])
+         (and (file-exists? server-main-path)
+              (dynamic-require server-main-path 'run-server (lambda () #f)))))
+     (cond
+       [(procedure? start-fn)
+        (start-fn #:port port #:db db-path)
+        0]
+       [else
+        (displayln "HTTP server not yet wired; implement PR 9 (adapters/server/main.rkt)" out)
+        0])]))
 
 ;; ---------------------------------------------------------------------------
 ;; CLI Entry Point
@@ -385,12 +388,13 @@
   (displayln "  route:list                   List derived routes and Before/Check middleware" out)
   (displayln "  migrate [--db path] [--fresh] Migrate and seed SQLite world database" out)
   (displayln "  tinker [--db path] [--eval cmd] Evaluate commands against SQLite world state" out)
-  (displayln "  serve [--port 8080] [--db path] Start native HTTP server (requires PR 9)" out))
+  (displayln "  serve [--port 8080] [--db path] Start native HTTP server" out))
 
 (define (run-artisan args
                      #:spec [spec default-world-spec]
                      #:out [out (current-output-port)]
-                     #:err [err (current-error-port)])
+                     #:err [err (current-error-port)]
+                     #:serve-fn [serve-fn #f])
   (parameterize ([current-output-port out]
                  [current-error-port err])
     (with-handlers ([exn:fail:user?
@@ -409,7 +413,7 @@
            [(string=? cmd "route:list") (cmd-route-list sub-args spec out err)]
            [(string=? cmd "migrate") (cmd-migrate sub-args spec out err)]
            [(string=? cmd "tinker") (cmd-tinker sub-args spec out err)]
-           [(string=? cmd "serve") (cmd-serve sub-args spec out err)]
+           [(string=? cmd "serve") (cmd-serve sub-args spec out err serve-fn)]
            [else
             (fprintf err "Unknown artisan command: ~a~n" cmd)
             (print-usage err)
