@@ -26,6 +26,14 @@ run = '"/Applications/Racket v9.3/bin/racket" adapters/server/main.rkt'
 description = "Run Laravel artisan-style CLI (route:list, migrate, tinker, serve)"
 run = '"/Applications/Racket v9.3/bin/racket" adapters/cli/artisan.rkt'
 
+[tasks.build-browser]
+description = "Compile core and browser entry with RacketScript into dist/"
+run = '/Users/e12e/.local/share/mise/shims/python3 scripts/build_browser.py'
+
+[tasks.smoke-browser]
+description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
+run = '/Users/e12e/.local/share/mise/shims/node scripts/smoke_browser_bundle.mjs'
+
 [tasks.download-whisper-model]
 description = "Download whisper.cpp GGML model into git-ignored models/"
 run = '/Users/e12e/.local/share/mise/shims/python3 scripts/download_whisper_model.py'

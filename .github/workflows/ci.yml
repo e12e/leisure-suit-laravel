@@ -35,3 +35,14 @@ jobs:
 
       - name: Verify RacketScript core portability
         run: racket scripts/check_racks.rkt examples/leftys-crud-bar.lsl
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build browser ES6 bundle
+        run: python3 scripts/build_browser.py
+
+      - name: Run Node 24 browser bundle smoke test
+        run: node scripts/smoke_browser_bundle.mjs
