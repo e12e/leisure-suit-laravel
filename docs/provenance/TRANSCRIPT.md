@@ -1,0 +1,1585 @@
+# Build & Design Transcript Provenance
+
+Sanitized engineering transcript for [`e12e/leisure-suit-laravel`](https://github.com/e12e/leisure-suit-laravel), linking architectural requests, design decisions, and merged pull requests.
+
+## Sanitization Policy
+
+- Internal system wrappers, raw command logs (`GENERIC` tool stdout), tokens, credentials, email addresses, 32-hex account identifiers, UUIDs, SSH fingerprints, and local filesystem prefixes are stripped or redacted.
+- Local repository file links and `PR #N` references are rewritten to canonical GitHub links.
+- Regenerate via `/opt/homebrew/bin/mise x -- python3 scripts/export_transcript.py --transcript <path-to-transcript.jsonl> --fetch-prs --out docs/provenance/TRANSCRIPT.md`.
+
+## Merged Pull Request Provenance
+
+| PR | Merged At | Merge Commit | Title |
+|---|---|---|---|
+| [#1](https://github.com/e12e/leisure-suit-laravel/pull/1) | 2026-12-04 02:02 UTC | [`d5c76f7a4e`](https://github.com/e12e/leisure-suit-laravel/commit/d5c76f7a4e75b8c2c0f11cee5ef34e33cc14a6f9be1eed904251d1fe0e93533e) | chore: add CI workflow, origin docs, and 15-PR roadmap |
+| [#2](https://github.com/e12e/leisure-suit-laravel/pull/2) | 2026-12-04 02:05 UTC | [`24f1b60227`](https://github.com/e12e/leisure-suit-laravel/commit/24f1b602277fd4e9836567212a7d19ad222e3b370d7eecb48a1fe8dcbb8559b3) | feat: pure portable core/world IR, cardinality checks, and RacketScript CI gate |
+| [#3](https://github.com/e12e/leisure-suit-laravel/pull/3) | 2026-12-04 02:10 UTC | [`f5931dbab5`](https://github.com/e12e/leisure-suit-laravel/commit/f5931dbab5e341a9a89aaf2d0748601e8d7f33dd90672dd7929d75dde5e50a9d) | feat: add whisper.cpp STT adapter and model download script |
+| [#4](https://github.com/e12e/leisure-suit-laravel/pull/4) | 2026-12-04 02:11 UTC | [`0d98d5598e`](https://github.com/e12e/leisure-suit-laravel/commit/0d98d5598e6ec5fc67785d62ec86e3be620a09045351ce1f46c88b3b6e9c0da7) | feat: add hybrid SQLite persistence with typed kind and join tables |
+| [#5](https://github.com/e12e/leisure-suit-laravel/pull/5) | 2026-12-04 02:13 UTC | [`8e7a9c82c6`](https://github.com/e12e/leisure-suit-laravel/commit/8e7a9c82c60fb15f47b65f35a57f883d922f7bd95ba1d8a58b81914a586de582) | feat: add #lang lsl lexer and brag surface grammar |
+| [#6](https://github.com/e12e/leisure-suit-laravel/pull/6) | 2026-12-04 02:13 UTC | [`0c24282a09`](https://github.com/e12e/leisure-suit-laravel/commit/0c24282a09083072579191a70ced25348a95e64066b22bd2d6967c7c349c6bb4) | feat: add unified core/actions and 5-phase core/rulebooks engine |
+| [#7](https://github.com/e12e/leisure-suit-laravel/pull/7) | 2026-12-04 02:21 UTC | [`9020e554b6`](https://github.com/e12e/leisure-suit-laravel/commit/9020e554b6460ed3024a6ef66cb0b34dc9ac2dd2a23501d7b5e3c9648e3db019) | feat: add deterministic core/parser and valid-vocabulary guardrail |
+| [#8](https://github.com/e12e/leisure-suit-laravel/pull/8) | 2026-12-04 02:24 UTC | [`6498054c3d`](https://github.com/e12e/leisure-suit-laravel/commit/6498054c3d310f43346a000e02f365646779702cdf3bc5fadd27535b540dcab2) | feat: add #lang lsl reader/expander and Leftys CRUD Bar example |
+| [#9](https://github.com/e12e/leisure-suit-laravel/pull/9) | 2026-12-04 02:27 UTC | [`85fd5572d3`](https://github.com/e12e/leisure-suit-laravel/commit/85fd5572d3634ab19141e832765c5e853660cbfa82ec5b35b9456310697c353f) | feat: add constrained Ollama intent parser with vocabulary guardrail |
+| [#10](https://github.com/e12e/leisure-suit-laravel/pull/10) | 2026-12-04 02:31 UTC | [`bf3ef49ecb`](https://github.com/e12e/leisure-suit-laravel/commit/bf3ef49ecbbdc1ff4588456e045b1c489b2751e0af87f73521830c73a5a89561) | feat: add native Racket JSON HTTP API server and contract tests |
+| [#11](https://github.com/e12e/leisure-suit-laravel/pull/11) | 2026-12-04 02:34 UTC | [`e23e985a16`](https://github.com/e12e/leisure-suit-laravel/commit/e23e985a16c0dca76968cc01611b9e59c9f2977ea6be4a73290e1d49f01bf01f) | feat: add Laravel artisan-style CLI (route:list, migrate, tinker, serve) |
+| [#12](https://github.com/e12e/leisure-suit-laravel/pull/12) | 2026-12-04 02:39 UTC | [`915ed9f629`](https://github.com/e12e/leisure-suit-laravel/commit/915ed9f629ea0dfe64744100969fc31d1096b11f97b3855df1330d18a583aa41) | feat: add RacketScript ES6 browser bridge and Node 24 smoke gate |
+| [#13](https://github.com/e12e/leisure-suit-laravel/pull/13) | 2026-12-04 02:43 UTC | [`36e97f4c75`](https://github.com/e12e/leisure-suit-laravel/commit/36e97f4c7581709ad6db2bdf349474d669f0b457c2ec97be14d3fb3853e2be1d) | feat: AI TTS adapter and end-to-end voice pipeline |
+| [#14](https://github.com/e12e/leisure-suit-laravel/pull/14) | 2026-12-04 02:48 UTC | [`ae3d95cd43`](https://github.com/e12e/leisure-suit-laravel/commit/ae3d95cd43a460872fe38a0eb447c50dce561169033787d57622c3756702a976) | feat: Sierra/SCUMM static frontend, SVG scenes, IndexedDB storage, and dual transport |
+| [#15](https://github.com/e12e/leisure-suit-laravel/pull/15) | 2026-12-04 02:54 UTC | [`1d83e40ba6`](https://github.com/e12e/leisure-suit-laravel/commit/1d83e40ba65528b7033d44f6818836d366639ce515333cf6d6af0028d540189f) | feat: Web Speech UI controls, GitHub Pages workflow, and demo README |
+| [#16](https://github.com/e12e/leisure-suit-laravel/pull/16) | 2026-12-04 02:59 UTC | [`757905b058`](https://github.com/e12e/leisure-suit-laravel/commit/757905b058646fb9f9ba1d72f3c713e895e91eb1583642d79493ca6007dc0307) | ci: enable GitHub Pages provisioning via configure-pages |
+| [#17](https://github.com/e12e/leisure-suit-laravel/pull/17) | 2026-12-04 14:39 UTC | [`b998b77d05`](https://github.com/e12e/leisure-suit-laravel/commit/b998b77d051cb151ce5acff4818ce56b86292d0c43614eb860c23cefdda72878) | chore(security): audit git history, add repo hygiene check, and harden CI workflows |
+| [#18](https://github.com/e12e/leisure-suit-laravel/pull/18) | 2026-12-04 15:03 UTC | [`a6c9ff2363`](https://github.com/e12e/leisure-suit-laravel/commit/a6c9ff23633568ee9d363dd0917c1bdbda055307f774d5346becad6e077f14c9) | feat(examples): add blog-wiki, tiny-linkedin, and The Bar Map |
+| [#19](https://github.com/e12e/leisure-suit-laravel/pull/19) | 2026-12-04 15:03 UTC | [`19a72129ed`](https://github.com/e12e/leisure-suit-laravel/commit/19a72129ed7914436b2dfd07e077cd180e3d732495b0b7d3b81bee97e13a7ea1) | feat(graphics): add ADR 0006, 1280x720 noir room plates, sprites, manifest, and asset check |
+| [#20](https://github.com/e12e/leisure-suit-laravel/pull/20) | 2026-12-04 15:18 UTC | [`f076343145`](https://github.com/e12e/leisure-suit-laravel/commit/f076343145734f845c64037444201d40a0abca6fa35db90d7189cb5880de7879) | feat(core): add portable search, update/travel rulebooks, sitemap, and parser synonyms |
+| [#21](https://github.com/e12e/leisure-suit-laravel/pull/21) | 2026-12-04 15:48 UTC | [`1e9100ad82`](https://github.com/e12e/leisure-suit-laravel/commit/1e9100ad82924f85d51bf18740e747158cf1ecb0f05c42481cc1c39684c9ce7b) | feat(browser): add multi-world entry bridge, sitemap, search, and per-world IndexedDB |
+| [#22](https://github.com/e12e/leisure-suit-laravel/pull/22) | 2026-12-04 15:52 UTC | [`99bab7b714`](https://github.com/e12e/leisure-suit-laravel/commit/99bab7b714c964725596021fcd0ec3187331542c65ab074d117e191e0c12efaf) | feat(server,cli): add SQLite FTS5 search, sitemap API, .webp MIME, and --world support |
+| [#23](https://github.com/e12e/leisure-suit-laravel/pull/23) | 2026-12-04 16:13 UTC | [`d281daf7ed`](https://github.com/e12e/leisure-suit-laravel/commit/d281daf7ed4b57288d566c02e396a8389ecdeaf02a49e5a5162f01d07e2ee7ec) | feat(graphics): add Canvas 2D SCI stage renderer and reduced-motion controller |
+| [#24](https://github.com/e12e/leisure-suit-laravel/pull/24) | 2026-12-04 16:21 UTC | [`4e13f3dac1`](https://github.com/e12e/leisure-suit-laravel/commit/4e13f3dac119f5bc6f5222958e9d77f7428798700a46acdc82c70651d948285a) | feat(edge): add Cloudflare Workers + D1 WebAuthn passkey auth and multi-tenant sites API |
+| [#25](https://github.com/e12e/leisure-suit-laravel/pull/25) | 2026-12-04 16:45 UTC | [`8a9fb34a66`](https://github.com/e12e/leisure-suit-laravel/commit/8a9fb34a669ccbfac445fcb25c9a2c631d5c36c2bf1e9ddef2162dbe7605bf4b) | feat(ui): add Browse Site, Wizard Site Builder, hand-drawn SVG Map, and Canvas SCI stage UI |
+| [#26](https://github.com/e12e/leisure-suit-laravel/pull/26) | 2026-12-04 17:10 UTC | [`4ee767fe0e`](https://github.com/e12e/leisure-suit-laravel/commit/4ee767fe0e49a6ebe290578c39a39147f5dee09ffc749eb3b6b9172d9b897d8c) | docs(tutorial): mirror laravel/rust-framework progression with verified #lang lsl snippets |
+| [#27](https://github.com/e12e/leisure-suit-laravel/pull/27) | 2026-12-04 17:32 UTC | [`5221e242c9`](https://github.com/e12e/leisure-suit-laravel/commit/5221e242c9a51ff77250bd21ccbcc7a2459fd58ae86f734b4c9847d7424b58e7) | feat(auth): add native browser WebAuthn Passkey client UI, Wizard publish drawer, and Edge deploy workflow |
+| [#28](https://github.com/e12e/leisure-suit-laravel/pull/28) | 2026-12-04 18:01 UTC | [`56ee1f1d10`](https://github.com/e12e/leisure-suit-laravel/commit/56ee1f1d10c14cd39c9a4237fbb7fb1e850a0f5d68cb573ae8d9fe24765a0b43) | docs(release): add v2 E2E test suite, full CI pipeline, ADR index, and release docs |
+| [#29](https://github.com/e12e/leisure-suit-laravel/pull/29) | 2026-12-04 18:19 UTC | [`d4933f6528`](https://github.com/e12e/leisure-suit-laravel/commit/d4933f65280b97b6c4d92aa45f4ebbe540e1447c103544b07daa5386d1854bb4) | fix(edge,pages): fix deploy-edge workflow secret conditionals and wire lsl-edge-url |
+| [#30](https://github.com/e12e/leisure-suit-laravel/pull/30) | 2026-12-04 18:59 UTC | [`e40b791b0f`](https://github.com/e12e/leisure-suit-laravel/commit/e40b791b0f6d798611d02a20688062f99372dd264a21f057d95bed1bf2831dab) | feat: portable 80s chiptune tracker and ProTracker .MOD player |
+
+## Conversation Transcript
+
+### Turn 1 — User (2026-12-04 01:01 UTC)
+
+Read AGENTS.md, PLAN.md, and docs/adr/. Run mise run check-tools, then implement
+
+_Tools invoked: `update_focus` x13, `read_file` x27, `run_command` x31, `exit_plan_mode`, `update_steps` x2, `write_file` x3, `edit_file`_
+
+### Turn 2 — User (2026-12-04 01:06 UTC)
+
+Do you understand inspiration? Is it documented from idea:
+
+https://news.ycombinator.com/item?id=50753828
+
+Inspiration 
+
+https://github.com/pihedy/laravel-cobol
+https://github.com/laravel/rust-framework
+https://github.com/laravel/go
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x4, `search_web` x3, `exit_plan_mode`, `write_file` x3_
+
+### Turn 3 — User (2026-12-04 01:09 UTC)
+
+We will try to build each small stage via branches/prs - that generally squash merge. The aim being that it will be possible to watch the system grow, feature by feature, by looking at main.
+
+_Tools invoked: `update_focus` x3, `run_command` x5, `exit_plan_mode`, `update_steps` x2, `write_file` x5_
+
+### Turn 4 — User (2026-12-04 01:11 UTC)
+
+Hold off implementation
+
+#### Assistant (2026-12-04 01:11 UTC)
+
+Implementation is paused.
+
+### Inspiration Lineage & Documentation
+
+Yes. The lineage is:
+- Official multi-language Laravel ports: [laravel/rust-framework](https://github.com/laravel/rust-framework) and [laravel/go](https://github.com/laravel/go).
+- Community parody response: [pihedy/laravel-cobol](https://github.com/pihedy/laravel-cobol).
+- Hacker News thread on `laravel-cobol`: [item 50753828](https://news.ycombinator.com/item?id=50753828), where a comment remarked that Laravel on Inform 7 would be bizarre, sparking *Leisure Suit Laravel*.
+
+Previously, [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) cited only the Hacker News link and omitted the three GitHub repositories. An `## Origin & Inspiration` section linking all four URLs has been added to [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) on the working branch.
+
+### Current Repository State
+
+- `main` is unmodified.
+- Checked out on local branch `feat/phase1-lsl-core` (not committed or pushed).
+- `mise run check-tools` passed (`Racket v9.3 [cs]`, `brag`, `ollama`, `racketscript-compiler`, `whisper-cli`, `ollama`), and the local directory was linked via `raco pkg install --link --name leisure-suit-laravel`.
+- Uncommitted files on `feat/phase1-lsl-core`:
+  - Modified: [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md), [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt), [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml)
+  - Untracked: [core/world.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt), [core/actions.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt), [core/rulebooks.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/rulebooks.rkt), [core/parser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/parser.rkt), [lang/lexer.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/lexer.rkt), [lang/grammar.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/grammar.rkt)
+
+Waiting for your direction on how you want to slice the first PR (for example, opening a standalone `docs/origin-and-inspiration` PR first, splitting `core/` and `lang/` into separate PRs, or continuing `feat/phase1-lsl-core`).
+
+_Tools invoked: `run_command`_
+
+### Turn 5 — User (2026-12-04 01:11 UTC)
+
+Do we need to clean up main already? If so do that. Then evaluate and summarize current plan. Is it detailed enough, or should we do a /plan session?
+
+#### Assistant (2026-12-04 01:12 UTC)
+
+### `main` Status
+
+No cleanup is needed on `main`. `main` is clean and identical to `origin/main` at the initial commit `c34a778` (`Add project plan, ADRs (0001-0005), Apache 2.0 license notice, and Racket/Whisper scaffold`).
+
+All work from earlier sits uncommitted on local branch `feat/phase1-lsl-core` (not committed or pushed). If you want a clean working tree before starting fresh PR branches, those uncommitted files can be discarded or stashed on request.
+
+---
+
+### Summary of Current [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md)
+
+The current plan and ADRs ([0001](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0001-racket-lang-core-and-portable-ir.md)–[0005](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0005-github-pages-static-demo-deployment.md)) establish the high-level architecture across five phases:
+
+- **Phase 0 (Done):** Repo scaffold, Apache 2.0 `LICENSE` + AI-assisted `NOTICE`, local Racket v9.3 / `brag` / `ollama` / `racketscript-compiler` / `whisper-cli` tooling, ADRs 0001–0005.
+- **Phase 1:** Inform-7-style `#lang lsl` (`lang/` via `brag` + expander), pure RacketScript-portable `core/` (`world.rkt`, `rulebooks.rkt`, `parser.rkt`, `actions.rkt`), reference app `examples/leftys-crud-bar.lsl`, `rackunit` tests.
+- **Phase 2:** Native Racket `web-server` + SQLite adapter (`adapters/server/`), RacketScript ES6 browser build + `IndexedDB` + Sierra AGI/SCI viewport + SCUMM verb bar (`adapters/browser/`), and GitHub Pages workflow (`.github/workflows/pages.yml`).
+- **Phase 3:** `whisper.cpp` STT, constrained `Bogdanp/racket-ollama` JSON-schema intent parser, and pluggable local TTS starting with `/usr/bin/say` (`adapters/ai/`).
+- **Phase 4:** Unit, HTTP contract, browser/Pages subpath smoke, and voice round-trip verification.
+
+---
+
+### Evaluation: Is It Detailed Enough?
+
+The architecture and boundaries in [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) and [docs/adr/](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md) are solid, but the plan is **not detailed enough yet for small, feature-by-feature squash-merged PRs**. Key gaps:
+
+1. **No PR slicing:** Phases 1 and 2 each bundle multiple subsystems. Without a PR sequence (e.g., [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) docs/CI, [PR #2](https://github.com/e12e/leisure-suit-laravel/pull/2) `core/world`, [PR #3](https://github.com/e12e/leisure-suit-laravel/pull/3) `core/rulebooks` + `core/actions`, [PR #4](https://github.com/e12e/leisure-suit-laravel/pull/4) `core/parser`, [PR #5](https://github.com/e12e/leisure-suit-laravel/pull/5) `#lang lsl` + `leftys-crud-bar.lsl`, [PR #6](https://github.com/e12e/leisure-suit-laravel/pull/6) SQLite repo, [PR #7](https://github.com/e12e/leisure-suit-laravel/pull/7) HTTP server, [PR #8](https://github.com/e12e/leisure-suit-laravel/pull/8) RacketScript bundle, [PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9) Sierra/SCUMM UI + Pages, [PR #10](https://github.com/e12e/leisure-suit-laravel/pull/10)–12 STT/Ollama/TTS), `main` will get large monolithic commits rather than watchable incremental steps.
+2. **Laravel feature mapping is thin:** Given the inspiration (`laravel/rust-framework`, `laravel/go`, `pihedy/laravel-cobol`), the plan does not specify which Laravel concepts are modeled explicitly (e.g., named middleware, Eloquent-style queries/relations, migrations/seeders, an `artisan`-style CLI, HTML view templates vs JSON API resources).
+3. **`#lang lsl` grammar & semantics are sketched by example only:** Exact sentence forms, condition combinators, how request payloads/arguments bind into `Carry out` rules, explicit HTTP status codes on `Before`/`Check` refusals, and how scene hotspots/walkboxes are declared in `.lsl` are unspecified.
+4. **Collection naming mismatch:** [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt) on `main` declares `(define collection "leisure-suit-laravel")`, whereas [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) assumes `#lang lsl` with top-level `lang/`. That needs an explicit decision (`collection "lsl"` vs `'multi` layout).
+5. **SQLite schema strategy is open:** It is not decided whether `adapters/server/` generates true normalized per-kind SQL tables and foreign-key join tables from `world-spec` or stores serialized entity rows, nor how schema changes migrate.
+6. **No PR CI gate planned:** `.github/workflows/pages.yml` is mentioned for deployment, but there is no PR CI workflow running `raco test tests/` and `racks` compilation checks before each squash merge.
+
+---
+
+### Recommendation
+
+Yes, running a `/plan` session before opening the first PR is worthwhile here. You can use `/plan` to produce a concrete PR-by-PR roadmap with exact acceptance criteria per PR, or `/grill-me` first if you want to quickly settle the open design choices (PR granularity, Laravel-isms to include, `#lang lsl` syntax scope, and SQLite schema model) via a short interview.
+
+_Tools invoked: `run_command` x2_
+
+### Turn 6 — User (2026-12-04 01:13 UTC)
+
+/grill-me
+
+#### Assistant (2026-12-04 01:16 UTC)
+
+Yes, 1 and 2 combine cleanly:
+- **1** covers the runtime/CLI surface (mapping Inform 7 primitives to Laravel concepts plus an `artisan`-style CLI: `route:list`, `migrate`, `tinker`, `serve`).
+- **2** covers the `.lsl` language syntax itself (writing explicit HTTP statuses like `refuse 401 with "..."` and named auth/middleware guards in prose).
+
+We will include both. Next, on `#lang lsl` structure and grammar:
+
+_Tools invoked: `ask_question` x4_
+
+#### Assistant (2026-12-04 01:21 UTC)
+
+Branch `chore/ci-and-pr-roadmap` is committed (`374138f`), verified locally, and pushed to `origin`, but opening the PR via `gh` is blocked by token permissions.
+
+### Completed
+- Discarded the uncommitted `feat/phase1-lsl-core` draft and branched `chore/ci-and-pr-roadmap` cleanly from `main` (`c34a778`).
+- Updated [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) with `## Origin & Inspiration` (`laravel/rust-framework`, `laravel/go`, `pihedy/laravel-cobol`, HN `50753828`).
+- Updated [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) with the settled design decisions and 12-PR vertical roadmap.
+- Updated [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt) (`collection "lsl"`) and [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml) (`setup-pkg`).
+- Added [tests/test-bootstrap.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-bootstrap.rkt) and [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml).
+- Verified locally with `mise run test` (`1 test passed`) and pushed `chore/ci-and-pr-roadmap` to `origin`.
+
+### Blocked Step
+- `gh pr create --base main --head chore/ci-and-pr-roadmap ...` failed with:
+  `pull request create failed: GraphQL: Resource not accessible by personal access token (createPullRequest)`
+- The fine-grained PAT configured in `gh` lacks `Pull requests: Read and write` permission on `e12e/leisure-suit-laravel` (which will also be needed for `gh pr merge --squash` on PRs 2–12).
+
+### Next Actions
+1. Open [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) in the browser at <https://github.com/e12e/leisure-suit-laravel/pull/new/chore/ci-and-pr-roadmap> (or update the `gh` PAT permissions via `gh auth login` / GitHub token settings to include `Pull requests: Read and write` on this repository and let me retry `gh pr create`).
+2. Review [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) and confirm once you want to proceed with PRs 2–12.
+
+_Tools invoked: `ask_question` x4, `run_command` x13, `exit_plan_mode`, `update_steps` x4, `update_focus` x5, `write_file` x6, `enter_plan_mode`_
+
+### Turn 7 — User (2026-12-04 01:21 UTC)
+
+/plan 
+Go over current plan and make sure to fill in details and split up tasks where needed.
+
+#### Assistant (2026-12-04 01:23 UTC)
+
+Here is the expanded technical plan with concrete specifications and finer task splits.
+
+### Key Splits From the Earlier 12-PR Outline -> 15 PRs
+
+Three coarse PRs were split so every squash-merged commit on `main` stays small and single-purpose:
+- **Language layer (old [PR #5](https://github.com/e12e/leisure-suit-laravel/pull/5) -> [PR #5](https://github.com/e12e/leisure-suit-laravel/pull/5) + [PR #6](https://github.com/e12e/leisure-suit-laravel/pull/6)):** `lang/lexer.rkt` + `lang/grammar.rkt` first, then `lang/reader.rkt` + `lang/expander.rkt` + `examples/leftys-crud-bar.lsl`.
+- **Persistence & CLI (old [PR #6](https://github.com/e12e/leisure-suit-laravel/pull/6) -> [PR #7](https://github.com/e12e/leisure-suit-laravel/pull/7) + [PR #8](https://github.com/e12e/leisure-suit-laravel/pull/8)):** Hybrid SQLite store (`adapters/server/db.rkt`) first, then `artisan` CLI (`adapters/cli/artisan.rkt`).
+- **Frontend & Pages (old [PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9) -> [PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11) + [PR #12](https://github.com/e12e/leisure-suit-laravel/pull/12)):** Shared Sierra/SCUMM static frontend + native server static hosting first, then Web Speech API + localhost AI bridge + `.github/workflows/pages.yml`.
+
+---
+
+### Architecture Overview
+
+```mermaid
+flowchart LR
+    LSL["examples/leftys-crud-bar.lsl (#lang lsl)"] --> LANG["lang/ (lexer, brag grammar, reader, expander)"]
+    LANG -->|"world-spec IR"| CORE["core/ (world, actions, rulebooks, parser)"]
+
+    subgraph Native["Native Racket Target"]
+        CLI["adapters/cli/artisan.rkt"] --> CORE
+        CLI --> DB["adapters/server/db.rkt (Hybrid SQLite)"]
+        HTTP["adapters/server/http.rkt (JSON API + Static UI)"] --> CORE
+        HTTP --> DB
+        AI["adapters/ai/ (whisper-cli -> Ollama JSON -> say)"] --> CORE
+        HTTP --> AI
+    end
+
+    subgraph Browser["Browser / GitHub Pages Target"]
+        RACKS["racks -t plain -n"] --> ENTRY["adapters/browser/entry.rkt (ES6)"]
+        CORE --> RACKS
+        UI["adapters/browser/web/ (Sierra SVG + SCUMM + Parser)"] -->|"Local Transport"| ENTRY
+        UI -->|"Persistence"| IDB["IndexedDB"]
+        UI -.->|"Server Mode (/api/*)"| HTTP
+    end
+```
+
+---
+
+### 15-PR Vertical Roadmap
+
+| PR | Branch | Deliverables | CI / Verification Gate |
+| --- | --- | --- | --- |
+| 1 | `chore/ci-and-pr-roadmap` | [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) origin docs, [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) 15-PR roadmap, ADR 0004/0005 clarifications, [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt) (`collection "lsl"`), [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml) (`setup-pkg`), [tests/test-bootstrap.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-bootstrap.rkt), [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml) | `raco test tests/` |
+| 2 | `feat/core-world` | `core/world.rkt` + `tests/test-world.rkt` + `racks` check in CI | `raco test` + `racks` compiles `core/world.rkt` |
+| 3 | `feat/core-rulebooks` | `core/actions.rkt` + `core/rulebooks.rkt` + `tests/test-rulebooks.rkt` | `raco test` + `racks` compiles `core/rulebooks.rkt` |
+| 4 | `feat/core-parser` | `core/parser.rkt` + `tests/test-parser.rkt` | `raco test` + `racks` compiles `core/parser.rkt` |
+| 5 | `feat/lang-lsl-grammar` | `lang/lexer.rkt` + `lang/grammar.rkt` + `tests/test-grammar.rkt` | `raco test` (all 5 sentence families + hotspot/status syntax) |
+| 6 | `feat/lang-lsl-expander` | `lang/reader.rkt` + `lang/expander.rkt` + `examples/leftys-crud-bar.lsl` + `tests/test-lang.rkt` | `raco test` + `racks` compiles `examples/leftys-crud-bar.lsl` |
+| 7 | `feat/sqlite-hybrid-store` | `adapters/server/db.rkt` + `tests/test-db.rkt` + `db-lib` in `info.rkt` | `raco test` (`:memory:` SQLite core + typed + join tables) |
+| 8 | `feat/artisan-cli` | `adapters/cli/artisan.rkt` (`route:list`, `migrate`, `tinker`, `serve`) + `mise.toml` + `tests/test-cli.rkt` | `raco test` (CLI commands against temp/`:memory:` DB) |
+| 9 | `feat/native-http-api` | `adapters/server/http.rkt` + `adapters/server/main.rkt` + `tests/test-server.rkt` + `web-server-lib` in `info.rkt` | `raco test` (socketless HTTP contract suite) |
+| 10 | `feat/browser-racketscript-bridge` | `adapters/browser/entry.rkt` + `scripts/build_browser.py` + `scripts/smoke_browser_bundle.mjs` + CI Node 24 smoke gate | `build_browser.py` + Node 24 `smoke_browser_bundle.mjs` in CI |
+| 11 | `feat/sierra-scumm-frontend` | `adapters/browser/web/` (`index.html`, `style.css`, `app.js`, `transport.js`, `storage.js`, `assets/{alley,bar,vip}.svg`) + server static hosting in `adapters/server/http.rkt` | Relative-path check + server static route test + Node 24 smoke |
+| 12 | `feat/github-pages-and-web-speech` | `adapters/browser/web/speech.js` + localhost AI bridge toggle + `.github/workflows/pages.yml` | Subpath (`/leisure-suit-laravel/`) check + Pages workflow validation |
+| 13 | `feat/ai-whisper-stt` | `adapters/ai/stt.rkt` + `scripts/download_whisper_model.py` + `mise.toml` + `tests/test-ai-stt.rkt` | `raco test` (mocked `ffmpeg` + `whisper-cli` runner) |
+| 14 | `feat/ai-ollama-intent` | `adapters/ai/intent.rkt` + `tests/test-ai-intent.rkt` | `raco test` (JSON schema + hallucination rejection + fallback) |
+| 15 | `feat/ai-tts-and-voice-pipeline` | `adapters/ai/tts.rkt` + `adapters/ai/pipeline.rkt` + server `/api/intent` & `/api/voice` wiring + `scripts/voice_smoke.rkt` + `tests/test-ai-pipeline.rkt` + `README.md` | `raco test` (mocked end-to-end voice round-trip + `Before` auth gate) |
+
+---
+
+### Detailed Component Specifications
+
+#### 1. Portable Core (`core/`, PRs 2–4)
+- **Portability invariant:** Strictly `#lang racket/base` only (no `racket/match`, `racket/string`, `racket/list`, `racket/contract`, `json`, `db`, `web-server`, `ffi/unsafe`, `struct-copy`, or keyword arguments; use `hash-map` rather than `hash-keys`/`hash->list`).
+- **`core/world.rkt` ([PR #2](https://github.com/e12e/leisure-suit-laravel/pull/2)):**
+  - Transparent structs: `prop-def (name type default)`, `kind-def (name parent properties)`, `relation-def (name from-kind to-kind cardinality)`, `hotspot-def (x y w h)` (0–100 viewport percentages), `room-def (id name route description backdrop exits hotspots)`, `thing-inst (id kind name room-id owner-id properties description portable?)`, `rule-def (id phase verb target-spec condition effect priority)`, `world-spec`, `world-state`.
+  - Pure operations: inheritance (`world-kind-is-a?`), typed property validation (`text`/`number`/`boolean`), relation cardinality enforcement (`one-to-many`, `many-to-one`, `one-to-one`, `many-to-many`), cascading delete across relation tuples, and JSON-safe `world-state->data` / `data->world-state`.
+- **`core/actions.rkt` & `core/rulebooks.rkt` ([PR #3](https://github.com/e12e/leisure-suit-laravel/pull/3)):**
+  - `action (verb direct indirect payload)` and `action-result (ok? status state messages diffs scene)`.
+  - Canonical verbs: `look`, `examine`, `go`, `take`, `drop`, `use`, `talk`, `order`, `create`, `delete`, `update`, `inventory`, `help`.
+  - Strict 5-phase evaluation: `Before` (middleware, can refuse e.g. `401`/`403` with zero mutation) -> `Check` (validation, `400`/`422`) -> `Instead` (short-circuits default `Carry out`) -> `Carry out` (custom or default) -> `Report` (narration).
+  - `dispatch-http-intent (state method path payload)`: routes `GET /<room>`, `GET /<room>/<kinds>`, `GET /<room>/<kinds>/<id>`, `POST /<room>/<kinds>`, `PUT/PATCH /<room>/<kinds>/<id>`, `DELETE /<room>/<kinds>/<id>` through `execute-action` (entering room routes first so room-entry `Before`/`Check` guards execute).
+- **`core/parser.rkt` ([PR #4](https://github.com/e12e/leisure-suit-laravel/pull/4)):**
+  - `parse-ok`, `parse-ambiguous`, `parse-error`, `valid-vocabulary (state)`, and `parse-command (state raw-text)` with quoted-string payload extraction (`order drink "Gin Fizz"`), verb synonyms, preposition splitting, and ambiguity reporting.
+
+#### 2. `#lang lsl` Surface Language & Reference App (`lang/`, `examples/`, PRs 5–6)
+- **`lang/lexer.rkt` & `lang/grammar.rkt` ([PR #5](https://github.com/e12e/leisure-suit-laravel/pull/5)):**
+  - `brag/support` (`lexer-srcloc`) skipping whitespace and `# ...` comments, separating `IN`, `OUT`, `CARDINAL` (`north`/`south`/`east`/`west`), `SIZE`, `BY`, and sentence-leading capitalized tokens so `Carry out`, `in Leftys Bar`, and directions stay LALR(1)-unambiguous.
+  - Supports all 5 Inform-7 prose families plus explicit HTTP status codes (`refuse 401 with "..."`) and declarative hotspots (`The hotspot of The ID Card is at 72, 78 size 14 by 12.`).
+- **`lang/reader.rkt`, `lang/expander.rkt`, `examples/leftys-crud-bar.lsl` ([PR #6](https://github.com/e12e/leisure-suit-laravel/pull/6)):**
+  - Phase 0 of `lang/expander.rkt` requires only `lsl/core/world` (zero `brag` runtime dependency) so `racks` compiles `.lsl` files directly to ES6 JS.
+  - `examples/leftys-crud-bar.lsl`: 3 rooms (`Leftys Bar` `/bar`, `The Back Alley` `/alley`, `The VIP Lounge` `/vip`), `Drink` and `Guest` kinds, `Tab` relation, initial items with hotspot coordinates, and rules covering all 5 phases.
+
+#### 3. Hybrid SQLite Store, `artisan` CLI & Native JSON API (`adapters/cli/`, `adapters/server/`, PRs 7–9)
+- **`adapters/server/db.rkt` ([PR #7](https://github.com/e12e/leisure-suit-laravel/pull/7)):**
+  - Core lossless tables: `lsl_meta`, `lsl_entities`, `lsl_relations` (`PRAGMA foreign_keys = ON`).
+  - Generated typed per-kind SQL tables (e.g. `drinks`, `guests`) and relation join tables (e.g. `tab_relations`) referencing `lsl_entities(id) ON DELETE CASCADE`, created by `migrate-world-db!` and kept in transactional sync by `save-world-state!`.
+- **`adapters/cli/artisan.rkt` ([PR #8](https://github.com/e12e/leisure-suit-laravel/pull/8)):**
+  - `route:list`: prints Laravel-style route + middleware table derived from `world-spec`.
+  - `migrate [--db path] [--fresh]`: creates/syncs hybrid SQLite tables and seeds initial state.
+  - `tinker [--db path] [--eval cmd]`: runs deterministic parser/rulebook turns persisted to SQLite.
+  - `serve [--port 8080] [--db path]`: starts the native server (wired in [PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9)).
+- **`adapters/server/http.rkt` & `main.rkt` ([PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9)):**
+  - Socketless testable `make-lsl-handler` serving JSON REST endpoints (`/bar`, `/bar/drinks`, `/bar/drinks/:id`, `/vip`), `/api/scene`, `/api/action`, `/api/intent`, `/api/voice`, `/api/reset`, CORS headers for `/api/*`, and (wired in [PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11)) static hosting of `adapters/browser/web/`.
+
+#### 4. RacketScript ES6 Bundle, Unified Sierra/SCUMM UI & GitHub Pages (`adapters/browser/`, `scripts/`, PRs 10–12)
+- **RacketScript bridge & Node 24 smoke ([PR #10](https://github.com/e12e/leisure-suit-laravel/pull/10)):** `adapters/browser/entry.rkt` (`#lang racketscript/base`) exporting plain-JS `initWorld`, `getScene`, `getVocabulary`, `runCommand`, `runAction`, `exportState`, `importState`; `scripts/build_browser.py` compiles with `racks -t plain -n`, writes `dist/js-entry.js`, and `scripts/smoke_browser_bundle.mjs` asserts the full auth + CRUD + `Tab` + export/import flow in Node 24.
+- **Unified Sierra/SCUMM frontend ([PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11)):** `adapters/browser/web/` (`index.html`, `style.css`, `app.js`, `transport.js`, `storage.js`, `assets/{alley,bar,vip}.svg`) with strictly relative paths (`./...`). `transport.js` switches between `ServerApiTransport` (`/api/*` + SQLite when served by native Racket server) and `LocalRacketScriptTransport` (`./js-entry.js` + `IndexedDB` when hosted statically).
+- **Web Speech & GitHub Pages ([PR #12](https://github.com/e12e/leisure-suit-laravel/pull/12)):** `speech.js` (feature-detected `SpeechRecognition` / `speechSynthesis` + optional `http://127.0.0.1:8080/api/intent` toggle) and `.github/workflows/pages.yml` deploying `dist/` to `https://e12e.github.io/leisure-suit-laravel/`.
+
+#### 5. Local Speech I/O & Constrained Ollama Intent Layer (`adapters/ai/`, PRs 13–15)
+- **`adapters/ai/stt.rkt` ([PR #13](https://github.com/e12e/leisure-suit-laravel/pull/13)):** `ffmpeg` 16kHz mono PCM WAV normalization + `/opt/homebrew/bin/whisper-cli -m <model> -f <wav> -nt` via `process*` (no shell), injectable `#:runner` for CI, plus `mise run download-whisper-model`.
+- **`adapters/ai/intent.rkt` ([PR #14](https://github.com/e12e/leisure-suit-laravel/pull/14)):** `Bogdanp/racket-ollama` (`qwen3:4b` default via `LSL_OLLAMA_MODEL`, `gemma4:e4b` supported, OpenEuroLLM Prelude 9B tracked) using dynamic JSON Schema from `(valid-vocabulary state)`, hard post-validation rejecting unknown verbs / out-of-room entities / SQL-like payloads, and fallback to `core/parser`.
+- **`adapters/ai/tts.rkt` & `pipeline.rkt` ([PR #15](https://github.com/e12e/leisure-suit-laravel/pull/15)):** Pluggable `/usr/bin/say` backend (`#:out-file`, `#:voice`, `#:runner`), `run-nl-turn` / `run-voice-turn` wired into `/api/intent` & `/api/voice`, mocked round-trip tests, and `mise run voice-smoke` for optional live local runs.
+
+---
+
+### Verification Strategy
+
+- **Automated (CI on every PR):** `raco test tests/`, `racks -t plain -n` compilation check ([PR #2](https://github.com/e12e/leisure-suit-laravel/pull/2)+), `scripts/build_browser.py` + Node 24 `scripts/smoke_browser_bundle.mjs` ([PR #10](https://github.com/e12e/leisure-suit-laravel/pull/10)+), relative-path/subpath check ([PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11)–12).
+- **Manual checkpoints:** `mise run serve` UI + SQLite inspection (after [PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11)), static `dist/` under `/leisure-suit-laravel/` subpath (after [PR #12](https://github.com/e12e/leisure-suit-laravel/pull/12)), optional `mise run download-whisper-model` + `ollama serve` + `mise run voice-smoke` (after [PR #15](https://github.com/e12e/leisure-suit-laravel/pull/15)).
+
+---
+
+### Items Needing Your Input Before Execution
+
+1. **[PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) updates:** Confirm whether to update [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) on `chore/ci-and-pr-roadmap` to this 15-PR split (and add the short factual clarifications to [ADR 0004](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0004-unified-action-tuple-web-scumm-sierra.md) and [ADR 0005](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0005-github-pages-static-demo-deployment.md)) before opening/merging [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1).
+2. **GitHub PR permissions:** Let me know whether you will add `Pull requests: Read and write` to the `gh` PAT so PR creation and squash-merging run automatically after CI passes, or prefer to open/squash-merge each pushed branch in GitHub yourself.
+
+_Tools invoked: `update_focus`, `write_file`_
+
+### Turn 8 — User (2026-12-04 01:35 UTC)
+
+how do i set token so that other gh invocations keep using other login?
+
+#### Assistant (2026-12-04 01:35 UTC)
+
+`gh` honors the `GH_TOKEN` environment variable before falling back to your global keyring login. Scoping `GH_TOKEN` to this repository leaves all other `gh` invocations on your existing login.
+
+### Recommended Setup (Repo-Scoped Fine-Grained PAT + Git-Ignored `.env`)
+
+1. Create a fine-grained PAT on GitHub scoped **only** to `e12e/leisure-suit-laravel` with:
+   - **Pull requests:** Read and write (for `gh pr create` and `gh pr merge --squash`)
+   - **Contents:** Read and write (for `--delete-branch` on merge)
+   - **Actions:** Read-only (for `gh pr checks`)
+   - **Metadata:** Read-only (required by GitHub)
+
+2. Store it in the git-ignored `.env` file at the repository root (`.env` is already listed in [.gitignore](`.gitignore`)):
+
+   ```sh
+   GH_TOKEN=[REDACTED]
+   ```
+
+3. Load `.env` via `mise` (in [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml) or a git-ignored `.mise.local.toml`):
+
+   ```toml
+   [env]
+   _.file = { path = ".env", redact = true }
+   ```
+
+   Then `mise x -- gh pr ...` (and any shell with `mise activate` inside this directory) uses the repo-scoped `GH_TOKEN`, while every `gh` command outside this directory continues using your default keyring account.
+
+### Alternative (`GH_CONFIG_DIR`)
+
+If you prefer keeping the token in `gh`'s own config rather than `.env`, log in under a separate config directory:
+
+```sh
+GH_CONFIG_DIR="$HOME/.config/gh-lsl" gh auth login
+```
+
+Then set `GH_CONFIG_DIR` in this repo's `.env` / `.mise.local.toml` only. Default `gh` invocations continue reading `~/.config/gh`.
+
+### Note on Agent Execution
+
+If you add `GH_TOKEN` to `.env` and add `_.file = { path = ".env", redact = true }` to [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml), I can run `mise x -- gh ...` cleanly without touching your global `gh` login or ever printing the token. Let me know once the token is in place and whether you approve the 15-PR plan above.
+
+### Turn 9 — User (2026-12-04 01:36 UTC)
+
+create the .env file so I know what to paste where
+
+#### Assistant (2026-12-04 01:37 UTC)
+
+Created [.env](`.env`) (confirmed git-ignored via `git status -sb`).
+
+Uncomment the `GH_TOKEN=` line and paste your fine-grained PAT scoped to `e12e/leisure-suit-laravel` (`Pull requests: Read and write`, `Contents: Read and write`, `Actions: Read-only`, `Metadata: Read-only`).
+
+Also let me know when ready:
+1. Whether to wire `.env` loading (`_.file = { path = ".env", redact = true }`) in `mise.toml` and update `PLAN.md` to the 15-PR roadmap (plus the ADR 0004/0005 clarifications) before opening [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1).
+2. Whether you approve proceeding once `GH_TOKEN` is pasted.
+
+_Tools invoked: `exit_plan_mode`, `write_file`, `run_command`_
+
+### Turn 10 — User (2026-12-04 01:38 UTC)
+
+how do i check auth status
+
+#### Assistant (2026-12-04 01:38 UTC)
+
+Run `gh auth status` with `.env` loaded in a subshell so your current shell stays clean:
+
+```sh
+(set -a; source .env; set +a; gh auth status)
+```
+
+If `GH_TOKEN` is active, the output shows `(GH_TOKEN)` next to the token line instead of `(keyring)`:
+
+```text
+github.com
+  ✓ Logged in to github.com account e12e (GH_TOKEN)
+```
+
+To verify your default login outside `.env` is unchanged, run bare `gh auth status` (it should still show `(keyring)`).
+
+Once `[env] _.file = { path = ".env", redact = true }` is added to [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml), you can check directly via:
+
+```sh
+mise x -- gh auth status
+```
+
+### Turn 11 — User (2026-12-04 01:39 UTC)
+
+Looks like I have two in repo, not one?
+
+ⓘe12e@emily:~/vcs/github.com/e12e/leisure-suit-laravel$ gh auth status
+github.com
+  ✓ Logged in to github.com account e12e (keyring)
+  - Active account: true
+  - Git operations protocol: https
+  - Token: github_pat_**********************************************************************************
+ⓘe12e@emily:~/vcs/github.com/e12e/leisure-suit-laravel$ (set -a; source .env; set +a; gh auth status)
+github.com
+  ✓ Logged in to github.com account e12e (GH_TOKEN)
+  - Active account: true
+  - Git operations protocol: https
+  - Token: github_pat_**********************************************************************************
+
+  ✓ Logged in to github.com account e12e (keyring)
+  - Active account: false
+  - Git operations protocol: https
+  - Token: github_pat_**********************************************************************************
+
+#### Assistant (2026-12-04 01:39 UTC)
+
+That output is expected and confirms the isolation works:
+
+- **Without `.env` (`gh auth status`):** `e12e (keyring)` has `Active account: true` — all other `gh` invocations keep using your global keyring login.
+- **With `.env` loaded:** `gh auth status` lists every auth source known for `github.com`, with `e12e (GH_TOKEN)` set to `Active account: true` and `e12e (keyring)` demoted to `Active account: false`. Only the active `GH_TOKEN` is used for commands run with `.env` loaded.
+
+Let me know if you approve the 15-PR plan and want me to wire `_.file = { path = ".env", redact = true }` into [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml), update [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) and ADRs [0004](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0004-unified-action-tuple-web-scumm-sierra.md)/[0005](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0005-github-pages-static-demo-deployment.md) on `chore/ci-and-pr-roadmap`, open [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) via `mise x -- gh pr create`, and wait for CI checks before pausing for your review.
+
+### Turn 12 — User (2026-12-04 01:41 UTC)
+
+is plan pushed to gh?
+
+#### Assistant (2026-12-04 01:41 UTC)
+
+Partially:
+
+- `origin/main` (`c34a778`) still has the original Phase 0–4 [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md).
+- `origin/chore/ci-and-pr-roadmap` (`374138f`) is pushed with the earlier **12-PR** [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md), and no PR is open yet.
+- The expanded **15-PR** plan from `/plan` (with the [PR #5](https://github.com/e12e/leisure-suit-laravel/pull/5)/6/9 splits, concrete specs, `mise.toml` `.env` wiring, and ADR 0004/0005 clarifications) has not been written to disk or pushed yet pending your approval.
+
+Say the word and I will update `chore/ci-and-pr-roadmap` with the 15-PR `PLAN.md`, `mise.toml` `.env` loading, and ADR clarifications, push it, open [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) via `mise x -- gh pr create`, and wait for CI to pass before pausing for your review.
+
+### Turn 13 — User (2026-12-04 01:47 UTC)
+
+plan.md has only 12 steps?
+
+#### Assistant (2026-12-04 01:47 UTC)
+
+Yes. [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) on branch `chore/ci-and-pr-roadmap` (`374138f`) still contains the earlier 12-PR table, because `/plan` requires your approval before editing files.
+
+Confirm if you want me to write the 15-PR plan into [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) (along with the `mise.toml` `.env` wiring and ADR 0004/0005 clarifications), push to `chore/ci-and-pr-roadmap`, and open [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1).
+
+### Turn 14 — User (2026-12-04 01:47 UTC)
+
+yes
+
+#### Assistant (2026-12-04 01:49 UTC)
+
+[PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) is open at <https://github.com/e12e/leisure-suit-laravel/pull/1>. Watching the GitHub Actions CI run (`CI/test`) until it completes.
+
+_Tools invoked: `exit_plan_mode`, `update_steps` x4, `update_focus` x4, `write_file` x2, `edit_file` x2, `run_command` x8_
+
+#### Assistant (2026-12-04 01:50 UTC)
+
+The initial CI run hit a transient `actions/checkout` fetch race on the newly created PR merge ref (`refs/remotes/pull/1/merge`). Re-ran workflow run `47246640155` and watching `CI/test` on [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) until it completes.
+
+_Tools invoked: `update_focus` x2, `run_command` x6_
+
+#### Assistant (2026-12-04 01:52 UTC)
+
+Switched [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml) from `actions/checkout@v4` to `actions/checkout@v6` (the repository uses Git `sha256` object format), pushed commit `03493b5`, and am watching `CI/test` on [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1).
+
+_Tools invoked: `run_command` x7, `enter_plan_mode`, `read_file`, `search_web` x2, `exit_plan_mode`, `update_steps`, `update_focus`, `edit_file`_
+
+#### Assistant (2026-12-04 01:53 UTC)
+
+Updated [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml) to use `Bogdanp/setup-racket@v1.16` with `distribution: 'full'`, `variant: 'CS'`, `version: 'stable'`, pushed commit `be6c8e5`, and am watching `CI/test` on [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1).
+
+_Tools invoked: `run_command` x7, `read_file` x2, `enter_plan_mode`, `search_web`, `exit_plan_mode`, `update_focus`, `edit_file` x2_
+
+#### Assistant (2026-12-04 01:55 UTC)
+
+Pre-installed `anaphoric` from its GitHub mirror before `racketscript-compiler` in [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml), pushed commit `e7721e6`, and am watching `CI/test` on [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1).
+
+_Tools invoked: `run_command` x8, `read_file`, `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `edit_file`_
+
+#### Assistant (2026-12-04 01:56 UTC)
+
+[PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) is open and green, ready for your review before merging:
+
+- **PR:** <https://github.com/e12e/leisure-suit-laravel/pull/1> (`chore/ci-and-pr-roadmap` -> `main`, head `e7721e6`)
+- **CI:** `CI/test (pull_request)` passed (`1m18s`, exit `0`)
+- **Local tests:** `mise run test` (`tests/test-bootstrap.rkt`: 1 test passed)
+
+### Included in [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1)
+- [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md): added `## Origin & Inspiration` (`laravel/rust-framework`, `laravel/go`, `pihedy/laravel-cobol`, HN item `50753828`).
+- [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md): settled design decisions, component contracts, and the 15-PR vertical roadmap.
+- [docs/adr/0004-unified-action-tuple-web-scumm-sierra.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0004-unified-action-tuple-web-scumm-sierra.md) and [docs/adr/0005-github-pages-static-demo-deployment.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0005-github-pages-static-demo-deployment.md): recorded shared static frontend transport, hybrid SQLite persistence, and public repo visibility.
+- [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt) and [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml): set `collection "lsl"`, added redacted `.env` loading, and added `setup-pkg`.
+- [tests/test-bootstrap.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-bootstrap.rkt) and [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml): `actions/checkout@v6` (for SHA-256 repo support), `Bogdanp/setup-racket@v1.16` (full CS 9.3), `anaphoric` pre-installed from GitHub before `racketscript-compiler`, `brag`, `ollama`, local package linking, and `raco test tests/`.
+
+*(Note: an untracked `PLAN.html` is present in the working directory and was left untouched.)*
+
+Let me know once you have reviewed [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) (or if you want me to squash-merge it and start PRs 2–15).
+
+_Tools invoked: `update_steps`, `run_command`_
+
+### Turn 15 — User (2026-12-04 01:50 UTC)
+
+make sure plan works well for parallell agents via /team or /goal. We should end up with a real demo hosted on gh pages if possible. For every step of plan - create a sketch of what feature are enabled by step. As storyboard if needed - or simply as text/code sample.
+
+#### Assistant (2026-12-04 01:59 UTC)
+
+Updated [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) and [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt) with the parallel execution wave DAG, file ownership matrix, GitHub Pages live demo checklist, and step-by-step feature sketches/storyboards for PRs 1–15, pushed commit `db1a31b`, and am watching `CI/test` on [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1).
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `update_steps` x3, `update_focus` x3, `write_file` x2, `run_command` x6_
+
+#### Assistant (2026-12-04 02:00 UTC)
+
+[PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) is updated and green, ready for your review before merging:
+
+- **PR:** <https://github.com/e12e/leisure-suit-laravel/pull/1> (`chore/ci-and-pr-roadmap` -> `main`, head `db1a31b`)
+- **CI:** `CI/test (pull_request)` passed (`1m20s`, exit `0`)
+- **Local tests:** `mise run test` (`tests/test-bootstrap.rkt`: 1 test passed)
+
+### Updates Added to [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1)
+- [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md):
+  - **Parallel Execution Topology (Waves 0–6):** Mermaid dependency DAG and disjoint file-ownership matrix across all 15 PRs (`share`/worktree isolation, rebase-on-merge rules for shared files, `CI/test` + `--squash` merge gate per PR).
+  - **GitHub Pages Live Demo Checklist:** explicit steps and subpath constraints for publishing `dist/` to `https://e12e.github.io/leisure-suit-laravel/`.
+  - **Feature Sketches & Storyboards (PRs 1–15):** concrete code, SQL, HTTP, CLI, UI, and voice round-trip examples showing what each PR enables on `main`.
+- [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt): pre-declared `"db-lib"` and `"web-server-lib"` in `deps` so parallel Waves 2–4 do not conflict on `info.rkt`.
+
+*(Untracked `PLAN.html` in the working directory was left untouched.)*
+
+Once you review and squash-merge [PR #1](https://github.com/e12e/leisure-suit-laravel/pull/1) (or tell me to merge it), you can use `/teamwork` to run the parallel PR waves concurrently or `/goal` to drive PRs 2–15 through to the live GitHub Pages demo.
+
+_Tools invoked: `update_steps`, `run_command`_
+
+### Turn 16 — User (2026-12-04 01:55 UTC)
+
+/teamwork complete plan, deploy working demo.
+
+#### Assistant (2026-12-04 02:04 UTC)
+
+[PR #2](https://github.com/e12e/leisure-suit-laravel/pull/2) (<https://github.com/e12e/leisure-suit-laravel/pull/2>) is open with `core/world.rkt`, `scripts/check_racks.rkt`, `tests/test-world.rkt`, and the RacketScript CI check. Local `raco test` (5 tests) and `racks` compilation passed; watching `CI/test` on [PR #2](https://github.com/e12e/leisure-suit-laravel/pull/2) before merging and launching Wave 2 in parallel.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `run_command` x12, `write_file` x3, `edit_file` x3, `define_subagent`_
+
+#### Assistant (2026-12-04 02:06 UTC)
+
+Squash-merged [PR #2](https://github.com/e12e/leisure-suit-laravel/pull/2) (`feat/core-world`) into `main` (`24f1b60`). Launched Wave 2 in parallel across 4 isolated `share` worktree workers:
+- [PR #3](https://github.com/e12e/leisure-suit-laravel/pull/3) (`feat/core-rulebooks`): `core/actions.rkt` + `core/rulebooks.rkt`
+- [PR #5](https://github.com/e12e/leisure-suit-laravel/pull/5) (`feat/lang-lsl-grammar`): `lang/lexer.rkt` + `lang/grammar.rkt`
+- [PR #7](https://github.com/e12e/leisure-suit-laravel/pull/7) (`feat/sqlite-hybrid-store`): `adapters/server/db.rkt`
+- [PR #13](https://github.com/e12e/leisure-suit-laravel/pull/13) (`feat/ai-whisper-stt`): `adapters/ai/stt.rkt` + `scripts/download_whisper_model.py`
+
+Waiting for workers to complete and report back.
+
+_Tools invoked: `update_focus` x2, `run_command`, `update_steps`, `invoke_subagent` x4_
+
+#### Assistant (2026-12-04 02:09 UTC)
+
+Opened [PR #3](https://github.com/e12e/leisure-suit-laravel/pull/3) (<https://github.com/e12e/leisure-suit-laravel/pull/3>, `feat/ai-whisper-stt`) and [PR #4](https://github.com/e12e/leisure-suit-laravel/pull/4) (<https://github.com/e12e/leisure-suit-laravel/pull/4>, `feat/sqlite-hybrid-store`). Watching CI checks on both while the remaining Wave 2 workers (`feat/core-rulebooks` and `feat/lang-lsl-grammar`) complete.
+
+_Tools invoked: `update_focus` x2, `run_command` x12, `read_file`, `edit_file`_
+
+#### Assistant (2026-12-04 02:14 UTC)
+
+Wave 2 is complete (PRs #3, #4, #5, and #6 all passed CI and squash-merged into `main` at `0c24282`).
+
+Launched Wave 3 in parallel across 2 `share` worktree workers:
+- [PR #4](https://github.com/e12e/leisure-suit-laravel/pull/4) (`feat/core-parser`): `core/parser.rkt`
+- [PR #6](https://github.com/e12e/leisure-suit-laravel/pull/6) (`feat/lang-lsl-expander`): `lang/reader.rkt`, `lang/expander.rkt`, `examples/leftys-crud-bar.lsl`
+
+Waiting for both workers to report back.
+
+_Tools invoked: `update_focus` x3, `run_command` x19, `manage_subagents` x3, `enter_plan_mode`, `exit_plan_mode`, `manage_task`, `invoke_subagent` x2, `update_steps`_
+
+#### Assistant (2026-12-04 02:19 UTC)
+
+Opened [PR #7](https://github.com/e12e/leisure-suit-laravel/pull/7) (<https://github.com/e12e/leisure-suit-laravel/pull/7>, `feat/core-parser`, 8 tests + RacketScript check passing). Watching `CI/test` on [PR #7](https://github.com/e12e/leisure-suit-laravel/pull/7) while `pr6-expander` (`feat/lang-lsl-expander`) completes.
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-04 02:22 UTC)
+
+Merged [PR #7](https://github.com/e12e/leisure-suit-laravel/pull/7) (`feat/core-parser`) into `main` (`9020e55`). Opened [PR #8](https://github.com/e12e/leisure-suit-laravel/pull/8) (<https://github.com/e12e/leisure-suit-laravel/pull/8>, `feat/lang-lsl-expander` — 42 `rackunit` tests and `racks` compilation on `examples/leftys-crud-bar.lsl` passed locally) and am watching `CI/test`. Launched `pr14-ollama-intent` (`feat/ai-ollama-intent`) in parallel.
+
+_Tools invoked: `update_focus` x2, `run_command` x16, `read_file`, `edit_file`, `manage_subagents`, `invoke_subagent`_
+
+#### Assistant (2026-12-04 02:25 UTC)
+
+Wave 3 is merged (`main` at `6498054`) and Wave 4 is underway across 4 parallel workers:
+- Opened [PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9) (<https://github.com/e12e/leisure-suit-laravel/pull/9>, `feat/ai-ollama-intent`, 7 tests passing) and watching `CI/test`.
+- Running in parallel: `feat/artisan-cli`, `feat/native-http-api`, and `feat/browser-racketscript-bridge`.
+
+_Tools invoked: `update_steps`, `update_focus` x2, `run_command` x6, `manage_subagents`, `invoke_subagent` x3_
+
+#### Assistant (2026-12-04 02:27 UTC)
+
+Squash-merged [PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9) (`feat/ai-ollama-intent`) into `main` (`85fd557`). Waiting for the remaining Wave 4 workers (`feat/artisan-cli`, `feat/native-http-api`, and `feat/browser-racketscript-bridge`) to complete.
+
+_Tools invoked: `update_focus`, `run_command` x3, `manage_subagents` x2_
+
+#### Assistant (2026-12-04 02:29 UTC)
+
+Rebased `feat/native-http-api` onto `main`, added `serve` to [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml), and am running `mise run test` while `feat/artisan-cli` and `feat/browser-racketscript-bridge` finish.
+
+_Tools invoked: `update_focus`, `run_command` x3, `read_file`, `edit_file`_
+
+#### Assistant (2026-12-04 02:30 UTC)
+
+`feat/artisan-cli` (`251e91a`, 6 tests passing) is ready. Watching `CI/test` on [PR #10](https://github.com/e12e/leisure-suit-laravel/pull/10) (<https://github.com/e12e/leisure-suit-laravel/pull/10>, `feat/native-http-api`) while `feat/browser-racketscript-bridge` finishes.
+
+_Tools invoked: `run_command` x6, `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `manage_subagents`_
+
+#### Assistant (2026-12-04 02:32 UTC)
+
+Squash-merged [PR #10](https://github.com/e12e/leisure-suit-laravel/pull/10) (`feat/native-http-api`) into `main` (`bf3ef49`). Rebased `feat/artisan-cli` onto `main`, wired `artisan serve` to `adapters/server/main.rkt` + `mise.toml`, and am running `mise run test` (`feat/browser-racketscript-bridge` is also ready for integration).
+
+_Tools invoked: `update_focus`, `run_command` x6, `read_file` x6, `edit_file` x3_
+
+#### Assistant (2026-12-04 02:33 UTC)
+
+Opened [PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11) (<https://github.com/e12e/leisure-suit-laravel/pull/11>, `feat/artisan-cli`, 58 total tests passing) and am watching `CI/test`. Launched `pr15-voice-pipeline` (`feat/ai-tts-and-voice-pipeline`) in parallel; `feat/browser-racketscript-bridge` is staged for integration right after [PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11) merges.
+
+_Tools invoked: `update_focus`, `run_command` x6, `manage_subagents`, `invoke_subagent`_
+
+#### Assistant (2026-12-04 02:36 UTC)
+
+Squash-merged [PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11) (`feat/artisan-cli`) into `main` (`e23e985`). Opened [PR #12](https://github.com/e12e/leisure-suit-laravel/pull/12) (<https://github.com/e12e/leisure-suit-laravel/pull/12>, `feat/browser-racketscript-bridge`, 58 tests + `build-browser` + Node 24 `smoke-browser` passing locally). Watching `CI/test` on [PR #12](https://github.com/e12e/leisure-suit-laravel/pull/12) while `pr15-voice-pipeline` completes. Also retrieved the `accessibility` guide from `modern-web-guidance` ahead of Wave 5 frontend work.
+
+_Tools invoked: `update_focus` x2, `run_command` x16, `read_file` x5, `edit_file` x2, `manage_subagents` x2, `manage_task`_
+
+#### Assistant (2026-12-04 02:37 UTC)
+
+`pr15-voice-pipeline` (`e105bff`, 60 tests passing) is ready. Waiting for `CI/test` on [PR #12](https://github.com/e12e/leisure-suit-laravel/pull/12) (`feat/browser-racketscript-bridge`) to finish before merging and starting Wave 5.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-04 02:39 UTC)
+
+Squash-merged [PR #12](https://github.com/e12e/leisure-suit-laravel/pull/12) (`feat/browser-racketscript-bridge`) into `main` (`915ed9f`). Launched Wave 5 in parallel:
+- `pr11-frontend` (`feat/sierra-scumm-frontend`) building the Sierra SVG + SCUMM + Parser UI and static server hosting.
+- Rebased `feat/ai-tts-and-voice-pipeline` onto `main`, added `voice-smoke` to [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml), and am running `mise run test`.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x6, `invoke_subagent`, `read_file` x2, `edit_file`_
+
+#### Assistant (2026-12-04 02:41 UTC)
+
+[PR #13](https://github.com/e12e/leisure-suit-laravel/pull/13) (`feat/ai-tts-and-voice-pipeline`) is open and `CI/test` is running while the Sierra/SCUMM frontend worker completes [PR #11](https://github.com/e12e/leisure-suit-laravel/pull/11). Waiting for completion.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `update_focus` x2, `run_command` x6, `manage_subagents` x2_
+
+#### Assistant (2026-12-04 02:44 UTC)
+
+[PR #13](https://github.com/e12e/leisure-suit-laravel/pull/13) is merged into `main` (`36e97f4`) and remote branch deleted. Waiting for the Sierra/SCUMM frontend worker ([PR #14](https://github.com/e12e/leisure-suit-laravel/pull/14)) to finish.
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `manage_subagents` x2_
+
+#### Assistant (2026-12-04 02:45 UTC)
+
+Running `mise run test` on `integrate-pr11` before building the browser bundle and opening [PR #14](https://github.com/e12e/leisure-suit-laravel/pull/14).
+
+_Tools invoked: `update_focus`, `run_command` x3, `read_file`, `edit_file`_
+
+#### Assistant (2026-12-04 02:46 UTC)
+
+[PR #14](https://github.com/e12e/leisure-suit-laravel/pull/14) (`feat/sierra-scumm-frontend`) is open and `CI/test` is running. Waiting for completion.
+
+_Tools invoked: `run_command` x10, `manage_subagents`, `update_focus`_
+
+#### Assistant (2026-12-04 02:51 UTC)
+
+Syntax checks for `speech.js` and `app.js` passed. Running `mise run test` before building and smoke-testing `dist/`.
+
+_Tools invoked: `update_focus` x5, `run_command` x7, `read_file` x17, `enter_plan_mode`, `exit_plan_mode`, `write_file` x2, `edit_file` x8_
+
+#### Assistant (2026-12-04 02:52 UTC)
+
+[PR #15](https://github.com/e12e/leisure-suit-laravel/pull/15) (`feat/github-pages-and-web-speech`) is open and `CI/test` is running. Waiting for completion.
+
+_Tools invoked: `run_command` x8, `update_focus` x2_
+
+#### Assistant (2026-12-04 02:54 UTC)
+
+[PR #15](https://github.com/e12e/leisure-suit-laravel/pull/15) is merged into `main` (`1d83e40`) and `Deploy GitHub Pages Demo` (`47255144975`) is running. Waiting for completion. Note: enabling Pages via `gh api -X POST repos/e12e/leisure-suit-laravel/pages` returned HTTP 403 (`Resource not accessible by personal access token`), so I am monitoring the workflow run to confirm whether GitHub Pages deployment succeeds or needs repository Settings activation.
+
+_Tools invoked: `update_focus` x2, `run_command` x10_
+
+#### Assistant (2026-12-04 02:57 UTC)
+
+[PR #16](https://github.com/e12e/leisure-suit-laravel/pull/16) (`fix/pages-enablement`) is open and `CI/test` is running. Waiting for completion.
+
+_Tools invoked: `update_focus` x2, `read_file`, `run_command` x7, `edit_file`, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-04 02:59 UTC)
+
+[PR #16](https://github.com/e12e/leisure-suit-laravel/pull/16) is merged into `main` (`757905b`) and `Deploy GitHub Pages Demo` (`47255779020`) is running. Waiting for completion.
+
+_Tools invoked: `update_focus`, `run_command` x4_
+
+#### Assistant (2026-12-04 03:02 UTC)
+
+Running final `mise run test` verification on `main` (`757905b`) before running `build-browser` and `smoke-browser`.
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-04 03:02 UTC)
+
+Running `mise run build-browser` on `main`.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-04 03:02 UTC)
+
+All planned implementation PRs are squash-merged into `main` at `757905b`.
+
+### Merged Pull Requests (#1–#16)
+
+1. `#1` (`d5c76f7`) — CI workflow (`actions/checkout@v6`, Racket CS 9.3, `racks` gate), origin links, and 15-PR roadmap
+2. `#2` (`24f1b60`) — Portable `core/world` IR structs (`hotspot-def`, cardinality specs) and RacketScript compilation gate
+3. `#3` (`f5931db`) — `whisper.cpp` STT adapter and GGML model download script
+4. `#4` (`0d98d55`) — Hybrid SQLite store (`lsl_meta`/`lsl_entities`/`lsl_relations` + typed per-kind and join tables)
+5. `#5` (`8e7a9c8`) — `#lang lsl` lexer and `brag` grammar
+6. `#6` (`0c24282`) — Portable `core/actions` and 5-phase `Before`/`Instead`/`Check`/`Carry out`/`Report` rulebook pipeline
+7. `#7` (`9020e55`) — Deterministic Zork-style parser and bounded vocabulary export
+8. `#8` (`6498054`) — Zero-runtime-`brag` `#lang lsl` reader/expander and [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl)
+9. `#9` (`85fd557`) — Constrained Ollama intent translation adapter
+10. `#10` (`bf3ef49`) — Native Racket JSON HTTP API server and contract tests
+11. `#11` (`e23e985`) — Artisan-style CLI (`route:list`, `migrate`, `tinker`, `serve`)
+12. `#12` (`915ed9f`) — RacketScript ES6 browser bridge ([scripts/build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py)) and Node 24 smoke gate
+13. `#13` (`36e97f4`) — macOS `say` TTS adapter, end-to-end voice pipeline, `/api/voice` server handler, and `voice-smoke` task
+14. `#14` (`ae3d95c`) — Sierra AGI/SCI + SCUMM static frontend (`adapters/browser/web/`), three 16:9 SVG scenes, `IndexedDB` persistence (`storage.js`), dual transport (`transport.js`), and default `--static-dir` resolution in [adapters/server/main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt)
+15. `#15` (`1d83e40`) — Web Speech controls ([adapters/browser/web/speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js)), [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js) `lsl:turn` hook, [style.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css) styles, [.github/workflows/pages.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/pages.yml), and updated [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) preserving `NOTICE`
+16. `#16` (`757905b`) — Added `enablement: true` to `actions/configure-pages@v5` in [.github/workflows/pages.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/pages.yml)
+
+### Verification on `main` (`757905b`)
+
+- `/opt/homebrew/bin/mise run test`: `67 tests passed` (exit 0)
+- `/opt/homebrew/bin/mise run build-browser`: exited 0, wrote `dist/js-entry.js` (`./js/modules/adapters/browser/entry.rkt.js`), `dist/speech.js`, HTML/CSS/JS modules, and `dist/assets/*.svg` with zero root-absolute URLs
+- `/opt/homebrew/bin/mise run smoke-browser`: `smoke_browser_bundle.mjs: all assertions passed` (exit 0)
+- `git status -sb`: `## main...origin/main` (only pre-existing untracked `PLAN.html`)
+
+### GitHub Pages Deployment Status
+
+GitHub Pages is not yet active on the repository and requires a one-time manual toggle:
+
+- `GET repos/e12e/leisure-suit-laravel/pages` returned HTTP 404 (`Not Found`).
+- `POST repos/e12e/leisure-suit-laravel/pages` with the repo-scoped `GH_TOKEN` returned HTTP 403 (`Resource not accessible by personal access token`).
+- Workflow run `47255779020` (`Deploy GitHub Pages Demo`) passed Racket tests, `build_browser.py`, and `smoke_browser_bundle.mjs`, and stopped at `Setup Pages` (`HttpError: Resource not accessible by integration`).
+
+To publish `https://e12e.github.io/leisure-suit-laravel/`:
+
+1. Open repository **Settings -> Pages** on GitHub and set **Build and deployment -> Source** to **GitHub Actions**.
+2. Re-run the `Deploy GitHub Pages Demo` workflow from the **Actions** tab (or run `/opt/homebrew/bin/mise x -- gh workflow run pages.yml` after enabling Pages in Settings).
+
+Locally, `/opt/homebrew/bin/mise run serve` starts the native server on port 8080 serving `adapters/browser/web/`.
+
+### Modern Web Guidance
+
+- Used the `accessibility` guide from `modern-web-guidance`.
+- Rules applied: `"Prefer HTML elements and attributes to ARIA: Avoid <div role=\"button\"> or <a role=\"button\"> and use <button> instead."` and `"Centralize live regions for non-visible announcements"`.
+- Implemented the voice/AI controls in [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js), [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), and [style.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css) as native `<button type="button">` toggles (`aria-pressed`), routed turn output exclusively through the existing `aria-live="polite"` `#transcript` element in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) rather than adding duplicate live regions, and included forced-colors highlight styling for pressed speech toggles.
+
+_Tools invoked: `run_command` x2_
+
+### Turn 17 — User (2026-12-04 11:38 UTC)
+
+exactly where in github ui need to change what?
+
+#### Assistant (2026-12-04 11:38 UTC)
+
+1. Open the repository Pages settings page:
+   https://github.com/e12e/leisure-suit-laravel/settings/pages
+   (Or from the repository page: top tab **Settings** -> left sidebar under **Code and automation** -> **Pages**.)
+
+2. Under **Build and deployment**, change the **Source** dropdown from **Deploy from a branch** to **GitHub Actions**. It saves automatically.
+
+3. Trigger the deployment workflow:
+   - Open https://github.com/e12e/leisure-suit-laravel/actions/workflows/pages.yml
+   - Click **Run workflow**, keep branch `main`, and click **Run workflow**.
+   (Alternatively, open the previous failed run at https://github.com/e12e/leisure-suit-laravel/actions/runs/47255779020 and click **Re-run all jobs**.)
+
+Once that run finishes, the site will be served at https://e12e.github.io/leisure-suit-laravel/. If you switch the setting and reply here, I can trigger the workflow and verify the live HTTP response.
+
+### Turn 18 — User (2026-12-04 11:40 UTC)
+
+re-running now -  how to test/use system?
+
+#### Assistant (2026-12-04 11:41 UTC)
+
+The Pages workflow run (`47255779020`) is currently `in_progress` on GitHub Actions.
+
+Here is how to test and use each part of the system.
+
+### 1. Browser Demo (GitHub Pages or Local Static Bundle)
+
+Once run `47255779020` finishes, open https://e12e.github.io/leisure-suit-laravel/ (runs compiled RacketScript ES6 + browser `IndexedDB`, no server required).
+
+Sample playthrough exercising auth middleware, CRUD rulebooks, SVG scenes, SCUMM verbs, and persistence:
+
+1. You start in **The Back Alley** (`/alley`, `AUTH: false`). Click hotspots with SCUMM verbs or type in the **Command parser**:
+   - `west` -> enters **Leftys Bar** (`/bar`).
+   - `order drink "Gin Fizz"` -> refused with `HTTP 401` (`Show some ID.`).
+   - `north` -> refused with `HTTP 401` (`VIPs only. Flash your ID card first.`).
+2. Authenticate:
+   - `east` -> `take id card` -> `use id card` -> `AUTH: true`.
+3. CRUD mutations and VIP route:
+   - `west` -> `talk lefty` -> `order drink "Gin Fizz"` -> `HTTP 201`, creates a `Drink` on `Tab` (status strip updates and the item appears in the room).
+   - `delete gin fizz` -> removes the drink from the room and `Tab`.
+   - `north` -> enters **The VIP Lounge** (`/vip`).
+4. Persistence and voice controls (footer):
+   - Reload the page to confirm `IndexedDB` restores the room, inventory, and `Tab` state.
+   - Use **Export JSON**, **Import JSON**, and **Reset World** to inspect or restore snapshots.
+   - Use **Push to Talk** (browser `SpeechRecognition`), **Read Aloud** (`speechSynthesis`), and **Local AI Bridge** (forwards voice transcripts to `http://127.0.0.1:8080/api/intent` when the local server is running).
+
+### 2. Native Racket HTTP + SQLite Server
+
+Start the local server (serves [adapters/browser/web/](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/) automatically and persists to `lsl-world.sqlite`):
+
+```bash
+mise run serve
+```
+
+- Open `http://127.0.0.1:8080/` in a browser; the status strip switches to `NATIVE SERVER API`.
+- Or hit the JSON API directly:
+
+```bash
+curl -s http://127.0.0.1:8080/api/scene
+curl -s -X POST http://127.0.0.1:8080/api/action -H 'Content-Type: application/json' -d '{"command":"take id card"}'
+curl -s -X POST http://127.0.0.1:8080/api/intent -H 'Content-Type: application/json' -d '{"text":"flash my id card"}'
+```
+
+### 3. Artisan CLI
+
+Inspect routes, migrate SQLite, or run commands from the terminal via [adapters/cli/artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt):
+
+```bash
+mise run artisan -- route:list
+mise run artisan -- migrate --fresh
+mise run artisan -- tinker --eval "look"
+mise run artisan -- tinker
+```
+
+### 4. Local Voice & Ollama Pipeline
+
+Smoke-test via [scripts/voice_smoke.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/voice_smoke.rkt):
+
+- Deterministic parser only (no Ollama/Whisper needed; add `--tts` to speak via macOS `say`):
+  ```bash
+  mise run voice-smoke -- --text "take id card" --no-llm --tts
+  ```
+- Natural-language intent translation via local Ollama (start `ollama serve` first):
+  ```bash
+  mise run voice-smoke -- --text "pick up the badge on the ground"
+  ```
+- Full audio transcription via `whisper.cpp` (downloads GGML model into git-ignored `models/`):
+  ```bash
+  mise run download-whisper-model
+  mise run voice-smoke -- --audio path/to/command.wav --tts
+  ```
+
+### 5. Automated Test Suite & Bundle Checks
+
+```bash
+mise run test
+mise run build-browser
+mise run smoke-browser
+```
+
+_Tools invoked: `read_file` x5, `run_command`_
+
+### Turn 19 — User (2026-12-04 11:43 UTC)
+
+Can we use it like Laravel to build CRUD web sites?
+
+#### Assistant (2026-12-04 11:43 UTC)
+
+For small, single-user JSON CRUD apps and prototypes, yes. For production multi-user websites like Laravel, not yet.
+
+### What works like Laravel today
+
+Writing a `#lang lsl` file gives you:
+
+- **Models, relations, and SQLite tables:** Kinds, typed properties (`text`, `number`, `boolean`), and cardinality-checked relations (`one` / `various`) generate typed SQLite tables and join tables (`ON DELETE CASCADE`) via [adapters/server/db.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/db.rkt) and `mise run artisan -- migrate`.
+- **Automatic REST CRUD endpoints:** Every room route and kind maps directly through [dispatch-http-intent](https://github.com/e12e/leisure-suit-laravel/blob/main/core/rulebooks.rkt#L457-L523) in [adapters/server/http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt):
+  - `GET /<room>` — inspect room and visible records
+  - `GET /<room>/<kind>s` — list records of a kind
+  - `POST /<room>/<kind>s` — create a record (`201`)
+  - `GET /<room>/<kind>s/<id>` — read a single record
+  - `PUT` / `PATCH /<room>/<kind>s/<id>` — update a record
+  - `DELETE /<room>/<kind>s/<id>` — delete a record
+- **Middleware / policy guards:** `Before` and `Check` rules block actions or routes with HTTP status codes (for example `refuse 401 with "..."`).
+- **Artisan-style CLI:** `route:list`, `migrate [--fresh]`, `tinker`, and `serve` in [adapters/cli/artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt).
+- **Custom frontend hosting:** `--static-dir` serves any custom HTML/CSS/JS frontend alongside the JSON API, or you can compile the same `.lsl` spec into a static browser-only app (`IndexedDB`) with RacketScript.
+
+### What is missing compared to Laravel
+
+1. **Multi-user auth and sessions:** State tracks one shared global `Player` and boolean flags (such as `authenticated`) in SQLite. There are no user accounts, login/password hashing, cookie/JWT sessions, per-user authorization, or CSRF protection.
+2. **Server-side HTML templates (Blade):** The server returns JSON (`application/json`) plus static files. There is no HTML templating engine or form-encoded SSR workflow.
+3. **Querying, validation, and migrations:** Supported field types are `text`, `number`, and `boolean`. There is no filtering, sorting, pagination, unique/custom field validation, incremental schema migration diffing, or arbitrary controller code beyond the DSL effects (`refuse`, `say`, `set`, `create`, `delete`).
+4. **Concurrency and production hosting:** [start-lsl-server](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt#L457-L480) binds `127.0.0.1` and loads/persists the full world state per request rather than running concurrent row-level SQL queries.
+5. **Project entrypoint wiring:** [adapters/server/main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt) and [adapters/cli/artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt) currently import [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl) directly; to run a different `.lsl` app you currently pass its `world-spec` into `start-lsl-server` / `run-artisan` (or add a `--world <file.lsl>` CLI flag).
+
+_Tools invoked: `read_file` x4_
+
+### Turn 20 — User (2026-12-04 11:49 UTC)
+
+Note down following priority items in next plan:
+go through repo and history, make sure no secrets leaked - repo is safe as public. Check ci/actions too.
+Make sure that link to creating sites is obvious in demo. Perhaps game should allow editing (like blog, wiki) and other game interface should allow browse? Ie add wizzard mode?
+Graphics has nicee mood, but are way too simple - find a way to render much better graphics and do it.
+
+#### Assistant (2026-12-04 11:50 UTC)
+
+Recorded the three priority items under `Next Plan (v2 — Priority Items)` in [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L376-L393):
+
+1. **P0 — Public Repository, Git History & CI/Actions Security Audit:** Inspect full git history (`git log --all`), working tree, `.gitignore`, `mise.toml` redaction, and `.github/workflows/ci.yml` / `.github/workflows/pages.yml` permissions, pinned refs, and expression safety to verify no secrets leaked.
+2. **P1 — Site Creation Visibility, Blog/Wiki Editing & Wizard Mode:** Expose the `#lang lsl` -> routes/models/middleware site-creation mapping clearly in the demo UI, support both a Browse/Reader site view and a Wizard/Edit authoring view (blog/wiki records) over shared state, and support custom `.lsl` apps (`--world` + blog/wiki example).
+3. **P2 — Upgraded Room & Character Graphics:** Keep the noir/amber-neon mood while replacing the basic SVG rooms and player marker with richer illustrated/VGA-style art, walk-cycle sprites, ambient effects, and foreground occlusion layers compatible with static hosting and accessibility controls.
+
+Also verified the re-run GitHub Pages deployment:
+- Workflow `Deploy GitHub Pages Demo` run `47255779020`: `completed` (`success`).
+- `curl -sI https://e12e.github.io/leisure-suit-laravel/` returned `HTTP/2 200` (`content-length: 6731`).
+
+Should I commit and push this `PLAN.md` update now, or start the P0 security audit first?
+
+_Tools invoked: `read_file` x4, `run_command` x2, `exit_plan_mode`, `edit_file`_
+
+### Turn 21 — User (2026-12-04 11:50 UTC)
+
+Add to plan: Add an example game that is a rolodex of contacts, web pages. Include full text search, simple cv thing. Basically tiny linked-in.
+
+#### Assistant (2026-12-04 11:51 UTC)
+
+Added `P3 — Example App/Game: Tiny LinkedIn (Rolodex, Web Pages, CV & Full-Text Search)` to [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L395-L398):
+
+- Models a contact rolodex, linked web pages/profiles, connections/endorsements, and simple CV entries (roles, bios, skills) in `#lang lsl`.
+- Adds cross-backend full-text search across contacts, CV entries, and web pages (SQLite on native server, in-memory/`IndexedDB` search in the RacketScript browser bundle).
+- Accessible through both the adventure viewport and the Browse / Wizard site views from P1.
+
+Ready to commit `PLAN.md` or begin P0 whenever you want to proceed.
+
+_Tools invoked: `exit_plan_mode`, `edit_file`_
+
+### Turn 22 — User (2026-12-04 11:51 UTC)
+
+/plan make sure to expand current plan to detail level and steps like previoius one. We will run it in /teamwork mode.
+
+#### Assistant (2026-12-04 11:53 UTC)
+
+Expanded `Next Plan (v2 — Security, Site Builder, Upgraded Graphics & Tiny LinkedIn)` in [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L376-L578) to match the v1 `/teamwork` detail level (Waves 7–11, PRs 17–25):
+
+### Wave Breakdown (PRs 17–25)
+
+1. **Wave 7 — Security & CI Hardening (P0)**
+   - **[PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17)** (`chore/security-audit-and-ci-hardening`): Full `git log --all` + blob secret/artifact audit, `docs/SECURITY_AUDIT.md`, automated `scripts/check_repo_hygiene.py` CI gate, SHA-pinned GitHub Actions with explicit `permissions`, and portable `mise.toml` cleanup.
+2. **Wave 8 — Core, DB, Examples & Visual Assets (4 parallel workers)**
+   - **[PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18)** (`feat/core-search-and-update`): Pure portable `core/search.rkt` (`search-world`) and typed `update` / `edit` rulebook support across Racket and RacketScript.
+   - **[PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19)** (`feat/sqlite-fts5-and-world-cli`): SQLite FTS5 `lsl_search_fts` table + `GET /api/search?q=...` HTTP endpoint + `--world <file.lsl>` flag across `artisan` and `lsl-server`.
+   - **[PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20)** (`feat/multi-world-examples`): [examples/blog-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl) (P1) and `examples/tiny-linkedin.lsl` (P3: rolodex contacts, linked web pages, CV experiences, endorsements).
+   - **[PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21)** (`feat/vga-room-plates-and-sprites`): ADR 0006, 1280x720 VGA/illustrated noir room plates, foreground occlusion cutouts, multi-frame protagonist walk/idle sprite sheet, and `scripts/check_assets.py`.
+3. **Wave 9 — Browser Search & Canvas Stage (2 parallel workers)**
+   - **[PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22)** (`feat/browser-multi-world-and-search`): Multi-world RacketScript entry (`leftys-bar`, `blog-wiki`, `tiny-linkedin`), per-world `IndexedDB` namespacing, and `transport.search()`.
+   - **[PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23)** (`feat/canvas-sci-stage-renderer`): `adapters/browser/web/stage.js` Canvas 2D SCI renderer (depth-scaled walk cycles, foreground occlusion, ambient weather/neon effects, `prefers-reduced-motion` fallback).
+4. **Wave 10 — Unified Interface Integration**
+   - **[PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24)** (`feat/browse-wizard-and-site-builder-ui`): `modes.js` + shared UI updates adding World Picker (`Lefty's Bar` | `Blog / Wiki` | `Tiny LinkedIn`), Interface Switcher (`Adventure` | `Browse Site` | `Wizard / Build Site`), live `#lang lsl` -> routes/tables/middleware blueprint view, and instant search UI.
+5. **Wave 11 — End-to-End QA & Release**
+   - **[PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25)** (`docs/v2-demo-qa-and-release`): Cross-stack E2E tests across all 3 examples (`tests/test-v2-e2e.rkt`), documentation updates (`README.md`), hygiene/asset gate check, and live Pages deployment verification.
+
+The section includes the Mermaid wave dependency graph, disjoint file ownership matrix, worker rules, per-PR feature sketches/storyboards, and component contracts ([PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L442-L578)).
+
+Run `/teamwork` (or confirm) to start Wave 7 ([PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17)) and execute the v2 plan.
+
+_Tools invoked: `read_file` x6, `exit_plan_mode`, `update_focus`, `edit_file`_
+
+### Turn 23 — User (2026-12-04 11:56 UTC)
+
+/plan last item to add to plan - passkey auth. Might not work for gh pages - but plan public demo that support auth - to allow real pages to be built. Maybe something with edge functions? Free tier, self-registration. Cloudflare? Bunny?
+
+#### Assistant (2026-12-04 11:58 UTC)
+
+Added **P5 — Self-Registration Passkey Auth & Always-Free Edge Public Demo (Cloudflare Workers + D1)** to [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L385-L655), extending the v2 roadmap to **Waves 7–12 (PRs 17–27)** while keeping P0–P4 intact.
+
+### Edge Platform Choice: Cloudflare Workers + D1 vs Bunny.net
+
+- **Selected for always-free public demo:** **Cloudflare Workers + Cloudflare D1 (SQLite)** — Workers offers a permanent free plan paired with D1's free tier (5 million rows read/day, 100,000 rows written/day, 5 GB total storage, up to 10 databases), and can serve static `dist/` assets alongside `/api/*` and `/u/<handle>/<slug>` on one HTTPS origin for clean WebAuthn Relying Party ID scoping and `HttpOnly; Secure; SameSite=Lax` cookies.
+- **Bunny.net comparison:** Bunny Edge Scripting and Bunny Database provide a 14-day free trial without a credit card, but have no always-free tier (billing starts immediately on usage with a \$1/month account minimum once active).
+
+### Summary of New PRs Added (Wave 10–12)
+
+- **[PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) (`feat/edge-passkey-auth-worker`, Wave 10 parallel with [PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24)):** `adapters/edge/cloudflare/` Worker + D1 SQLite schema (`users`, `passkey_credentials`, `auth_challenges`, `sessions`, `sites`), `@simplewebauthn/server` attestation/assertion verification, and `/u/<handle>/<slug>` public read + owner-guarded Wizard mutation endpoints.
+- **[PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`feat/browser-passkey-client-ui`, Wave 11):** `adapters/browser/web/auth.js` implementing native WebAuthn registration/login flows (shaped by **Modern Web Guidance** passkey standards for `getClientCapabilities()`, JSON options parsing, Conditional UI `AbortController` coordination, server-provided `rpId`, and `signalUnknownCredential` cleanup), plus `.github/workflows/deploy-edge.yml`.
+- **[PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27) (`docs/v2-demo-qa-and-release`, Wave 12):** Updated end-to-end verification and release gate covering PRs 17–26 (`test-v2-e2e.rkt`, `test_edge_worker.mjs`, hygiene/asset checks, documentation, and Pages/Edge deployment checks).
+
+If you want official Cloudflare Workers and D1 tooling loaded for PRs 25–26, you can add the Cloudflare plugin here:
+<plugin-card catalog-id="antigravity-plugins-partners/plugin/cloudflare"></plugin-card>
+
+Say when you want to commit [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) or run `/teamwork` to begin Wave 7 ([PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17)).
+
+_Tools invoked: `read_file` x7, `run_command` x2, `search_web` x2, `exit_plan_mode`, `update_focus`, `edit_file` x4_
+
+### Turn 24 — User (2026-12-04 11:57 UTC)
+
+/plan lets have a tutorial that mirrors officiall laravel rust tutorial - but for lesuire suite laravel
+
+#### Assistant (2026-12-04 12:00 UTC)
+
+Added **P6 — Tutorial Mirroring Official Laravel for Rust** to [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L386-L686), preserving P0–P5 and updating the v2 roadmap to **Waves 7–12 (PRs 17–28)**.
+
+### Added Tutorial Structure (**[PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27)**, `docs/tutorial-laravel-rust-mirror`)
+
+Mirrors `laravel/rust-framework/docs/` section-by-section alongside side-by-side Rust-to-LSL equivalents:
+
+- `docs/tutorial/README.md` — TOC mirroring `documentation.md` + concept crosswalk
+- `docs/tutorial/01-installation.md` — Mirrors `installation.md`, `development.md`, `structure.md` (`mise`, `artisan`, `.lsl` project layout)
+- `docs/tutorial/02-lifecycle-and-rulebooks.md` — Mirrors `lifecycle.md`, `handlers.md` (action tuples + `Before`/`Check`/`Instead`/`Carry out`/`Report` phases)
+- `docs/tutorial/03-routing-and-middleware.md` — Mirrors `routing.md`, `middleware.md`, `urls.md` (Rooms, Exits, `refuse 401`, `route:list`, Map Sitemap)
+- `docs/tutorial/04-models-database-and-search.md` — Mirrors `models.md`, `model-relationships.md`, `migrations.md`, `search.md` (`Kind`, `relates`, hybrid SQLite/FTS5, `core/search`)
+- `docs/tutorial/05-frontend-modes-and-graphics.md` — Mirrors `inertia.md`, `views.md`, `templates.md` (RacketScript dual-mode UI: `Adventure` / `Browse` / `Wizard` + Canvas stage)
+- `docs/tutorial/06-authentication-and-deployment.md` — Mirrors `authentication.md`, `authorization.md`, `deployment.md` (WebAuthn Passkeys + GitHub Pages / Cloudflare Workers + D1)
+- `docs/tutorial/07-testing.md` — Mirrors `testing.md` (`rackunit`, `racks`, Node 24 smoke tests, Worker tests)
+- `scripts/check_tutorial_snippets.py` — Extracts and compiles every fenced `lsl` code block across `docs/tutorial/*.md` under `#lang lsl` and RacketScript
+
+[PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27) runs in parallel with [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`feat/browser-passkey-client-ui`) in **Wave 11** with disjoint files, followed by the final verification and release gate in **[PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) (Wave 12)**.
+
+Ready to commit [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) or launch `/teamwork` on Wave 7 ([PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17)).
+
+_Tools invoked: `enter_plan_mode`, `search_web` x2, `run_command` x4, `exit_plan_mode`, `update_focus`, `edit_file` x5, `read_file` x2_
+
+### Turn 25 — User (2026-12-04 11:58 UTC)
+
+review current plan final time - everything ready to implemetn via /teamwork? If not fix and augment.
+
+#### Assistant (2026-12-04 12:02 UTC)
+
+Reviewed the v2 plan in [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L376-L687) and fixed 7 gaps found during the readiness check so `/teamwork` workers can execute without wave dependency hazards or interface mismatches:
+
+1. **Moved [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) (`feat/sqlite-fts5-and-world-cli`) from Wave 8 to Wave 9 ([PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L445-L481)):** [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) exposes `GET /api/sitemap` (requiring [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18)'s `build-sitemap-data`) and tests `--world` against `blog-wiki.lsl` and `tiny-linkedin.lsl` (requiring [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20)). Moving it to Wave 9 eliminates that cross-wave race while keeping zero file overlap with [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22) and [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23), and adds `.webp`/`.json` static MIME support to `adapters/server/http.rkt`.
+2. **Removed Wave 8 grammar coupling on [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) ([PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L552-L556)):** `examples/blog-wiki.lsl` and `examples/tiny-linkedin.lsl` now restrict rulebooks to baseline `#lang lsl` effects (`refuse`, `say`, `set`, `create`, `delete`) so Wave 8 compiles independently, while running `build-browser` + `smoke-browser` after adding `The Bar Map`.
+3. **Preserved SVG `backdrop` invariants in [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) & [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21) ([PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L406-L408)):** Added `adapters/browser/web/assets/manifest.json` to map room IDs to the new 1280x720 plates (`.webp`/`.png` `<= 300 KB`), foreground occlusion masks (`*-fg.png`), `larry-sheet.png`, and walk polygons, leaving `leftys-crud-bar.lsl`'s existing `alley.svg`/`bar.svg`/`vip.svg` assertions intact for `tests/test-lang.rkt`.
+4. **Unified sprite sheet filename inconsistency:** Aligned line 407 (`larry-sprites.png`) to match `larry-sheet.png` across the matrix, ADRs, and [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21).
+5. **Fixed `adapters/browser/entry.rkt` multi-world JS contract in [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22) ([PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L682)):** Updated signatures so state-taking functions (`getScene(state)`, `getSitemap(state)`, `searchWorld(state, query, kind)`, `runCommand(state, text)`, `runAction(...)`, `exportState(state)`) keep backward compatibility with `smoke_browser_bundle.mjs` and `transport.js`, alongside `listWorlds()`, `initWorld(worldId)`, `importState(snapshot, worldId)`, and `getBlueprint(worldId)`.
+6. **Defined offline CI testing for Cloudflare Worker [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) ([PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L625-L686)):** Specified that `scripts/test_edge_worker.mjs` runs in Node 24 using `node:sqlite` (in-memory D1 shim) + `@simplewebauthn/server` fixtures without needing live Cloudflare credentials in CI.
+7. **Included `PLAN.md` in [PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17) Owned Files ([PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L477)):** Ensures the finalized v2 plan merges to `origin/main` in Wave 7 before Wave 8 worktrees branch off.
+
+### Remaining External Prerequisite (for Live Deployment Only)
+
+- **[PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) `.github/workflows/deploy-edge.yml`:** CI unit tests (`test_edge_worker.mjs`) run offline without secrets, while live deployment to Cloudflare Workers + D1 requires `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in GitHub repository secrets.
+
+All parallel waves (Waves 7–12, PRs 17–28) have disjoint file ownership and matching dependency edges. You can start execution with `/teamwork`.
+
+_Tools invoked: `enter_plan_mode`, `read_file` x9, `exit_plan_mode`, `update_focus`, `edit_file` x5_
+
+### Turn 26 — User (2026-12-04 12:06 UTC)
+
+lets fix needs for 26. How did we land  on cloudflare?
+
+#### Assistant (2026-12-04 12:06 UTC)
+
+### How We Landed on Cloudflare
+
+- You asked about free-tier edge functions (`Cloudflare? Bunny?`).
+- **Bunny.net** has no permanent free tier (14-day trial, then pay-as-you-go with a \$1/month account minimum).
+- **Cloudflare Workers + D1 (SQLite)** has a permanent free tier (100,000 Worker requests/day, D1 5M row reads/day, 100k row writes/day, 5 GB storage, no 7-day inactivity pause) and serves both static `dist/` files and `/api/auth/*` from a **single HTTPS origin**. Same-origin hosting keeps WebAuthn Passkey `rpId` matching and `HttpOnly; Secure; SameSite=Lax` session cookies straightforward without cross-origin workarounds.
+- If you prefer another provider instead (for example, Supabase Edge Functions + Postgres or Netlify), we can swap PRs 25–26 before starting `/teamwork`.
+
+### Current Prerequisite Status for [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26)
+
+Checked read-only:
+- `mise x -- gh secret list`: `no secrets found` on `e12e/leisure-suit-laravel`.
+- `which wrangler`: not installed globally (`npx wrangler` or a local devDependency in `adapters/edge/cloudflare/package.json` will work without global install).
+
+### How to Set Up Cloudflare for [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26)
+
+Do not paste tokens into chat. Configure them directly in Cloudflare and GitHub:
+
+1. **Find your Cloudflare Account ID:**
+   - Open https://dash.cloudflare.com/ -> **Workers & Pages** -> copy **Account ID** from the right sidebar.
+2. **Create a scoped Cloudflare API Token:**
+   - Open https://dash.cloudflare.com/profile/api-tokens -> **Create Token** -> **Create Custom Token**.
+   - Grant permissions:
+     - `Account` -> `Workers Scripts` -> `Edit`
+     - `Account` -> `D1` -> `Edit`
+     - `Account` -> `Account Settings` -> `Read`
+3. **Create the D1 database (optional now, or via Wrangler later):**
+   - Open **Storage & Databases -> D1 SQL Database -> Create** -> name it `lsl-edge-db` -> copy its **Database ID** (UUID).
+4. **Add GitHub Actions secrets:**
+   - Open https://github.com/e12e/leisure-suit-laravel/settings/secrets/actions -> **New repository secret**, and add:
+     - `CLOUDFLARE_ACCOUNT_ID`
+     - `CLOUDFLARE_API_TOKEN`
+     - `CLOUDFLARE_D1_DATABASE_ID` (keeping the UUID in secrets avoids committing an account-specific resource ID to the public repo)
+   - Or run interactively in your own terminal:
+     ```bash
+     mise x -- gh secret set CLOUDFLARE_ACCOUNT_ID
+     mise x -- gh secret set CLOUDFLARE_API_TOKEN
+     mise x -- gh secret set CLOUDFLARE_D1_DATABASE_ID
+     ```
+
+Note that `wrangler.toml` can inject `CLOUDFLARE_D1_DATABASE_ID` during `deploy-edge.yml` so no account-specific IDs live in git. Confirm whether you want to stick with Cloudflare (and add `CLOUDFLARE_D1_DATABASE_ID` to `PLAN.md` [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25)/26) or evaluate another free-tier host instead.
+
+_Tools invoked: `run_command` x2_
+
+### Turn 27 — User (2026-12-04 12:07 UTC)
+
+can this be done via cli?
+
+#### Assistant (2026-12-04 12:07 UTC)
+
+Mostly yes. Almost everything runs through `npx wrangler` and `gh`, with one caveat for CI tokens.
+
+### 1. Fully CLI (Local Deploy or Pre-Setup)
+
+Run these in your own terminal:
+
+```bash
+# 1. Authenticate Wrangler (opens browser OAuth once)
+npx wrangler login
+
+# 2. Print your Account ID
+npx wrangler whoami
+
+# 3. Create the D1 SQLite database (prints its database_id UUID)
+npx wrangler d1 create lsl-edge-db
+```
+
+If you deploy manually from your machine later (`npx wrangler deploy`), you do not need any GitHub Actions secrets or API token at all.
+
+### 2. Automated GitHub Actions Deploy (`deploy-edge.yml`)
+
+- **The one dashboard step:** `npx wrangler login` issues a local OAuth session for your machine, not a scoped CI token. Creating a scoped `CLOUDFLARE_API_TOKEN` (`Workers Scripts: Edit`, `D1: Edit`, `Account Settings: Read`) is done once in the UI at https://dash.cloudflare.com/profile/api-tokens (unless you already hold a Cloudflare token with `API Tokens: Edit` permission to call the REST API).
+- **Uploading secrets to GitHub via CLI:** Once you have the Account ID, D1 Database ID, and API token, you can set all three via CLI (without putting them in `.env` or chat):
+
+```bash
+mise x -- gh secret set CLOUDFLARE_ACCOUNT_ID
+mise x -- gh secret set CLOUDFLARE_D1_DATABASE_ID
+mise x -- gh secret set CLOUDFLARE_API_TOKEN
+```
+
+*(If your repo-scoped `.env` PAT does not include `Secrets: write`, run plain `gh secret set ...` using your keyring account instead.)*
+
+Tell me if you want to run the CLI setup yourself now (or prefer local `wrangler deploy` only vs GitHub Actions deploy), and whether I should add `CLOUDFLARE_D1_DATABASE_ID` into `PLAN.md` [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25)/26.
+
+### Turn 28 — User (2026-12-04 12:11 UTC)
+
+custom token or choose from list?
+
+#### Assistant (2026-12-04 12:11 UTC)
+
+Use **Create Custom Token** (at the bottom of the list).
+
+The built-in **Edit Cloudflare Workers** template omits **D1** by default and grants extra permissions (KV, Zone Routes) that this project does not need.
+
+Set these three permissions on the custom token:
+
+1. `Account` -> `Workers Scripts` -> `Edit`
+2. `Account` -> `D1` -> `Edit`
+3. `Account` -> `Account Settings` -> `Read`
+
+Under **Account Resources**, scope it to your account (leave **Zone Resources** unset unless you later bind a custom Cloudflare domain instead of `*.workers.dev`).
+
+### Turn 29 — User (2026-12-04 12:12 UTC)
+
+start with account policy?
+
+#### Assistant (2026-12-04 12:12 UTC)
+
+Yes — start with **Account**.
+
+All three permissions are under the **Account** scope (not **Zone** or **User**). Add three permission rows:
+
+1. `Account` | `Workers Scripts` | `Edit`
+2. `Account` | `D1` | `Edit`
+3. `Account` | `Account Settings` | `Read`
+
+Then under **Account Resources**, pick your specific account, click **Continue to summary**, and **Create Token**.
+
+### Turn 30 — User (2026-12-04 12:14 UTC)
+
+ok?:
+
+{
+  "name": "CLOUDFLARE_API_TOKEN_LIL",
+  "not_before": null,
+  "expires_on": null,
+  "condition": {},
+  "policies": [
+    {
+      "effect": "allow",
+      "permission_groups": [
+        {
+          "id": "[REDACTED_HEX_ID]"
+        },
+        {
+          "id": "[REDACTED_HEX_ID]"
+        },
+        {
+          "id": "[REDACTED_HEX_ID]"
+        }
+      ],
+      "resources": {
+        "com.cloudflare.api.account.*": "*"
+      }
+    }
+  ]
+}
+
+#### Assistant (2026-12-04 12:14 UTC)
+
+Yes, that policy structure is valid for Wrangler Workers + D1 deployment (and contains only public permission-group UUIDs, no secret value).
+
+Two optional tightening tweaks before clicking **Create Token**:
+- `resources` is currently `"com.cloudflare.api.account.*": "*"` (all accounts); selecting your specific account under **Account Resources** is tighter least-privilege if you ever have multiple accounts.
+- `expires_on` is `null` (no expiry); fine for CI, or set a date if you prefer rotation.
+
+The token label (`CLOUDFLARE_API_TOKEN_LIL`) is only for the Cloudflare dashboard — when adding it to GitHub Actions Secrets, name the secret `CLOUDFLARE_API_TOKEN`.
+
+### Turn 31 — User (2026-12-04 12:18 UTC)
+
+added to .env - do i need to manually do anything else?
+
+#### Assistant (2026-12-04 12:18 UTC)
+
+Two small checks/items depending on how you want to deploy:
+
+1. **Key name in `.env`:** Make sure the variable is named `CLOUDFLARE_API_TOKEN` (not `CLOUDFLARE_API_TOKEN_LIL`), because `wrangler` reads `CLOUDFLARE_API_TOKEN` automatically.
+2. **D1 database & Account ID (no UI needed):** You do not need to create anything else in the Cloudflare dashboard. With `CLOUDFLARE_API_TOKEN` in `.env`, the CLI can verify access, fetch the Account ID, and create `lsl-edge-db`:
+   ```bash
+   mise x -- npx wrangler whoami
+   mise x -- npx wrangler d1 create lsl-edge-db
+   ```
+3. **GitHub Actions secrets (only needed for automated CI deploys in [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26)):** Because `.env` is git-ignored, `.github/workflows/deploy-edge.yml` cannot read it. Once you have the Account ID and D1 Database ID from step 2, add these three secrets at https://github.com/e12e/leisure-suit-laravel/settings/secrets/actions (or via `gh secret set`):
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+   - `CLOUDFLARE_D1_DATABASE_ID`
+
+   If you prefer deploying manually from your machine with `wrangler deploy`, no GitHub secrets are needed.
+
+Say if you want me to test `mise x -- npx wrangler whoami` now to confirm the token works, or start `/teamwork` on Wave 7 ([PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17)).
+
+### Turn 32 — User (2026-12-04 12:18 UTC)
+
+you do all these things check, run commands - anything I have to do?
+
+#### Assistant (2026-12-04 12:20 UTC)
+
+Everything needed for [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) and [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) Cloudflare deployment is verified and configured:
+
+1. **Cloudflare Token Verified (`mise x -- npx -y wrangler whoami`):**
+   - `CLOUDFLARE_API_TOKEN` from `.env` authenticated cleanly against account ID `[REDACTED_HEX_ID]`.
+2. **D1 Database Verified (`mise x -- npx -y wrangler d1 list`):**
+   - Database `lsl-edge-db` (`[REDACTED_UUID]`, version `production`, `0` tables) already exists on the account.
+3. **GitHub Actions Secrets Configured (`mise x -- gh secret list`):**
+   - `CLOUDFLARE_ACCOUNT_ID` — set
+   - `CLOUDFLARE_API_TOKEN` — set
+   - `CLOUDFLARE_D1_DATABASE_ID` — set
+4. **Updated Plan References:**
+   - Added `CLOUDFLARE_D1_DATABASE_ID` alongside `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L420-L639) so account-specific D1 UUIDs stay out of `wrangler.toml`.
+
+Nothing else is required from you manually. You can run `/teamwork` when ready to begin Wave 7 ([PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17)).
+
+_Tools invoked: `run_command` x4, `exit_plan_mode`, `update_focus`, `write_file`, `edit_file` x2_
+
+### Turn 33 — User (2026-12-04 12:22 UTC)
+
+/teamwork implemnt plan
+
+#### Assistant (2026-12-04 12:23 UTC)
+
+Handed the v2 plan (Waves 7–12, PRs 17–28 in [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L376-L687)) to the `teamwork` multi-agent team (`[REDACTED_UUID]`). Waiting for updates or questions from the team.
+
+_Tools invoked: `invoke_subagent`_
+
+#### Assistant (2026-12-04 12:23 UTC)
+
+Your Teamwork run is being prepared. Before execution begins, we are putting together a short task interview to confirm the requirement details with you—the run will start once you review and approve the task prompt. Tip: Whenever you already have a ready-to-run prompt, you can start your request with `[skip-interview]` (right after the slash command, if using one) to jump straight to execution.
+
+#### Assistant (2026-12-04 12:24 UTC)
+
+Your Teamwork run is being prepared. Execution starts only once you have answered these questions and approved the task prompt. If you hear nothing more, you can ask how the interview is going.
+
+Please answer the following 4 questions to finalize the task prompt for `PLAN.md` (Waves 7–12, PRs 17–28):
+
+_Tools invoked: `ask_question`_
+
+#### Assistant (2026-12-04 12:26 UTC)
+
+Sent your answers to the Teamwork interviewer. Waiting for the task prompt draft to review and approve.
+
+_Tools invoked: `send_message`_
+
+#### Assistant (2026-12-04 12:28 UTC)
+
+Please review the draft task prompt for the Teamwork run in [teamwork_prompt_10e79811-6ca9-43a3-ab4a-956cd5687aaa.md](<local-artifact>).
+
+Expecting this to run as a full multi-wave project across Waves 7–12 (PRs 17–28) with parallel implementation and review rather than a single contained change; say so if you want a smaller scope.
+
+Reply to approve the draft as is or describe any changes you want before the run begins.
+
+_Tools invoked: `exit_plan_mode`, `write_file`, `run_command`_
+
+### Turn 34 — User (2026-12-04 14:24 UTC)
+
+Approved
+
+#### Assistant (2026-12-04 14:24 UTC)
+
+Sent the approved task prompt to the Teamwork run (`[REDACTED_UUID]`). The team is starting execution across Waves 7–12 (PRs 17–28).
+
+_Tools invoked: `send_message`_
+
+#### Assistant (2026-12-04 14:25 UTC)
+
+Your Teamwork run has started—execution is now under way. You can ask for a status update at any time.
+
+#### Assistant (2026-12-04 14:32 UTC)
+
+Teamwork status update (Wave 7 / [PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17) in progress):
+
+- Completed initial codebase survey and project setup for Waves 7–12 (PRs 17–28).
+- Wave 7 worker is finishing [PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17) (P0 security audit and CI hardening): `scripts/check_repo_hygiene.py`, `docs/SECURITY_AUDIT.md`, SHA-pinned `.github/workflows/ci.yml` and `.github/workflows/pages.yml` with explicit least-privilege `permissions`, updated `.gitignore`, and portable `mise.toml`.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 14:40 UTC)
+
+Teamwork status update (Wave 7 merged, Wave 8 in progress):
+
+- **Wave 7 complete:** [PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17) (P0 security audit and CI hardening) passed CI and squash-merged into `main` (`b998b77`), landing `scripts/check_repo_hygiene.py`, `docs/SECURITY_AUDIT.md`, SHA-pinned workflows, updated `.gitignore`, and `PLAN.md`.
+- **Wave 8 active (3 parallel workers):**
+  - [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18) — `core/search.rkt`, update/travel rulebooks, sitemap builder, and expanded parser synonyms
+  - [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) — `examples/blog-wiki.lsl`, `examples/tiny-linkedin.lsl`, and `The Bar Map`
+  - [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21) — ADR 0006, 1280x720 room plates, foreground occlusion cutouts, `larry-sheet.png`, `manifest.json`, and `scripts/check_assets.py`
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 14:57 UTC)
+
+Teamwork status update (Wave 8 verification in progress across 3 parallel worktrees):
+
+- **[PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18) (`feat/core-search-and-update`):** `core/search.rkt`, `core/actions.rkt`, `core/parser.rkt`, `core/rulebooks.rkt`, `lang/expander.rkt`, and `rackunit` tests implemented; RacketScript checks running.
+- **[PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) (`feat/multi-world-examples`):** `examples/blog-wiki.lsl`, `examples/tiny-linkedin.lsl`, `examples/leftys-crud-bar.lsl` updates, and `tests/test-examples-v2.rkt` implemented; verification gate active.
+- **[PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21) (`feat/vga-room-plates-and-sprites`):** ADR 0006, 1280x720 room plates (`alley`, `bar`, `vip`, `blog`, `linkedin`), foreground occlusion PNGs (`bar-fg.png`, `vip-fg.png`), `larry-sheet.png`, `manifest.json`, and `scripts/check_assets.py` created; verification gate active.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 15:01 UTC)
+
+Teamwork status update (Wave 8 PRs opening on GitHub):
+
+- GitHub [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18) (`feat/multi-world-examples`, plan item [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20)) and GitHub [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) (`feat/vga-room-plates-and-sprites`, plan item [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21)) passed local verification and are open on GitHub with CI running.
+- Plan item [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18) (`feat/core-search-and-update`) is finishing `core/search.rkt`, `core/actions.rkt`, `core/parser.rkt`, `core/rulebooks.rkt`, `lang/expander.rkt`, and `tests/test-search.rkt`.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 15:08 UTC)
+
+Teamwork status update (Wave 8 progress):
+
+- GitHub [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18) (`a6c9ff2`, plan item [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20): `blog-wiki.lsl`, `tiny-linkedin.lsl`, `Bar Map`, `tests/test-examples-v2.rkt`) passed CI and squash-merged into `main`.
+- GitHub [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) (`19a7212`, plan item [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21): ADR 0006, 1280x720 room plates, `bar-fg.png`, `vip-fg.png`, `larry-sheet.png`, `manifest.json`, `scripts/check_assets.py`) passed CI and squash-merged into `main`.
+- Plan item [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18) (`feat/core-search-and-update`) is finishing as the last Wave 8 item before Wave 9 starts.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 15:17 UTC)
+
+Teamwork status update (Wave 8 [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) open in CI):
+
+- GitHub [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) (`feat/core-search-and-update`, plan item [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18): `core/search.rkt`, typed `update`/`travel`, `build-sitemap-data`, expanded parser synonyms, and `rackunit` tests) passed local verification and is open with CI running.
+- Wave 9 (plan items [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19), [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22), [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23)) will branch off `main` as soon as GitHub [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) squash-merges.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 15:25 UTC)
+
+Teamwork status update (Wave 8 complete, Wave 9 started):
+
+- **Wave 8 complete:** GitHub [PR #20](https://github.com/e12e/leisure-suit-laravel/pull/20) (`f076343`, `core/search.rkt`, typed `update`/`travel`, `build-sitemap-data`, parser synonyms) passed CI and squash-merged into `main` alongside [PR #18](https://github.com/e12e/leisure-suit-laravel/pull/18) (`a6c9ff2`) and [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) (`19a7212`).
+- **Wave 9 active (3 parallel workers):**
+  - Plan item [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) (`feat/sqlite-fts5-and-world-cli`)
+  - Plan item [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22) (`feat/browser-multi-world-and-search`)
+  - Plan item [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23) (`feat/canvas-sci-stage-renderer`)
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 15:40 UTC)
+
+Teamwork status update (Wave 9 verification in progress across 3 parallel worktrees):
+
+- **Plan item [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) (`feat/sqlite-fts5-and-world-cli`):** `adapters/server/db.rkt`, `http.rkt`, `main.rkt`, `artisan.rkt`, and `tests/test-fts-and-world-cli.rkt` implemented; verification running.
+- **Plan item [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22) (`feat/browser-multi-world-and-search`):** `adapters/browser/entry.rkt`, `storage.js`, `transport.js`, `scripts/build_browser.py`, `smoke_browser_bundle.mjs`, and `smoke_v2_worlds.mjs` implemented; verification running.
+- **Plan item [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23) (`feat/canvas-sci-stage-renderer`):** `adapters/browser/web/stage.js` and `tests/test-stage-smoke.mjs` in remediation pass.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 15:49 UTC)
+
+Teamwork status update (Wave 9 [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21) open in CI):
+
+- GitHub [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21) (`feat/browser-multi-world-and-search`, plan item [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22): multi-world `entry.rkt`, per-world `storage.js`, `transport.js`, `build_browser.py`, and smoke tests) passed local verification and is open with CI running.
+- Plan item [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19) (`feat/sqlite-fts5-and-world-cli`) is in verification.
+- Plan item [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23) (`feat/canvas-sci-stage-renderer`) is in remediation/verification.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 15:56 UTC)
+
+Teamwork status update (Wave 9 PRs #21 and #22 merged, Wave 10 [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) started):
+
+- GitHub [PR #21](https://github.com/e12e/leisure-suit-laravel/pull/21) (`1e9100a`, plan item [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22): multi-world browser runtime, per-world `IndexedDB`, sitemap, search, smoke tests) passed CI and squash-merged into `main`.
+- GitHub [PR #22](https://github.com/e12e/leisure-suit-laravel/pull/22) (`99bab7b`, plan item [PR #19](https://github.com/e12e/leisure-suit-laravel/pull/19): SQLite FTS5 `lsl_search_fts`, `/api/search`, `/api/sitemap`, `.webp`/`.json` MIME types, `--world` CLI/server) passed CI and squash-merged into `main`.
+- Plan item [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23) (`feat/canvas-sci-stage-renderer`) is finishing remediation.
+- Wave 10 plan item [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) (`feat/edge-passkey-auth-worker`: Cloudflare Workers + D1 Passkey Auth API + ADR 0007) has started in parallel.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 16:08 UTC)
+
+Teamwork status update: Wave 9 plan item [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23) (Canvas 2D SCI stage renderer) and Wave 10 plan item [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) (Cloudflare Workers + D1 Passkey Auth API) are still running (`main` at `99bab7b` with GitHub PRs #21 and #22 merged).
+
+#### Assistant (2026-12-04 16:17 UTC)
+
+Teamwork status update (Wave 9 complete, Wave 10 in progress):
+
+- **Wave 9 complete:** GitHub [PR #23](https://github.com/e12e/leisure-suit-laravel/pull/23) (`d281daf`, `adapters/browser/web/stage.js` Canvas 2D SCI renderer, depth-scaled sprite animation, reduced-motion fallback, `tests/test-stage-smoke.mjs`) passed CI and squash-merged into `main`.
+- **Wave 10 active (2 parallel workers):**
+  - Plan item [PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24) (`feat/browse-wizard-and-site-builder-ui`: `modes.js`, `map.js`, `index.html`, `style.css`, `app.js`)
+  - Plan item [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) (`feat/edge-passkey-auth-worker`: ADR 0007, `adapters/edge/cloudflare/`, `scripts/test_edge_worker.mjs`)
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 16:24 UTC)
+
+Teamwork status update (Wave 10 progress):
+
+- GitHub [PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24) (`4e13f3d`, plan item [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25): ADR 0007, Cloudflare Workers + D1 `schema.sql`, `src/worker.js` with `@simplewebauthn/server` WebAuthn, `/api/sites`, `/u/:handle/:slug`, and offline `scripts/test_edge_worker.mjs`) passed CI and squash-merged into `main`.
+- Plan item [PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24) (`feat/browse-wizard-and-site-builder-ui`: `modes.js`, `map.js`, `index.html`, `style.css`, `app.js`) is implementing and verifying in its worktree.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 16:41 UTC)
+
+Teamwork status update: Wave 10 plan item [PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24) (`feat/browse-wizard-and-site-builder-ui`) is still running (`main` at `4e13f3d` with GitHub [PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24) merged).
+
+#### Assistant (2026-12-04 16:48 UTC)
+
+Teamwork status update (Wave 10 complete, Wave 11 started):
+
+- **Wave 10 complete:** GitHub [PR #25](https://github.com/e12e/leisure-suit-laravel/pull/25) (`8a9fb34`, `modes.js`, `map.js`, `index.html`, `style.css`, `app.js` with World Picker, Triple Mode Switcher, Site Builder, and SVG Map / Yellow Pages / TOC Quick Travel) passed CI and squash-merged into `main` alongside [PR #24](https://github.com/e12e/leisure-suit-laravel/pull/24) (`4e13f3d`).
+- **Wave 11 active (2 parallel workers):**
+  - Plan item [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`feat/browser-passkey-client-ui`: `auth.js`, UI integration, `.github/workflows/deploy-edge.yml`)
+  - Plan item [PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27) (`docs/tutorial-laravel-rust-mirror`: `docs/tutorial/` + `scripts/check_tutorial_snippets.py`)
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 16:57 UTC)
+
+Teamwork status update (Wave 11 implementation in progress):
+
+- **Plan item [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`feat/browser-passkey-client-ui`):** Implementing `adapters/browser/web/auth.js` (native WebAuthn client, GitHub Pages fallback, Wizard publishing), `.github/workflows/deploy-edge.yml`, and UI/build/smoke updates.
+- **Plan item [PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27) (`docs/tutorial-laravel-rust-mirror`):** Authoring `docs/tutorial/` (`README.md`, `01-installation.md`–`07-testing.md`) mirroring `laravel/rust-framework/docs/` and `scripts/check_tutorial_snippets.py`.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 17:09 UTC)
+
+Teamwork status update (Wave 11 [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) open in CI):
+
+- GitHub [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`docs/tutorial-laravel-rust-mirror`, plan item [PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27): `docs/tutorial/README.md`, `01-installation.md`–`07-testing.md`, `scripts/check_tutorial_snippets.py`) passed local verification and is open with CI running.
+- Plan item [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`feat/browser-passkey-client-ui`: `auth.js`, `.github/workflows/deploy-edge.yml`, UI/build/smoke integration) is active in its worktree.
+- After Wave 11 merges, only Wave 12 (plan item [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28): E2E QA, D1 `schema.sql` migration, live GitHub Pages + Cloudflare Edge Worker verification, and doc index updates) remains.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 17:17 UTC)
+
+Teamwork status update (Wave 11 [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) merged, final Wave 11 item finishing):
+
+- GitHub [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`4ee767f`, plan item [PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27): `docs/tutorial/` and `scripts/check_tutorial_snippets.py`) passed CI and squash-merged into `main`.
+- Plan item [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`feat/browser-passkey-client-ui`: `auth.js`, `.github/workflows/deploy-edge.yml`, UI/build/smoke integration) is finishing in its worktree before Wave 12 starts.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 17:32 UTC)
+
+Teamwork status update (Wave 11 complete, Wave 12 final [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) started):
+
+- **Wave 11 complete:** GitHub [PR #27](https://github.com/e12e/leisure-suit-laravel/pull/27) (`5221e24`, plan item [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26): `adapters/browser/web/auth.js` native WebAuthn passkey client, GitHub Pages fallback, Wizard publishing, `.github/workflows/deploy-edge.yml`) passed CI and squash-merged into `main` alongside [PR #26](https://github.com/e12e/leisure-suit-laravel/pull/26) (`4ee767f`).
+- **Wave 12 active (final [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28), `docs/v2-demo-qa-and-release`):** `tests/test-v2-e2e.rkt`, applying `schema.sql` to `lsl-edge-db`, verifying live GitHub Pages and Cloudflare Edge Worker deployments, and updating `README.md`, `PLAN.md`, and `docs/adr/README.md`.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 17:41 UTC)
+
+Teamwork status update (Wave 12 final [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) in progress):
+
+- Implementing `tests/test-v2-e2e.rkt`, full v2 CI gate wiring in `.github/workflows/ci.yml` (`check_assets.py`, `test-stage-smoke.mjs`, `smoke_v2_worlds.mjs`, `test_edge_worker.mjs`, `check_tutorial_snippets.py`), and doc updates (`README.md`, `docs/adr/README.md`, `PLAN.md`).
+- Next: verification gate, merge [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) into `main`, apply `schema.sql` to `lsl-edge-db`, and verify live GitHub Pages and Cloudflare Edge Worker deployments.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 17:56 UTC)
+
+Teamwork status update: Wave 12 final [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) is running QA, D1 migration, and release verification.
+
+#### Assistant (2026-12-04 18:00 UTC)
+
+Teamwork status update (Wave 12 [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) open in CI):
+
+- GitHub [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) (`docs/v2-demo-qa-and-release`: `tests/test-v2-e2e.rkt`, full v2 CI gates in `.github/workflows/ci.yml`, `README.md`, `docs/adr/README.md`, `PLAN.md`) passed local verification and is open with CI running.
+- Remaining after [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) merges: apply `schema.sql` to `lsl-edge-db` (`production`), verify live GitHub Pages (`https://e12e.github.io/leisure-suit-laravel/`) and Cloudflare Edge Worker deployments, and complete final audit.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 18:09 UTC)
+
+Teamwork status update (Wave 12 [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) merged, live deployment & final QA running):
+
+- GitHub [PR #28](https://github.com/e12e/leisure-suit-laravel/pull/28) (`56ee1f1`, `tests/test-v2-e2e.rkt`, full v2 CI gates, `README.md`, `docs/adr/README.md`, `PLAN.md`) passed CI and squash-merged into `main`.
+- Running D1 `schema.sql` migration on `lsl-edge-db`, Cloudflare Edge Worker deployment, live GitHub Pages + Edge verification, and final audit.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 18:17 UTC)
+
+Teamwork status update (D1 migration and live deploy verified; follow-up [PR #29](https://github.com/e12e/leisure-suit-laravel/pull/29) open in CI):
+
+- D1 `schema.sql` migration on `lsl-edge-db` and Edge/Pages deployment checks completed.
+- Follow-up [PR #29](https://github.com/e12e/leisure-suit-laravel/pull/29) (`fix/deploy-edge-workflow`) was opened to fix `deploy-edge.yml` Cloudflare secret expression checks and wire the live Edge Worker URL (`https://leisure-suit-laravel-edge.incus.workers.dev`) into `adapters/browser/web/index.html`.
+- Local verification passed; waiting on CI, merge, and final live verification.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 18:25 UTC)
+
+Teamwork status update ([PR #29](https://github.com/e12e/leisure-suit-laravel/pull/29) merged, final post-merge verification running):
+
+- GitHub [PR #29](https://github.com/e12e/leisure-suit-laravel/pull/29) (`d4933f6`, `.github/workflows/deploy-edge.yml` Cloudflare secret handling, live `lsl-edge-url` meta tag in `index.html`, and smoke coverage) passed CI and squash-merged into `main`.
+- Running final post-merge verification across `main` (`d4933f6`), live GitHub Pages (`https://e12e.github.io/leisure-suit-laravel/`), and the Cloudflare Edge Worker (`https://leisure-suit-laravel-edge.incus.workers.dev`), followed by the final audit.
+- `PLAN.html` remains untracked and intact.
+
+#### Assistant (2026-12-04 18:27 UTC)
+
+Teamwork status update: All Waves 7–12 (PRs #17–#29) are merged into `main` (`d4933f6`), D1 migration is applied, and live GitHub Pages + Cloudflare Edge Worker checks completed. Independent final audit is running before reporting completion.
+
+#### Assistant (2026-12-04 18:32 UTC)
+
+The Teamwork run completed the v2 plan (Waves 7–12, PRs #17–#29) on `main` (`d4933f6`), deployed both live targets, and passed the independent Victory Audit (`VICTORY CONFIRMED`).
+
+### Live Deployments
+
+- **GitHub Pages (browser sandbox):** https://e12e.github.io/leisure-suit-laravel/ (HTTP 200; workflow `Deploy GitHub Pages Demo` run `47396453399` succeeded)
+- **Cloudflare Workers + D1 (Passkey auth & multi-user published sites):** https://leisure-suit-laravel-edge.incus.workers.dev (HTTP 200; workflow `Deploy Cloudflare Edge Worker` run `47396453343` succeeded; D1 `lsl-edge-db` migrated with `users`, `passkey_credentials`, `auth_challenges`, `sessions`, and `sites`)
+
+### What Landed by Wave (`main` at `d4933f6`)
+
+- **Wave 7 — Security & CI Hardening ([PR #17](https://github.com/e12e/leisure-suit-laravel/pull/17)):** [scripts/check_repo_hygiene.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_repo_hygiene.py), [docs/SECURITY_AUDIT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SECURITY_AUDIT.md), 40-char SHA-pinned actions and least-privilege `permissions` in [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml) and [.github/workflows/pages.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/pages.yml), hardened `.gitignore`, and portable [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml).
+- **Wave 8 — Core Search/Rulebooks, Multi-World Examples & VGA/SCI Assets (PRs #18–#20):** Portable [core/search.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/search.rkt), typed `update`/`travel` rulebooks, `(build-sitemap-data state)`, expanded Infocom/Sierra/SCUMM parser synonyms; [examples/blog-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl), [examples/tiny-linkedin.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/tiny-linkedin.lsl), and `The Bar Map` in [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl); [docs/adr/0006-canvas-sci-graphics-pipeline.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0006-canvas-sci-graphics-pipeline.md), five 1280x720 `.webp`/`.png` room plates (`<= 52.2 KB`), `bar-fg.png`/`vip-fg.png` occlusion masks, `larry-sheet.png`, `manifest.json`, and [scripts/check_assets.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_assets.py).
+- **Wave 9 — SQLite FTS5, Browser Multi-World & Canvas Stage (PRs #21–#23):** `lsl_search_fts`, `GET /api/search`, `GET /api/sitemap`, `.webp`/`.json` MIME types, and `--world <file.lsl>` across `adapters/server/` and [adapters/cli/artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt); multi-world [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt) with per-world `IndexedDB`; 5-layer Canvas 2D SCI stage renderer [adapters/browser/web/stage.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js) with `prefers-reduced-motion` fallback.
+- **Wave 10 — Multi-Mode UI, SVG Map & Edge Passkey Worker (PRs #24–#25):** [docs/adr/0007-edge-passkey-auth-cloudflare-d1.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0007-edge-passkey-auth-cloudflare-d1.md), [adapters/edge/cloudflare/src/worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js) (`@simplewebauthn/server` + `/api/sites` + `/u/:handle/:slug`), [adapters/edge/cloudflare/schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql), offline [scripts/test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs); [adapters/browser/web/modes.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js) and [adapters/browser/web/map.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/map.js) providing the World Picker, `Adventure` / `Browse Site` / `Wizard / Build Site` switcher, `.lsl` blueprint export, and hand-drawn SVG Map / Yellow Pages / Table of Contents quick travel.
+- **Wave 11 — Browser Passkey UI & Laravel-for-Rust Tutorial (PRs #26–#27):** [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) (`01-installation.md`–`07-testing.md`) + [scripts/check_tutorial_snippets.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_tutorial_snippets.py); native WebAuthn client [adapters/browser/web/auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js) and [.github/workflows/deploy-edge.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/deploy-edge.yml).
+- **Wave 12 — Release QA, Docs & Live Edge Wiring (PRs #28–#29):** [tests/test-v2-e2e.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-v2-e2e.rkt), full v2 CI gates in `.github/workflows/ci.yml`, updated [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md), [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md), and [docs/adr/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md), plus `deploy-edge.yml` secret handling and `lsl-edge-url` meta tag in [adapters/browser/web/index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html).
+
+### Verification Summary (`d4933f6`)
+
+- `mise run test`: 99 tests passed across 16 `rackunit` suites
+- `mise run check-hygiene`, `python3 scripts/check_assets.py`, `python3 scripts/check_tutorial_snippets.py` (7/7 `#lang lsl` snippets compiled under Racket + RacketScript): all passed
+- `mise run build-browser`, `mise run smoke-browser`, `node scripts/smoke_v2_worlds.mjs`, `node tests/test-stage-smoke.mjs`, `mise run test-edge`, and `artisan --world` on all 3 worlds: all passed
+- GitHub Actions `CI` (`47396453318`), `Deploy GitHub Pages Demo` (`47396453399`), and `Deploy Cloudflare Edge Worker` (`47396453343`): all succeeded
+- Workspace hygiene: `git status --short --branch` on `main` shows only untracked `PLAN.html`; `LICENSE`, `NOTICE`, `.env`, and `PLAN.html` are intact
+
+### Caveat Noted in Audit
+
+- Running `racket scripts/check_racks.rkt <file>` immediately after `mise run build-browser` without clearing `js-build/` hits a stale `js-build/cache/timestamps.rktl` path left by `build_browser.py`; running `check_racks.rkt` before `build_browser.py` (as CI does) or compiling into a clean directory succeeds.
+
+### Turn 35 — User (2026-12-04 18:48 UTC)
+
+Clearly will need some music - 80s chiptunes somewhere between Miami vice, the original Lesuire Suit Larry and space quest games soundtrack. Probably best as tracker implemented in js/racket? Would be cool if it could play actual vintage tracker files.
+
+For illustration and openness - I think we should save a copy of the transcript to git - formated for easy reading and links to prs - so it is possible to trace the provenance of code. Make sure we don't leak any sensitive or secret data.
+
+#### Assistant (2026-12-04 18:54 UTC)
+
+Syntax checks (`mod-parser.js`, `tracker.js`, `app.js`) and `check_repo_hygiene.py` passed. Running `mise run test` on the [PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30) branch before building the browser bundle and running the Node 24 tracker tests.
+
+_Tools invoked: `read_file` x27, `run_command` x10, `exit_plan_mode`, `update_focus` x6, `write_file` x7, `edit_file` x15_
+
+#### Assistant (2026-12-04 18:55 UTC)
+
+`check_assets.py` passed. Waiting for `mise run build-browser` to finish before running the Node 24 smoke tests.
+
+_Tools invoked: `update_focus`, `run_command` x2_
+
+#### Assistant (2026-12-04 18:56 UTC)
+
+[PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30) (`feat/80s-tracker-and-mod-player`) passed all local checks (102 `rackunit` tests, `check_repo_hygiene.py`, `check_assets.py`, `build-browser`, `smoke-browser`, `smoke_v2_worlds.mjs`, `test-stage-smoke.mjs`, `test-tracker-mod.mjs`) and is now running CI on GitHub before PR #31 is generated.
+
+_Tools invoked: `update_focus` x3, `run_command` x11_
+
+_Tools invoked: `update_focus` x4, `run_command` x7, `read_file` x7, `enter_plan_mode`, `exit_plan_mode`, `write_file`, `edit_file` x4_
