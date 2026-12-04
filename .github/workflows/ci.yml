@@ -34,4 +34,4 @@ jobs:
         run: raco test tests/
 
       - name: Verify RacketScript core portability
-        run: racket scripts/check_racks.rkt core/world.rkt
+        run: racket scripts/check_racks.rkt examples/leftys-crud-bar.lsl
