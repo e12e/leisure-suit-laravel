@@ -1,0 +1,425 @@
+#lang racket/base
+
+(require racket/cmdline
+         racket/string
+         racket/format
+         racket/runtime-path
+         db
+         (except-in "../../core/world.rkt" world-spec)
+         "../../core/actions.rkt"
+         "../../core/rulebooks.rkt"
+         "../../core/parser.rkt"
+         "../server/db.rkt"
+         (rename-in "../../examples/leftys-crud-bar.lsl"
+                    [world-spec default-world-spec]))
+
+(provide
+ format-route-table
+ run-artisan)
+
+(define default-db-path "lsl-world.sqlite")
+
+(define-runtime-path server-main-path "../server/main.rkt")
+
+;; ---------------------------------------------------------------------------
+;; Route & Middleware Derivation (route:list)
+;; ---------------------------------------------------------------------------
+
+(define (ensure-leading-slash route)
+  (define trimmed (string-trim (or route "")))
+  (cond
+    [(string=? trimmed "") "/"]
+    [(string-prefix? trimmed "/") trimmed]
+    [else (string-append "/" trimmed)]))
+
+(define (join-route-segments base-route sub-seg)
+  (define base (ensure-leading-slash base-route))
+  (if (string=? base "/")
+      (string-append "/" sub-seg)
+      (string-append base "/" sub-seg)))
+
+(define (pick-base-room-route spec)
+  (define rooms (world-rooms-list spec))
+  (cond
+    [(null? rooms) "/"]
+    [else
+     (define counts
+       (for/fold ([acc (hasheq)])
+                 ([t (in-list (world-spec-initial-things spec))])
+         (define rid (thing-inst-room-id t))
+         (if rid
+             (hash-set acc rid (+ 1 (hash-ref acc rid 0)))
+             acc)))
+     (define best-room
+       (let loop ([rs (cdr rooms)]
+                  [best (car rooms)]
+                  [best-count (hash-ref counts (room-def-id (car rooms)) 0)])
+         (if (null? rs)
+             best
+             (let* ([r (car rs)]
+                    [c (hash-ref counts (room-def-id r) 0)])
+               (if (> c best-count)
+                   (loop (cdr rs) r c)
+                   (loop (cdr rs) best best-count))))))
+     (ensure-leading-slash (room-def-route best-room))]))
+
+(define (rule-matches-room? r room-id)
+  (define rverb (rule-def-verb r))
+  (define ts (rule-def-target-spec r))
+  (cond
+    [(memq rverb '(go * any))
+     (or (not ts)
+         (eq? ts 'any)
+         (eq? ts '*)
+         (eq? ts room-id)
+         (and (pair? ts)
+              (memq (car ts) '(id room))
+              (eq? (as-sym (cadr ts)) room-id)))]
+    [(eq? rverb 'look)
+     (or (eq? ts room-id)
+         (and (pair? ts)
+              (memq (car ts) '(id room))
+              (eq? (as-sym (cadr ts)) room-id)))]
+    [else #f]))
+
+(define (rule-matches-kind-verb? spec r verb kind-sym)
+  (define rverb (rule-def-verb r))
+  (define ts (rule-def-target-spec r))
+  (and (or (eq? rverb verb)
+           (eq? rverb '*)
+           (eq? rverb 'any))
+       (or (not ts)
+           (eq? ts 'any)
+           (eq? ts '*)
+           (eq? ts kind-sym)
+           (and (symbol? ts)
+                (world-kind-def spec ts)
+                (world-kind-is-a? spec kind-sym ts))
+           (and (pair? ts)
+                (eq? (car ts) 'kind)
+                (world-kind-is-a? spec kind-sym (as-sym (cadr ts)))))))
+
+(define (has-rule-for-kind-verb? spec verb kind-sym)
+  (for/or ([r (in-list (world-spec-rules spec))])
+    (rule-matches-kind-verb? spec r verb kind-sym)))
+
+(define (pick-kind-post-verb spec kind-sym)
+  (if (and (has-rule-for-kind-verb? spec 'order kind-sym)
+           (not (has-rule-for-kind-verb? spec 'create kind-sym)))
+      'order
+      'create))
+
+(define (gerund-verb verb)
+  (case verb
+    [(go) "entering"]
+    [(order) "ordering"]
+    [(delete) "deleting"]
+    [(create) "creating"]
+    [(update) "updating"]
+    [(examine) "examining"]
+    [(look) "looking"]
+    [(use) "using"]
+    [(talk) "talking"]
+    [else (symbol->string verb)]))
+
+(define (format-condition cond-expr)
+  (cond
+    [(eq? cond-expr #t) "always"]
+    [(eq? cond-expr #f) "never"]
+    [(pair? cond-expr)
+     (case (car cond-expr)
+       [(flag-not) (format "not ~a" (cadr cond-expr))]
+       [(flag-is) (format "~a=~a" (cadr cond-expr) (caddr cond-expr))]
+       [(not) (format "not (~a)" (format-condition (cadr cond-expr)))]
+       [else (format "~s" cond-expr)])]
+    [else (format "~s" cond-expr)]))
+
+(define (extract-refuse-status eff)
+  (cond
+    [(and (pair? eff) (eq? (car eff) 'refuse) (pair? (cdr eff)))
+     (cadr eff)]
+    [(and (pair? eff) (eq? (car eff) 'seq))
+     (for/or ([sub (in-list (cdr eff))])
+       (extract-refuse-status sub))]
+    [else #f]))
+
+(define (format-middleware-rule r)
+  (define phase-str
+    (case (rule-def-phase r)
+      [(before) "Before"]
+      [(check) "Check"]
+      [else (symbol->string (rule-def-phase r))]))
+  (define verb-str (gerund-verb (rule-def-verb r)))
+  (define cond-str (format-condition (rule-def-condition r)))
+  (define status-code (extract-refuse-status (rule-def-effect r)))
+  (if status-code
+      (format "~a ~a (~a -> ~a)" phase-str verb-str cond-str status-code)
+      (format "~a ~a (~a)" phase-str verb-str cond-str)))
+
+(define (format-middleware-list rules)
+  (if (null? rules)
+      "-"
+      (string-join (map format-middleware-rule rules) ", ")))
+
+(define (guard-rules spec)
+  (for/list ([r (in-list (world-spec-rules spec))]
+             #:when (memq (rule-def-phase r) '(before check)))
+    r))
+
+(define (build-route-rows spec)
+  (define guards (guard-rules spec))
+  (define room-rows
+    (for/list ([rdef (in-list (world-rooms-list spec))])
+      (define rid (room-def-id rdef))
+      (define uri (ensure-leading-slash (room-def-route rdef)))
+      (define matching
+        (for/list ([r (in-list guards)]
+                   #:when (rule-matches-room? r rid))
+          r))
+      (list "GET" uri (room-def-name rdef) (format-middleware-list matching))))
+
+  (define base-route (pick-base-room-route spec))
+  (define kind-rows
+    (apply append
+           (for/list ([kd (in-list (world-kinds-list spec))])
+             (define kname (kind-def-name kd))
+             (define kstr (symbol->string kname))
+             (define plural (pluralize-kind-token kname))
+             (define col-uri (join-route-segments base-route plural))
+             (define item-uri (string-append col-uri "/:id"))
+             (define post-verb (pick-kind-post-verb spec kname))
+             (define specs
+               (list (list "GET" col-uri 'look (format "look ~a" kstr))
+                     (list "POST" col-uri post-verb (format "~a ~a" post-verb kstr))
+                     (list "GET" item-uri 'examine (format "examine ~a" kstr))
+                     (list "PUT" item-uri 'update (format "update ~a" kstr))
+                     (list "DELETE" item-uri 'delete (format "delete ~a" kstr))))
+             (for/list ([entry (in-list specs)])
+               (define method (car entry))
+               (define uri (cadr entry))
+               (define verb (caddr entry))
+               (define action-label (cadddr entry))
+               (define matching
+                 (for/list ([r (in-list guards)]
+                            #:when (rule-matches-kind-verb? spec r verb kname))
+                   r))
+               (list method uri action-label (format-middleware-list matching))))))
+
+  (append room-rows kind-rows))
+
+(define (format-route-table spec)
+  (define header '("METHOD" "URI" "ROOM/ACTION" "MIDDLEWARE"))
+  (define rows (cons header (build-route-rows spec)))
+  (define col-widths
+    (for/list ([idx (in-range 4)])
+      (apply max
+             (for/list ([row (in-list rows)])
+               (string-length (list-ref row idx))))))
+  (define lines
+    (for/list ([row (in-list rows)])
+      (define padded
+        (for/list ([col (in-list row)]
+                   [w (in-list col-widths)]
+                   [idx (in-range 4)])
+          (if (= idx 3)
+              col
+              (~a col #:min-width (+ w 2) #:align 'left))))
+      (string-trim (apply string-append padded) #:left? #f)))
+  (string-join lines "\n"))
+
+;; ---------------------------------------------------------------------------
+;; Database Connection Helper
+;; ---------------------------------------------------------------------------
+
+(define (connect-sqlite db-path)
+  (if (or (eq? db-path 'memory)
+          (equal? db-path ":memory:"))
+      (sqlite3-connect #:database 'memory)
+      (sqlite3-connect #:database db-path #:mode 'create)))
+
+;; ---------------------------------------------------------------------------
+;; Subcommands
+;; ---------------------------------------------------------------------------
+
+(define (cmd-route-list sub-args spec out _err)
+  (command-line
+   #:program "artisan route:list"
+   #:argv sub-args
+   #:args ()
+   (void))
+  (displayln (format-route-table spec) out)
+  0)
+
+(define (cmd-migrate sub-args spec out _err)
+  (define db-path default-db-path)
+  (define fresh? #f)
+  (command-line
+   #:program "artisan migrate"
+   #:argv sub-args
+   #:once-each
+   [("--db") path "SQLite database path or :memory: (default: lsl-world.sqlite)"
+             (set! db-path path)]
+   [("--fresh") "Drop all world tables before migrating and re-seeding"
+                (set! fresh? #t)]
+   #:args ()
+   (void))
+  (define conn (connect-sqlite db-path))
+  (dynamic-wind
+    void
+    (lambda ()
+      (migrate-world-db! conn spec #:fresh? fresh?)
+      (define meta-count (query-value conn "SELECT COUNT(*) FROM lsl_meta"))
+      (define seeded? (or fresh? (= meta-count 0)))
+      (when seeded?
+        (save-world-state! conn (make-initial-state spec)))
+      (fprintf out
+               "Migrated ~a~a (~a).~n"
+               db-path
+               (if fresh? " [fresh]" "")
+               (if seeded? "seeded initial state" "kept existing state"))
+      0)
+    (lambda ()
+      (disconnect conn))))
+
+(define (eval-tinker-line conn state raw-line out)
+  (let ([parsed (parse-command state (string-trim raw-line))])
+    (cond
+      [(parse-ok? parsed)
+       (define res (execute-action state (parse-ok-action parsed)))
+       (define ok? (action-result-ok? res))
+       (define status (action-result-status res))
+       (define msgs (action-result-messages res))
+       (define msg-str
+         (if (null? msgs)
+             (if ok? "OK" "Error")
+             (string-join msgs " ")))
+       (fprintf out "[~a] ~a~n" status msg-str)
+       (if ok?
+           (let ([next-state (action-result-state res)])
+             (save-world-state! conn next-state)
+             (values #t next-state))
+           (values #f state))]
+      [(parse-ambiguous? parsed)
+       (fprintf out "[422] ~a~n" (parse-ambiguous-prompt parsed))
+       (values #f state)]
+      [(parse-error? parsed)
+       (fprintf out "[400] ~a~n" (parse-error-message parsed))
+       (values #f state)]
+      [else
+       (fprintf out "[400] Unrecognized parse result.~n")
+       (values #f state)])))
+
+(define (cmd-tinker sub-args spec out _err)
+  (define db-path default-db-path)
+  (define eval-cmd #f)
+  (command-line
+   #:program "artisan tinker"
+   #:argv sub-args
+   #:once-each
+   [("--db") path "SQLite database path or :memory: (default: lsl-world.sqlite)"
+             (set! db-path path)]
+   [("--eval") cmd "Evaluate a single command and exit"
+               (set! eval-cmd cmd)]
+   #:args ()
+   (void))
+  (define conn (open-world-db db-path spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define state0 (load-world-state conn spec))
+      (if eval-cmd
+          (let-values ([(_ok? _st) (eval-tinker-line conn state0 eval-cmd out)])
+            0)
+          (let loop ([st state0])
+            (display "> " out)
+            (flush-output out)
+            (define line (read-line (current-input-port) 'any))
+            (define trimmed (if (eof-object? line) "" (string-trim line)))
+            (cond
+              [(eof-object? line) 0]
+              [(string=? trimmed "") (loop st)]
+              [(member (string-downcase trimmed) '("quit" "exit")) 0]
+              [else
+               (define-values (_ok? next-st) (eval-tinker-line conn st line out))
+               (loop next-st)]))))
+    (lambda ()
+      (disconnect conn))))
+
+(define (cmd-serve sub-args spec out _err [serve-fn #f])
+  (define port 8080)
+  (define db-path default-db-path)
+  (command-line
+   #:program "artisan serve"
+   #:argv sub-args
+   #:once-each
+   [("--port") p "HTTP port (default: 8080)"
+               (define n (string->number p))
+               (unless (and n (exact-integer? n) (> n 0) (<= n 65535))
+                 (raise-user-error 'serve "Invalid port: ~a" p))
+               (set! port n)]
+   [("--db") path "SQLite database path (default: lsl-world.sqlite)"
+             (set! db-path path)]
+   #:args ()
+   (void))
+  (cond
+    [(procedure? serve-fn)
+     (serve-fn #:spec spec #:port port #:db db-path)
+     0]
+    [else
+     (define start-fn
+       (with-handlers ([exn:fail? (lambda (_e) #f)])
+         (and (file-exists? server-main-path)
+              (dynamic-require server-main-path 'run-server (lambda () #f)))))
+     (cond
+       [(procedure? start-fn)
+        (start-fn #:port port #:db db-path)
+        0]
+       [else
+        (displayln "HTTP server not yet wired; implement PR 9 (adapters/server/main.rkt)" out)
+        0])]))
+
+;; ---------------------------------------------------------------------------
+;; CLI Entry Point
+;; ---------------------------------------------------------------------------
+
+(define (print-usage out)
+  (displayln "Usage: artisan <command> [options]" out)
+  (displayln "Commands:" out)
+  (displayln "  route:list                   List derived routes and Before/Check middleware" out)
+  (displayln "  migrate [--db path] [--fresh] Migrate and seed SQLite world database" out)
+  (displayln "  tinker [--db path] [--eval cmd] Evaluate commands against SQLite world state" out)
+  (displayln "  serve [--port 8080] [--db path] Start native HTTP server" out))
+
+(define (run-artisan args
+                     #:spec [spec default-world-spec]
+                     #:out [out (current-output-port)]
+                     #:err [err (current-error-port)]
+                     #:serve-fn [serve-fn #f])
+  (parameterize ([current-output-port out]
+                 [current-error-port err])
+    (with-handlers ([exn:fail:user?
+                     (lambda (e)
+                       (displayln (exn-message e) err)
+                       1)])
+      (cond
+        [(or (null? args)
+             (member (car args) '("-h" "--help" "help")))
+         (print-usage out)
+         0]
+        [else
+         (define cmd (car args))
+         (define sub-args (cdr args))
+         (cond
+           [(string=? cmd "route:list") (cmd-route-list sub-args spec out err)]
+           [(string=? cmd "migrate") (cmd-migrate sub-args spec out err)]
+           [(string=? cmd "tinker") (cmd-tinker sub-args spec out err)]
+           [(string=? cmd "serve") (cmd-serve sub-args spec out err serve-fn)]
+           [else
+            (fprintf err "Unknown artisan command: ~a~n" cmd)
+            (print-usage err)
+            1])]))))
+
+(module+ main
+  (define exit-code (run-artisan (vector->list (current-command-line-arguments))))
+  (unless (= exit-code 0)
+    (exit exit-code)))

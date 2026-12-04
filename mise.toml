@@ -22,6 +22,10 @@ run = '"/Applications/Racket v9.3/bin/raco" test tests/'
 description = "Start the native Racket HTTP + SQLite server for Leftys CRUD Bar"
 run = '"/Applications/Racket v9.3/bin/racket" adapters/server/main.rkt'
 
+[tasks.artisan]
+description = "Run Laravel artisan-style CLI (route:list, migrate, tinker, serve)"
+run = '"/Applications/Racket v9.3/bin/racket" adapters/cli/artisan.rkt'
+
 [tasks.download-whisper-model]
 description = "Download whisper.cpp GGML model into git-ignored models/"
 run = '/Users/e12e/.local/share/mise/shims/python3 scripts/download_whisper_model.py'
