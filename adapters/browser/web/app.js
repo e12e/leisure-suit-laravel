@@ -738,9 +738,7 @@ async function selectWorld(worldId) {
   }
   const res = await appState.transport.selectWorld(worldId);
   const activeWorld = appState.transport.getWorldId();
-  if (dom.worldSelect) {
-    dom.worldSelect.value = activeWorld;
-  }
+  populateWorldPicker(appState.worlds, appState.transport);
   if (!res?.ok) {
     appendTranscriptEntry(`[SWITCH WORLD ${worldId}]`, res);
     return res;
@@ -756,6 +754,46 @@ async function selectWorld(worldId) {
   appState.authController?.onWorldChange?.(activeWorld);
   await refreshSitemapAndViews();
   announce(`Switched to ${res.scene?.title || activeWorld}.`);
+  return res;
+}
+
+async function compileLsl(sourceText) {
+  if (!appState.transport || typeof appState.transport.compileLsl !== "function") {
+    return {
+      ok: false,
+      errors: [{ line: 1, column: 1, message: "Live compiler is only available in Local ES6 mode." }],
+      blueprint: null,
+    };
+  }
+  return appState.transport.compileLsl(sourceText);
+}
+
+async function loadCustomWorld(sourceText, worldId = "custom") {
+  if (!appState.transport || typeof appState.transport.loadCustomWorld !== "function") {
+    return {
+      ok: false,
+      status: 501,
+      messages: ["Live custom world execution is only available in Local ES6 mode."],
+      errors: [{ line: 1, column: 1, message: "Not supported in this transport mode." }],
+      diffs: [],
+    };
+  }
+  const res = await appState.transport.loadCustomWorld(sourceText, worldId);
+  if (!res?.ok) {
+    return res;
+  }
+  const activeWorld = appState.transport.getWorldId();
+  appState.selectedTargetName = "";
+  appState.forceSpawnReset = true;
+  movePlayerToward(50, 82);
+  appState.modesController?.resetSearchState?.();
+  await refreshBlueprint();
+  populateWorldPicker(appState.worlds, appState.transport);
+  renderScene(res);
+  appendTranscriptEntry(`[COMPILE ${activeWorld}]`, res);
+  appState.authController?.onWorldChange?.(activeWorld);
+  await refreshSitemapAndViews();
+  announce(`Compiled custom world ${res.scene?.title || activeWorld}.`);
   return res;
 }
 
@@ -847,7 +885,11 @@ function populateWorldPicker(worlds, transport) {
     return;
   }
   const activeId = transport.getWorldId();
-  const list = Array.isArray(worlds) && worlds.length > 0 ? worlds : [];
+  const baseList = Array.isArray(worlds) && worlds.length > 0 ? worlds : [];
+  const list =
+    activeId === "custom" && !baseList.some((w) => w.id === "custom")
+      ? [...baseList, { id: "custom", title: appState.scene?.title || "Custom Spec" }]
+      : baseList;
   if (list.length > 0) {
     const opts = list.map((w) => {
       const opt = document.createElement("option");
@@ -1135,6 +1177,8 @@ window.lslApp = {
   runAction: executeStructuredAction,
   travelTo: travelToRoom,
   selectWorld,
+  compileLsl,
+  loadCustomWorld,
   setGraphicsStyle,
   getGraphicsStyle: () => appState.graphicsStyle,
   setMode: (mode) => appState.modesController?.setMode?.(mode),

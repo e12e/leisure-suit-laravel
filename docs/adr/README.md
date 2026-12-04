@@ -11,3 +11,4 @@
 | [0007](0007-edge-passkey-auth-cloudflare-d1.md) | Edge Passkey Authentication and Multi-Tenant Persistence on Cloudflare Workers + D1 | Accepted |
 | [0008](0008-portable-80s-tracker-and-protracker-mod-audio.md) | Portable 80s Chiptune Tracker and Vintage ProTracker `.mod` Audio Engine | Accepted |
 | [0009](0009-photorealistic-noir-graphics-mode.md) | Photorealistic Film-Noir Graphics Mode | Accepted |
+| [0010](0010-portable-runtime-lsl-compiler-and-procedural-visuals.md) | Portable Runtime `#lang lsl` Compiler and Procedural Room Visuals | Accepted |

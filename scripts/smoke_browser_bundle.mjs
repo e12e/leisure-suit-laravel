@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import {
   listWorlds,
   initWorld,
+  compileLsl,
+  initCustomWorld,
   getScene,
   getVocabulary,
   getSitemap,
@@ -17,7 +19,12 @@ import {
 } from "../dist/js-entry.js";
 import { LocalRacketScriptTransport, sanitizeEdgeUrl, getConfiguredEdgeUrl, isStaticSandboxOrigin, fetchSameOriginJson } from "../dist/transport.js";
 import { createMapController, getMapThemeForWorld, renderMapGraph } from "../dist/map.js";
-import { createModesController, isSafeHttpUrl, isSafeMailto } from "../dist/modes.js";
+import {
+  createModesController,
+  NIGHT_OWL_DINER_STARTER,
+  isSafeHttpUrl,
+  isSafeMailto,
+} from "../dist/modes.js";
 import {
   PASSKEY_PROVIDER_HINTS,
   resolveAuthenticatorProviderHint,
@@ -2492,6 +2499,179 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     assert.equal(unlockBtn.hidden, true, "Unlock Mic button must hide after granting mic access");
     assert.ok(speechSlot.querySelector("#speech-status").textContent.includes("Microphone unlocked"));
   }
+}
+
+// ---------------------------------------------------------------------------
+// 15. Wave B: Runtime #lang lsl Compiler, initCustomWorld & Live Spec Studio
+// ---------------------------------------------------------------------------
+{
+  // 15.1 Direct compileLsl diagnostics & valid custom world execution
+  const badCompile = compileLsl('Title is "Broken".\nNoDot is a room\n');
+  assert.equal(badCompile.ok, false);
+  assert.ok(Array.isArray(badCompile.errors) && badCompile.errors.length >= 1);
+  assert.equal(badCompile.errors[0].line, 2);
+
+  const okCompile = compileLsl(NIGHT_OWL_DINER_STARTER);
+  assert.equal(okCompile.ok, true);
+  assert.equal(okCompile.blueprint.title, "Night Owl Diner");
+  assert.equal(okCompile.blueprint.routes.length, 2);
+
+  let customState = initCustomWorld(NIGHT_OWL_DINER_STARTER, "custom");
+  const initialCustomScene = getScene(customState);
+  assert.equal(initialCustomScene.room.route, "/diner");
+  assert.equal(initialCustomScene.room.backdrop, "motif:diner");
+
+  // Guard blocks Kitchen until Counter Key is used
+  const blockedRes = runAction(customState, "travel", "kitchen", false, {});
+  assert.equal(blockedRes.ok, false);
+  assert.equal(blockedRes.status, 401);
+
+  const unlockRes = runAction(customState, "use", "counter-key", false, {});
+  assert.equal(unlockRes.ok, true);
+  customState = unlockRes.state;
+  const kitchenRes = runAction(customState, "travel", "kitchen", false, {});
+  assert.equal(kitchenRes.ok, true);
+  assert.equal(kitchenRes.scene.room.route, "/kitchen");
+  customState = kitchenRes.state;
+
+  // exportState & importState preserve lslSource cleanly across snapshots
+  const exportedCustom = exportState(customState);
+  assert.equal(exportedCustom.worldId, "custom");
+  assert.ok(exportedCustom.lslSource.includes("Night Owl Diner"));
+  const reimported = importState(exportedCustom, "custom");
+  assert.equal(getScene(reimported).room.route, "/kitchen");
+  assert.equal(getBlueprint(reimported).title, "Night Owl Diner");
+
+  // 15.2 LocalRacketScriptTransport loadCustomWorld & compileLsl
+  const customTransport = new LocalRacketScriptTransport({ worldId: "leftys-bar" });
+  await customTransport.init("leftys-bar");
+  const errEnv = await customTransport.loadCustomWorld('Title is "Nope".\n');
+  assert.equal(errEnv.ok, false);
+  assert.equal(errEnv.status, 422);
+
+  const okEnv = await customTransport.loadCustomWorld(NIGHT_OWL_DINER_STARTER, "custom");
+  assert.equal(okEnv.ok, true);
+  assert.equal(okEnv.status, 200);
+  assert.equal(customTransport.getWorldId(), "custom");
+  const liveBp = await customTransport.getBlueprint();
+  assert.equal(liveBp.title, "Night Owl Diner");
+  const hits = await customTransport.search("Espresso");
+  assert.ok(hits.some((h) => h.id === "cold-espresso"));
+
+  // 15.3 Live Spec Studio UI in Wizard mode
+  const mockDoc = {
+    createElement(tag) {
+      const children = [];
+      const attrs = new Map();
+      const classSet = new Set();
+      const listeners = new Map();
+      const el = {
+        tagName: tag.toUpperCase(),
+        ownerDocument: mockDoc,
+        id: "",
+        name: "",
+        type: "",
+        value: "",
+        textContent: "",
+        innerHTML: "",
+        disabled: false,
+        checked: false,
+        hidden: false,
+        rows: 0,
+        spellcheck: true,
+        placeholder: "",
+        htmlFor: "",
+        dataset: {},
+        style: {},
+        classList: {
+          add(...cls) {
+            cls.forEach((c) => classSet.add(c));
+          },
+        },
+        set className(val) {
+          classSet.clear();
+          String(val).split(/\s+/).filter(Boolean).forEach((c) => classSet.add(c));
+        },
+        get className() {
+          return [...classSet].join(" ");
+        },
+        children,
+        append(...nodes) {
+          for (const n of nodes) {
+            if (typeof n === "string") {
+              el.textContent += n;
+            } else if (n) {
+              children.push(n);
+            }
+          }
+        },
+        replaceChildren(...nodes) {
+          children.length = 0;
+          el.append(...nodes);
+        },
+        setAttribute(k, v) {
+          attrs.set(k, String(v));
+        },
+        getAttribute(k) {
+          return attrs.get(k) ?? null;
+        },
+        addEventListener(evt, fn) {
+          if (!listeners.has(evt)) listeners.set(evt, []);
+          listeners.get(evt).push(fn);
+        },
+        async dispatch(evt, payload = {}) {
+          for (const fn of listeners.get(evt) || []) {
+            await fn({ preventDefault() {}, ...payload });
+          }
+        },
+        querySelector(sel) {
+          if (sel.startsWith("#")) {
+            const targetId = sel.slice(1);
+            const queue = [...children];
+            while (queue.length > 0) {
+              const cur = queue.shift();
+              if (cur.id === targetId) return cur;
+              if (Array.isArray(cur.children)) queue.push(...cur.children);
+            }
+          }
+          return null;
+        },
+      };
+      return el;
+    },
+  };
+
+  const advEl = mockDoc.createElement("div");
+  const brwEl = mockDoc.createElement("div");
+  const brwContent = mockDoc.createElement("div");
+  const brwSide = mockDoc.createElement("div");
+  const wizEl = mockDoc.createElement("div");
+  const customApp = {
+    getWorldId: () => customTransport.getWorldId(),
+    getWorlds: () => [{ id: "leftys-bar", title: "Lefty's CRUD Bar" }],
+    getScene: () => getScene(customTransport.state),
+    getSitemap: () => ({ rooms: [{ id: "diner-floor", name: "The Diner Floor", route: "/diner" }] }),
+    getBlueprint: () => liveBp,
+    getTransport: () => customTransport,
+    loadCustomWorld: (s, wid) => customTransport.loadCustomWorld(s, wid),
+  };
+  const studioModes = createModesController({
+    adventureView: advEl,
+    browseView: brwEl,
+    browseContentEl: brwContent,
+    browseSidebarEl: brwSide,
+    wizardView: wizEl,
+    app: customApp,
+    initialMode: "adventure",
+  });
+  assert.equal(studioModes.getMode(), "adventure", "Default mode stays adventure");
+  await studioModes.setMode("wizard", { silent: true });
+  const editorEl = wizEl.querySelector("#lsl-spec-editor");
+  assert.ok(editorEl, "Live Spec Studio textarea #lsl-spec-editor exists");
+  assert.ok(editorEl.value.includes("Night Owl Diner"));
+  assert.ok(wizEl.querySelector("#wizard-compile-lsl-btn"), "Compile button exists");
+  assert.ok(wizEl.querySelector("#wizard-diner-starter-btn"), "Diner starter button exists");
+  assert.ok(wizEl.querySelector("#wizard-compile-errors"), "Diagnostics list exists");
 }
 
 console.log("smoke_browser_bundle.mjs: all assertions passed");

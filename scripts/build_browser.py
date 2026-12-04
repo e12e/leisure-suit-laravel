@@ -14,6 +14,8 @@ from pathlib import Path
 REQUIRED_EXPORTS = (
     "listWorlds",
     "initWorld",
+    "compileLsl",
+    "initCustomWorld",
     "getScene",
     "getVocabulary",
     "getSitemap",

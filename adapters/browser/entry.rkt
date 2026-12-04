@@ -8,6 +8,7 @@
          "../../core/parser.rkt"
          "../../core/search.rkt"
          "../../core/tracker.rkt"
+         "../../core/lsl-compiler.rkt"
          (prefix-in bar: "../../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../../examples/blog-wiki.lsl")
          (prefix-in linkedin: "../../examples/tiny-linkedin.lsl"))
@@ -15,6 +16,8 @@
 (provide
  listWorlds
  initWorld
+ compileLsl
+ initCustomWorld
  getScene
  getVocabulary
  getSitemap
@@ -75,7 +78,7 @@
 (define default-world-id "leftys-bar")
 
 (struct world-entry (id spec make-state lsl-source) #:transparent)
-(struct wrapped-state (world-id world-state) #:transparent)
+(struct wrapped-state (world-id world-state lsl-source) #:transparent)
 
 (define world-entries
   (list
@@ -228,14 +231,20 @@
     ($/throw ($/new (($ 'Error) (js-string (format "Unknown worldId: ~a" wid))))))
   entry)
 
-(define (unwrap-world-id+state st)
+(define (unwrap-world-session st)
   (cond
     [(wrapped-state? st)
-     (values (wrapped-state-world-id st) (wrapped-state-world-state st))]
+     (values (wrapped-state-world-id st)
+             (wrapped-state-world-state st)
+             (wrapped-state-lsl-source st))]
     [(world-state? st)
-     (values (infer-world-id-from-spec (world-state-spec st)) st)]
+     (values (infer-world-id-from-spec (world-state-spec st)) st #f)]
     [else
      ($/throw ($/new (($ 'Error) ($/str "Expected a valid world state."))))]))
+
+(define (unwrap-world-id+state st)
+  (define-values (wid ws _src) (unwrap-world-session st))
+  (values wid ws))
 
 ;; ---------------------------------------------------------------------------
 ;; Blueprint Struct -> Plain JS Serializers
@@ -294,8 +303,8 @@
 ;; Response Envelope Formatting
 ;; ---------------------------------------------------------------------------
 
-(define (make-envelope ok? status messages diffs world-id ws [extra-candidates #f])
-  (define wrapped (wrapped-state world-id ws))
+(define (make-envelope ok? status messages diffs world-id ws [lsl-source #f] [extra-candidates #f])
+  (define wrapped (wrapped-state world-id ws lsl-source))
   (define base
     ($/obj
      [ok (if ok? #t #f)]
@@ -309,13 +318,14 @@
     ($/:= ($ base 'candidates) (rkt->js extra-candidates)))
   base)
 
-(define (action-result->js world-id res)
+(define (action-result->js world-id res [lsl-source #f])
   (make-envelope (action-result-ok? res)
                  (action-result-status res)
                  (action-result-messages res)
                  (action-result-diffs res)
                  world-id
-                 (action-result-state res)))
+                 (action-result-state res)
+                 lsl-source))
 
 ;; ---------------------------------------------------------------------------
 ;; Exported Browser Bridge API
@@ -344,96 +354,10 @@
 (define (initWorld [world-id #f])
   (define entry (resolve-world-entry world-id))
   (wrapped-state (world-entry-id entry)
-                 ((world-entry-make-state entry))))
+                 ((world-entry-make-state entry))
+                 #f))
 
-(define (getScene state)
-  (define-values (_wid ws) (unwrap-world-id+state state))
-  (rkt->js (build-scene-data ws)))
-
-(define (getVocabulary state)
-  (define-values (_wid ws) (unwrap-world-id+state state))
-  (rkt->js (valid-vocabulary ws)))
-
-(define (getSitemap state)
-  (define-values (_wid ws) (unwrap-world-id+state state))
-  (rkt->js (build-sitemap-data ws)))
-
-(define (searchWorld state [query ""] [kind #f])
-  (define-values (_wid ws) (unwrap-world-id+state state))
-  (define q-str (js-text->rkt query))
-  (define kind-val (js-arg->target kind))
-  (define hits (search-world ws q-str kind-val))
-  (define arr ($/array))
-  (for-each
-   (lambda (h)
-     (define rid (search-hit-room-id h))
-     ($$ arr.push
-         ($/obj
-          [id (js-string (symbol->string (search-hit-id h)))]
-          [kind (js-string (symbol->string (search-hit-kind h)))]
-          [title (js-string (search-hit-title h))]
-          [roomId (if rid (js-string (symbol->string rid)) $/null)]
-          [score (search-hit-score h)]
-          [snippet (js-string (search-hit-snippet h))])))
-   hits)
-  arr)
-
-(define (runCommand state text)
-  (define-values (wid ws) (unwrap-world-id+state state))
-  (define raw-text (js-text->rkt text))
-  (define parsed (parse-command ws raw-text))
-  (cond
-    [(parse-ok? parsed)
-     (action-result->js wid (execute-action ws (parse-ok-action parsed)))]
-    [(parse-ambiguous? parsed)
-     (make-envelope #f
-                    300
-                    (list (parse-ambiguous-prompt parsed))
-                    '()
-                    wid
-                    ws
-                    (parse-ambiguous-candidates parsed))]
-    [(parse-error? parsed)
-     (make-envelope #f
-                    400
-                    (list (parse-error-message parsed))
-                    '()
-                    wid
-                    ws)]
-    [else
-     (make-envelope #f
-                    400
-                    (list "Unable to parse command.")
-                    '()
-                    wid
-                    ws)]))
-
-(define (runAction state verb [direct #f] [indirect #f] [payload-obj #f])
-  (define-values (wid ws) (unwrap-world-id+state state))
-  (define verb-sym (as-sym (js->rkt verb)))
-  (cond
-    [(not verb-sym)
-     (make-envelope #f
-                    400
-                    (list "Missing action verb.")
-                    '()
-                    wid
-                    ws)]
-    [else
-     (define direct-val (js-arg->target direct))
-     (define indirect-val (js-arg->target indirect))
-     (define raw-payload (js->rkt payload-obj))
-     (define payload
-       (if (hash? raw-payload)
-           raw-payload
-           (hasheq)))
-     (action-result->js
-      wid
-      (execute-action ws (action verb-sym direct-val indirect-val payload)))]))
-
-(define (getBlueprint [world-id #f])
-  (define entry (resolve-world-entry world-id))
-  (define spec (world-entry-spec entry))
+(define (spec->blueprint-js wid spec lsl-source-str)
   (define routes-arr ($/array))
   (for-each
    (lambda (r)
@@ -489,7 +413,7 @@
 
   (define init-room (world-spec-initial-room spec))
   ($/obj
-   [worldId (js-string (world-entry-id entry))]
+   [worldId (js-string wid)]
    [title (js-string (world-spec-title spec))]
    [intro (js-string (world-spec-intro spec))]
    [initialRoom (if init-room (js-string (symbol->string init-room)) $/null)]
@@ -497,12 +421,166 @@
    [models models-arr]
    [relations rels-arr]
    [rules rules-arr]
-   [lslSource (js-string (world-entry-lsl-source entry))]))
+   [lslSource (js-string (or lsl-source-str ""))]))
+
+(define (compile-errors->js errs)
+  (define arr ($/array))
+  (for-each
+   (lambda (e)
+     ($$ arr.push
+         ($/obj
+          [line (lsl-compile-error-line e)]
+          [column (lsl-compile-error-column e)]
+          [message (js-string (lsl-compile-error-message e))])))
+   errs)
+  arr)
+
+(define (compileLsl source-text)
+  (define src (js-text->rkt source-text))
+  (define res (compile-lsl-source src))
+  (if (lsl-compile-result-ok? res)
+      (let ([spec (lsl-compile-result-spec res)])
+        ($/obj
+         [ok #t]
+         [errors ($/array)]
+         [blueprint (spec->blueprint-js "custom" spec src)]))
+      ($/obj
+       [ok #f]
+       [errors (compile-errors->js (lsl-compile-result-errors res))]
+       [blueprint $/null])))
+
+(define (initCustomWorld source-text [raw-world-id #f])
+  (define src (js-text->rkt source-text))
+  (define wid (or (resolve-optional-world-id raw-world-id) "custom"))
+  (define res (compile-lsl-source src))
+  (unless (lsl-compile-result-ok? res)
+    (define errs (lsl-compile-result-errors res))
+    (define err-msg
+      (if (pair? errs)
+          (let ([e (car errs)])
+            (string-append "Line "
+                           (number->string (lsl-compile-error-line e))
+                           ":"
+                           (number->string (lsl-compile-error-column e))
+                           " "
+                           (lsl-compile-error-message e)))
+          "Failed to compile #lang lsl source."))
+    ($/throw ($/new (($ 'Error) (js-string err-msg)))))
+  (define spec (lsl-compile-result-spec res))
+  (wrapped-state wid (make-initial-state spec) src))
+
+(define (getScene state)
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (rkt->js (build-scene-data ws)))
+
+(define (getVocabulary state)
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (rkt->js (valid-vocabulary ws)))
+
+(define (getSitemap state)
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (rkt->js (build-sitemap-data ws)))
+
+(define (searchWorld state [query ""] [kind #f])
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (define q-str (js-text->rkt query))
+  (define kind-val (js-arg->target kind))
+  (define hits (search-world ws q-str kind-val))
+  (define arr ($/array))
+  (for-each
+   (lambda (h)
+     (define rid (search-hit-room-id h))
+     ($$ arr.push
+         ($/obj
+          [id (js-string (symbol->string (search-hit-id h)))]
+          [kind (js-string (symbol->string (search-hit-kind h)))]
+          [title (js-string (search-hit-title h))]
+          [roomId (if rid (js-string (symbol->string rid)) $/null)]
+          [score (search-hit-score h)]
+          [snippet (js-string (search-hit-snippet h))])))
+   hits)
+  arr)
+
+(define (runCommand state text)
+  (define-values (wid ws lsl-src) (unwrap-world-session state))
+  (define raw-text (js-text->rkt text))
+  (define parsed (parse-command ws raw-text))
+  (cond
+    [(parse-ok? parsed)
+     (action-result->js wid (execute-action ws (parse-ok-action parsed)) lsl-src)]
+    [(parse-ambiguous? parsed)
+     (make-envelope #f
+                    300
+                    (list (parse-ambiguous-prompt parsed))
+                    '()
+                    wid
+                    ws
+                    lsl-src
+                    (parse-ambiguous-candidates parsed))]
+    [(parse-error? parsed)
+     (make-envelope #f
+                    400
+                    (list (parse-error-message parsed))
+                    '()
+                    wid
+                    ws
+                    lsl-src)]
+    [else
+     (make-envelope #f
+                    400
+                    (list "Unable to parse command.")
+                    '()
+                    wid
+                    ws
+                    lsl-src)]))
+
+(define (runAction state verb [direct #f] [indirect #f] [payload-obj #f])
+  (define-values (wid ws lsl-src) (unwrap-world-session state))
+  (define verb-sym (as-sym (js->rkt verb)))
+  (cond
+    [(not verb-sym)
+     (make-envelope #f
+                    400
+                    (list "Missing action verb.")
+                    '()
+                    wid
+                    ws
+                    lsl-src)]
+    [else
+     (define direct-val (js-arg->target direct))
+     (define indirect-val (js-arg->target indirect))
+     (define raw-payload (js->rkt payload-obj))
+     (define payload
+       (if (hash? raw-payload)
+           raw-payload
+           (hasheq)))
+     (action-result->js
+      wid
+      (execute-action ws (action verb-sym direct-val indirect-val payload))
+      lsl-src)]))
+
+(define (getBlueprint [world-id-or-state #f])
+  (cond
+    [(wrapped-state? world-id-or-state)
+     (define wid (wrapped-state-world-id world-id-or-state))
+     (define ws (wrapped-state-world-state world-id-or-state))
+     (define lsl-src
+       (or (wrapped-state-lsl-source world-id-or-state)
+           (let ([entry (find-world-entry wid)])
+             (and entry (world-entry-lsl-source entry)))))
+     (spec->blueprint-js wid (world-state-spec ws) lsl-src)]
+    [else
+     (define entry (resolve-world-entry world-id-or-state))
+     (spec->blueprint-js (world-entry-id entry)
+                         (world-entry-spec entry)
+                         (world-entry-lsl-source entry))]))
 
 (define (exportState state)
-  (define-values (wid ws) (unwrap-world-id+state state))
+  (define-values (wid ws lsl-src) (unwrap-world-session state))
   (define obj (rkt->js (world-state->data ws)))
   ($/:= ($ obj 'worldId) (js-string wid))
+  (when (and (string? lsl-src) (not (string=? (str-trim lsl-src) "")))
+    ($/:= ($ obj 'lslSource) (js-string lsl-src)))
   obj)
 
 (define (importState js-obj [world-id #f])
@@ -511,6 +589,9 @@
     ($/throw ($/new (($ 'Error) ($/str "importState expects a plain state object.")))))
   (define explicit-wid (resolve-optional-world-id world-id))
   (define snapshot-wid (resolve-optional-world-id (hash-ref data "worldId" #f)))
+  (define raw-lsl-source (hash-ref data "lslSource" #f))
+  (define has-custom-source?
+    (and (string? raw-lsl-source) (not (string=? (str-trim raw-lsl-source) ""))))
   (when (and explicit-wid snapshot-wid (not (string=? explicit-wid snapshot-wid)))
     ($/throw ($/new (($ 'Error)
                      (js-string
@@ -518,17 +599,33 @@
                               snapshot-wid
                               explicit-wid))))))
   (define wid (or explicit-wid snapshot-wid default-world-id))
-  (define entry (resolve-world-entry wid))
-  (define spec (world-entry-spec entry))
-  (define ws (data->world-state spec data))
-  (define room-id (world-state-current-room ws))
-  (unless (world-room spec room-id)
-    ($/throw ($/new (($ 'Error)
-                     (js-string
-                      (format "Invalid currentRoom '~a' for world '~a'."
-                              room-id
-                              (world-entry-id entry)))))))
-  (wrapped-state (world-entry-id entry) ws))
+  (cond
+    [has-custom-source?
+     (define res (compile-lsl-source raw-lsl-source))
+     (unless (lsl-compile-result-ok? res)
+       ($/throw ($/new (($ 'Error) ($/str "Snapshot contains invalid #lang lsl source.")))))
+     (define spec (lsl-compile-result-spec res))
+     (define ws (data->world-state spec data))
+     (define room-id (world-state-current-room ws))
+     (unless (world-room spec room-id)
+       ($/throw ($/new (($ 'Error)
+                        (js-string
+                         (format "Invalid currentRoom '~a' for custom world '~a'."
+                                 room-id
+                                 wid))))))
+     (wrapped-state wid ws raw-lsl-source)]
+    [else
+     (define entry (resolve-world-entry wid))
+     (define spec (world-entry-spec entry))
+     (define ws (data->world-state spec data))
+     (define room-id (world-state-current-room ws))
+     (unless (world-room spec room-id)
+       ($/throw ($/new (($ 'Error)
+                        (js-string
+                         (format "Invalid currentRoom '~a' for world '~a'."
+                                 room-id
+                                 (world-entry-id entry)))))))
+     (wrapped-state (world-entry-id entry) ws #f)]))
 
 ;; ---------------------------------------------------------------------------
 ;; Tracker Soundtrack Exports (PR #30)

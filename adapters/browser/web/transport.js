@@ -485,7 +485,11 @@ export class LocalRacketScriptTransport {
       this.mod = await this.entryLoader();
     }
     const worlds = this.mod.listWorlds();
-    if (Array.isArray(worlds) && !worlds.some((w) => w.id === this.worldId)) {
+    if (
+      this.worldId !== "custom" &&
+      Array.isArray(worlds) &&
+      !worlds.some((w) => w.id === this.worldId)
+    ) {
       this.worldId = DEFAULT_WORLD_ID;
     }
     return this.mod;
@@ -511,7 +515,7 @@ export class LocalRacketScriptTransport {
 
     const mod = await this.ensureLoaded();
     const worlds = mod.listWorlds();
-    if (!worlds.some((w) => w.id === this.worldId)) {
+    if (this.worldId !== "custom" && !worlds.some((w) => w.id === this.worldId)) {
       this.worldId = DEFAULT_WORLD_ID;
     }
 
@@ -537,6 +541,9 @@ export class LocalRacketScriptTransport {
     }
 
     if (!this.state) {
+      if (this.worldId === "custom") {
+        this.worldId = DEFAULT_WORLD_ID;
+      }
       this.state = mod.initWorld(this.worldId);
       await this.persistCurrentState();
     }
@@ -626,9 +633,74 @@ export class LocalRacketScriptTransport {
 
   async getBlueprint(worldId = null) {
     const mod = await this.ensureLoaded();
+    const requested = typeof worldId === "string" && worldId.trim() ? worldId.trim() : null;
+    if (this.state && (!requested || requested === this.worldId)) {
+      return mod.getBlueprint(this.state);
+    }
+    return mod.getBlueprint(requested || this.worldId);
+  }
+
+  async compileLsl(sourceText) {
+    const mod = await this.ensureLoaded();
+    return mod.compileLsl(String(sourceText ?? ""));
+  }
+
+  async loadCustomWorld(sourceText, worldId = "custom") {
+    const mod = await this.ensureLoaded();
+    const src = String(sourceText ?? "");
+    const compiled = mod.compileLsl(src);
+    if (!compiled || !compiled.ok) {
+      const errors = Array.isArray(compiled?.errors) ? compiled.errors : [];
+      const messages =
+        errors.length > 0
+          ? errors.map((e) => `Line ${e.line}:${e.column} ${e.message}`)
+          : ["Failed to compile #lang lsl source."];
+      const curScene = this.state ? mod.getScene(this.state) : null;
+      const curVocab = this.state ? mod.getVocabulary(this.state) : null;
+      return {
+        ...normalizeEnvelope(
+          {
+            ok: false,
+            status: 422,
+            messages,
+            diffs: [],
+            scene: curScene,
+            vocabulary: curVocab,
+          },
+          422,
+        ),
+        errors,
+        blueprint: null,
+      };
+    }
+
     const targetWorld =
-      typeof worldId === "string" && worldId.trim() ? worldId.trim() : this.worldId;
-    return mod.getBlueprint(targetWorld);
+      typeof worldId === "string" && worldId.trim() ? worldId.trim() : "custom";
+    this.worldId = targetWorld;
+    this.state = mod.initCustomWorld(src, targetWorld);
+    await this.persistCurrentState();
+    writeWorldIdToLocation(this.worldId);
+
+    const scene = mod.getScene(this.state);
+    const vocabulary = mod.getVocabulary(this.state);
+    return {
+      ...normalizeEnvelope(
+        {
+          ok: true,
+          status: 200,
+          messages: [
+            `Compiled ${compiled.blueprint?.title || targetWorld} (${compiled.blueprint?.routes?.length || 0} routes).`,
+            scene.intro || "",
+          ].filter(Boolean),
+          diffs: [],
+          scene,
+          vocabulary,
+        },
+        200,
+      ),
+      errors: [],
+      blueprint: mod.getBlueprint(this.state),
+    };
   }
 
   async runCommand(cmd) {
@@ -666,8 +738,20 @@ export class LocalRacketScriptTransport {
 
   async reset() {
     const mod = await this.ensureLoaded();
+    const prevExport = this.state ? mod.exportState(this.state) : null;
     await clearState(this.worldId);
-    this.state = mod.initWorld(this.worldId);
+    if (
+      this.worldId === "custom" &&
+      typeof prevExport?.lslSource === "string" &&
+      prevExport.lslSource.trim()
+    ) {
+      this.state = mod.initCustomWorld(prevExport.lslSource, "custom");
+    } else {
+      if (this.worldId === "custom") {
+        this.worldId = DEFAULT_WORLD_ID;
+      }
+      this.state = mod.initWorld(this.worldId);
+    }
     await this.persistCurrentState();
     const scene = mod.getScene(this.state);
     return normalizeEnvelope(

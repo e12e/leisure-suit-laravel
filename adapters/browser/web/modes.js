@@ -6,8 +6,43 @@
  */
 
 import { getMapThemeForWorld } from "./map.js";
+import { ROOM_MOTIFS } from "./visuals.js";
 
 export const VALID_MODES = ["adventure", "browse", "wizard"];
+
+export const NIGHT_OWL_DINER_STARTER = `#lang lsl
+
+Title is "Night Owl Diner".
+Intro is "A neon-lit 24-hour diner off Figueroa. Take the Counter Key, inspect the Pie Case, or unlock the Kitchen.".
+
+A Dish is a kind of thing.
+A Dish has a text called name and a number called price.
+
+The Diner Floor is a room at "/diner".
+The description of The Diner Floor is "Checkerboard linoleum and rain-streaked glass overlooking Figueroa Street.".
+The backdrop of The Diner Floor is "motif:diner".
+
+The Kitchen is a room at "/kitchen".
+The Kitchen is north of The Diner Floor.
+The description of The Kitchen is "Stainless steel prep tables and an industrial espresso machine.".
+The backdrop of The Kitchen is "motif:clinic".
+
+Counter Key is a thing in The Diner Floor.
+The description of Counter Key is "A brass key tagged STAFF ONLY.".
+
+Cherry Pie is a Dish in The Diner Floor with name "Cherry Pie" and price 5.
+The description of Cherry Pie is "Warm sour-cherry pie under a glass dome.".
+
+Cold Espresso is a Dish in The Kitchen with name "Cold Espresso" and price 4.
+The description of Cold Espresso is "Double shot left by the night cook.".
+
+The player starts in The Diner Floor.
+The player starts not authenticated.
+
+Check entering The Kitchen when the player is not authenticated: refuse 401 with "Employees only. Use the Counter Key first.".
+Instead of using Counter Key: set authenticated to true and say "You turn the Counter Key in the service latch. The kitchen door swings open.".
+Carry out creating a Dish: create a Dish and say "Order ticket clipped onto the rail.".
+`;
 
 export function normalizeMode(mode) {
   const raw = typeof mode === "string" ? mode.trim().toLowerCase() : "";
@@ -189,6 +224,12 @@ export function createModesController(options = {}) {
     statusOk: true,
     statusCode: 200,
     sourceStatusText: "",
+    specWorldKey: "",
+    specDraft: "",
+    compileErrors: [],
+    compileStatusText: "",
+    compileStatusOk: true,
+    studioTab: "routes",
   };
 
   function announce(text) {
@@ -908,10 +949,33 @@ export function createModesController(options = {}) {
       }
       btn.addEventListener("click", () => {
         if (typeof onWorldSwitch === "function") {
+          wizardState.specWorldKey = "";
           onWorldSwitch(w.id);
         }
       });
       tmplBtns.append(btn);
+    }
+
+    if (!isServer) {
+      const dinerBtn = doc.createElement("button");
+      dinerBtn.type = "button";
+      dinerBtn.id = "wizard-diner-starter-btn";
+      dinerBtn.className = "action-btn template-btn";
+      dinerBtn.setAttribute("aria-pressed", String(worldId === "custom" && (scene.title || "").includes("Night Owl Diner")));
+      dinerBtn.textContent = "Night Owl Diner (Custom Starter)";
+      dinerBtn.addEventListener("click", async () => {
+        wizardState.specDraft = NIGHT_OWL_DINER_STARTER;
+        wizardState.specWorldKey = "custom";
+        if (typeof app?.loadCustomWorld === "function") {
+          const res = await app.loadCustomWorld(NIGHT_OWL_DINER_STARTER, "custom");
+          wizardState.compileErrors = Array.isArray(res?.errors) ? res.errors : [];
+          wizardState.compileStatusOk = Boolean(res?.ok);
+          wizardState.compileStatusText =
+            res?.messages?.[0] || "Compiled Night Owl Diner starter.";
+        }
+        renderWizardView();
+      });
+      tmplBtns.append(dinerBtn);
     }
     tmplSection.append(tmplBtns);
     if (isServer) {
@@ -979,6 +1043,215 @@ export function createModesController(options = {}) {
     topPanel.append(statusLine);
 
     blocks.push(topPanel);
+
+    // 1.5 Side-by-Side Live Spec Studio (Wave B)
+    const specStudioKey = `${worldId}:${blueprint.title || ""}:${(blueprint.routes || []).length}`;
+    if (
+      wizardState.specWorldKey !== specStudioKey &&
+      typeof blueprint.lslSource === "string" &&
+      blueprint.lslSource.trim()
+    ) {
+      wizardState.specDraft = blueprint.lslSource;
+      wizardState.specWorldKey = specStudioKey;
+      wizardState.compileErrors = [];
+    }
+
+    const studioPanel = doc.createElement("section");
+    studioPanel.className = "panel wizard-studio-panel";
+    studioPanel.setAttribute("aria-labelledby", "wizard-studio-heading");
+
+    const studioBar = doc.createElement("div");
+    studioBar.className = "section-bar";
+    const studioH3 = doc.createElement("h3");
+    studioH3.id = "wizard-studio-heading";
+    studioH3.textContent = "Live #lang lsl Studio";
+    const studioJumpRow = doc.createElement("div");
+    studioJumpRow.className = "source-actions";
+
+    const playAdvBtn = doc.createElement("button");
+    playAdvBtn.type = "button";
+    playAdvBtn.id = "wizard-jump-adventure-btn";
+    playAdvBtn.className = "action-btn";
+    playAdvBtn.textContent = "Play in Adventure";
+    playAdvBtn.addEventListener("click", () => setMode("adventure"));
+
+    const openBrowseBtn = doc.createElement("button");
+    openBrowseBtn.type = "button";
+    openBrowseBtn.id = "wizard-jump-browse-btn";
+    openBrowseBtn.className = "action-btn";
+    openBrowseBtn.textContent = "Open in Browse Site";
+    openBrowseBtn.addEventListener("click", () => setMode("browse"));
+
+    studioJumpRow.append(playAdvBtn, openBrowseBtn);
+    studioBar.append(studioH3, studioJumpRow);
+    studioPanel.append(studioBar);
+
+    const studioGrid = doc.createElement("div");
+    studioGrid.className = "live-spec-grid";
+
+    // Left: Editable #lang lsl editor + Motif helper + Diagnostics
+    const editorCol = doc.createElement("div");
+    editorCol.className = "studio-editor-col";
+
+    const motifRow = doc.createElement("div");
+    motifRow.className = "studio-motif-row";
+    const motifLabel = doc.createElement("label");
+    motifLabel.htmlFor = "wizard-motif-select";
+    motifLabel.textContent = "Visual Motif";
+    const motifSelect = doc.createElement("select");
+    motifSelect.id = "wizard-motif-select";
+    for (const m of ROOM_MOTIFS) {
+      const opt = doc.createElement("option");
+      opt.value = m;
+      opt.textContent = `motif:${m}`;
+      motifSelect.append(opt);
+    }
+    const insertMotifBtn = doc.createElement("button");
+    insertMotifBtn.type = "button";
+    insertMotifBtn.id = "wizard-insert-motif-btn";
+    insertMotifBtn.className = "action-btn";
+    insertMotifBtn.textContent = "Append Motif Backdrop";
+    motifRow.append(motifLabel, motifSelect, insertMotifBtn);
+
+    const specLabel = doc.createElement("label");
+    specLabel.htmlFor = "lsl-spec-editor";
+    specLabel.textContent = "Edit natural-language #lang lsl prose";
+
+    const specTextarea = doc.createElement("textarea");
+    specTextarea.id = "lsl-spec-editor";
+    specTextarea.className = "lsl-spec-editor";
+    specTextarea.rows = 14;
+    specTextarea.spellcheck = false;
+    specTextarea.value = wizardState.specDraft || blueprint.lslSource || "";
+    specTextarea.addEventListener("input", () => {
+      wizardState.specDraft = specTextarea.value;
+    });
+
+    insertMotifBtn.addEventListener("click", () => {
+      const activeRoomName = scene.room?.name || "The Room";
+      const snippet = `\nThe backdrop of ${activeRoomName} is "motif:${motifSelect.value}".\n`;
+      specTextarea.value = `${specTextarea.value}${snippet}`;
+      wizardState.specDraft = specTextarea.value;
+      specTextarea.focus();
+    });
+
+    const studioActions = doc.createElement("div");
+    studioActions.className = "source-actions";
+    const compileBtn = doc.createElement("button");
+    compileBtn.type = "button";
+    compileBtn.id = "wizard-compile-lsl-btn";
+    compileBtn.className = "action-btn primary-btn";
+    compileBtn.textContent = "Compile & Run Live";
+    compileBtn.disabled = isServer || typeof app?.loadCustomWorld !== "function";
+    compileBtn.addEventListener("click", async () => {
+      const draft = specTextarea.value;
+      wizardState.specDraft = draft;
+      if (typeof app?.loadCustomWorld !== "function") {
+        return;
+      }
+      const res = await app.loadCustomWorld(draft, "custom");
+      if (res?.ok) {
+        wizardState.specWorldKey = "";
+        wizardState.compileErrors = [];
+        wizardState.compileStatusOk = true;
+        wizardState.compileStatusText = res.messages?.[0] || "Compiled & running live.";
+      } else {
+        wizardState.compileErrors = Array.isArray(res?.errors) ? res.errors : [];
+        wizardState.compileStatusOk = false;
+        wizardState.compileStatusText =
+          res?.messages?.[0] || "Compilation failed. Check syntax diagnostics below.";
+      }
+      renderWizardView();
+      announce(wizardState.compileStatusText);
+    });
+
+    const resetSpecBtn = doc.createElement("button");
+    resetSpecBtn.type = "button";
+    resetSpecBtn.id = "wizard-reset-spec-btn";
+    resetSpecBtn.className = "action-btn";
+    resetSpecBtn.textContent = "Reset Editor to Active Spec";
+    resetSpecBtn.addEventListener("click", () => {
+      wizardState.specDraft = blueprint.lslSource || "";
+      wizardState.compileErrors = [];
+      wizardState.compileStatusOk = true;
+      wizardState.compileStatusText = "Editor reset to active blueprint source.";
+      renderWizardView();
+    });
+
+    studioActions.append(compileBtn, resetSpecBtn);
+
+    const compileStatusEl = doc.createElement("p");
+    compileStatusEl.id = "wizard-compile-status";
+    compileStatusEl.className = wizardState.compileStatusOk ? "wizard-status-ok" : "dialog-error";
+    compileStatusEl.textContent = wizardState.compileStatusText;
+
+    const diagList = doc.createElement("ul");
+    diagList.id = "wizard-compile-errors";
+    diagList.className = "studio-compile-errors";
+    for (const err of wizardState.compileErrors || []) {
+      const li = doc.createElement("li");
+      li.className = "dialog-error";
+      li.textContent = `Line ${err.line}:${err.column} — ${err.message}`;
+      diagList.append(li);
+    }
+
+    editorCol.append(motifRow, specLabel, specTextarea, studioActions, compileStatusEl, diagList);
+
+    // Right: Live Compiled Schema / Routes / Rulebook Preview Tabs
+    const previewCol = doc.createElement("div");
+    previewCol.className = "studio-preview-col";
+
+    const tabBar = doc.createElement("div");
+    tabBar.className = "studio-preview-tabs";
+    for (const [tabId, tabLabel] of [
+      ["routes", `Routes (${(blueprint.routes || []).length})`],
+      ["models", `Models (${(blueprint.models || []).length})`],
+      ["rules", `Rules (${(blueprint.rules || []).length})`],
+    ]) {
+      const tBtn = doc.createElement("button");
+      tBtn.type = "button";
+      tBtn.className = "action-btn mode-btn";
+      tBtn.setAttribute("aria-pressed", String(wizardState.studioTab === tabId));
+      tBtn.textContent = tabLabel;
+      tBtn.addEventListener("click", () => {
+        wizardState.studioTab = tabId;
+        renderWizardView();
+      });
+      tabBar.append(tBtn);
+    }
+
+    const tabBody = doc.createElement("div");
+    tabBody.className = "blueprint-box studio-preview-body";
+    const tabList = doc.createElement("ul");
+    tabList.className = "blueprint-list";
+    if (wizardState.studioTab === "models") {
+      for (const m of blueprint.models || []) {
+        const li = doc.createElement("li");
+        const cols = Array.isArray(m.properties)
+          ? m.properties.map((p) => `${p.name}:${p.type}`).join(", ")
+          : "";
+        li.textContent = `${m.name} -> lsl_${m.name}s (${cols || "base"})`;
+        tabList.append(li);
+      }
+    } else if (wizardState.studioTab === "rules") {
+      for (const rule of blueprint.rules || []) {
+        const li = doc.createElement("li");
+        li.textContent = `[${rule.phase}] ${rule.verb || "*"} ${formatRuleSexpr(rule.targetSpec)} -> ${formatRuleSexpr(rule.effect)}`;
+        tabList.append(li);
+      }
+    } else {
+      for (const r of blueprint.routes || []) {
+        const li = doc.createElement("li");
+        li.textContent = `GET ${r.route || "/"} -> ${r.name || r.id}${r.backdrop ? ` [${r.backdrop}]` : ""}`;
+        tabList.append(li);
+      }
+    }
+    tabBody.append(tabList);
+    previewCol.append(tabBar, tabBody);
+
+    studioGrid.append(editorCol, previewCol);
+    studioPanel.append(studioGrid);
+    blocks.push(studioPanel);
 
     // 2. Live CRUD Forms (Create + Edit/Delete)
     const editorGrid = doc.createElement("div");
@@ -1567,6 +1840,9 @@ export function createModesController(options = {}) {
     wizardState.editThingId = "";
     wizardState.statusText = "";
     wizardState.sourceStatusText = "";
+    wizardState.specWorldKey = "";
+    wizardState.compileErrors = [];
+    wizardState.compileStatusText = "";
   }
 
   for (const btn of modeButtons) {
