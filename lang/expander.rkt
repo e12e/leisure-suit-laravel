@@ -53,10 +53,11 @@
     (words->display (extract-name-words stx)))
 
   (define (default-for-prop-type ptype)
+    (define base (prop-base-type ptype))
     (cond
-      [(eq? ptype 'text) ""]
-      [(eq? ptype 'number) 0]
-      [(eq? ptype 'boolean) #f]
+      [(eq? base 'number) 0]
+      [(eq? base 'boolean) #f]
+      [(valid-base-prop-type? base) ""]
       [else #f]))
 
   (define (opposite-dir dir)
@@ -267,9 +268,13 @@
                 (define-values (ptag pargs) (stx->tag+args ps))
                 (unless (eq? ptag 'prop-spec)
                   (raise-syntax-error 'lsl "Expected prop-spec" ps))
-                (define ptype (syntax->datum (car pargs)))
-                (define pname (normalize-id (syntax->datum (cadr pargs))))
-                (prop-def pname ptype (default-for-prop-type ptype)))
+                (define req? (= (length pargs) 3))
+                (define base-type (syntax->datum (if req? (cadr pargs) (car pargs))))
+                (define raw-pname (syntax->datum (if req? (caddr pargs) (cadr pargs))))
+                (define pname (normalize-id raw-pname))
+                (define stored-type
+                  (if req? (make-required-prop-type base-type) base-type))
+                (prop-def pname stored-type (default-for-prop-type base-type)))
               (cdr args)))
        (hash-set! kp-hash kname (append (hash-ref kp-hash kname '()) new-props))]
       [(relation-decl)
@@ -405,6 +410,9 @@
             [(eq? key-sym 'backdrop)
              (unless (string? val) (raise-syntax-error 'lsl "Room backdrop must be text" pstx))
              (vector-set! vec 3 val)]
+            [(eq? key-sym 'motif)
+             (unless (string? val) (raise-syntax-error 'lsl "Room motif must be text" pstx))
+             (vector-set! vec 3 (if (str-prefix? val "motif:") val (string-append "motif:" val)))]
             [(eq? key-sym 'route)
              (unless (string? val) (raise-syntax-error 'lsl "Room route must be text" pstx))
              (vector-set! vec 1 val)]

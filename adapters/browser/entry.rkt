@@ -29,7 +29,8 @@
  getSoundtrack
  soundtrackForRoom
  exportState
- importState)
+ importState
+ setSessionContext)
 
 ;; ---------------------------------------------------------------------------
 ;; Compile-Time .lsl Source Embedding (Zero Runtime FS Dependencies)
@@ -294,7 +295,8 @@
      ($$ arr.push
          ($/obj
           [name (js-string (symbol->string (prop-def-name pd)))]
-          [type (js-string (symbol->string (prop-def-type pd)))]
+          [type (js-string (symbol->string (prop-base-type (prop-def-type pd))))]
+          [required (if (prop-type-required? (prop-def-type pd)) #t #f)]
           [default (rkt->js (prop-def-default pd))])))
    prop-defs)
   arr)
@@ -626,6 +628,42 @@
                                  room-id
                                  (world-entry-id entry)))))))
      (wrapped-state (world-entry-id entry) ws #f)]))
+
+(define (setSessionContext state [user-id #f] [handle #f] [authenticated #f])
+  (define-values (wid ws lsl-src) (unwrap-world-session state))
+  (define uid-str (js-text->rkt user-id))
+  (define handle-str (js-text->rkt handle))
+  (define auth? (if authenticated #t #f))
+  (define cur-flags (world-state-flags ws))
+  (define had-session?
+    (or (hash-has-key? cur-flags 'session-user-id)
+        (hash-has-key? cur-flags 'session-handle)))
+  (define next-flags
+    (cond
+      [auth?
+       (define f1 (hash-set cur-flags 'authenticated #t))
+       (define f2
+         (if (not (string=? (str-trim uid-str) ""))
+             (hash-set f1 'session-user-id (str-trim uid-str))
+             f1))
+       (if (not (string=? (str-trim handle-str) ""))
+           (hash-set f2 'session-handle (str-trim handle-str))
+           f2)]
+      [else
+       (define f1 (hash-remove (hash-remove cur-flags 'session-user-id) 'session-handle))
+       (if had-session?
+           (hash-set f1 'authenticated #f)
+           f1)]))
+  (wrapped-state
+   wid
+   (world-state (world-state-spec ws)
+                (world-state-current-room ws)
+                (world-state-things ws)
+                (world-state-relations ws)
+                next-flags
+                (world-state-next-id ws)
+                (world-state-log ws))
+   lsl-src))
 
 ;; ---------------------------------------------------------------------------
 ;; Tracker Soundtrack Exports (PR #30)

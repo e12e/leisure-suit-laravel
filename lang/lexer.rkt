@@ -102,7 +102,8 @@
    ["delete" (token 'DELETE lexeme)]
    ["on" (token 'ON lexeme)]
    ["target" (token 'TARGET lexeme)]
-   [(:or "text" "number" "boolean")
+   ["required" (token 'REQUIRED lexeme)]
+   [(:or "text" "number" "boolean" "email" "url" "slug" "date" "markdown")
     (token 'TYPE (string->symbol lexeme))]
 
    ;; Words (allowing internal _, -, ')

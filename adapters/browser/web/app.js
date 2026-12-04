@@ -1172,6 +1172,18 @@ async function initApp() {
   }
 }
 
+async function syncSessionFlags(session = {}) {
+  if (!appState.transport || typeof appState.transport.syncSessionFlags !== "function") {
+    return null;
+  }
+  const res = await appState.transport.syncSessionFlags(session);
+  if (res) {
+    renderScene(res);
+    appState.modesController?.refresh?.();
+  }
+  return res;
+}
+
 window.lslApp = {
   runCommand: executeCommandString,
   runAction: executeStructuredAction,
@@ -1179,6 +1191,7 @@ window.lslApp = {
   selectWorld,
   compileLsl,
   loadCustomWorld,
+  syncSessionFlags,
   setGraphicsStyle,
   getGraphicsStyle: () => appState.graphicsStyle,
   setMode: (mode) => appState.modesController?.setMode?.(mode),

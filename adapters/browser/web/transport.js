@@ -459,6 +459,10 @@ export class ServerApiTransport {
       vocabulary: current.vocabulary,
     };
   }
+
+  async syncSessionFlags() {
+    return this.getScene();
+  }
 }
 
 export class LocalRacketScriptTransport {
@@ -467,6 +471,7 @@ export class LocalRacketScriptTransport {
     this.modeLabel = "LOCAL ES6 + IndexedDB";
     this.mod = null;
     this.state = null;
+    this.sessionContext = { authenticated: false, userId: null, handle: null };
     this.worldId = normalizeWorldId(
       options.worldId ?? readWorldIdFromLocation() ?? DEFAULT_WORLD_ID,
     );
@@ -546,6 +551,15 @@ export class LocalRacketScriptTransport {
       }
       this.state = mod.initWorld(this.worldId);
       await this.persistCurrentState();
+    }
+
+    if (this.sessionContext?.authenticated && typeof mod.setSessionContext === "function") {
+      this.state = mod.setSessionContext(
+        this.state,
+        this.sessionContext.userId || "",
+        this.sessionContext.handle || "",
+        true,
+      );
     }
 
     const scene = mod.getScene(this.state);
@@ -645,6 +659,35 @@ export class LocalRacketScriptTransport {
     return mod.compileLsl(String(sourceText ?? ""));
   }
 
+  async syncSessionFlags(session = {}) {
+    const mod = await this.ensureLoaded();
+    if (!this.state) {
+      await this.init();
+    }
+    const authenticated = Boolean(session?.authenticated);
+    const userId = session?.userId ? String(session.userId) : "";
+    const handle = session?.handle ? String(session.handle) : "";
+    this.sessionContext = {
+      authenticated,
+      userId: userId || null,
+      handle: handle || null,
+    };
+    if (typeof mod.setSessionContext === "function") {
+      this.state = mod.setSessionContext(this.state, userId, handle, authenticated);
+    }
+    return normalizeEnvelope(
+      {
+        ok: true,
+        status: 200,
+        messages: [],
+        diffs: [],
+        scene: mod.getScene(this.state),
+        vocabulary: mod.getVocabulary(this.state),
+      },
+      200,
+    );
+  }
+
   async loadCustomWorld(sourceText, worldId = "custom") {
     const mod = await this.ensureLoaded();
     const src = String(sourceText ?? "");
@@ -678,6 +721,14 @@ export class LocalRacketScriptTransport {
       typeof worldId === "string" && worldId.trim() ? worldId.trim() : "custom";
     this.worldId = targetWorld;
     this.state = mod.initCustomWorld(src, targetWorld);
+    if (this.sessionContext?.authenticated && typeof mod.setSessionContext === "function") {
+      this.state = mod.setSessionContext(
+        this.state,
+        this.sessionContext.userId || "",
+        this.sessionContext.handle || "",
+        true,
+      );
+    }
     await this.persistCurrentState();
     writeWorldIdToLocation(this.worldId);
 

@@ -170,7 +170,8 @@
                [props-list
                 (map (lambda (pd)
                        (hash "name" (symbol->string (prop-def-name pd))
-                             "type" (symbol->string (prop-def-type pd))
+                             "type" (symbol->string (prop-base-type (prop-def-type pd)))
+                             "required" (if (prop-type-required? (prop-def-type pd)) #t #f)
                              "default" (json-safe-val (prop-def-default pd))))
                      (world-kind-properties spec kname))]
                [entry (hash "name" (symbol->string kname)
@@ -405,6 +406,28 @@
 ;; Pure Condition Evaluation & Rule Matching
 ;; ---------------------------------------------------------------------------
 
+(define (normalized-user-sym v)
+  (cond
+    [(not v) #f]
+    [(symbol? v) (normalize-id v)]
+    [(string? v)
+     (if (string=? (str-trim v) "") #f (normalize-id v))]
+    [else #f]))
+
+(define (player-is-owner? state act)
+  (define t (resolve-action-thing state act))
+  (define session-uid (normalized-user-sym (world-flag state 'session-user-id #f)))
+  (define session-handle (normalized-user-sym (world-flag state 'session-handle #f)))
+  (define target-owner (and t (thing-inst-owner-id t) (normalized-user-sym (thing-inst-owner-id t))))
+  (cond
+    [(and target-owner (not (eq? target-owner 'player)))
+     (or (and session-uid (eq? target-owner session-uid))
+         (and session-handle (eq? target-owner session-handle)))]
+    [(and t (eq? (thing-inst-owner-id t) 'player))
+     #t]
+    [else
+     (if (world-flag state 'owner #f) #t #f)]))
+
 (define (eval-condition state act cond-expr)
   (define spec (world-state-spec state))
   (define payload (normalize-payload (action-payload act)))
@@ -419,10 +442,14 @@
        [(eq? head 'flag-is)
         (let ([k (as-sym (cadr cond-expr))]
               [v (caddr cond-expr)])
-          (equal? (world-flag state k #f) v))]
+          (if (and (eq? k 'owner) (eq? v #t))
+              (player-is-owner? state act)
+              (equal? (world-flag state k #f) v)))]
        [(eq? head 'flag-not)
         (let ([k (as-sym (cadr cond-expr))])
-          (not (world-flag state k #f)))]
+          (if (eq? k 'owner)
+              (not (player-is-owner? state act))
+              (not (world-flag state k #f))))]
        [(eq? head 'in-room)
         (eq? (world-state-current-room state) (as-sym (cadr cond-expr)))]
        [(eq? head 'carrying)
@@ -1161,12 +1188,16 @@
         (if (hash-ref payload 'portable) #t #f)
         (default-portable-for-kind? spec kind-sym)))
   (define clean-props (strip-meta-props payload kind-props))
+  (define raw-session-uid (world-flag state 'session-user-id #f))
+  (define owner-id-sym
+    (let ([s (normalized-user-sym raw-session-uid)])
+      (if (and s (not (eq? s 'player))) s #f)))
   (world-create-thing state
                       opt-id
                       kind-sym
                       opt-name
                       (world-state-current-room state)
-                      #f
+                      owner-id-sym
                       clean-props
                       opt-desc
                       portable?))

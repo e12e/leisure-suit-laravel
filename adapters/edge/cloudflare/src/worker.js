@@ -5,6 +5,20 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { COSEALG, isoBase64URL } from "@simplewebauthn/server/helpers";
+import {
+  compileLsl,
+  initCustomWorld,
+  initWorld,
+  getScene,
+  getSitemap,
+  searchWorld,
+  runCommand,
+  runAction,
+  getBlueprint,
+  exportState,
+  importState,
+  setSessionContext,
+} from "../../../../dist/js-entry.js";
 
 const RP_NAME = "Leisure Suit Laravel";
 const SUPPORTED_ALGORITHMS = [COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256];
@@ -26,6 +40,10 @@ const WORLD_DEFAULTS = {
   "tiny-linkedin": {
     title: "Tiny LinkedIn",
     currentRoom: "networking-lobby",
+  },
+  custom: {
+    title: "Custom #lang lsl World",
+    currentRoom: "lobby",
   },
 };
 
@@ -294,8 +312,111 @@ function parseStatePayload(rawState, worldTemplate) {
         : {},
     nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
     log: Array.isArray(parsed.log) ? parsed.log : [],
+    ...(typeof parsed.lslSource === "string" && parsed.lslSource.trim()
+      ? { lslSource: parsed.lslSource }
+      : {}),
   };
   return normalized;
+}
+
+function stripTransientSessionFlags(exported) {
+  if (!exported || typeof exported !== "object") {
+    return exported;
+  }
+  const cloned = { ...exported };
+  if (cloned.flags && typeof cloned.flags === "object") {
+    const cleanFlags = { ...cloned.flags };
+    delete cleanFlags["session-user-id"];
+    delete cleanFlags["session-handle"];
+    cloned.flags = cleanFlags;
+  }
+  return cloned;
+}
+
+async function getSiteSpecSource(env, siteId) {
+  try {
+    const specRow = await env.DB.prepare("SELECT lsl_source FROM site_specs WHERE site_id = ?")
+      .bind(siteId)
+      .first();
+    return typeof specRow?.lsl_source === "string" && specRow.lsl_source.trim()
+      ? specRow.lsl_source
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function upsertSiteSpecSource(env, siteId, lslSource) {
+  await env.DB.prepare(
+    "INSERT INTO site_specs (site_id, lsl_source, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(site_id) DO UPDATE SET lsl_source = excluded.lsl_source, updated_at = datetime('now')",
+  )
+    .bind(siteId, lslSource)
+    .run();
+}
+
+async function hydrateSiteState(env, siteRow, userContext = null, lslOverride = null) {
+  const worldTemplate = siteRow.world_template || "leftys-bar";
+  const parsedState = parseStatePayload(siteRow.state_json, worldTemplate);
+  const specSource =
+    (typeof lslOverride === "string" && lslOverride.trim() ? lslOverride : null) ||
+    (await getSiteSpecSource(env, siteRow.id)) ||
+    (typeof parsedState?.lslSource === "string" && parsedState.lslSource.trim()
+      ? parsedState.lslSource
+      : null);
+
+  if (!specSource && worldTemplate === "custom") {
+    return {
+      isCompiled: false,
+      lslSource: null,
+      state: parsedState || defaultStateForWorld("custom"),
+      scene: null,
+      sitemap: null,
+      blueprint: null,
+      wrapped: null,
+    };
+  }
+
+  let wrapped = null;
+  if (specSource) {
+    const targetWid = worldTemplate === "custom" ? "custom" : worldTemplate;
+    if (parsedState && typeof parsedState.currentRoom === "string" && parsedState.currentRoom) {
+      try {
+        wrapped = importState({ ...parsedState, lslSource: specSource, worldId: targetWid }, targetWid);
+      } catch {
+        wrapped = initCustomWorld(specSource, targetWid);
+      }
+    } else {
+      wrapped = initCustomWorld(specSource, targetWid);
+    }
+  } else {
+    wrapped = initWorld(worldTemplate);
+    if (parsedState && typeof parsedState.currentRoom === "string") {
+      try {
+        wrapped = importState({ ...parsedState, worldId: worldTemplate }, worldTemplate);
+      } catch {
+        // Fallback to initial template state
+      }
+    }
+  }
+
+  if (userContext && userContext.id) {
+    wrapped = setSessionContext(
+      wrapped,
+      String(userContext.id),
+      String(userContext.handle || ""),
+      true,
+    );
+  }
+
+  return {
+    isCompiled: Boolean(specSource),
+    lslSource: specSource,
+    wrapped,
+    state: stripTransientSessionFlags(exportState(wrapped)),
+    scene: getScene(wrapped),
+    sitemap: getSitemap(wrapped),
+    blueprint: getBlueprint(wrapped),
+  };
 }
 
 function applyStructuredAction(state, { verb, direct, indirect, payload }) {
@@ -512,12 +633,26 @@ function renderPublicSiteHtml({
   state,
   updatedAt,
   hasTrailingSlash = false,
+  sitemap = null,
+  blueprint = null,
 }) {
   const things = Array.isArray(state?.things) ? state.things : [];
   const log = Array.isArray(state?.log) ? state.log : [];
+  const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
   const rootPrefix = hasTrailingSlash ? "../../../" : "../../";
   const playHref = `${rootPrefix}?world=${encodeURIComponent(worldTemplate)}#world=${encodeURIComponent(worldTemplate)}`;
   const jsonHref = `?format=json`;
+  const introText = blueprint?.intro ? `<p class="meta">${escapeHtml(blueprint.intro)}</p>` : "";
+  const roomsHtml = rooms.length
+    ? `<section><h2>Routes &amp; Rooms (${rooms.length})</h2><ul>${rooms
+        .map(
+          (rm) =>
+            `<li><code>${escapeHtml(rm.route || "/")}</code> — <strong>${escapeHtml(
+              rm.name || rm.id,
+            )}</strong>${rm.description ? `: ${escapeHtml(rm.description)}` : ""}</li>`,
+        )
+        .join("")}</ul></section>`
+    : "";
 
   const cardsHtml = things.length
     ? things
@@ -576,6 +711,7 @@ function renderPublicSiteHtml({
     <header>
       <p class="meta">@${escapeHtml(handle)} (${escapeHtml(displayName)}) &middot; /u/${escapeHtml(handle)}/${escapeHtml(slug)}</p>
       <h1>${escapeHtml(title)}</h1>
+      ${introText}
       <p class="meta">Template: <code>${escapeHtml(worldTemplate)}</code> &middot; Current Room: <code>${escapeHtml(
         state?.currentRoom || "",
       )}</code> &middot; Updated: ${escapeHtml(updatedAt)}</p>
@@ -584,6 +720,7 @@ function renderPublicSiteHtml({
         <a href="${escapeHtml(jsonHref)}">View JSON Snapshot</a>
       </nav>
     </header>
+    ${roomsHtml}
     <section>
       <h2>Published Records (${things.length})</h2>
       <div class="grid">
@@ -1071,18 +1208,57 @@ async function handleCreateSite(request, env) {
       {
         ok: false,
         status: 400,
-        error: "Unsupported world_template. Expected 'leftys-bar', 'blog-wiki', or 'tiny-linkedin'.",
+        error: "Unsupported world_template. Expected 'leftys-bar', 'blog-wiki', 'tiny-linkedin', or 'custom'.",
       },
       400,
     );
   }
 
-  const parsedState = parseStatePayload(body.state_json ?? body.state, worldTemplate);
-  if (!parsedState) {
-    return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
+  const rawLslSource = body.lsl_source ?? body.lslSource;
+  const hasLslSource = typeof rawLslSource === "string" && rawLslSource.trim().length > 0;
+  let compiledSpecResult = null;
+  if (rawLslSource !== undefined && typeof rawLslSource !== "string") {
+    return jsonResponse({ ok: false, status: 400, error: "lsl_source must be a string." }, 400);
+  }
+  if (worldTemplate === "custom" && !hasLslSource) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Custom sites require a non-empty lsl_source." },
+      400,
+    );
+  }
+  if (hasLslSource) {
+    compiledSpecResult = compileLsl(rawLslSource);
+    if (!compiledSpecResult?.ok) {
+      const errs = Array.isArray(compiledSpecResult?.errors) ? compiledSpecResult.errors : [];
+      const firstMsg = errs[0]
+        ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}`
+        : "Invalid #lang lsl source.";
+      return jsonResponse(
+        { ok: false, status: 422, error: firstMsg, errors: errs },
+        422,
+      );
+    }
   }
 
-  const defaultTitle = WORLD_DEFAULTS[worldTemplate]?.title || slug;
+  let parsedState;
+  const hasExplicitState = body.state_json !== undefined || body.state !== undefined;
+  if (hasExplicitState) {
+    parsedState = parseStatePayload(body.state_json ?? body.state, worldTemplate);
+    if (!parsedState) {
+      return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
+    }
+    if (hasLslSource && !parsedState.lslSource) {
+      parsedState.lslSource = rawLslSource;
+    }
+  } else if (hasLslSource) {
+    const initWrapped = initCustomWorld(rawLslSource, worldTemplate);
+    parsedState = stripTransientSessionFlags(exportState(initWrapped));
+  } else {
+    parsedState = defaultStateForWorld(worldTemplate);
+  }
+
+  const defaultTitle =
+    compiledSpecResult?.blueprint?.title || WORLD_DEFAULTS[worldTemplate]?.title || slug;
   const title =
     typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 120) : defaultTitle;
   const parsedPublished = parsePublishedFlag(body.published, 0);
@@ -1110,12 +1286,20 @@ async function handleCreateSite(request, env) {
     .bind(siteId, user.id, slug, title, worldTemplate, JSON.stringify(parsedState), published)
     .run();
 
+  if (hasLslSource) {
+    await upsertSiteSpecSource(env, siteId, rawLslSource);
+  }
+
   const created = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteId).first();
+  const formatted = formatSiteRow(created, true);
+  if (hasLslSource) {
+    formatted.lslSource = rawLslSource;
+  }
   return jsonResponse(
     {
       ok: true,
       status: 201,
-      site: formatSiteRow(created, true),
+      site: formatted,
     },
     201,
   );
@@ -1156,10 +1340,15 @@ async function handleGetSite(request, env, slug) {
   if (lookup.errorResponse) {
     return lookup.errorResponse;
   }
+  const formatted = formatSiteRow(lookup.site, true);
+  const specSource = await getSiteSpecSource(env, lookup.site.id);
+  if (specSource) {
+    formatted.lslSource = specSource;
+  }
   return jsonResponse({
     ok: true,
     status: 200,
-    site: formatSiteRow(lookup.site, true),
+    site: formatted,
   });
 }
 
@@ -1202,6 +1391,25 @@ async function handleSiteAction(request, env, slug) {
   }
   const nextPublished = parsedPublished.value;
 
+  const rawNewLsl = body.lsl_source ?? body.lslSource;
+  let newLslSource = null;
+  if (rawNewLsl !== undefined) {
+    if (typeof rawNewLsl !== "string" || !rawNewLsl.trim()) {
+      return jsonResponse({ ok: false, status: 400, error: "lsl_source must be a non-empty string." }, 400);
+    }
+    const compiled = compileLsl(rawNewLsl);
+    if (!compiled?.ok) {
+      const errs = Array.isArray(compiled?.errors) ? compiled.errors : [];
+      const firstMsg = errs[0]
+        ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}`
+        : "Invalid #lang lsl source.";
+      return jsonResponse({ ok: false, status: 422, error: firstMsg, errors: errs }, 422);
+    }
+    newLslSource = rawNewLsl;
+  }
+
+  const existingSpecSource = newLslSource || (await getSiteSpecSource(env, siteRow.id));
+
   let nextState = parseStatePayload(siteRow.state_json, nextWorldTemplate);
   if (!nextState) {
     nextState = defaultStateForWorld(nextWorldTemplate);
@@ -1209,15 +1417,81 @@ async function handleSiteAction(request, env, slug) {
 
   let messages = [];
   let diffs = [];
+  let engineScene = null;
+  let engineBlueprint = null;
 
   if (body.state_json !== undefined || body.state !== undefined) {
     const snapshot = parseStatePayload(body.state_json ?? body.state, nextWorldTemplate);
     if (!snapshot) {
       return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
     }
+    if (newLslSource && !snapshot.lslSource) {
+      snapshot.lslSource = newLslSource;
+    }
     nextState = snapshot;
     messages = ["Site snapshot saved."];
     diffs = [{ type: "snapshot", slug }];
+  } else if (newLslSource && body.command === undefined && body.verb === undefined) {
+    const reinit = initCustomWorld(newLslSource, nextWorldTemplate);
+    nextState = stripTransientSessionFlags(exportState(reinit));
+    engineScene = getScene(reinit);
+    engineBlueprint = getBlueprint(reinit);
+    if (body.title === undefined && engineBlueprint?.title) {
+      nextTitle = engineBlueprint.title.slice(0, 120);
+    }
+    messages = ["Compiled and saved #lang lsl specification."];
+    diffs = [{ type: "spec", slug }];
+  } else if (body.command !== undefined || (body.verb !== undefined && (existingSpecSource || nextState?.lslSource))) {
+    const effectiveRow = {
+      ...siteRow,
+      world_template: nextWorldTemplate,
+      state_json: JSON.stringify(
+        newLslSource && body.command === undefined && body.verb === undefined
+          ? nextState
+          : nextState,
+      ),
+    };
+    const hydrated = await hydrateSiteState(
+      env,
+      effectiveRow,
+      { id: user.id, handle: user.handle },
+      newLslSource || existingSpecSource || null,
+    );
+    if (!hydrated.wrapped) {
+      return jsonResponse(
+        { ok: false, status: 400, error: "Unable to initialize world runtime for site action." },
+        400,
+      );
+    }
+    const execRes =
+      body.command !== undefined
+        ? runCommand(hydrated.wrapped, String(body.command))
+        : runAction(
+            hydrated.wrapped,
+            String(body.verb ?? ""),
+            body.direct ?? false,
+            body.indirect ?? false,
+            body.payload && typeof body.payload === "object" ? body.payload : {},
+          );
+    if (!execRes?.ok) {
+      const errStatus = Number(execRes?.status || 422);
+      return jsonResponse(
+        {
+          ok: false,
+          status: errStatus,
+          error: execRes?.messages?.[0] || "Action refused.",
+          messages: execRes?.messages || [],
+          diffs: execRes?.diffs || [],
+          scene: execRes?.scene || null,
+        },
+        errStatus,
+      );
+    }
+    nextState = stripTransientSessionFlags(exportState(execRes.state));
+    engineScene = execRes.scene || null;
+    engineBlueprint = getBlueprint(execRes.state);
+    messages = Array.isArray(execRes.messages) ? execRes.messages : [];
+    diffs = Array.isArray(execRes.diffs) ? execRes.diffs : [];
   } else if (body.verb !== undefined) {
     const applied = applyStructuredAction(nextState, {
       verb: body.verb,
@@ -1235,12 +1509,17 @@ async function handleSiteAction(request, env, slug) {
     body.title === undefined &&
     body.published === undefined &&
     body.world_template === undefined &&
-    body.worldTemplate === undefined
+    body.worldTemplate === undefined &&
+    newLslSource === null
   ) {
     return jsonResponse(
-      { ok: false, status: 400, error: "Provide state_json/state, verb action, or site metadata updates." },
+      { ok: false, status: 400, error: "Provide state_json/state, lsl_source, command, verb action, or site metadata updates." },
       400,
     );
+  }
+
+  if (newLslSource) {
+    await upsertSiteSpecSource(env, siteRow.id, newLslSource);
   }
 
   await env.DB.prepare(
@@ -1250,11 +1529,18 @@ async function handleSiteAction(request, env, slug) {
     .run();
 
   const updated = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteRow.id).first();
+  const formattedUpdated = formatSiteRow(updated, true);
+  const persistedSpec = newLslSource || existingSpecSource;
+  if (persistedSpec) {
+    formattedUpdated.lslSource = persistedSpec;
+  }
   return jsonResponse({
     ok: true,
     status: 200,
-    site: formatSiteRow(updated, true),
+    site: formattedUpdated,
     state: nextState,
+    ...(engineScene ? { scene: engineScene } : {}),
+    ...(engineBlueprint ? { blueprint: engineBlueprint } : {}),
     messages,
     diffs,
   });
@@ -1281,7 +1567,21 @@ async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
     return jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404);
   }
 
-  const state = parseStatePayload(row.state_json, row.world_template) || defaultStateForWorld(row.world_template);
+  const specSource = await getSiteSpecSource(env, row.id);
+  const rawParsedState = parseStatePayload(row.state_json, row.world_template);
+  let state = rawParsedState || defaultStateForWorld(row.world_template);
+  let sitemap = null;
+  let blueprint = null;
+
+  if (specSource || rawParsedState?.lslSource) {
+    const hydrated = await hydrateSiteState(env, row, null, specSource);
+    if (hydrated?.wrapped) {
+      state = hydrated.state;
+      sitemap = hydrated.sitemap;
+      blueprint = hydrated.blueprint;
+    }
+  }
+
   const url = new URL(request.url);
   const accept = (request.headers.get("accept") || "").toLowerCase();
   const wantsJson =
@@ -1298,6 +1598,9 @@ async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
       title: row.title,
       worldTemplate: row.world_template,
       state,
+      ...(specSource ? { lslSource: specSource } : {}),
+      ...(sitemap ? { sitemap } : {}),
+      ...(blueprint ? { blueprint } : {}),
       updatedAt: row.updated_at,
     });
   }
@@ -1312,6 +1615,8 @@ async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
       state,
       updatedAt: row.updated_at,
       hasTrailingSlash: url.pathname.endsWith("/"),
+      sitemap,
+      blueprint,
     }),
   );
 }

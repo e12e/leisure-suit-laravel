@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS sites (
   UNIQUE (owner_user_id, slug)
 );
 
+CREATE TABLE IF NOT EXISTS site_specs (
+  site_id TEXT PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+  lsl_source TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_passkey_credentials_user ON passkey_credentials(user_id);
 CREATE INDEX IF NOT EXISTS idx_passkey_credentials_puid ON passkey_credentials(passkey_user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_challenges_expires ON auth_challenges(expires_at);

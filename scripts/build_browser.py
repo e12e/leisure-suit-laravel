@@ -28,6 +28,7 @@ REQUIRED_EXPORTS = (
     "soundtrackForRoom",
     "exportState",
     "importState",
+    "setSessionContext",
 )
 
 REQUIRED_WEB_FILES = (

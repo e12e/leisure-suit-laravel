@@ -1043,7 +1043,105 @@ async function main() {
   const noAssetsResp = await worker.fetch(new Request(`${ORIGIN}/index.html`), { DB: db });
   assert.equal(noAssetsResp.status, 404);
 
-  console.log("[ok] edge worker WebAuthn, D1 shim, multi-tenant sites, /u/<handle>/<slug>, and ASSETS tests passed");
+  // 11. Wave C: Custom #lang lsl sites via site_specs, 422 validation, and live execution
+  const customBadCompile = await callJson(env, ORIGIN, "/api/sites", {
+    method: "POST",
+    cookie: adaCookie,
+    body: {
+      slug: "broken-diner",
+      world_template: "custom",
+      lsl_source: 'Title is "Unfinished',
+    },
+  });
+  assert.equal(customBadCompile.status, 422);
+  assert.equal(customBadCompile.json?.ok, false);
+  assert.ok(Array.isArray(customBadCompile.json?.errors) && customBadCompile.json.errors.length > 0);
+
+  const customDinerSource = [
+    'Title is "Night Owl Edge Diner".',
+    'Intro is "Late shift CRUD diner on Cloudflare Edge.". ',
+    "A review is a kind of thing.",
+    "A review has a required text called name and a required email called author-email and a slug called permalink and a url called website and a date called visited-on and a markdown called notes.",
+    'The neon counter is a room at "/counter".',
+    'The motif of the neon counter is "diner".',
+    'The description of the neon counter is "Buzzing coffee urn and vinyl booths.". ',
+    "The player starts in the neon counter.",
+    'Before deleting a review when the player is not owner:',
+    '  refuse 403 with "Only the author can delete this review.". ',
+  ].join("\n");
+
+  const customCreate = await callJson(env, ORIGIN, "/api/sites", {
+    method: "POST",
+    cookie: adaCookie,
+    body: {
+      slug: "night-owl",
+      world_template: "custom",
+      lsl_source: customDinerSource,
+      published: true,
+    },
+  });
+  assert.equal(customCreate.status, 201);
+  assert.equal(customCreate.json.site.worldTemplate, "custom");
+  assert.equal(customCreate.json.site.title, "Night Owl Edge Diner");
+  const specRow = await db
+    .prepare("SELECT lsl_source FROM site_specs WHERE site_id = ?")
+    .bind(customCreate.json.site.id)
+    .first();
+  assert.ok(specRow && specRow.lsl_source.includes("Night Owl Edge Diner"));
+
+  const customBadField = await callJson(env, ORIGIN, "/api/sites/night-owl/action", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: {
+      verb: "create",
+      direct: "review",
+      payload: {
+        name: "Blue Plate Special",
+        "author-email": "not-an-email",
+      },
+    },
+  });
+  assert.equal(customBadField.status, 422);
+  assert.match(customBadField.json?.error || "", /email/i);
+
+  const customGoodField = await callJson(env, ORIGIN, "/api/sites/night-owl/action", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: {
+      verb: "create",
+      direct: "review",
+      payload: {
+        id: "review-midnight",
+        name: "Blue Plate Special",
+        "author-email": "ada@example.org",
+        permalink: "blue-plate-special",
+        website: "https://example.org/diner",
+        "visited-on": "2026-12-05",
+        notes: "## Late shift\nStrong coffee.",
+      },
+    },
+  });
+  assert.equal(customGoodField.status, 200);
+  const createdReview = customGoodField.json.state.things.find((t) => t.id === "review-midnight");
+  assert.ok(createdReview);
+  assert.equal(createdReview.properties.permalink, "blue-plate-special");
+  assert.ok(createdReview.ownerId, "Authenticated Passkey session should stamp ownerId");
+
+  const customPubJson = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl?format=json");
+  assert.equal(customPubJson.status, 200);
+  assert.equal(customPubJson.json.worldTemplate, "custom");
+  assert.ok(Array.isArray(customPubJson.json.sitemap?.rooms) && customPubJson.json.sitemap.rooms.length === 1);
+  assert.equal(customPubJson.json.sitemap.rooms[0].route, "/counter");
+
+  const customPubHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl", {
+    headers: { accept: "text/html" },
+  });
+  assert.equal(customPubHtml.status, 200);
+  assert.ok(customPubHtml.text.includes("Night Owl Edge Diner"));
+  assert.ok(customPubHtml.text.includes("/counter"));
+  assert.ok(customPubHtml.text.includes("Blue Plate Special"));
+
+  console.log("[ok] edge worker WebAuthn, D1 shim, multi-tenant sites, custom #lang lsl, /u/<handle>/<slug>, and ASSETS tests passed");
 }
 
 main().catch((err) => {

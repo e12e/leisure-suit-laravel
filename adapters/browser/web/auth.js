@@ -997,6 +997,21 @@ export function createAuthController(options = {}) {
     renderWizardPublishSlot();
   }
 
+  async function syncSessionToApp() {
+    if (typeof app?.syncSessionFlags !== "function") {
+      return;
+    }
+    try {
+      await app.syncSessionFlags({
+        authenticated: Boolean(authenticated),
+        userId: user?.id || null,
+        handle: user?.handle || null,
+      });
+    } catch {
+      // Non-fatal if transport is not initialized yet.
+    }
+  }
+
   async function verifyLoginResponse(encoded, rpId, challengeId, ceremonyCtx = null) {
     const startSessionGen = ceremonyCtx?.startSessionGen ?? sessionGeneration;
     const expectedCeremonyToken = ceremonyCtx?.ceremonyToken ?? null;
@@ -1075,6 +1090,7 @@ export function createAuthController(options = {}) {
         };
       }
       renderAll();
+      await syncSessionToApp();
       dialogEl?.close?.("authenticated");
       app?.announce?.(msg);
       return { ok: true, status: 200, user };
@@ -1548,6 +1564,7 @@ export function createAuthController(options = {}) {
           };
         }
         renderAll();
+        await syncSessionToApp();
         dialogEl?.close?.("registered");
         app?.announce?.(msg);
         return { ok: true, status: 200, user, aaguid, providerHint };
@@ -1601,6 +1618,7 @@ export function createAuthController(options = {}) {
       return { ok: true };
     }
     renderAll();
+    await syncSessionToApp();
     app?.announce?.("Signed out of Edge Passkey session.");
     if (edgeAvailable && !authenticated) {
       void initializeConditionalAutofill();
@@ -1661,8 +1679,21 @@ export function createAuthController(options = {}) {
         (typeof stateJson.worldId === "string" && stateJson.worldId) ||
         app?.getWorldId?.() ||
         "leftys-bar";
+      const lslSource =
+        (typeof stateJson.lslSource === "string" && stateJson.lslSource.trim()) ||
+        (typeof app?.getBlueprint?.()?.lslSource === "string" &&
+          app.getBlueprint().lslSource.trim()) ||
+        "";
       const title = app?.getScene?.()?.title || worldTemplate;
       const isPublished = Boolean(publishState.published);
+
+      const sitePayload = {
+        title,
+        world_template: worldTemplate,
+        state_json: stateJson,
+        published: isPublished,
+        ...(worldTemplate === "custom" && lslSource ? { lsl_source: lslSource } : {}),
+      };
 
       const slugExists = publishState.sites.some((s) => s.slug === slug);
       let res;
@@ -1671,12 +1702,7 @@ export function createAuthController(options = {}) {
           `./api/sites/${encodeURIComponent(slug)}/action`,
           {
             method: "PUT",
-            body: {
-              title,
-              world_template: worldTemplate,
-              state_json: stateJson,
-              published: isPublished,
-            },
+            body: sitePayload,
             fetchImpl,
           },
         );
@@ -1691,10 +1717,7 @@ export function createAuthController(options = {}) {
             method: "POST",
             body: {
               slug,
-              title,
-              world_template: worldTemplate,
-              state_json: stateJson,
-              published: isPublished,
+              ...sitePayload,
             },
             fetchImpl,
           });
@@ -1704,10 +1727,7 @@ export function createAuthController(options = {}) {
           method: "POST",
           body: {
             slug,
-            title,
-            world_template: worldTemplate,
-            state_json: stateJson,
-            published: isPublished,
+            ...sitePayload,
           },
           fetchImpl,
         });
@@ -1722,12 +1742,7 @@ export function createAuthController(options = {}) {
             `./api/sites/${encodeURIComponent(slug)}/action`,
             {
               method: "PUT",
-              body: {
-                title,
-                world_template: worldTemplate,
-                state_json: stateJson,
-                published: isPublished,
-              },
+              body: sitePayload,
               fetchImpl,
             },
           );
@@ -1969,6 +1984,9 @@ export function createAuthController(options = {}) {
     }
 
     renderAll();
+    if (authenticated) {
+      await syncSessionToApp();
+    }
     return getState();
   }
 

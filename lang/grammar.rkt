@@ -30,7 +30,8 @@ intro-stmt: /INTRO /IS STRING /DOT
 kind-decl: indef-cap name /IS indef-low /KIND /OF name /DOT
 
 has-decl: indef-cap name /HAS prop-spec (/AND prop-spec)* /DOT
-prop-spec: indef-low TYPE /CALLED WORD
+@prop-name: WORD | TYPE | DESCRIPTION | BACKDROP
+prop-spec: indef-low REQUIRED? TYPE /CALLED prop-name
 
 relation-decl: name /RELATES cardinality name /TO cardinality name /DOT
 cardinality: ONE | VARIOUS
@@ -41,14 +42,14 @@ room-exit-decl: ref-name /IS CARDINAL /OF ref-name /DOT
               | CARDINAL /OF ref-name /IS ref-name /DOT
 
 prop-assign-stmt: the-article prop-key /OF ref-name /IS literal /DOT
-prop-key: DESCRIPTION | BACKDROP | WORD
+prop-key: DESCRIPTION | BACKDROP | TYPE | WORD
 
 hotspot-stmt: the-article /HOTSPOT /OF ref-name /IS /AT NUMBER /COMMA NUMBER /SIZE NUMBER /BY NUMBER /DOT
 
 thing-decl: ref-name /IS indef-low name (/IN ref-name)? thing-props? /DOT
 @thing-props: /WITH prop-init (/AND prop-init)*
 prop-init: prop-init-key /IS? literal
-@prop-init-key: DESCRIPTION | BACKDROP | WORD
+@prop-init-key: DESCRIPTION | BACKDROP | TYPE | WORD
 
 player-start-room: the-article /PLAYER /STARTS /IN ref-name /DOT
 player-start-flag: the-article /PLAYER /STARTS NOT? WORD /DOT

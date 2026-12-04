@@ -799,6 +799,7 @@ export function createModesController(options = {}) {
   function buildPropFieldInput(doc, idPrefix, propDef, initialValue) {
     const pName = String(propDef.name);
     const pType = getPropType(propDef);
+    const isRequired = Boolean(propDef?.required);
     const fieldId = `${idPrefix}-${pName}`;
 
     const wrapper = doc.createElement("div");
@@ -806,7 +807,7 @@ export function createModesController(options = {}) {
 
     const label = doc.createElement("label");
     label.htmlFor = fieldId;
-    label.textContent = `${pName} (${pType})`;
+    label.textContent = `${pName} (${pType}${isRequired ? ", required" : ""})`;
 
     let input;
     if (pType === "boolean") {
@@ -823,18 +824,26 @@ export function createModesController(options = {}) {
       input.value =
         initialValue !== undefined && initialValue !== null ? String(initialValue) : "0";
       wrapper.append(label, input);
-    } else if (pName === "body" || pName === "summary") {
+    } else if (pType === "markdown" || pName === "body" || pName === "summary") {
       input = doc.createElement("textarea");
       input.id = fieldId;
-      input.rows = 3;
+      input.rows = pType === "markdown" ? 4 : 3;
       input.value = initialValue !== undefined && initialValue !== null ? String(initialValue) : "";
       wrapper.append(label, input);
     } else {
       input = doc.createElement("input");
       input.id = fieldId;
-      input.type = "text";
+      input.type = pType === "email" ? "email" : pType === "url" ? "url" : pType === "date" ? "date" : "text";
+      if (pType === "slug") {
+        input.pattern = "[a-z0-9]+(-[a-z0-9]+)*";
+        input.placeholder = "lowercase-hyphen-slug";
+      }
       input.value = initialValue !== undefined && initialValue !== null ? String(initialValue) : "";
       wrapper.append(label, input);
+    }
+
+    if (isRequired && pType !== "boolean") {
+      input.required = true;
     }
 
     input.dataset.propName = pName;

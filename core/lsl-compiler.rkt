@@ -838,9 +838,12 @@
             (define kname (words->id (list-ref stmt 2)))
             (define new-props
               (map (lambda (ps)
-                     (define ptype (list-ref ps 1))
+                     (define base-type (list-ref ps 1))
                      (define pname (normalize-id (list-ref ps 2)))
-                     (prop-def pname ptype (default-for-prop-type ptype)))
+                     (define req? (and (> (length ps) 3) (list-ref ps 3)))
+                     (define stored-type
+                       (if req? (make-required-prop-type base-type) base-type))
+                     (prop-def pname stored-type (default-for-prop-type base-type)))
                    (list-ref stmt 3)))
             (set! kind-props-hash
                   (hash-set kind-props-hash
@@ -998,6 +1001,12 @@
                (if (string? val)
                    (begin (vector-set! vec 3 val) (loop-pa (cdr pas)))
                    (fail-tok ptok "Room backdrop must be text."))]
+              [(eq? key-sym 'motif)
+               (if (string? val)
+                   (begin
+                     (vector-set! vec 3 (if (str-prefix? val "motif:") val (string-append "motif:" val)))
+                     (loop-pa (cdr pas)))
+                   (fail-tok ptok "Room motif must be text."))]
               [(eq? key-sym 'route)
                (if (string? val)
                    (begin (vector-set! vec 1 val) (loop-pa (cdr pas)))
