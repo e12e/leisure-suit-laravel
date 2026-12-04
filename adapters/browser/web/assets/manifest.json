@@ -1,0 +1,263 @@
+{
+  "version": 1,
+  "stageWidth": 1280,
+  "stageHeight": 720,
+  "aspectRatio": "16:9",
+  "defaultRoom": "back-alley",
+  "sprites": {
+    "larry": {
+      "src": "./assets/larry-sheet.png",
+      "frameWidth": 64,
+      "frameHeight": 96,
+      "columns": 4,
+      "rows": 3,
+      "frames": 12,
+      "fps": 8,
+      "anchor": { "x": 0.5, "y": 0.92 },
+      "animations": {
+        "idle": { "row": 0, "frames": 4, "frameIndices": [0, 1, 2, 3], "fps": 3 },
+        "walk-right": { "row": 1, "frames": 4, "frameIndices": [4, 5, 6, 7], "fps": 8 },
+        "walk-left": { "row": 2, "frames": 4, "frameIndices": [8, 9, 10, 11], "fps": 8 }
+      }
+    }
+  },
+  "effects": {
+    "rain": {
+      "type": "rain",
+      "count": 90,
+      "color": "rgba(125, 211, 252, 0.35)",
+      "accentColor": "rgba(255, 190, 85, 0.22)",
+      "speed": 420,
+      "angleDeg": 12,
+      "puddleRipples": true
+    },
+    "neon-bar": {
+      "type": "neon-bar",
+      "count": 28,
+      "color": "rgba(255, 190, 85, 0.28)",
+      "accentColor": "rgba(255, 77, 109, 0.22)",
+      "speed": 16,
+      "flickerHz": 1.6
+    },
+    "vip-shimmer": {
+      "type": "vip-shimmer",
+      "count": 24,
+      "color": "rgba(255, 213, 120, 0.32)",
+      "accentColor": "rgba(135, 26, 54, 0.18)",
+      "speed": 18,
+      "shimmer": true
+    },
+    "paper-motes": {
+      "type": "paper-motes",
+      "count": 32,
+      "color": "rgba(255, 217, 125, 0.26)",
+      "accentColor": "rgba(244, 239, 228, 0.16)",
+      "speed": 14
+    },
+    "network-pulse": {
+      "type": "network-pulse",
+      "count": 36,
+      "color": "rgba(125, 211, 252, 0.30)",
+      "accentColor": "rgba(255, 190, 85, 0.24)",
+      "speed": 24,
+      "pulseHz": 0.8
+    }
+  },
+  "backdropAliases": {
+    "alley.svg": "back-alley",
+    "bar.svg": "leftys-bar",
+    "vip.svg": "vip-lounge",
+    "blog.svg": "blog",
+    "site.svg": "site",
+    "wiki.svg": "wiki",
+    "drafts.svg": "drafts",
+    "linkedin.svg": "linkedin",
+    "lobby.svg": "lobby",
+    "rolodex.svg": "rolodex",
+    "cv.svg": "cv"
+  },
+  "rooms": {
+    "alley": {
+      "id": "alley",
+      "label": "The Back Alley",
+      "stem": "alley",
+      "plate": { "webp": "./assets/alley-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/alley.svg",
+      "foreground": null,
+      "effect": "rain",
+      "walkPolygon": [[10, 82], [38, 72], [86, 72], [92, 94], [8, 94]],
+      "walkBounds": { "yMin": 72, "yMax": 94, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#090b1a", "accent": "#ff8a3d", "floorShadow": "#060811" }
+    },
+    "back-alley": {
+      "id": "back-alley",
+      "label": "The Back Alley",
+      "stem": "alley",
+      "plate": { "webp": "./assets/alley-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/alley.svg",
+      "foreground": null,
+      "effect": "rain",
+      "walkPolygon": [[10, 82], [38, 72], [86, 72], [92, 94], [8, 94]],
+      "walkBounds": { "yMin": 72, "yMax": 94, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#090b1a", "accent": "#ff8a3d", "floorShadow": "#060811" }
+    },
+    "bar": {
+      "id": "bar",
+      "label": "Leftys Bar",
+      "stem": "bar",
+      "plate": { "webp": "./assets/bar-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/bar.svg",
+      "foreground": "./assets/bar-fg.png",
+      "effect": "neon-bar",
+      "walkPolygon": [[20, 74], [74, 70], [92, 70], [92, 92], [18, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#1d1018", "accent": "#ffbe55", "floorShadow": "#130b0c" }
+    },
+    "leftys-bar": {
+      "id": "leftys-bar",
+      "label": "Leftys Bar",
+      "stem": "bar",
+      "plate": { "webp": "./assets/bar-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/bar.svg",
+      "foreground": "./assets/bar-fg.png",
+      "effect": "neon-bar",
+      "walkPolygon": [[20, 74], [74, 70], [92, 70], [92, 92], [18, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#1d1018", "accent": "#ffbe55", "floorShadow": "#130b0c" }
+    },
+    "vip": {
+      "id": "vip",
+      "label": "The VIP Lounge",
+      "stem": "vip",
+      "plate": { "webp": "./assets/vip-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/vip.svg",
+      "foreground": "./assets/vip-fg.png",
+      "effect": "vip-shimmer",
+      "walkPolygon": [[16, 74], [84, 74], [88, 92], [12, 92]],
+      "walkBounds": { "yMin": 74, "yMax": 92, "scaleMin": 0.74, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 84 },
+      "palette": { "ambient": "#190c18", "accent": "#ffd578", "floorShadow": "#260812" }
+    },
+    "vip-lounge": {
+      "id": "vip-lounge",
+      "label": "The VIP Lounge",
+      "stem": "vip",
+      "plate": { "webp": "./assets/vip-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/vip.svg",
+      "foreground": "./assets/vip-fg.png",
+      "effect": "vip-shimmer",
+      "walkPolygon": [[16, 74], [84, 74], [88, 92], [12, 92]],
+      "walkBounds": { "yMin": 74, "yMax": 92, "scaleMin": 0.74, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 84 },
+      "palette": { "ambient": "#190c18", "accent": "#ffd578", "floorShadow": "#260812" }
+    },
+    "blog": {
+      "id": "blog",
+      "label": "Editorial Site",
+      "stem": "blog",
+      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "paper-motes",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#131628", "accent": "#ffbe55", "floorShadow": "#0b0d17" }
+    },
+    "site": {
+      "id": "site",
+      "label": "Editorial Site",
+      "stem": "blog",
+      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "paper-motes",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#131628", "accent": "#ffbe55", "floorShadow": "#0b0d17" }
+    },
+    "wiki": {
+      "id": "wiki",
+      "label": "Wiki Archive",
+      "stem": "blog",
+      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "paper-motes",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#131628", "accent": "#ffbe55", "floorShadow": "#0b0d17" }
+    },
+    "drafts": {
+      "id": "drafts",
+      "label": "Drafts Desk",
+      "stem": "blog",
+      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "paper-motes",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#131628", "accent": "#ffbe55", "floorShadow": "#0b0d17" }
+    },
+    "linkedin": {
+      "id": "linkedin",
+      "label": "Networking Lobby",
+      "stem": "linkedin",
+      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "network-pulse",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#0f1426", "accent": "#7dd3fc", "floorShadow": "#090b18" }
+    },
+    "lobby": {
+      "id": "lobby",
+      "label": "Networking Lobby",
+      "stem": "linkedin",
+      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "network-pulse",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#0f1426", "accent": "#7dd3fc", "floorShadow": "#090b18" }
+    },
+    "rolodex": {
+      "id": "rolodex",
+      "label": "Contact Rolodex",
+      "stem": "linkedin",
+      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "network-pulse",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#0f1426", "accent": "#7dd3fc", "floorShadow": "#090b18" }
+    },
+    "cv": {
+      "id": "cv",
+      "label": "CV Studio",
+      "stem": "linkedin",
+      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": null,
+      "foreground": null,
+      "effect": "network-pulse",
+      "walkPolygon": [[12, 70], [88, 70], [92, 92], [8, 92]],
+      "walkBounds": { "yMin": 70, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 82 },
+      "palette": { "ambient": "#0f1426", "accent": "#7dd3fc", "floorShadow": "#090b18" }
+    }
+  }
+}
