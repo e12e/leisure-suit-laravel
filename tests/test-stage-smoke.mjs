@@ -6,7 +6,15 @@ import { fileURLToPath } from "node:url";
 import {
   DEFAULT_STAGE_WIDTH,
   DEFAULT_STAGE_HEIGHT,
+  DEFAULT_GRAPHICS_STYLE,
+  GRAPHICS_STYLES,
   ROOM_ID_ALIASES,
+  normalizeGraphicsStyle,
+  resolveStylePlate,
+  resolveStyleForeground,
+  resolveStyleEffectName,
+  resolveStyleSpriteMeta,
+  renderNoirCinematicGrade,
   loadStageManifest,
   resolveRoomConfig,
   percentToStageCoords,
@@ -1894,6 +1902,125 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
       `Expected mote y near 400 with 720 fallback, got ${steppedMote[0].y}`,
     );
   }
+}
+
+// 13. Dual Graphics Style ("sci" vs photorealistic "noir") switcher & cinematic pass
+{
+  assert.deepEqual(GRAPHICS_STYLES, ["sci", "noir"]);
+  assert.equal(DEFAULT_GRAPHICS_STYLE, "sci");
+  assert.equal(normalizeGraphicsStyle("noir"), "noir");
+  assert.equal(normalizeGraphicsStyle(" NOIR "), "noir");
+  assert.equal(normalizeGraphicsStyle("sci"), "sci");
+  assert.equal(normalizeGraphicsStyle("vga"), "sci");
+  assert.equal(normalizeGraphicsStyle(null), "sci");
+
+  const barCfg = resolveRoomConfig(manifest, "leftys-bar");
+  const sciPlate = resolveStylePlate(barCfg, "sci");
+  const noirPlate = resolveStylePlate(barCfg, "noir");
+  assert.equal(sciPlate.webp, "./assets/bar-plate.webp");
+  assert.equal(noirPlate.webp, "./assets/bar-noir-plate.webp");
+  assert.equal(resolveStyleForeground(barCfg, "sci"), "./assets/bar-fg.png");
+  assert.equal(resolveStyleForeground(barCfg, "noir"), null);
+  assert.equal(resolveStyleEffectName(barCfg, "sci"), "neon-bar");
+  assert.equal(resolveStyleEffectName(barCfg, "noir"), "noir-lounge");
+
+  const sciSpriteMeta = resolveStyleSpriteMeta(manifest, "sci");
+  const noirSpriteMeta = resolveStyleSpriteMeta(manifest, "noir");
+  assert.equal(sciSpriteMeta.src, "./assets/larry-sheet.png");
+  assert.equal(noirSpriteMeta.src, "./assets/larry-noir-sheet.png");
+  assert.equal(noirSpriteMeta.displayScale, 0.5);
+
+  const sciBox = computeSpriteDrawBox(50, 81, barCfg, sciSpriteMeta, 1280, 720);
+  const noirBox = computeSpriteDrawBox(50, 81, barCfg, noirSpriteMeta, 1280, 720);
+  assert.ok(Math.abs(noirBox.dw - sciBox.dw) < 1e-6);
+  assert.ok(Math.abs(noirBox.dh - sciBox.dh) < 1e-6);
+
+  // Full controller toggle with gradients & reduced motion support
+  const { stageFrame, ctx, drawImageCalls } = createRecordingCanvasAndStageFrame();
+  const gradientCalls = [];
+  ctx.createLinearGradient = (x0, y0, x1, y1) => {
+    gradientCalls.push({ kind: "linear", x0, y0, x1, y1 });
+    return { addColorStop() {} };
+  };
+  ctx.createRadialGradient = (x0, y0, r0, x1, y1, r1) => {
+    gradientCalls.push({ kind: "radial", x0, y0, r0, x1, y1, r1 });
+    return { addColorStop() {} };
+  };
+
+  const scheduler = createFakeScheduler();
+  const { matchMedia, mql } = createFakeMatchMedia(false);
+  const controller = createStageController({
+    stageFrame,
+    manifest,
+    matchMedia,
+    ...scheduler,
+    rng: createSeededRng(77),
+    async loadImageImpl(src) {
+      return { src, width: 1280, height: 720 };
+    },
+  });
+
+  await controller.setScene(
+    {
+      room: { id: "leftys-bar", backdrop: "bar.svg", route: "/bar", hotspots: {} },
+      things: [{ id: "lefty", name: "Lefty" }],
+    },
+    { ambient: false },
+  );
+
+  assert.equal(controller.getGraphicsStyle(), "sci");
+  assert.equal(stageFrame.dataset.graphicsStyle, "sci");
+  assert.equal(drawImageCalls[0].src, "./assets/bar-plate.webp");
+  assert.equal(drawImageCalls[1].src, "./assets/larry-sheet.png");
+  assert.equal(drawImageCalls[1].imageSmoothingEnabled, false);
+  assert.equal(drawImageCalls[2].src, "./assets/bar-fg.png");
+  assert.ok(!controller.getState().lastRenderOrder.includes("noir-grade"));
+
+  // Switch to noir mode and verify plate, 2x sprite, smoothing, suppressed pixel cutout, and noir-grade
+  await controller.walkTo(36, 84, { instant: true });
+  drawImageCalls.length = 0;
+  gradientCalls.length = 0;
+  const noirSnap = await controller.setGraphicsStyle("noir");
+  assert.equal(noirSnap.graphicsStyle, "noir");
+  assert.equal(stageFrame.dataset.graphicsStyle, "noir");
+  assert.ok(Math.abs(noirSnap.position.x - 36) < 0.01);
+  assert.ok(Math.abs(noirSnap.position.y - 84) < 0.01);
+  assert.equal(drawImageCalls.length, 2, "noir mode suppresses bar-fg.png pixel cutout");
+  assert.equal(drawImageCalls[0].src, "./assets/bar-noir-plate.webp");
+  assert.equal(drawImageCalls[1].src, "./assets/larry-noir-sheet.png");
+  assert.equal(drawImageCalls[1].imageSmoothingEnabled, true);
+  assert.ok(noirSnap.lastRenderOrder.includes("noir-grade"));
+  assert.ok(gradientCalls.length >= 2, "noir cinematic pass renders atmospheric gradients");
+
+  // Searchlight penthouse scene renders cleanly too
+  drawImageCalls.length = 0;
+  await controller.setRoom("vip-lounge", { ambient: false });
+  assert.equal(drawImageCalls[0].src, "./assets/vip-noir-plate.webp");
+  assert.ok(controller.getState().lastRenderOrder.includes("noir-grade"));
+
+  // Reduced-motion stays zero-timer under noir mode
+  mql.dispatchChange(true);
+  await controller.setGraphicsStyle("noir");
+  assert.equal(controller.getState().activeTimers, 0);
+  assert.equal(scheduler.pendingCount(), 0);
+
+  // Explicit renderNoirCinematicGrade call on frozen ctx must not throw
+  assert.doesNotThrow(() => {
+    renderNoirCinematicGrade(Object.freeze({}), 1280, 720, barCfg, manifest.effects["noir-penthouse"], 1200, true);
+  });
+
+  // Switch back to sci restores pixel-art pipeline
+  drawImageCalls.length = 0;
+  const sciRestored = await controller.setGraphicsStyle("sci");
+  assert.equal(sciRestored.graphicsStyle, "sci");
+  assert.equal(stageFrame.dataset.graphicsStyle, "sci");
+  assert.equal(drawImageCalls[0].src, "./assets/vip-plate.webp");
+  assert.equal(drawImageCalls[1].src, "./assets/larry-sheet.png");
+  assert.equal(drawImageCalls[1].imageSmoothingEnabled, false);
+  assert.equal(drawImageCalls[2].src, "./assets/vip-fg.png");
+  assert.ok(!sciRestored.lastRenderOrder.includes("noir-grade"));
+
+  controller.destroy();
 }
 
 console.log("test-stage-smoke.mjs: all assertions passed");

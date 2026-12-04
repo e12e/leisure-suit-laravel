@@ -33,7 +33,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
   - [`examples/blog-wiki.lsl`](examples/blog-wiki.lsl) — Editorial site (`/site`, `/wiki`, `/drafts`), `Post`/`WikiPage` models, author badge guards, and `The Table-of-Contents`.
   - [`examples/tiny-linkedin.lsl`](examples/tiny-linkedin.lsl) — Networking directory (`/lobby`, `/rolodex`, `/cv`), `Contact`/`WebPage`/`Experience` models, `Connection`/`Endorsement` relations, and `The Yellow Pages`.
 - **Triple Interface Mode (`adapters/browser/web/modes.js`):** Switch live between **Adventure** (Canvas 2D SCI/VGA stage, SCUMM verb bar, Zork parser), **Browse Site** (multi-page reader, live search, Sitemap/TOC sidebar), and **Wizard / Build Site** (record CRUD forms, `#lang lsl` blueprint inspector/export, and Edge publishing slot).
-- **Canvas 2D SCI/VGA Stage (`adapters/browser/web/stage.js`):** Renders `1280x720` noir room plates (`*-plate.webp`/`*-plate.png`), ambient atmosphere particles, depth-scaled `larry-sheet.png` walk cycles, foreground occlusion masks (`bar-fg.png`, `vip-fg.png`), synchronized `<button>` hotspots, and `prefers-reduced-motion: reduce` fallback (ADR 0006).
+- **Canvas 2D SCI/VGA & Film-Noir Stage (`adapters/browser/web/stage.js`):** Renders `1280x720` SCI/VGA room plates (`*-plate.webp`/`*-plate.png`) alongside a toggleable photorealistic Blade Runner Film-Noir mode (`*-noir-plate.webp`, `larry-noir-sheet.png`, wet-floor reflections, anamorphic haze/bloom), ambient atmosphere particles, depth-scaled walk cycles, synchronized `<button>` hotspots, and `prefers-reduced-motion: reduce` fallback (ADR 0006, ADR 0009).
 - **Hand-Drawn Map & Quick Travel (`adapters/browser/web/map.js`):** Renders a world-themed SVG route graph (`Bar Map`, `Table of Contents`, `Yellow Pages`) backed by `build-sitemap-data` and `travel` rulebook execution (enforcing `401` auth guards).
 - **Search & Multi-World CLI/Server:** Portable `core/search.rkt` compiles identically to Racket and ES6 JS; native persistence syncs SQLite FTS5 (`lsl_search_fts`); `adapters/cli/artisan.rkt` and `adapters/server/main.rkt` accept `--world <file.lsl>`.
 - **80s Chiptune Tracker & Vintage `.MOD` Player (`core/tracker.rkt`, `adapters/browser/web/`):** Portable 4-channel Amiga ProTracker synthesizer and Web Audio scheduler with 5 original 80s compositions, bundled `assets/leftys-theme.mod` export, and drag-and-drop playback of vintage `M.K.` / `4CHN` / `6CHN` / `8CHN` / 15-sample `.mod` files (ADR 0008).
@@ -42,10 +42,10 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
 - [`docs/tutorial/README.md`](docs/tutorial/README.md) — 7-chapter tutorial (`01-installation.md` through `07-testing.md`) mirroring `laravel/rust-framework/docs/` with a concept crosswalk and Tiny LinkedIn build-along
-- [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16) and v2 (Waves 7–12, PRs 17–29), followed by music tracker and transcript provenance (PRs 30–31)
+- [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16) and v2 (Waves 7–12, PRs 17–29), followed by music tracker, transcript provenance, and film-noir graphics mode (PRs 30–32)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0008)
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0009)
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Licensing and copyright status disclosure
 
 ## Quickstart & Local Toolchain

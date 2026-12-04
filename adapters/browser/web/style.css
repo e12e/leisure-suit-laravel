@@ -60,6 +60,20 @@
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
+  :root[data-graphics-style="noir"] {
+    --bg-canvas: #04080f;
+    --bg-panel: #0b131f;
+    --bg-elevated: #111e2e;
+    --bg-inset: #060b14;
+    --border-subtle: #1f3c56;
+    --border-strong: #39698e;
+    --text-primary: #eef6fa;
+    --text-muted: #adc8d9;
+    --accent-amber: #ffbe5e;
+    --accent-cyan: #72defc;
+    --focus-ring: #72defc;
+  }
+
   body {
     min-block-size: 100dvh;
     background: var(--bg-canvas);
@@ -117,14 +131,16 @@
     gap: 0.55rem;
   }
 
-  .world-picker {
+  .world-picker,
+  .graphics-picker {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
   }
 
-  .world-picker label {
+  .world-picker label,
+  .graphics-picker label {
     font-size: 0.82rem;
     font-weight: 700;
     color: var(--text-muted);
@@ -327,6 +343,11 @@
     overflow: hidden;
   }
 
+  :root[data-graphics-style="noir"] .stage-frame {
+    border-color: #3a6f92;
+    box-shadow: 0 0 28px rgba(114, 222, 252, 0.14), 0 0 12px rgba(255, 190, 94, 0.1);
+  }
+
   .stage-canvas {
     position: absolute;
     inset: 0;
@@ -413,6 +434,23 @@
   .exit-hotspot .hotspot-tag {
     border-color: rgba(125, 211, 252, 0.85);
     color: var(--accent-cyan);
+  }
+
+  :root[data-graphics-style="noir"] .hotspot-btn {
+    background: rgba(7, 16, 28, 0.18);
+    border: 1px solid rgba(114, 222, 252, 0.45);
+    backdrop-filter: blur(4px);
+  }
+
+  :root[data-graphics-style="noir"] .hotspot-btn:hover,
+  :root[data-graphics-style="noir"] .hotspot-btn:focus-visible {
+    background: rgba(114, 222, 252, 0.22);
+    border-color: var(--accent-cyan);
+  }
+
+  :root[data-graphics-style="noir"] .hotspot-tag {
+    background: rgba(5, 11, 20, 0.86);
+    border-color: rgba(255, 190, 94, 0.65);
   }
 
   .player-marker {
