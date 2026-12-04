@@ -1,0 +1,104 @@
+# 02. Lifecycle and Rulebooks
+
+This chapter mirrors `laravel/rust-framework/docs/lifecycle.md` and `handlers.md`. In Laravel for Rust, Tokio accepts requests and dispatches them through global and group middleware into async Axum handlers using `Inject<T>` and typed input extractors. In *Leisure Suit Laravel*, every interface (parser, HTTP router, SCUMM grid, and voice/AI translator) compiles to the same immutable `(action verb direct indirect payload)` struct processed by a deterministic five-phase rulebook pipeline.
+
+## Crosswalk
+
+| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| --- | --- | --- |
+| App Bootstrap | `Application::configure().with_routing(...).run()` | `lang/expander.rkt` emits `world-spec` + `(make-world-state)` |
+| Request Container | Axum `Request`, `Params<T>`, `#[laravel::input]` | `(struct action (verb direct indirect payload))` |
+| Handler Response | JSON, MiniJinja view, or redirect | `(struct action-result (ok? status state messages diffs scene))` |
+| Execution Pipeline | Global -> route match -> group middleware -> handler -> response | `Before` -> `Check` -> `Instead` -> `Carry out` -> `Report` |
+| Short-Circuit / Abort | Middleware returns `401`/`403` early | `Before` or `Check` `refuse <status> with "..."` returns unchanged `state` |
+
+## Application Bootstrap
+
+When Racket loads a `#lang lsl` module:
+
+1. `lang/reader.rkt` tokenizes the file with `lang/lexer.rkt` and parses statements with `lang/grammar.rkt` (`brag`).
+2. `lang/expander.rkt` resolves kinds, properties, relations, rooms, opposite exits, things, hotspots, player flags, and rules at compile time, emitting a `world-spec` struct and a zero-argument `(make-world-state)` constructor (aliased from `make-initial-state`).
+3. At Phase 0 (runtime), `lang/expander.rkt` imports only `racket/base` and `core/world.rkt` so the compiled world module also compiles to ES6 JavaScript via `racks`.
+
+## Request and Command Dispatch
+
+`core/actions.rkt` defines the canonical action contract shared by every adapter:
+
+- `(action verb direct indirect payload)` where `verb` is one of `canonical-verbs`:
+  `look`, `examine`, `go`, `travel`, `take`, `drop`, `use`, `talk`, `order`, `create`, `delete`, `update`, `search`, `inventory`, `help`.
+- `payload` is an immutable hash (`hasheq`) carrying parsed properties (such as `name`, `headline`, `email`, or `years`).
+- `(execute-action state act)` in `core/rulebooks.rkt` returns `(action-result ok? status state messages diffs scene)`.
+
+Adapters map external inputs into `action` structs without bypassing rulebooks:
+
+- Text parser (`core/parser.rkt`): `(parse-command state "get badge")` -> `(action 'take 'badge #f (hasheq))`.
+- HTTP intent (`core/rulebooks.rkt`): `(dispatch-http-intent state 'POST "/rolodex/contacts" body)` -> `(action 'go 'contact-rolodex ...)` then `(action 'create 'contact #f body)`.
+- Browser SCUMM / Wizard UI (`adapters/browser/entry.rkt`): `runAction(state, verb, direct, indirect, payload)`.
+- Voice/AI (`adapters/ai/intent.rkt`): LLM translates speech text strictly into a typed `(action ...)` and never mutates state or emits SQL.
+
+## The Five-Phase Rulebook Pipeline
+
+`(execute-action state act)` in `core/rulebooks.rkt` evaluates five phases in fixed order. Rules within each phase are sorted by priority (`cond-specificity + target-specificity`) and declaration order.
+
+1. **`Before`:** Runs before action validation. Any `refuse [status] with "..."` returns `(refuse-unchanged state status msgs)` immediately with zero state changes.
+2. **`Check`:** Validates preconditions (room locks, permissions, item availability). Any refusal rolls back completely to the initial `state` passed into `execute-action`.
+3. **`Instead`:** Matches at most one rule (the highest-priority match). If matched, it executes its effect and **short-circuits Phases 4 and 5**.
+4. **`Carry out`:** Executes all matching `Carry out` rules. If none match, `core/rulebooks.rkt` falls back to `(default-carry-out state act)` in `core/actions.rkt` (covering built-in `look`, `examine`, `go`, `travel`, `take`, `drop`, `inventory`, `talk`, `use`, `order`, `create`, `update`, `delete`, `search`, `help`).
+5. **`Report`:** Runs after a successful `Carry out` (custom or default) to append user-facing confirmation messages without duplicating side effects.
+
+Every refusal returns `ok? = #f` and the original pre-action `state` (`refuse-unchanged`), providing automatic per-turn rollback.
+
+## Handlers as Rules and Effects
+
+A rulebook statement in `#lang lsl` follows:
+
+```text
+<Phase> <RuleAction> [when <CondExpr>]: <EffectList>.
+```
+
+Supported rule phases: `Before`, `Check`, `Instead` (or `Instead of`), `Carry out`, `Report`.
+
+Supported condition atoms in `when` (joined by `and`):
+
+- `[the] player is [not] <flag>` (for example, `when the player is not authenticated`)
+- `[the] player is [not] carrying <RefName>`
+- `[the] player is [not] in <RefName>`
+
+Supported effects in `<EffectList>` (joined by `and`):
+
+- `refuse [<status>] with "..."` (status defaults to `403` when omitted)
+- `say "..."`
+- `set <flag> to <literal>` (for example, `set authenticated to true`)
+- `create a/an <Kind> [on <Relation>]`
+- `delete target`
+
+Note on `update`: `core/actions.rkt` implements `carry-out-update` (`PUT`/`PATCH` and Wizard edits) with built-in type validation (`422` on type mismatch or unknown property, `404` on missing target), and `#lang lsl` supports `Before`/`Check`/`Instead`/`Carry out`/`Report updating <Kind>` rules around it.
+
+## Step 2 (Build-Along): Adding Rulebook Handlers to Tiny LinkedIn
+
+This complete `#lang lsl` module adds a `Contact` kind, an `authenticated` player flag, a `Before` guard returning HTTP `401`, a `Carry out` creation handler, and a `Report` handler for examination:
+
+```lsl
+#lang lsl
+
+Title is "Tiny LinkedIn".
+Intro is "Welcome to Tiny LinkedIn. Inspect /lobby or add a Contact.".
+
+A Contact is a kind of person.
+A Contact has a text called name and a text called headline.
+
+Networking Lobby is a room at "/lobby".
+The description of Networking Lobby is "A bright atrium with a directory board.".
+
+Grace Hopper is a Contact in Networking Lobby with name "Grace Hopper" and headline "Compiler Pioneer".
+The description of Grace Hopper is "A pioneering compiler architect.".
+
+The player starts in Networking Lobby.
+The player starts not authenticated.
+
+Before creating a Contact when the player is not authenticated: refuse 401 with "Sign in before adding a Contact.".
+Carry out creating a Contact: create a Contact and say "Added Contact to the directory.".
+Report examining a Contact: say "Contact profile verified.".
+```
+
+All `Before` and `Check` refusals preserve the initial world state and return the refusal HTTP status code (`401` here) in `action-result-status`.
