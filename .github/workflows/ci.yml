@@ -23,7 +23,9 @@ jobs:
           version: 'stable'
 
       - name: Install Racket package dependencies
-        run: raco pkg install --auto --batch brag ollama racketscript-compiler
+        run: |
+          raco pkg install --auto --batch --name anaphoric https://github.com/SuzanneSoy/anaphoric.git
+          raco pkg install --auto --batch brag ollama racketscript-compiler
 
       - name: Link local lsl package
         run: raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
