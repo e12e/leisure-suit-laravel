@@ -1,18 +1,57 @@
 #lang racket/base
 
 (require racket/cmdline
+         web-server/http
          (only-in "../../examples/leftys-crud-bar.lsl" world-spec)
+         "../ai/pipeline.rkt"
          "http.rkt")
 
-(provide run-server)
+(provide run-server
+         make-request-voice-handler)
+
+(define (multipart-request? req)
+  (let loop ([hs (request-headers/raw req)])
+    (cond
+      [(null? hs) #f]
+      [(string=? (string-downcase (bytes->string/utf-8 (header-field (car hs))))
+                 "content-type")
+       (let ([val (string-downcase (bytes->string/utf-8 (header-value (car hs))))])
+         (regexp-match? #rx"multipart/form-data" val))]
+      [else (loop (cdr hs))])))
+
+(define (extract-voice-audio-bytes req)
+  (cond
+    [(multipart-request? req)
+     (define bindings
+       (with-handlers ([exn:fail? (lambda (_) '())])
+         (request-bindings/raw req)))
+     (define file-binding
+       (let loop ([bs bindings])
+         (cond
+           [(null? bs) #f]
+           [(binding:file? (car bs)) (car bs)]
+           [else (loop (cdr bs))])))
+     (if file-binding
+         (binding:file-content file-binding)
+         (or (request-post-data/raw req) #""))]
+    [else
+     (or (request-post-data/raw req) #"")]))
+
+(define (make-request-voice-handler [voice-handler (make-server-voice-handler)])
+  (lambda (req state)
+    (voice-handler state (extract-voice-audio-bytes req))))
 
 (define (run-server #:port [port 8080]
                     #:db [db-path "lsl-world.sqlite"]
-                    #:static-dir [static-dir #f])
+                    #:static-dir [static-dir #f]
+                    #:ai-intent-fn [ai-intent-fn (make-server-intent-handler)]
+                    #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)])
   (start-lsl-server world-spec
                     #:port port
                     #:db db-path
-                    #:static-dir static-dir))
+                    #:static-dir static-dir
+                    #:ai-intent-fn ai-intent-fn
+                    #:ai-voice-fn ai-voice-fn))
 
 (module+ main
   (define port-val 8080)
