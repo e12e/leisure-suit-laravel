@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import {
+  listWorlds,
   initWorld,
   getScene,
   getVocabulary,
+  getSitemap,
+  searchWorld,
   runCommand,
   runAction,
+  getBlueprint,
   exportState,
   importState,
 } from "../dist/js-entry.js";
@@ -162,5 +166,40 @@ const afterRestore = runCommand(restored, 'order drink "VIP Fizz"');
 assert.equal(afterRestore.ok, true);
 assert.equal(afterRestore.status, 201);
 assert.ok(afterRestore.scene.things.some((t) => t.name === "VIP Fizz"));
+
+// 10. PR 22 multi-world / sitemap / search / blueprint exports
+const worlds = listWorlds();
+assertPlainJsValue(worlds, "worlds");
+assert.equal(worlds.length, 3);
+assert.deepEqual(
+  worlds.map((w) => w.id),
+  ["leftys-bar", "blog-wiki", "tiny-linkedin"]
+);
+
+const sitemap = getSitemap(restored);
+assertPlainJsValue(sitemap, "sitemap");
+assert.equal(sitemap.currentRoom, "vip-lounge");
+assert.equal(sitemap.rooms.length, 3);
+assert.ok(sitemap.edges.length >= 4);
+
+const velvetHits = searchWorld(restored, "Velvet");
+assertPlainJsValue(velvetHits, "velvetHits");
+assert.ok(velvetHits.some((h) => h.id === "velvet-martini"));
+assert.ok(velvetHits.some((h) => h.id === "velvet-ledger"));
+
+const bourbonHits = searchWorld(restored, "Bourbon", "drink");
+assertPlainJsValue(bourbonHits, "bourbonHits");
+assert.equal(bourbonHits.length, 1);
+assert.equal(bourbonHits[0].id, "reserve-bourbon");
+assert.equal(bourbonHits[0].kind, "drink");
+
+const bp = getBlueprint();
+assertPlainJsValue(bp, "bp");
+assert.equal(bp.worldId, "leftys-bar");
+assert.ok(bp.lslSource.startsWith("#lang lsl"));
+assert.equal(bp.routes.length, 3);
+assert.ok(bp.models.some((m) => m.name === "drink"));
+assert.ok(bp.relations.some((r) => r.name === "tab"));
+assert.equal(bp.rules.length, 8);
 
 console.log("smoke_browser_bundle.mjs: all assertions passed");

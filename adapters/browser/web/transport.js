@@ -1,10 +1,18 @@
 /**
- * Unified async transport layer for Lefty's CRUD Bar.
+ * Unified async transport layer for Leisure Suit Laravel.
  * Uses native Racket HTTP server APIs when available, or falls back to
- * the local RacketScript ES6 bundle + IndexedDB persistence.
+ * the local RacketScript ES6 bundle + per-world IndexedDB persistence.
  */
 
-import { saveState, loadState, clearState } from "./storage.js";
+import {
+  DEFAULT_WORLD_ID,
+  normalizeWorldId,
+  saveState,
+  loadState,
+  clearState,
+} from "./storage.js";
+
+export { DEFAULT_WORLD_ID };
 
 function createTimeoutSignal(timeoutMs) {
   if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
@@ -13,6 +21,84 @@ function createTimeoutSignal(timeoutMs) {
   const controller = new AbortController();
   setTimeout(() => controller.abort(), timeoutMs);
   return controller.signal;
+}
+
+function getLocationObject() {
+  if (typeof globalThis === "undefined") {
+    return null;
+  }
+  return globalThis.window?.location ?? globalThis.location ?? null;
+}
+
+export function readWorldIdFromLocation() {
+  const loc = getLocationObject();
+  if (!loc) {
+    return null;
+  }
+
+  if (typeof loc.hash === "string" && loc.hash.length > 1) {
+    const hashBody = loc.hash.startsWith("#") ? loc.hash.slice(1) : loc.hash;
+    const hashParams = new URLSearchParams(hashBody);
+    const hashWorld = hashParams.get("world");
+    if (hashWorld && hashWorld.trim()) {
+      return hashWorld.trim();
+    }
+  }
+
+  if (typeof loc.search === "string" && loc.search.length > 1) {
+    const searchParams = new URLSearchParams(loc.search);
+    const queryWorld = searchParams.get("world");
+    if (queryWorld && queryWorld.trim()) {
+      return queryWorld.trim();
+    }
+  }
+
+  return null;
+}
+
+export function writeWorldIdToLocation(worldId) {
+  const loc = getLocationObject();
+  if (!loc) {
+    return false;
+  }
+
+  const normalized = normalizeWorldId(worldId);
+  const rawHash = typeof loc.hash === "string" ? loc.hash.replace(/^#/, "") : "";
+  const hashParams = new URLSearchParams(rawHash);
+  hashParams.set("world", normalized);
+  const nextHash = `#${hashParams.toString()}`;
+
+  const historyObj = globalThis.window?.history;
+  if (historyObj && typeof historyObj.replaceState === "function") {
+    try {
+      const base = `${loc.pathname || ""}${loc.search || ""}`;
+      historyObj.replaceState(null, "", `${base}${nextHash}`);
+      return true;
+    } catch {
+      // Fall through to hash assignment if replaceState throws.
+    }
+  }
+
+  try {
+    loc.hash = nextHash;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function inferWorldIdFromTitle(title) {
+  const clean = typeof title === "string" ? title.trim().toLowerCase() : "";
+  if (clean.includes("blog") || clean.includes("wiki")) {
+    return "blog-wiki";
+  }
+  if (clean.includes("linkedin")) {
+    return "tiny-linkedin";
+  }
+  if (clean.includes("lefty") || clean.includes("crud bar")) {
+    return "leftys-bar";
+  }
+  return DEFAULT_WORLD_ID;
 }
 
 function normalizeEnvelope(raw, fallbackStatus = 200) {
@@ -35,15 +121,53 @@ function normalizeEnvelope(raw, fallbackStatus = 200) {
   };
 }
 
+async function readJsonResponse(resp) {
+  const contentType = resp?.headers?.get?.("content-type");
+  if (
+    typeof contentType === "string" &&
+    contentType.length > 0 &&
+    !contentType.toLowerCase().includes("json")
+  ) {
+    return null;
+  }
+  try {
+    return await resp.json();
+  } catch {
+    return null;
+  }
+}
+
 export class ServerApiTransport {
   constructor(options = {}) {
     this.mode = "server";
     this.modeLabel = "NATIVE SERVER API";
     this.initialPayload = options.initialPayload ?? null;
+    this.explicitWorldId =
+      typeof options.worldId === "string" && options.worldId.trim()
+        ? options.worldId.trim()
+        : null;
+    this.lastScene = this.initialPayload?.scene ?? null;
+    this.worldId =
+      this.explicitWorldId ||
+      inferWorldIdFromTitle(this.lastScene?.title);
+  }
+
+  getWorldId() {
+    if (this.explicitWorldId) {
+      return this.explicitWorldId;
+    }
+    if (this.lastScene?.title) {
+      this.worldId = inferWorldIdFromTitle(this.lastScene.title);
+    }
+    return this.worldId;
   }
 
   async init() {
     if (this.initialPayload && this.initialPayload.scene) {
+      this.lastScene = this.initialPayload.scene;
+      if (!this.explicitWorldId && this.lastScene?.title) {
+        this.worldId = inferWorldIdFromTitle(this.lastScene.title);
+      }
       return normalizeEnvelope(
         {
           ok: true,
@@ -59,12 +183,80 @@ export class ServerApiTransport {
     return this.getScene();
   }
 
+  async listWorlds() {
+    try {
+      const resp = await fetch("./api/worlds", {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      const contentType = resp.headers?.get?.("content-type") || "";
+      if (resp.ok && contentType.includes("application/json")) {
+        const data = await resp.json();
+        if (Array.isArray(data)) {
+          return data;
+        }
+        if (Array.isArray(data?.worlds)) {
+          return data.worlds;
+        }
+      }
+    } catch {
+      // Fall back to active world metadata.
+    }
+
+    const current = this.lastScene
+      ? { scene: this.lastScene }
+      : await this.getScene();
+    const scene = current.scene || {};
+    return [
+      {
+        id: this.getWorldId(),
+        title: scene.title || "Leisure Suit Laravel",
+        intro: scene.intro || "",
+        routeCount: null,
+        kinds: Object.keys(scene.kinds || {}),
+      },
+    ];
+  }
+
+  async selectWorld(worldId) {
+    const requested = normalizeWorldId(worldId);
+    if (requested === this.getWorldId()) {
+      return this.getScene();
+    }
+    const current = await this.getScene();
+    return normalizeEnvelope(
+      {
+        ok: false,
+        status: 501,
+        messages: [
+          "World switching is only available in LOCAL ES6 + IndexedDB mode; the native server runs one --world at a time.",
+        ],
+        diffs: [],
+        scene: current.scene,
+        vocabulary: current.vocabulary,
+      },
+      501,
+    );
+  }
+
   async getScene() {
     const resp = await fetch("./api/scene", {
       method: "GET",
       headers: { Accept: "application/json" },
     });
-    const data = await resp.json();
+    const data = await readJsonResponse(resp);
+    if (!resp.ok && !data) {
+      throw new Error(`Scene failed (${resp.status})`);
+    }
+    if (!data || typeof data !== "object") {
+      throw new Error(`Scene failed (${resp.status}): invalid JSON response`);
+    }
+    if (data?.scene) {
+      this.lastScene = data.scene;
+      if (!this.explicitWorldId && data.scene.title) {
+        this.worldId = inferWorldIdFromTitle(data.scene.title);
+      }
+    }
     return normalizeEnvelope(
       {
         ok: resp.ok,
@@ -78,6 +270,90 @@ export class ServerApiTransport {
     );
   }
 
+  async getSitemap() {
+    const resp = await fetch("./api/sitemap", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    const data = await readJsonResponse(resp);
+    if (!resp.ok) {
+      const msg = data?.message || data?.messages?.[0] || `Sitemap failed (${resp.status})`;
+      throw new Error(msg);
+    }
+    if (!data || typeof data !== "object") {
+      throw new Error(`Sitemap failed (${resp.status}): invalid JSON response`);
+    }
+    return data;
+  }
+
+  async travelTo(roomId) {
+    return this.runAction("travel", roomId, null, {});
+  }
+
+  async search(query, kind = null) {
+    const params = new URLSearchParams();
+    params.set("q", String(query ?? ""));
+    if (typeof kind === "string" && kind.trim()) {
+      params.set("kind", kind.trim());
+    }
+    const resp = await fetch(`./api/search?${params.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    const data = await readJsonResponse(resp);
+    if (!resp.ok) {
+      const msg = data?.message || data?.messages?.[0] || `Search failed (${resp.status})`;
+      throw new Error(msg);
+    }
+    if (Array.isArray(data)) {
+      return data;
+    }
+    if (Array.isArray(data?.hits)) {
+      return data.hits;
+    }
+    if (data === null) {
+      throw new Error(`Search failed (${resp.status}): invalid JSON response`);
+    }
+    return [];
+  }
+
+  async getBlueprint() {
+    try {
+      const resp = await fetch("./api/blueprint", {
+        method: "GET",
+        headers: { Accept: "application/json" },
+      });
+      const contentType = resp.headers?.get?.("content-type") || "";
+      if (resp.ok && contentType.includes("application/json")) {
+        return await resp.json();
+      }
+    } catch {
+      // Fall back to synthesized blueprint from scene + sitemap.
+    }
+
+    const current = this.lastScene
+      ? { scene: this.lastScene }
+      : await this.getScene();
+    const scene = current.scene || {};
+    let sitemap = null;
+    try {
+      sitemap = await this.getSitemap();
+    } catch {
+      sitemap = null;
+    }
+    return {
+      worldId: this.getWorldId(),
+      title: scene.title || "Leisure Suit Laravel",
+      intro: scene.intro || "",
+      initialRoom: scene.room?.id || null,
+      routes: Array.isArray(sitemap?.rooms) ? sitemap.rooms : [],
+      models: Object.values(scene.kinds || {}),
+      relations: [],
+      rules: [],
+      lslSource: "",
+    };
+  }
+
   async runCommand(cmd) {
     const resp = await fetch("./api/action", {
       method: "POST",
@@ -87,7 +363,16 @@ export class ServerApiTransport {
       },
       body: JSON.stringify({ command: String(cmd ?? "") }),
     });
-    const data = await resp.json();
+    const data = await readJsonResponse(resp);
+    if (!resp.ok && !data) {
+      throw new Error(`Command failed (${resp.status})`);
+    }
+    if (!data || typeof data !== "object") {
+      throw new Error(`Command failed (${resp.status}): invalid JSON response`);
+    }
+    if (data?.scene) {
+      this.lastScene = data.scene;
+    }
     return normalizeEnvelope(data, resp.status);
   }
 
@@ -105,7 +390,16 @@ export class ServerApiTransport {
         payload: payload && typeof payload === "object" ? payload : {},
       }),
     });
-    const data = await resp.json();
+    const data = await readJsonResponse(resp);
+    if (!resp.ok && !data) {
+      throw new Error(`Action failed (${resp.status})`);
+    }
+    if (!data || typeof data !== "object") {
+      throw new Error(`Action failed (${resp.status}): invalid JSON response`);
+    }
+    if (data?.scene) {
+      this.lastScene = data.scene;
+    }
     return normalizeEnvelope(data, resp.status);
   }
 
@@ -118,7 +412,16 @@ export class ServerApiTransport {
       },
       body: JSON.stringify({}),
     });
-    const data = await resp.json();
+    const data = await readJsonResponse(resp);
+    if (!resp.ok && !data) {
+      throw new Error(`Reset failed (${resp.status})`);
+    }
+    if (!data || typeof data !== "object") {
+      throw new Error(`Reset failed (${resp.status}): invalid JSON response`);
+    }
+    if (data?.scene) {
+      this.lastScene = data.scene;
+    }
     return normalizeEnvelope(
       {
         ok: data.ok ?? resp.ok,
@@ -136,6 +439,7 @@ export class ServerApiTransport {
     const envelope = await this.getScene();
     return {
       format: "lsl-server-scene-snapshot",
+      worldId: this.getWorldId(),
       exportedAt: new Date().toISOString(),
       scene: envelope.scene,
       vocabulary: envelope.vocabulary,
@@ -158,16 +462,31 @@ export class ServerApiTransport {
 }
 
 export class LocalRacketScriptTransport {
-  constructor() {
+  constructor(options = {}) {
     this.mode = "local";
     this.modeLabel = "LOCAL ES6 + IndexedDB";
     this.mod = null;
     this.state = null;
+    this.worldId = normalizeWorldId(
+      options.worldId ?? readWorldIdFromLocation() ?? DEFAULT_WORLD_ID,
+    );
+    this.entryLoader =
+      typeof options.loadEntry === "function"
+        ? options.loadEntry
+        : () => import("./js-entry.js");
+  }
+
+  getWorldId() {
+    return this.worldId;
   }
 
   async ensureLoaded() {
     if (!this.mod) {
-      this.mod = await import("./js-entry.js");
+      this.mod = await this.entryLoader();
+    }
+    const worlds = this.mod.listWorlds();
+    if (Array.isArray(worlds) && !worlds.some((w) => w.id === this.worldId)) {
+      this.worldId = DEFAULT_WORLD_ID;
     }
     return this.mod;
   }
@@ -177,24 +496,48 @@ export class LocalRacketScriptTransport {
       return;
     }
     const exported = this.mod.exportState(this.state);
-    await saveState(exported);
+    await saveState(exported, this.worldId);
   }
 
-  async init() {
+  async listWorlds() {
     const mod = await this.ensureLoaded();
+    return mod.listWorlds();
+  }
+
+  async init(worldId = null) {
+    if (worldId !== null && worldId !== undefined) {
+      this.worldId = normalizeWorldId(worldId);
+    }
+
+    const mod = await this.ensureLoaded();
+    const worlds = mod.listWorlds();
+    if (!worlds.some((w) => w.id === this.worldId)) {
+      this.worldId = DEFAULT_WORLD_ID;
+    }
+
+    this.state = null;
     let restored = false;
     try {
-      const saved = await loadState();
-      if (saved && typeof saved === "object" && saved.currentRoom) {
-        this.state = mod.importState(saved);
-        restored = true;
+      const saved = await loadState(this.worldId);
+      if (saved && typeof saved === "object" && typeof saved.currentRoom === "string") {
+        const candidate = mod.importState(saved, this.worldId);
+        const candidateScene = mod.getScene(candidate);
+        if (
+          candidateScene &&
+          candidateScene.room &&
+          typeof candidateScene.room.route === "string" &&
+          candidateScene.room.route.length > 0
+        ) {
+          this.state = candidate;
+          restored = true;
+        }
       }
     } catch {
       restored = false;
     }
 
     if (!this.state) {
-      this.state = mod.initWorld();
+      this.state = mod.initWorld(this.worldId);
       await this.persistCurrentState();
     }
 
@@ -217,6 +560,31 @@ export class LocalRacketScriptTransport {
     );
   }
 
+  async selectWorld(worldId) {
+    const mod = await this.ensureLoaded();
+    const requested = typeof worldId === "string" ? worldId.trim() : "";
+    const worlds = mod.listWorlds();
+    if (!requested || !worlds.some((w) => w.id === requested)) {
+      const current = this.state ? await this.getScene() : await this.init();
+      return normalizeEnvelope(
+        {
+          ok: false,
+          status: 404,
+          messages: [`Unknown world: ${worldId}`],
+          diffs: [],
+          scene: current.scene,
+          vocabulary: current.vocabulary,
+        },
+        404,
+      );
+    }
+
+    this.worldId = requested;
+    this.state = null;
+    writeWorldIdToLocation(this.worldId);
+    return this.init(this.worldId);
+  }
+
   async getScene() {
     const mod = await this.ensureLoaded();
     if (!this.state) {
@@ -233,6 +601,34 @@ export class LocalRacketScriptTransport {
       },
       200,
     );
+  }
+
+  async getSitemap() {
+    const mod = await this.ensureLoaded();
+    if (!this.state) {
+      await this.init();
+    }
+    return mod.getSitemap(this.state);
+  }
+
+  async travelTo(roomId) {
+    return this.runAction("travel", roomId, null, {});
+  }
+
+  async search(query, kind = null) {
+    const mod = await this.ensureLoaded();
+    if (!this.state) {
+      await this.init();
+    }
+    const kindArg = typeof kind === "string" && kind.trim() ? kind.trim() : null;
+    return mod.searchWorld(this.state, String(query ?? ""), kindArg);
+  }
+
+  async getBlueprint(worldId = null) {
+    const mod = await this.ensureLoaded();
+    const targetWorld =
+      typeof worldId === "string" && worldId.trim() ? worldId.trim() : this.worldId;
+    return mod.getBlueprint(targetWorld);
   }
 
   async runCommand(cmd) {
@@ -270,8 +666,8 @@ export class LocalRacketScriptTransport {
 
   async reset() {
     const mod = await this.ensureLoaded();
-    await clearState();
-    this.state = mod.initWorld();
+    await clearState(this.worldId);
+    this.state = mod.initWorld(this.worldId);
     await this.persistCurrentState();
     const scene = mod.getScene(this.state);
     return normalizeEnvelope(
@@ -313,9 +709,14 @@ export class LocalRacketScriptTransport {
     }
 
     try {
-      const nextState = mod.importState(obj);
+      const objWorld =
+        typeof obj.worldId === "string" && obj.worldId.trim() ? obj.worldId.trim() : null;
+      const targetWorld = objWorld || this.worldId;
+      const nextState = mod.importState(obj, targetWorld);
+      this.worldId = targetWorld;
       this.state = nextState;
       await this.persistCurrentState();
+      writeWorldIdToLocation(this.worldId);
       return normalizeEnvelope(
         {
           ok: true,
@@ -356,13 +757,19 @@ function getConfiguredTransportPreference() {
   return "auto";
 }
 
-export async function createTransport() {
-  const preference = getConfiguredTransportPreference();
+export async function createTransport(options = {}) {
+  const prefOption =
+    typeof options.preference === "string" ? options.preference.trim().toLowerCase() : "";
+  const preference =
+    prefOption === "local" || prefOption === "server"
+      ? prefOption
+      : getConfiguredTransportPreference();
+
   if (preference === "local") {
-    return new LocalRacketScriptTransport();
+    return new LocalRacketScriptTransport(options);
   }
   if (preference === "server") {
-    return new ServerApiTransport();
+    return new ServerApiTransport(options);
   }
 
   try {
@@ -375,12 +782,12 @@ export async function createTransport() {
     if (resp.status === 200 && contentType.includes("application/json")) {
       const data = await resp.json();
       if (data && data.scene && data.scene.room) {
-        return new ServerApiTransport({ initialPayload: data });
+        return new ServerApiTransport({ ...options, initialPayload: data });
       }
     }
   } catch {
     // Probe failed or timed out; fall back to local RacketScript bundle.
   }
 
-  return new LocalRacketScriptTransport();
+  return new LocalRacketScriptTransport(options);
 }
