@@ -83,7 +83,10 @@
       [(or (string=? s "creating") (string=? s "create")) 'create]
       [(or (string=? s "dropping") (string=? s "drop")) 'drop]
       [(or (string=? s "looking") (string=? s "look")) 'look]
-      [(or (string=? s "updating") (string=? s "update")) 'update]
+      [(or (string=? s "updating") (string=? s "update")
+           (string=? s "editing") (string=? s "edit")) 'update]
+      [(or (string=? s "searching") (string=? s "search")) 'search]
+      [(or (string=? s "traveling") (string=? s "travelling") (string=? s "travel")) 'travel]
       [(or (string=? s "helping") (string=? s "help")) 'help]
       [(and (> (string-length s) 4)
             (string=? (substring s (- (string-length s) 3)) "ing"))

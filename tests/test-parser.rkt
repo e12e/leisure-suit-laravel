@@ -372,3 +372,168 @@
   (check-pred parse-ok? p3)
   (define r3 (default-carry-out (action-result-state r2) (parse-ok-action p3)))
   (check-equal? (action-result-status r3) 201))
+
+;; ---------------------------------------------------------------------------
+;; PR 18: Expanded Synonyms, Search, Travel & Update Forms
+;; ---------------------------------------------------------------------------
+
+(test-case "expanded Infocom/Sierra/SCUMM verb and direction synonyms"
+  (define s0 (make-initial-state (make-parser-test-spec)))
+  (define s-bar (world-move-thing (world-set-current-room s0 'bar) 'id-card #f 'player))
+
+  ;; Take synonyms
+  (for-each (lambda (cmd)
+              (check-equal? (parse-command s0 cmd)
+                            (parse-ok (action 'take 'id-card #f (hasheq)))))
+            '("get the card"
+              "pickup id card"
+              "collect id-card"
+              "acquire id card"
+              "snag card"
+              "fetch id card"))
+
+  ;; Drop synonyms
+  (for-each (lambda (cmd)
+              (check-equal? (parse-command s-bar cmd)
+                            (parse-ok (action 'drop 'id-card #f (hasheq)))))
+            '("put down id card"
+              "discard id card"
+              "toss id-card"
+              "leave id card"))
+
+  ;; Examine synonyms
+  (for-each (lambda (cmd)
+              (check-equal? (parse-command s-bar cmd)
+                            (parse-ok (action 'examine 'house-ale #f (hasheq)))))
+            '("view house ale"
+              "study ale"
+              "check out house ale"))
+
+  ;; Go & direction synonyms
+  (check-equal? (parse-command s0 "walk to bar") (parse-ok (action 'go 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "head to bar") (parse-ok (action 'go 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "head west") (parse-ok (action 'go 'west #f (hasheq))))
+  (check-equal? (parse-command s0 "step west") (parse-ok (action 'go 'west #f (hasheq))))
+  (check-equal? (parse-command s-bar "exit bar") (parse-ok (action 'go 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "climb upstairs") (parse-ok (action 'go 'up #f (hasheq))))
+  (check-equal? (parse-command s0 "get in") (parse-ok (action 'go 'in #f (hasheq))))
+  (check-equal? (parse-command s0 "get out") (parse-ok (action 'go 'out #f (hasheq))))
+  (check-equal? (parse-command s0 "get in the bar") (parse-ok (action 'go 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "go in bar") (parse-ok (action 'go 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "walk in bar") (parse-ok (action 'go 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "enter in bar") (parse-ok (action 'go 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "walk in") (parse-ok (action 'go 'in #f (hasheq))))
+  (check-equal? (parse-command s0 "enter in") (parse-ok (action 'go 'in #f (hasheq))))
+  (check-equal? (parse-command s0 "go out") (parse-ok (action 'go 'out #f (hasheq))))
+  (check-equal? (parse-command s0 "inside") (parse-ok (action 'go 'in #f (hasheq))))
+  (check-equal? (parse-command s0 "outside") (parse-ok (action 'go 'out #f (hasheq))))
+  (check-equal? (parse-command s0 "upstairs") (parse-ok (action 'go 'up #f (hasheq))))
+  (check-equal? (parse-command s0 "downstairs") (parse-ok (action 'go 'down #f (hasheq))))
+  (check-equal? (parse-command s0 "go inside") (parse-ok (action 'go 'in #f (hasheq))))
+  (check-equal? (parse-command s0 "go outside") (parse-ok (action 'go 'out #f (hasheq))))
+
+  ;; Use synonyms
+  (for-each (lambda (cmd)
+              (check-equal? (parse-command s-bar cmd)
+                            (parse-ok (action 'use 'id-card #f (hasheq)))))
+            '("present id card"
+              "open id card"
+              "close id card"
+              "push id card"
+              "pull id card"
+              "activate id card"
+              "wear id card"))
+  (check-equal? (parse-command s-bar "drink house ale")
+                (parse-ok (action 'use 'house-ale #f (hasheq))))
+  (check-equal? (parse-command s-bar "sip ale")
+                (parse-ok (action 'use 'house-ale #f (hasheq))))
+
+  ;; Talk synonyms
+  (for-each (lambda (cmd)
+              (check-equal? (parse-command s-bar cmd)
+                            (parse-ok (action 'talk 'lefty #f (hasheq)))))
+            '("ask Lefty"
+              "chat Lefty"
+              "chat with Lefty"
+              "greet Lefty"
+              "hello Lefty"
+              "hail Lefty"))
+
+  ;; Order / Delete / Help synonyms
+  (check-equal? (parse-command s-bar "pour drink \"Stout\"")
+                (parse-ok (action 'order 'drink #f (hasheq 'name "Stout"))))
+  (check-equal? (parse-command s-bar "serve drink \"Porter\"")
+                (parse-ok (action 'order 'drink #f (hasheq 'name "Porter"))))
+  (check-equal? (parse-command s-bar "request drink \"Bitter\"")
+                (parse-ok (action 'order 'drink #f (hasheq 'name "Bitter"))))
+  (check-equal? (parse-command s-bar "erase house ale")
+                (parse-ok (action 'delete 'house-ale #f (hasheq))))
+  (check-equal? (parse-command s-bar "trash ale")
+                (parse-ok (action 'delete 'house-ale #f (hasheq))))
+  (check-equal? (parse-command s-bar "verbs")
+                (parse-ok (action 'help #f #f (hasheq))))
+  (check-equal? (parse-command s-bar "commands")
+                (parse-ok (action 'help #f #f (hasheq)))))
+
+(test-case "search, travel/map, and update/edit parser forms"
+  (define s0 (make-initial-state (make-parser-test-spec)))
+  (define s-bar (world-set-current-room s0 'bar))
+
+  ;; Search preserves free-text query strings without entity matching or prep splitting
+  (check-equal? (parse-command s0 "find compiler")
+                (parse-ok (action 'search "compiler" #f (hasheq))))
+  (check-equal? (parse-command s0 "search for notes on racket")
+                (parse-ok (action 'search "notes on racket" #f (hasheq))))
+  (check-equal? (parse-command s0 "look up the house ale")
+                (parse-ok (action 'search "house ale" #f (hasheq))))
+  (check-equal? (parse-command s0 "lookup velvet booths")
+                (parse-ok (action 'search "velvet booths" #f (hasheq))))
+  (check-equal? (parse-command s0 "query \"Hello v2\"")
+                (parse-ok (action 'search "Hello v2" #f (hasheq))))
+  (check-equal? (parse-command s0 "filter badge")
+                (parse-ok (action 'search "badge" #f (hasheq))))
+  (check-pred parse-error? (parse-command s0 "search"))
+  (check-pred parse-error? (parse-command s0 "find"))
+  (check-pred parse-error? (parse-command s0 "search for"))
+
+  ;; Bare map / sitemap / travel / fast travel
+  (check-equal? (parse-command s0 "map")
+                (parse-ok (action 'travel #f #f (hasheq))))
+  (check-equal? (parse-command s0 "sitemap")
+                (parse-ok (action 'travel #f #f (hasheq))))
+  (check-equal? (parse-command s0 "travel")
+                (parse-ok (action 'travel #f #f (hasheq))))
+  (check-equal? (parse-command s0 "fast travel")
+                (parse-ok (action 'travel #f #f (hasheq))))
+
+  ;; Targeted travel / goto / warp
+  (check-equal? (parse-command s0 "travel vip")
+                (parse-ok (action 'travel 'vip #f (hasheq))))
+  (check-equal? (parse-command s0 "fast travel to /vip")
+                (parse-ok (action 'travel 'vip #f (hasheq))))
+  (check-equal? (parse-command s0 "goto /vip")
+                (parse-ok (action 'travel 'vip #f (hasheq))))
+  (check-equal? (parse-command s0 "warp bar")
+                (parse-ok (action 'travel 'bar #f (hasheq))))
+  (check-equal? (parse-command s0 "travel \"The VIP Lounge\"")
+                (parse-ok (action 'travel 'vip #f (hasheq))))
+  (check-equal? (parse-command s0 "fast travel to \"The VIP Lounge\"")
+                (parse-ok (action 'travel 'vip #f (hasheq))))
+  (check-pred parse-error? (parse-command s0 "fast travel to"))
+
+  ;; Update / rename / modify / prop-value forms + off-room target
+  (check-equal? (parse-command s-bar "rename house-ale to \"Reserve Ale\"")
+                (parse-ok (action 'update 'house-ale #f (hasheq 'name "Reserve Ale"))))
+  (check-equal? (parse-command s-bar "modify house-ale \"Craft Ale\"")
+                (parse-ok (action 'update 'house-ale #f (hasheq 'name "Craft Ale"))))
+  (check-equal? (parse-command s-bar "change house-ale price 12")
+                (parse-ok (action 'update 'house-ale #f (hasheq 'price 12))))
+  (check-equal? (parse-command s-bar "revise house-ale iced true")
+                (parse-ok (action 'update 'house-ale #f (hasheq 'iced #t))))
+  (check-equal? (parse-command s-bar "edit house-ale name \"Golden Ale\"")
+                (parse-ok (action 'update 'house-ale #f (hasheq 'name "Golden Ale"))))
+  ;; Off-room edit from alley targeting house-ale in bar
+  (check-equal? (parse-command s0 "edit house-ale price 15")
+                (parse-ok (action 'update 'house-ale #f (hasheq 'price 15))))
+  (check-equal? (parse-command s0 "edit \"House Ale\" \"Reserve Ale\"")
+                (parse-ok (action 'update 'house-ale #f (hasheq 'name "Reserve Ale")))))
