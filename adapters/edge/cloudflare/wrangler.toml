@@ -1,0 +1,14 @@
+name = "leisure-suit-laravel-edge"
+main = "src/worker.js"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "../../../dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/u/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lsl-edge-db"
+database_id = "f2f89094-83c5-4f66-81a8-d7c4672baf33"

@@ -34,6 +34,14 @@ run = 'python3 scripts/build_browser.py'
 description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
 run = 'node scripts/smoke_browser_bundle.mjs'
 
+[tasks.dev-edge]
+description = "Run local Cloudflare Worker + D1 development server via Wrangler"
+run = 'npm --prefix adapters/edge/cloudflare run dev'
+
+[tasks.test-edge]
+description = "Run offline Node 24 Cloudflare Worker, WebAuthn, and D1 tests"
+run = 'node scripts/test_edge_worker.mjs'
+
 [tasks.download-whisper-model]
 description = "Download whisper.cpp GGML model into git-ignored models/"
 run = 'python3 scripts/download_whisper_model.py'
