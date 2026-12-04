@@ -159,22 +159,28 @@
   (cond
     [(string=? ext ".html") #"text/html; charset=utf-8"]
     [(string=? ext ".css") #"text/css; charset=utf-8"]
-    [(string=? ext ".js") #"application/javascript; charset=utf-8"]
+    [(or (string=? ext ".js") (string=? ext ".mjs")) #"application/javascript; charset=utf-8"]
     [(string=? ext ".svg") #"image/svg+xml"]
+    [(string=? ext ".png") #"image/png"]
     [(string=? ext ".json") #"application/json; charset=utf-8"]
     [else #"application/octet-stream"]))
 
 (define (allowed-root-static-file? name)
-  (or (string-suffix? (string-downcase name) ".html")
-      (string-suffix? (string-downcase name) ".css")
-      (string-suffix? (string-downcase name) ".js")
-      (string-suffix? (string-downcase name) ".svg")
-      (string-suffix? (string-downcase name) ".json")))
+  (define lower (string-downcase name))
+  (or (string-suffix? lower ".html")
+      (string-suffix? lower ".css")
+      (string-suffix? lower ".js")
+      (string-suffix? lower ".mjs")
+      (string-suffix? lower ".svg")
+      (string-suffix? lower ".png")
+      (string-suffix? lower ".json")))
 
 (define (static-route-segments? segs)
   (cond
     [(null? segs) #t] ; "/" -> index.html
+    [(ormap unsafe-segment? segs) #t] ; caught as 403 inside serve-static-file
     [(string=? (car segs) "assets") (pair? (cdr segs))]
+    [(string=? (car segs) "js") (pair? (cdr segs))]
     [(null? (cdr segs)) (allowed-root-static-file? (car segs))]
     [else #f]))
 

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="The VIP Lounge mezzanine with velvet curtains, brass sconces, and mahogany ledger desk">
+  <defs>
+    <linearGradient id="vip-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#190c18"/>
+      <stop offset="65%" stop-color="#2c1324"/>
+      <stop offset="100%" stop-color="#170b14"/>
+    </linearGradient>
+    <linearGradient id="vip-carpet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4b1322"/>
+      <stop offset="100%" stop-color="#260812"/>
+    </linearGradient>
+    <linearGradient id="curtain" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#5d1125"/>
+      <stop offset="50%" stop-color="#871a36"/>
+      <stop offset="100%" stop-color="#470c1b"/>
+    </linearGradient>
+    <radialGradient id="sconce-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffd578" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#f2993f" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#f2993f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="desk-lamp-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffe28a" stop-opacity="0.7"/>
+      <stop offset="55%" stop-color="#f59e3d" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#f59e3d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Wall & Wainscoting -->
+  <rect x="0" y="0" width="800" height="315" fill="url(#vip-wall)"/>
+  <rect x="0" y="245" width="800" height="70" fill="#2c1512" stroke="#5b2d22" stroke-width="2"/>
+
+  <!-- Plush Carpet -->
+  <rect x="0" y="315" width="800" height="135" fill="url(#vip-carpet)"/>
+  <line x1="0" y1="315" x2="800" y2="315" stroke="#d4a346" stroke-width="2"/>
+
+  <!-- Framed Mezzanine Balcony Window / Rail -->
+  <rect x="240" y="46" width="320" height="184" fill="#110e1c" stroke="#7d4c2d" stroke-width="6"/>
+  <rect x="252" y="58" width="296" height="160" fill="#171326"/>
+  <!-- Soft Bar Neon Reflection Below -->
+  <ellipse cx="400" cy="180" rx="110" ry="44" fill="#ff6b6b" opacity="0.16"/>
+  <rect x="252" y="176" width="296" height="8" fill="#5b2d1b"/>
+
+  <!-- Velvet Curtains Framing the Lounge -->
+  <g>
+    <rect x="0" y="0" width="88" height="315" fill="url(#curtain)"/>
+    <rect x="88" y="0" width="54" height="305" fill="url(#curtain)"/>
+    <rect x="142" y="0" width="46" height="295" fill="url(#curtain)"/>
+    <rect x="612" y="0" width="46" height="295" fill="url(#curtain)"/>
+    <rect x="658" y="0" width="54" height="305" fill="url(#curtain)"/>
+    <rect x="712" y="0" width="88" height="315" fill="url(#curtain)"/>
+    <rect x="0" y="0" width="800" height="24" fill="#460c1b" stroke="#d4a346" stroke-width="2"/>
+  </g>
+
+  <!-- Brass Wall Sconces -->
+  <ellipse cx="214" cy="128" rx="64" ry="64" fill="url(#sconce-glow)"/>
+  <rect x="208" y="132" width="12" height="26" rx="2" fill="#d4a346"/>
+  <polygon points="200,132 228,132 222,110 206,110" fill="#ffe599"/>
+
+  <ellipse cx="586" cy="128" rx="64" ry="64" fill="url(#sconce-glow)"/>
+  <rect x="580" y="132" width="12" height="26" rx="2" fill="#d4a346"/>
+  <polygon points="572,132 600,132 594,110 578,110" fill="#ffe599"/>
+
+  <!-- Plush Booth & Cocktail Table (Reserve Bourbon zone x:256..336, y:225..288) -->
+  <rect x="150" y="218" width="194" height="122" rx="10" fill="#63152a" stroke="#320914" stroke-width="3"/>
+  <rect x="164" y="232" width="166" height="54" rx="6" fill="#7c1d36"/>
+  <rect x="156" y="282" width="182" height="46" rx="6" fill="#8c233f"/>
+  <!-- Round Cocktail Table -->
+  <ellipse cx="296" cy="284" rx="46" ry="14" fill="#7d3b22" stroke="#3e1b0f" stroke-width="2"/>
+  <rect x="290" y="294" width="12" height="48" fill="#d4a346"/>
+  <ellipse cx="296" cy="342" rx="26" ry="7" fill="#3a2713"/>
+
+  <!-- Mahogany Ledger Desk (Velvet Ledger zone x:416..560, y:243..315) -->
+  <ellipse cx="540" cy="224" rx="88" ry="64" fill="url(#desk-lamp-glow)"/>
+  <rect x="406" y="264" width="174" height="84" fill="#5e2817" stroke="#2c1109" stroke-width="3"/>
+  <rect x="396" y="252" width="194" height="16" rx="3" fill="#873e25" stroke="#2c1109" stroke-width="2"/>
+  <rect x="422" y="280" width="54" height="52" fill="#461c10" stroke="#873e25" stroke-width="1.5"/>
+  <rect x="510" y="280" width="54" height="52" fill="#461c10" stroke="#873e25" stroke-width="1.5"/>
+  <circle cx="449" cy="306" r="3" fill="#ffd166"/>
+  <circle cx="537" cy="306" r="3" fill="#ffd166"/>
+
+  <!-- Warm Amber Banker's Lamp on Desk -->
+  <rect x="538" y="242" width="24" height="10" rx="3" fill="#d4a346"/>
+  <rect x="547" y="218" width="6" height="24" fill="#d4a346"/>
+  <polygon points="528,220 572,220 564,198 536,198" fill="#ffb84d" stroke="#5e3a12" stroke-width="2"/>
+
+  <!-- Exit South Stairs / Runner Cue -->
+  <polygon points="344,448 456,448 438,392 362,392" fill="#6b1a2f" stroke="#d4a346" stroke-width="2"/>
+  <text x="400" y="426" text-anchor="middle" font-family="monospace" font-size="12" font-weight="bold" fill="#ffe194">SOUTH TO BAR</text>
+</svg>

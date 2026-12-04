@@ -41,9 +41,13 @@
   (lambda (req state)
     (voice-handler state (extract-voice-audio-bytes req))))
 
+(define (default-static-dir)
+  (and (directory-exists? "adapters/browser/web")
+       "adapters/browser/web"))
+
 (define (run-server #:port [port 8080]
                     #:db [db-path "lsl-world.sqlite"]
-                    #:static-dir [static-dir #f]
+                    #:static-dir [static-dir (default-static-dir)]
                     #:ai-intent-fn [ai-intent-fn (make-server-intent-handler)]
                     #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)])
   (start-lsl-server world-spec
@@ -56,7 +60,7 @@
 (module+ main
   (define port-val 8080)
   (define db-val "lsl-world.sqlite")
-  (define static-dir-val #f)
+  (define static-dir-val (default-static-dir))
 
   (command-line
    #:program "lsl-server"
