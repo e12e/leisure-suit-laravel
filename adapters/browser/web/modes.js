@@ -170,6 +170,7 @@ export function createModesController(options = {}) {
     onModeChange = null,
     onWorldSwitch = null,
     onAnnounce = null,
+    onWizardRender = null,
   } = options;
 
   let currentMode = normalizeMode(options.initialMode ?? readModeFromLocation());
@@ -1523,6 +1524,12 @@ export function createModesController(options = {}) {
     blocks.push(bpPanel);
 
     wizardView.replaceChildren(...blocks);
+
+    const wizardRenderHook =
+      typeof onWizardRender === "function" ? onWizardRender : app?.onWizardRender;
+    if (typeof wizardRenderHook === "function") {
+      wizardRenderHook(publishSlot, { worldId, scene, blueprint });
+    }
   }
 
   function renderActiveMode() {

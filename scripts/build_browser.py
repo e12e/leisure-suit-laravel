@@ -36,6 +36,7 @@ REQUIRED_WEB_FILES = (
     "storage.js",
     "transport.js",
     "speech.js",
+    "auth.js",
     "assets/manifest.json",
     "assets/alley-plate.webp",
     "assets/alley-plate.png",

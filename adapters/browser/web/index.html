@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="lsl-transport" content="auto">
+  <meta name="lsl-edge-url" content="">
   <title>Lefty's CRUD Bar | Leisure Suit Laravel</title>
   <link rel="icon" href="./assets/bar.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
@@ -206,6 +207,48 @@
     <p id="map-dialog-subtitle" class="dialog-copy"></p>
     <div id="map-dialog-body" class="map-dialog-body"></div>
     <p id="map-dialog-status" class="dialog-error"></p>
+  </dialog>
+
+  <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title" aria-describedby="auth-dialog-desc">
+    <div class="dialog-header">
+      <h2 id="auth-dialog-title">Passkey Account</h2>
+      <button type="button" id="auth-close-btn" class="action-btn dialog-close-btn" aria-label="Close passkey dialog">Close</button>
+    </div>
+    <p id="auth-dialog-desc" class="dialog-copy">
+      Sign in with an existing passkey or register a new discoverable passkey on the Cloudflare Workers Edge deployment.
+    </p>
+    <div id="auth-fallback-notice" class="auth-notice" hidden></div>
+    <form id="auth-form" class="auth-form">
+      <div class="dialog-field">
+        <label for="auth-handle">Account handle</label>
+        <input
+          id="auth-handle"
+          name="username"
+          type="text"
+          autocomplete="username webauthn"
+          aria-describedby="auth-dialog-desc"
+          placeholder="ada"
+          maxlength="32"
+          autofocus
+        >
+      </div>
+      <div class="dialog-field">
+        <label for="auth-display-name">Display name (for registration)</label>
+        <input
+          id="auth-display-name"
+          name="displayName"
+          type="text"
+          autocomplete="name"
+          placeholder="Ada Lovelace"
+          maxlength="64"
+        >
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="auth-signin-btn" class="action-btn primary-btn">Sign In with Passkey</button>
+        <button type="submit" id="auth-register-btn" class="action-btn">Register Passkey</button>
+      </div>
+    </form>
+    <p id="auth-dialog-status" class="dialog-error" role="status"></p>
   </dialog>
 
   <script type="module" src="./app.js"></script>
