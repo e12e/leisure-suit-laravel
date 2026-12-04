@@ -21,7 +21,7 @@ leisure-suit-laravel/
 ├── info.rkt
 ├── mise.toml
 ├── .github/workflows/
-│   ├── ci.yml                # PR & main test + RacketScript build gate
+│   ├── ci.yml                # PR & main test + RacketScript + Node smoke gate
 │   └── pages.yml             # Static demo build & deploy to GitHub Pages
 ├── docs/adr/
 │   ├── README.md
@@ -47,7 +47,7 @@ leisure-suit-laravel/
 │   └── ai/                   # Phase 3: whisper.cpp STT + Ollama intent parser + local TTS
 ├── examples/
 │   └── leftys-crud-bar.lsl   # Reference CRUD web app + adventure game
-├── scripts/                  # Browser build & Node 24 smoke verification helpers
+├── scripts/                  # Browser build, model download, smoke verification helpers
 └── tests/                    # rackunit test suites
 ```
 
@@ -58,7 +58,7 @@ leisure-suit-laravel/
 1. **Package Collection Layout (`info.rkt`):** Use `(define collection "lsl")` so `#lang lsl` resolves directly to `lang/reader.rkt` while keeping top-level `lang/`, `core/`, `adapters/`, `examples/`, and `tests/`.
 2. **Laravel Mapping & Syntax Scope:**
    - Map Inform 7 primitives explicitly onto Laravel concepts: Kinds -> Models, Relations -> Eloquent relations, Rooms -> Routes, `Before`/`Check` -> Middleware/Auth guards, `Carry out` -> Controllers, `Report` -> Response/Narration, plus an `artisan`-style CLI (`route:list`, `migrate`, `tinker`, `serve`).
-   - Support the five core `#lang lsl` prose families (Kinds/Properties, Relations, Rooms/Exits, Rulebooks, Scene Metadata), explicit HTTP status codes on refusals (e.g. `refuse 401 with "..."`), named auth/flag guards, and optional hotspot coordinates in `.lsl`.
+   - Support the five core `#lang lsl` prose families (Kinds/Properties, Relations, Rooms/Exits, Rulebooks, Scene Metadata), explicit HTTP status codes on refusals (e.g. `refuse 401 with "..."`), named auth/flag guards, and optional hotspot coordinates (`The hotspot of The ID Card is at 72, 78 size 14 by 12.`).
 3. **Hybrid SQLite Persistence:** `migrate` creates and `adapters/server/db.rkt` maintains both generic state tables (`lsl_meta`, `lsl_entities`, `lsl_relations`) for lossless world-state round-trips and generated typed per-kind SQL tables (e.g. `drinks`, `guests`) plus relation join tables (e.g. `tab_relations`) kept in sync transactionally.
 4. **Unified Static Frontend Architecture:** The native Racket server serves JSON REST/action endpoints (`/bar`, `/bar/drinks`, `/api/action`, `/api/intent`, `/api/voice`, `/api/reset`) and hosts the exact same static Sierra AGI/SCI + SCUMM + Parser frontend files configured to talk to `/api/*`. The static GitHub Pages bundle (`dist/`) runs those same frontend files against a local transport backed by RacketScript-compiled `core/` + `IndexedDB`.
 5. **Offline-Capable AI Testing:** `adapters/ai/` (`whisper-cli` STT, `Bogdanp/racket-ollama` strict JSON-schema intent parser defaulting to `qwen3:4b` via `LSL_OLLAMA_MODEL`, and pluggable `/usr/bin/say` TTS) uses injectable runners so all CI `rackunit` tests run deterministically without downloading models or running daemons, paired with `mise` helper tasks for local model download and live voice testing.
@@ -66,22 +66,49 @@ leisure-suit-laravel/
 
 ---
 
-## 12-PR Vertical Roadmap
+## 15-PR Vertical Roadmap
 
 | PR | Branch | Scope & Deliverables | Acceptance Gate |
 | --- | --- | --- | --- |
-| 1 | `chore/ci-and-pr-roadmap` | Origin/inspiration docs in `README.md`, 12-PR roadmap in `PLAN.md`, `collection "lsl"` in `info.rkt`, `setup-pkg` in `mise.toml`, `tests/test-bootstrap.rkt`, `.github/workflows/ci.yml` | `raco test tests/` passes in CI |
-| 2 | `feat/core-world` | Pure RacketScript-portable `core/world.rkt` (IR structs, kind inheritance, typed property validation, relation cardinality, cascading delete, JSON-safe state serialization) + `tests/test-world.rkt` | `raco test tests/` + `racks` compiles `core/world.rkt` |
-| 3 | `feat/core-rulebooks-actions` | `core/actions.rkt` + `core/rulebooks.rkt` (unified `(verb direct indirect payload)` tuple, 5-phase `Before`/`Check`/`Instead`/`Carry out`/`Report` evaluation, HTTP route dispatcher) + `tests/test-rulebooks.rkt` | `raco test tests/` + `racks` compiles `core/rulebooks.rkt` |
+| 1 | `chore/ci-and-pr-roadmap` | Origin/inspiration docs in `README.md`, 15-PR roadmap in `PLAN.md`, ADR 0004/0005 clarifications, `collection "lsl"` in `info.rkt`, `.env` loading + `setup-pkg` in `mise.toml`, `tests/test-bootstrap.rkt`, `.github/workflows/ci.yml` | `raco test tests/` passes in CI |
+| 2 | `feat/core-world` | Pure RacketScript-portable `core/world.rkt` (IR structs `prop-def`/`kind-def`/`relation-def`/`hotspot-def`/`room-def`/`thing-inst`/`rule-def`/`world-spec`/`world-state`, kind inheritance, typed property validation, relation cardinality, cascading delete, JSON-safe state serialization) + `tests/test-world.rkt` | `raco test tests/` + `racks` compiles `core/world.rkt` |
+| 3 | `feat/core-rulebooks` | `core/actions.rkt` + `core/rulebooks.rkt` (unified `(verb direct indirect payload)` tuple, 5-phase `Before`/`Check`/`Instead`/`Carry out`/`Report` evaluation, HTTP route dispatcher `dispatch-http-intent`) + `tests/test-rulebooks.rkt` | `raco test tests/` + `racks` compiles `core/rulebooks.rkt` |
 | 4 | `feat/core-parser` | `core/parser.rkt` (deterministic verb/noun/preposition/quoted-arg parser, ambiguity detection, `valid-vocabulary`) + `tests/test-parser.rkt` | `raco test tests/` + `racks` compiles `core/parser.rkt` |
-| 5 | `feat/lang-lsl-and-leftys` | `lang/lexer.rkt`, `lang/grammar.rkt`, `lang/reader.rkt`, `lang/expander.rkt` (compile-time lowering with zero `brag` runtime dependency) + `examples/leftys-crud-bar.lsl` + `tests/test-lang.rkt` | `raco test tests/` + `racks` compiles `examples/leftys-crud-bar.lsl` |
-| 6 | `feat/artisan-cli-and-sqlite` | `adapters/server/db.rkt` (hybrid SQLite schema + transactional sync) + `adapters/cli/artisan.rkt` (`route:list`, `migrate`, `tinker`, `serve`) + `tests/test-db-cli.rkt` | `raco test tests/` passes with `:memory:` SQLite & CLI tests |
-| 7 | `feat/native-http-api` | `adapters/server/http.rkt` + `adapters/server/main.rkt` (JSON REST routes, `/api/action`, `/api/intent`, `/api/voice`, `/api/reset`, CORS for localhost bridge) + `tests/test-server.rkt` | `raco test tests/` verifies all HTTP contract routes & `Before`/`Check` status codes |
-| 8 | `feat/browser-racketscript-bridge` | `adapters/browser/entry.rkt` (`#lang racketscript/base` ES6 bridge) + `scripts/build_browser.py` + `scripts/smoke_browser_bundle.mjs` + CI ES6 smoke step | `build_browser.py` + Node 24 `smoke_browser_bundle.mjs` pass in CI |
-| 9 | `feat/sierra-scumm-ui-and-pages` | Shared static Sierra AGI/SCI SVG backdrops + SCUMM verb grid + Zork parser + pluggable transport (`IndexedDB` local vs `/api/*` native server) + Web Speech fallback + `.github/workflows/pages.yml` | Static `dist/` verified with relative paths; native server hosts same UI; Pages workflow valid |
-| 10 | `feat/ai-whisper-stt` | `adapters/ai/stt.rkt` (`ffmpeg` 16kHz mono WAV + `whisper-cli`) + `mise` model download task + `tests/test-ai-stt.rkt` | `raco test tests/` passes with mocked STT runner |
-| 11 | `feat/ai-ollama-intent` | `adapters/ai/intent.rkt` (`Bogdanp/racket-ollama` strict JSON Schema from `valid-vocabulary`, hallucination rejection, deterministic fallback) + `tests/test-ai-intent.rkt` | `raco test tests/` passes with mocked Ollama chat runner |
-| 12 | `feat/ai-tts-and-voice-pipeline` | `adapters/ai/tts.rkt` (`/usr/bin/say` pluggable backend) + `adapters/ai/pipeline.rkt` + server `/api/intent` & `/api/voice` wiring + `tests/test-ai-pipeline.rkt` + optional live local voice smoke task | `raco test tests/` passes end-to-end mocked voice round-trip |
+| 5 | `feat/lang-lsl-grammar` | `lang/lexer.rkt` + `lang/grammar.rkt` (`brag/support` tokenizer + `#lang brag` LALR(1)-clean grammar for all 5 prose families, explicit HTTP status refusals, and hotspot coordinates) + `tests/test-grammar.rkt` | `raco test tests/` |
+| 6 | `feat/lang-lsl-expander` | `lang/reader.rkt` + `lang/expander.rkt` (compile-time lowering with zero `brag` runtime dependency) + `examples/leftys-crud-bar.lsl` + `tests/test-lang.rkt` | `raco test tests/` + `racks` compiles `examples/leftys-crud-bar.lsl` |
+| 7 | `feat/sqlite-hybrid-store` | `adapters/server/db.rkt` (`lsl_meta`/`lsl_entities`/`lsl_relations` + generated typed per-kind tables e.g. `drinks`/`guests` + join tables e.g. `tab_relations`, transactional sync) + `tests/test-db.rkt` + `db-lib` in `info.rkt` | `raco test tests/` (`:memory:` SQLite typed & join tables) |
+| 8 | `feat/artisan-cli` | `adapters/cli/artisan.rkt` (`route:list`, `migrate`, `tinker`, `serve`) + `mise.toml` `artisan` task + `tests/test-cli.rkt` | `raco test tests/` (CLI commands against temp/`:memory:` DB) |
+| 9 | `feat/native-http-api` | `adapters/server/http.rkt` + `adapters/server/main.rkt` (socketless testable `make-lsl-handler`, JSON REST routes, `/api/scene`, `/api/action`, `/api/intent`, `/api/voice`, `/api/reset`, CORS) + `tests/test-server.rkt` + `web-server-lib` in `info.rkt` | `raco test tests/` verifies HTTP contract routes & `Before`/`Check` status codes |
+| 10 | `feat/browser-racketscript-bridge` | `adapters/browser/entry.rkt` (`#lang racketscript/base` ES6 bridge) + `scripts/build_browser.py` + `scripts/smoke_browser_bundle.mjs` + CI Node 24 smoke gate | `build_browser.py` + Node 24 `smoke_browser_bundle.mjs` pass in CI |
+| 11 | `feat/sierra-scumm-frontend` | `adapters/browser/web/` (`index.html`, `style.css`, `app.js`, `transport.js` switching `ServerApiTransport` vs `LocalRacketScriptTransport`, `storage.js` `IndexedDB`, `assets/{alley,bar,vip}.svg`) + static hosting in `adapters/server/http.rkt` | Relative-path check + server static route test + Node 24 smoke |
+| 12 | `feat/github-pages-and-web-speech` | `adapters/browser/web/speech.js` (Web Speech API fallback + optional `http://127.0.0.1:8080/api/intent` localhost AI bridge toggle) + `.github/workflows/pages.yml` deploying `dist/` to `https://e12e.github.io/leisure-suit-laravel/` | Subpath (`/leisure-suit-laravel/`) check + Pages workflow validation |
+| 13 | `feat/ai-whisper-stt` | `adapters/ai/stt.rkt` (`ffmpeg` 16kHz mono WAV + `whisper-cli`) + `scripts/download_whisper_model.py` + `mise` task + `tests/test-ai-stt.rkt` | `raco test tests/` passes with mocked STT runner |
+| 14 | `feat/ai-ollama-intent` | `adapters/ai/intent.rkt` (`Bogdanp/racket-ollama` strict JSON Schema from `valid-vocabulary`, hallucination rejection, deterministic fallback) + `tests/test-ai-intent.rkt` | `raco test tests/` passes with mocked Ollama chat runner |
+| 15 | `feat/ai-tts-and-voice-pipeline` | `adapters/ai/tts.rkt` (`/usr/bin/say` pluggable backend) + `adapters/ai/pipeline.rkt` (`run-nl-turn`, `run-voice-turn`) + server `/api/intent` & `/api/voice` wiring + `scripts/voice_smoke.rkt` + `tests/test-ai-pipeline.rkt` + `README.md` | `raco test tests/` passes end-to-end mocked voice round-trip |
+
+---
+
+## Component Contracts
+
+### `core/` Portability Rules (PRs 2–4)
+- `#lang racket/base` only (avoid `racket/match`, `racket/string`, `racket/list`, `racket/contract`, `json`, `db`, `web-server`, `ffi/unsafe`, `struct-copy`, and keyword arguments).
+- Use `hash-map` instead of `hash-keys` / `hash->list`.
+
+### `#lang lsl` Syntax Extensions (PRs 5–6)
+- Standard 5 Inform-7-style prose families (Kinds/Properties, Relations, Rooms/Exits, Rulebooks, Scene Metadata).
+- Explicit HTTP statuses on rulebook refusals: `Before ordering a Drink when the player is not authenticated: refuse 401 with "Show some ID.".`
+- Declarative hotspot bounds (0–100 viewport percentages): `The hotspot of The ID Card is at 72, 78 size 14 by 12.`
+
+### Hybrid SQLite Schema (PR 7)
+- Core lossless tables (`lsl_meta`, `lsl_entities`, `lsl_relations`) with `PRAGMA foreign_keys = ON`.
+- Generated typed per-kind tables (e.g. `drinks`, `guests`) and relation join tables (e.g. `tab_relations`) referencing `lsl_entities(id) ON DELETE CASCADE`, created by `migrate-world-db!` and synced in a single SQLite transaction on every `save-world-state!`.
+
+### Unified Static Frontend & Transports (PRs 10–12)
+- One shared HTML/CSS/SVG/JS frontend under `adapters/browser/web/` using strictly relative asset paths (`./...`).
+- `transport.js` selects `ServerApiTransport` (`/api/*`) when hosted by the native Racket server, or `LocalRacketScriptTransport` (`./js-entry.js` + `IndexedDB`) when hosted statically (e.g. GitHub Pages).
+
+### Constrained AI & Voice Boundary (PRs 13–15)
+- `whisper-cli` (on `ffmpeg`-normalized 16kHz mono PCM WAV) -> `Bogdanp/racket-ollama` (strict JSON Schema from `(valid-vocabulary state)`) -> hard post-validation rejecting unknown verbs/out-of-vocabulary entities -> `core/rulebooks.rkt` -> pluggable TTS (`/usr/bin/say`).
 
 ---
 
@@ -91,40 +118,3 @@ leisure-suit-laravel/
 - Installed `whisper-cpp` (1.9.6, bringing `ggml` 1.1.1 and `llama.cpp` 1.1.0) via Homebrew.
 - Installed Racket packages `brag` and `ollama` (`Bogdanp/racket-ollama`) onto existing Racket v9.3 alongside `racketscript-compiler`.
 - Documented architecture decisions in `docs/adr/` (ADRs 0001–0005).
-
----
-
-## Phase 1: `#lang lsl` Core Language & Portable World Engine (PRs 2–5)
-
-1. **Portable Pure Core (`core/`):**
-   - Keep `core/` strictly within the RacketScript-compatible subset (immutable structs, hashes, lists, pure functions; no C FFI, threads, or full `call/cc`).
-   - Implement `core/world.rkt`, `core/actions.rkt`, `core/rulebooks.rkt`, and `core/parser.rkt`.
-2. **Surface Prose Grammar & Expander (`lang/`):**
-   - Implement `lang/lexer.rkt`, `lang/grammar.rkt` (`brag`), `lang/reader.rkt`, and `lang/expander.rkt` lowering `#lang lsl` syntax into declarative IR structs with zero `brag` runtime dependency.
-3. **Reference App & Tests:**
-   - Write `examples/leftys-crud-bar.lsl` and verify with `rackunit` + `racks`.
-
----
-
-## Phase 2: Dual Deployment Targets (PRs 6–9)
-
-1. **Artisan CLI & Hybrid SQLite Persistence (`adapters/cli/`, `adapters/server/db.rkt`):**
-   - Implement `route:list`, `migrate`, `tinker`, `serve` and hybrid SQLite tables.
-2. **Native JSON Server & Shared Frontend Hosting (`adapters/server/`):**
-   - Map Rooms/Actions/Rulebooks to JSON endpoints and host the shared frontend files against `/api/*`.
-3. **Browser JS & GitHub Pages (`adapters/browser/`, `.github/workflows/pages.yml`):**
-   - Compile `core/` + `examples/leftys-crud-bar.lsl` to ES6 modules with `racketscript-compiler`, wire `IndexedDB` + Sierra AGI/SCI SVG viewport + SCUMM verb grid + Zork parser, and publish `dist/` to GitHub Pages using relative asset paths.
-
----
-
-## Phase 3: Local Speech I/O & Constrained LLM Layer (PRs 10–12)
-
-1. **Speech Input (`whisper.cpp`):** `ffmpeg`-normalized 16kHz WAV + `/opt/homebrew/bin/whisper-cli` in `adapters/ai/stt.rkt`.
-2. **Constrained Local LLM Intent Parser (`adapters/ai/intent.rkt`):** `Bogdanp/racket-ollama` (`qwen3:4b` default, `gemma4:e4b` supported, OpenEuroLLM Prelude 9B tracked) with strict JSON-schema output bounded to `(valid-vocabulary state)`.
-3. **Speech Output & Pipeline (`adapters/ai/tts.rkt`, `adapters/ai/pipeline.rkt`):** macOS `/usr/bin/say` behind a pluggable TTS interface, wired into `/api/intent` and `/api/voice`.
-
----
-
-## Phase 4: Verification & Hardening (Continuous Across PRs 1–12)
-
-- Every PR passes `.github/workflows/ci.yml` (`raco test tests/`, plus `racks` compilation and Node 24 ES6 smoke checks once introduced) before squash merge into `main`.

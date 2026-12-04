@@ -21,7 +21,7 @@ Compile the portable `core/` and reference `.lsl` application into a static ES6 
    - **Optional in-browser `whisper.cpp` WASM:** If client-side Whisper WASM is added to the static demo, prefer a single-threaded WASM build because GitHub Pages does not allow setting custom `Cross-Origin-Opener-Policy` (`COOP`) or `Cross-Origin-Embedder-Policy` (`COEP`) HTTP headers needed for `SharedArrayBuffer` multi-threading without a service-worker workaround.
    - **Optional localhost bridge:** Power users running local `whisper-cli` and `ollama` locally can connect the static page to a localhost endpoint when enabled.
 3. **Repository Visibility Caveat:**
-   - GitHub Pages on private repositories requires GitHub Pro, Team, or Enterprise. On a free GitHub account, the repository must be switched from private to public when ready to publish the live demo.
+   - GitHub Pages on private repositories requires GitHub Pro, Team, or Enterprise. On a free GitHub account, the repository must be public; `e12e/leisure-suit-laravel` is configured as a public repository.
 
 ## Consequences
 

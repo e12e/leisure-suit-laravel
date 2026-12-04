@@ -21,3 +21,4 @@ Route every interface through a single typed action tuple `(verb direct-object i
 
 - `GET /bar/drinks/42`, clicking `EXAMINE` + `drink-42` in the SCUMM grid, typing `look at drink`, or saying *"check what's in this glass"* all invoke the exact same `Before`/`Check`/`Carry out`/`Report` pipeline.
 - Every action returns a structured result containing state diffs, HTTP status semantics, scene updates, and narration text.
+- Both deployment targets share a single static Sierra/SCUMM frontend (`adapters/browser/web/`) parameterized by transport: the native server exposes JSON endpoints (`/api/*` + REST routes) backed by a hybrid SQLite store (core entity/relation tables plus generated per-kind and join tables) and hosts the static UI directly, while the static bundle binds the same UI to RacketScript-compiled `core/` + `IndexedDB`.
