@@ -32,3 +32,6 @@ jobs:
 
       - name: Run rackunit tests
         run: raco test tests/
+
+      - name: Verify RacketScript core portability
+        run: racket scripts/check_racks.rkt core/world.rkt
