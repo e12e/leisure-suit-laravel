@@ -57,3 +57,7 @@ run = '"/Applications/Racket v9.3/bin/racket" scripts/voice_smoke.rkt'
 [tasks.repl]
 description = "Start Racket REPL"
 run = '"/Applications/Racket v9.3/bin/racket"'
+
+[tasks.export-transcript]
+description = "Export sanitized provenance transcript with merged PR links (pass -- --transcript <path>)"
+run = 'python3 scripts/export_transcript.py --fetch-prs --out docs/provenance/TRANSCRIPT.md'
