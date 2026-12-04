@@ -1,9 +1,18 @@
 /**
- * Lefty's CRUD Bar — Sierra AGI/SCI Viewport + SCUMM Verb & Parser Frontend
+ * Leisure Suit Laravel — Unified Adventure / Browse / Wizard Frontend (PR 24)
  */
 
 import { createTransport } from "./transport.js";
 import { initSpeechControls } from "./speech.js";
+import {
+  createStageController,
+  loadStageManifest,
+  resolveRoomConfig,
+  computeHotspotOverlayRect,
+  computeExitHotspotRect,
+} from "./stage.js";
+import { createModesController } from "./modes.js";
+import { createMapController, getMapThemeForWorld } from "./map.js";
 
 const SCUMM_VERBS = [
   { id: "look", label: "LOOK" },
@@ -27,28 +36,83 @@ const EXIT_HOTSPOTS = {
   "vip-lounge": {
     south: { x: 42, y: 84, w: 16, h: 14, label: "Stairs -> Bar" },
   },
+  "editorial-desk": {
+    east: { x: 87, y: 34, w: 11, h: 40, label: "East -> Wiki" },
+    north: { x: 42, y: 12, w: 16, h: 16, label: "North -> Drafts" },
+  },
+  "wiki-archive": {
+    west: { x: 3, y: 34, w: 11, h: 40, label: "West -> Site" },
+  },
+  "drafts-archive": {
+    south: { x: 42, y: 84, w: 16, h: 14, label: "South -> Site" },
+  },
+  "networking-lobby": {
+    east: { x: 87, y: 34, w: 11, h: 40, label: "East -> Rolodex" },
+    north: { x: 42, y: 12, w: 16, h: 16, label: "North -> CV" },
+  },
+  "contact-rolodex": {
+    west: { x: 3, y: 34, w: 11, h: 40, label: "West -> Lobby" },
+  },
+  "cv-studio": {
+    south: { x: 42, y: 84, w: 16, h: 14, label: "South -> Lobby" },
+  },
 };
+
+const WORLD_SUBTITLES = {
+  "leftys-bar": "Sierra AGI/SCI + RESTful CRUD Adventure",
+  "blog-wiki": "LSL Blog & Wiki — Multi-Page Routes & Editorial Guards",
+  "tiny-linkedin": "Tiny LinkedIn — Contacts, WebPages & CV Directory",
+};
+
+const EXISTING_SVG_BACKDROPS = new Set(["alley.svg", "bar.svg", "vip.svg"]);
+const MAP_ITEM_IDS = new Set(["bar-map", "table-of-contents", "yellow-pages"]);
 
 const appState = {
   transport: null,
+  stage: null,
+  stageManifest: null,
+  modesController: null,
+  mapController: null,
+  worlds: [],
   scene: null,
   vocabulary: null,
+  sitemap: null,
+  blueprint: null,
   lastResponse: null,
   activeVerb: "examine",
   selectedTargetName: "",
   commandHistory: [],
   historyIndex: -1,
   playerPos: { x: 50, y: 82 },
+  previousRoomId: null,
+  forceSpawnReset: true,
 };
 
 const dom = {
+  appTitle: document.getElementById("app-title"),
+  appSubtitle: document.getElementById("app-subtitle"),
+  worldSelect: document.getElementById("world-select"),
+  worldPickerNote: document.getElementById("world-picker-note"),
+  modeAdventureBtn: document.getElementById("mode-adventure-btn"),
+  modeBrowseBtn: document.getElementById("mode-browse-btn"),
+  modeWizardBtn: document.getElementById("mode-wizard-btn"),
+  openMapBtn: document.getElementById("open-map-btn"),
+  authSlot: document.getElementById("auth-slot"),
   statusRoute: document.getElementById("status-route"),
   statusAuth: document.getElementById("status-auth"),
   statusLedger: document.getElementById("status-ledger"),
   statusHttp: document.getElementById("status-http"),
   statusMode: document.getElementById("status-mode"),
+  adventureView: document.getElementById("adventure-view"),
+  browseView: document.getElementById("browse-view"),
+  browseContent: document.getElementById("browse-content"),
+  browseSidebar: document.getElementById("browse-sitemap-sidebar"),
+  wizardView: document.getElementById("wizard-view"),
+  srAnnouncer: document.getElementById("sr-announcer"),
   stageHeading: document.getElementById("stage-heading"),
+  stageDescription: document.getElementById("stage-description"),
   roomRouteCaption: document.getElementById("room-route-caption"),
+  stageFrame: document.getElementById("stage-frame"),
   roomBackdrop: document.getElementById("room-backdrop"),
   hotspotLayer: document.getElementById("hotspot-layer"),
   playerMarker: document.getElementById("player-marker"),
@@ -72,6 +136,12 @@ const dom = {
   importError: document.getElementById("import-error"),
   importCancelBtn: document.getElementById("import-cancel-btn"),
   importConfirmBtn: document.getElementById("import-confirm-btn"),
+  mapDialog: document.getElementById("map-dialog"),
+  mapDialogTitle: document.getElementById("map-dialog-title"),
+  mapDialogSubtitle: document.getElementById("map-dialog-subtitle"),
+  mapDialogBody: document.getElementById("map-dialog-body"),
+  mapDialogStatus: document.getElementById("map-dialog-status"),
+  mapCloseBtn: document.getElementById("map-close-btn"),
   speechSlot: document.getElementById("speech-controls-slot"),
 };
 
@@ -79,17 +149,64 @@ function clamp(num, min, max) {
   return Math.min(max, Math.max(min, num));
 }
 
+function announce(text) {
+  const clean = typeof text === "string" ? text.trim() : "";
+  if (!clean || !dom.srAnnouncer) {
+    return;
+  }
+  dom.srAnnouncer.textContent = "";
+  queueMicrotask(() => {
+    if (dom.srAnnouncer) {
+      dom.srAnnouncer.textContent = clean;
+    }
+  });
+}
+
 function movePlayerToward(xPercent, yPercent) {
   const px = clamp(Number(xPercent) || 50, 8, 92);
   const py = clamp(Number(yPercent) || 82, 68, 90);
   appState.playerPos = { x: px, y: py };
-  dom.playerMarker.style.setProperty("--px", `${px}%`);
-  dom.playerMarker.style.setProperty("--py", `${py}%`);
+  if (dom.playerMarker) {
+    dom.playerMarker.style.setProperty("--px", `${px}%`);
+    dom.playerMarker.style.setProperty("--py", `${py}%`);
+  }
+}
+
+async function walkBeforeAction(xPercent, yPercent) {
+  movePlayerToward(xPercent, yPercent);
+  if (!appState.stage || typeof appState.stage.walkTo !== "function") {
+    return true;
+  }
+  try {
+    const walkRes = await appState.stage.walkTo(xPercent, yPercent);
+    return !walkRes?.cancelled;
+  } catch {
+    return true;
+  }
+}
+
+function resolveSafeBackdropSrc(scene) {
+  const room = scene?.room || {};
+  if (appState.stageManifest) {
+    const cfg = resolveRoomConfig(appState.stageManifest, scene);
+    if (cfg?.svgFallback) {
+      return cfg.svgFallback;
+    }
+    if (cfg?.plate?.png) {
+      return cfg.plate.png;
+    }
+  }
+  const rawBackdrop = typeof room.backdrop === "string" ? room.backdrop.trim() : "";
+  if (EXISTING_SVG_BACKDROPS.has(rawBackdrop)) {
+    return `./assets/${rawBackdrop}`;
+  }
+  return "./assets/alley.svg";
 }
 
 function updateSentenceBar() {
   const verbUpper = appState.activeVerb.toUpperCase();
-  if (appState.activeVerb === "order") {
+  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
+  if (appState.activeVerb === "order" && worldId === "leftys-bar") {
     const drinkName = dom.orderDrinkName.value.trim() || "Drink";
     dom.sentencePreview.textContent = `ORDER Drink "${drinkName}"`;
     dom.orderPanel.hidden = false;
@@ -120,7 +237,7 @@ function renderVerbButtons() {
         sibling.setAttribute("aria-pressed", String(sibling.dataset.verb === verb.id));
       }
       updateSentenceBar();
-      if (verb.id === "order") {
+      if (verb.id === "order" && !dom.orderPanel.hidden) {
         dom.orderDrinkName.focus();
       }
     });
@@ -192,33 +309,15 @@ function appendTranscriptEntry(commandLabel, response) {
   }
   dom.transcript.scrollTop = dom.transcript.scrollHeight;
 
+  if (messages.length > 0 && !String(commandLabel).startsWith("[INIT")) {
+    announce(messages.join(" "));
+  }
+
   window.dispatchEvent(
     new CustomEvent("lsl:turn", {
       detail: { label: commandLabel, response },
     }),
   );
-}
-
-function computeHotspotRect(thing, roomHotspots, fallbackIndex) {
-  const staticHs = roomHotspots && roomHotspots[thing.id];
-  if (
-    staticHs &&
-    typeof staticHs.x === "number" &&
-    typeof staticHs.y === "number" &&
-    typeof staticHs.w === "number" &&
-    typeof staticHs.h === "number"
-  ) {
-    return staticHs;
-  }
-  // Arranged fallback coordinates along the counter/floor band for dynamically created items (e.g. drink-1).
-  const col = fallbackIndex % 4;
-  const row = Math.floor(fallbackIndex / 4);
-  return {
-    x: 36 + col * 13,
-    y: 56 + (row % 2) * 14,
-    w: 11,
-    h: 12,
-  };
 }
 
 function renderHotspots(scene) {
@@ -230,7 +329,7 @@ function renderHotspots(scene) {
   let fallbackIndex = 0;
   for (const thing of roomThings) {
     const hasStatic = Boolean(roomHotspots[thing.id]);
-    const rect = computeHotspotRect(thing, roomHotspots, fallbackIndex);
+    const rect = computeHotspotOverlayRect(thing, roomHotspots, fallbackIndex);
     if (!hasStatic) {
       fallbackIndex += 1;
     }
@@ -249,25 +348,22 @@ function renderHotspots(scene) {
     tag.textContent = thing.name;
     btn.append(tag);
 
-    btn.addEventListener("click", () => {
-      movePlayerToward(rect.x + rect.w / 2, rect.y + rect.h);
-      handleThingClick(thing);
+    btn.addEventListener("click", async () => {
+      const arrived = await walkBeforeAction(rect.x + rect.w / 2, rect.y + rect.h);
+      if (!arrived) {
+        return;
+      }
+      await handleThingClick(thing);
     });
 
     buttons.push(btn);
   }
 
   const exits = room.exits || {};
-  const exitLayout = EXIT_HOTSPOTS[room.id] || {};
+  const customLayout = EXIT_HOTSPOTS[room.id] || null;
   const exitEntries = Object.entries(exits);
   exitEntries.forEach(([dir, destId], idx) => {
-    const rect = exitLayout[dir] || {
-      x: 4 + idx * 14,
-      y: 78,
-      w: 12,
-      h: 14,
-      label: `Go ${dir}`,
-    };
+    const rect = customLayout?.[dir] || computeExitHotspotRect(dir, idx, room.id);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "hotspot-btn exit-hotspot";
@@ -282,9 +378,12 @@ function renderHotspots(scene) {
     tag.textContent = rect.label || dir.toUpperCase();
     btn.append(tag);
 
-    btn.addEventListener("click", () => {
-      movePlayerToward(rect.x + rect.w / 2, rect.y + rect.h);
-      executeStructuredAction("go", dir, null, {}, `GO ${dir}`);
+    btn.addEventListener("click", async () => {
+      const arrived = await walkBeforeAction(rect.x + rect.w / 2, rect.y + rect.h);
+      if (!arrived) {
+        return;
+      }
+      await executeStructuredAction("go", dir, null, {}, `GO ${dir}`);
     });
 
     buttons.push(btn);
@@ -309,7 +408,9 @@ function renderInventory(scene) {
     btn.type = "button";
     btn.className = "chip-btn";
     btn.textContent = thing.name;
-    btn.addEventListener("click", () => handleThingClick(thing));
+    btn.addEventListener("click", async () => {
+      await handleThingClick(thing, { fromInventory: true });
+    });
     li.append(btn);
     return li;
   });
@@ -346,22 +447,56 @@ function renderExits(vocabulary, scene) {
   dom.exitsList.replaceChildren(...items);
 }
 
-function renderStatusStrip(scene, response) {
-  const route = scene?.room?.route || "/alley";
-  const authenticated = Boolean(scene?.flags?.authenticated);
+function formatLedgerSummary(worldId, scene) {
   const allThings = Array.isArray(scene?.allThings) ? scene.allThings : [];
-  const guestCount = allThings.filter((t) => t.kind === "guest").length;
-  const tabCount = Array.isArray(scene?.relations?.tab) ? scene.relations.tab.length : 0;
+  if (worldId === "leftys-bar") {
+    const guestCount = allThings.filter((t) => t.kind === "guest").length;
+    const tabCount = Array.isArray(scene?.relations?.tab) ? scene.relations.tab.length : 0;
+    return `Guests: ${guestCount} | Tab: ${tabCount}`;
+  }
+  if (worldId === "blog-wiki") {
+    const postCount = allThings.filter((t) => t.kind === "post").length;
+    const wikiCount = allThings.filter((t) => t.kind === "wikipage").length;
+    return `Posts: ${postCount} | Wiki: ${wikiCount}`;
+  }
+  if (worldId === "tiny-linkedin") {
+    const contactCount = allThings.filter((t) => t.kind === "contact").length;
+    const expCount = allThings.filter((t) => t.kind === "experience").length;
+    return `Contacts: ${contactCount} | CV: ${expCount}`;
+  }
+  const kindCount = Object.keys(scene?.kinds || {}).length;
+  return `Records: ${allThings.length} | Kinds: ${kindCount}`;
+}
+
+function renderStatusStrip(scene, response) {
+  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
+  const route = scene?.room?.route || "/";
+  const authenticated = Boolean(scene?.flags?.authenticated);
   const status = response?.status ?? 200;
   const ok = response ? Boolean(response.ok) : status < 400;
 
   dom.statusRoute.textContent = `GET ${route}`;
   dom.statusAuth.textContent = `AUTH: ${authenticated}`;
   dom.statusAuth.dataset.auth = String(authenticated);
-  dom.statusLedger.textContent = `Guests: ${guestCount} | Tab: ${tabCount}`;
+  dom.statusLedger.textContent = formatLedgerSummary(worldId, scene);
   dom.statusHttp.textContent = `HTTP ${status}`;
   dom.statusHttp.dataset.statusKind = ok ? "ok" : "err";
   dom.statusMode.textContent = appState.transport?.modeLabel || "LOCAL ES6 + IndexedDB";
+}
+
+function updateHeaderTheme(worldId, scene) {
+  const titleText = scene?.title || "Leisure Suit Laravel";
+  dom.appTitle.textContent = titleText;
+  dom.appSubtitle.textContent =
+    WORLD_SUBTITLES[worldId] || scene?.intro || "Interactive #lang lsl Web Application";
+  const mapTheme = getMapThemeForWorld(worldId, scene);
+  dom.openMapBtn.textContent = mapTheme.buttonLabel;
+  if (dom.worldSelect && dom.worldSelect.value !== worldId) {
+    const hasOption = Array.from(dom.worldSelect.options).some((opt) => opt.value === worldId);
+    if (hasOption) {
+      dom.worldSelect.value = worldId;
+    }
+  }
 }
 
 function renderScene(response) {
@@ -381,22 +516,85 @@ function renderScene(response) {
     return;
   }
 
+  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
   const room = scene.room || {};
-  const backdropFile = room.backdrop || "alley.svg";
-  const nextSrc = `./assets/${backdropFile}`;
+  const nextSrc = resolveSafeBackdropSrc(scene);
   if (dom.roomBackdrop.getAttribute("src") !== nextSrc) {
     dom.roomBackdrop.setAttribute("src", nextSrc);
   }
-  dom.roomBackdrop.alt = `${room.name || "Room"}: ${room.description || ""}`;
+  const roomDescText = `${room.name || "Room"}: ${room.description || ""}`;
+  dom.roomBackdrop.alt = roomDescText;
+  if (dom.stageDescription) {
+    dom.stageDescription.textContent = roomDescText;
+  }
+
   dom.stageHeading.textContent = room.name || "Room Viewport";
   dom.roomRouteCaption.textContent = room.route || "/";
-  document.title = `${room.name || "Room"} — ${scene.title || "Lefty's CRUD Bar"} | Leisure Suit Laravel`;
+  document.title = `${room.name || "Room"} — ${scene.title || "Leisure Suit Laravel"} | Leisure Suit Laravel`;
 
+  updateHeaderTheme(worldId, scene);
   renderStatusStrip(scene, response);
   renderHotspots(scene);
   renderInventory(scene);
   renderExits(appState.vocabulary, scene);
   updateSentenceBar();
+
+  const preservePos = !appState.forceSpawnReset && room.id === appState.previousRoomId;
+  appState.previousRoomId = room.id || null;
+  appState.forceSpawnReset = false;
+
+  if (appState.stage && typeof appState.stage.setScene === "function") {
+    appState.stage.setScene(scene, { preservePosition: preservePos }).catch(() => null);
+  }
+}
+
+async function refreshSitemapAndViews() {
+  if (!appState.transport) {
+    return;
+  }
+  const worldId = appState.transport.getWorldId();
+  try {
+    appState.sitemap = await appState.transport.getSitemap();
+  } catch {
+    appState.sitemap = null;
+  }
+  const theme = getMapThemeForWorld(worldId, appState.scene);
+  appState.mapController?.updateModalIfOpen?.(appState.sitemap, theme);
+  appState.modesController?.renderActiveMode?.();
+}
+
+async function refreshBlueprint() {
+  if (!appState.transport) {
+    return null;
+  }
+  try {
+    appState.blueprint = await appState.transport.getBlueprint(appState.transport.getWorldId());
+  } catch {
+    appState.blueprint = null;
+  }
+  return appState.blueprint;
+}
+
+function isMapCommandText(cmdText) {
+  const clean = String(cmdText || "").trim().toLowerCase();
+  if (clean === "map" || clean === "sitemap") {
+    return true;
+  }
+  return /^(use|examine|open|read)\s+(the\s+)?(bar[\s-]map|table[\s-]of[\s-]contents|yellow[\s-]pages)$/.test(
+    clean,
+  );
+}
+
+async function openMapModal() {
+  if (!appState.mapController) {
+    return;
+  }
+  if (!appState.sitemap && appState.transport) {
+    appState.sitemap = await appState.transport.getSitemap().catch(() => null);
+  }
+  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
+  const theme = getMapThemeForWorld(worldId, appState.scene);
+  appState.mapController.openModal(appState.sitemap, theme);
 }
 
 async function executeCommandString(cmdText) {
@@ -407,6 +605,15 @@ async function executeCommandString(cmdText) {
   const res = await appState.transport.runCommand(trimmed);
   renderScene(res);
   appendTranscriptEntry(`> ${trimmed}`, res);
+  await refreshSitemapAndViews();
+
+  const isMapResult =
+    res?.ok &&
+    (isMapCommandText(trimmed) ||
+      (Array.isArray(res.messages) && res.messages.some((m) => String(m).startsWith("Map: "))));
+  if (isMapResult) {
+    await openMapModal();
+  }
   return res;
 }
 
@@ -419,52 +626,107 @@ async function executeStructuredAction(verb, direct = null, indirect = null, pay
   const displayLabel =
     label || `[${String(verb).toUpperCase()}]${direct ? ` ${direct}` : ""}`;
   appendTranscriptEntry(displayLabel, res);
+  await refreshSitemapAndViews();
   return res;
 }
 
-function handleThingClick(thing) {
+async function travelToRoom(roomId) {
+  if (!appState.transport) {
+    return null;
+  }
+  const res = await appState.transport.travelTo(roomId);
+  renderScene(res);
+  appendTranscriptEntry(`[TRAVEL] ${roomId}`, res);
+  await refreshSitemapAndViews();
+  return res;
+}
+
+async function selectWorld(worldId) {
+  if (!appState.transport) {
+    return null;
+  }
+  const res = await appState.transport.selectWorld(worldId);
+  const activeWorld = appState.transport.getWorldId();
+  if (dom.worldSelect) {
+    dom.worldSelect.value = activeWorld;
+  }
+  if (!res?.ok) {
+    appendTranscriptEntry(`[SWITCH WORLD ${worldId}]`, res);
+    return res;
+  }
+  appState.selectedTargetName = "";
+  appState.forceSpawnReset = true;
+  movePlayerToward(50, 82);
+  dom.transcript.replaceChildren();
+  appState.modesController?.resetSearchState?.();
+  await refreshBlueprint();
+  renderScene(res);
+  appendTranscriptEntry(`[WORLD ${activeWorld}]`, res);
+  await refreshSitemapAndViews();
+  announce(`Switched to ${res.scene?.title || activeWorld}.`);
+  return res;
+}
+
+async function handleThingClick(thing, opts = {}) {
   appState.selectedTargetName = thing.name;
   updateSentenceBar();
 
   const verb = appState.activeVerb;
-  if (verb === "order") {
+  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
+
+  if (opts.fromInventory && MAP_ITEM_IDS.has(thing.id) && (verb === "use" || verb === "examine")) {
+    const res = await executeStructuredAction(
+      verb,
+      thing.id,
+      null,
+      {},
+      `${verb.toUpperCase()} ${thing.name}`,
+    );
+    await openMapModal();
+    return res;
+  }
+
+  if (verb === "order" && worldId === "leftys-bar") {
     const chosenName =
       thing.kind === "drink"
         ? thing.name
         : dom.orderDrinkName.value.trim() || "House Special";
     dom.orderDrinkName.value = chosenName;
     const price = typeof thing.properties?.price === "number" ? thing.properties.price : 10;
-    executeStructuredAction(
+    return executeStructuredAction(
       "order",
       "drink",
       null,
       { name: chosenName, price },
       `ORDER Drink "${chosenName}"`,
     );
-    return;
   }
 
   if (verb === "go") {
-    executeStructuredAction("examine", thing.id, null, {}, `EXAMINE ${thing.name}`);
-    return;
+    return executeStructuredAction("examine", thing.id, null, {}, `EXAMINE ${thing.name}`);
   }
 
-  executeStructuredAction(
+  const res = await executeStructuredAction(
     verb,
     thing.id,
     null,
     {},
     `${verb.toUpperCase()} ${thing.name}`,
   );
+  if (MAP_ITEM_IDS.has(thing.id) && verb === "use" && res?.ok) {
+    await openMapModal();
+  }
+  return res;
 }
 
 function handleSentenceExecute() {
   const verb = appState.activeVerb;
+  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
   if (verb === "look") {
     executeStructuredAction("look", null, null, {}, "LOOK");
     return;
   }
-  if (verb === "order") {
+  if (verb === "order" && worldId === "leftys-bar") {
     const drinkName = dom.orderDrinkName.value.trim() || "Gin Fizz";
     executeStructuredAction(
       "order",
@@ -488,7 +750,48 @@ function handleSentenceExecute() {
   dom.parserInput.focus();
 }
 
+function populateWorldPicker(worlds, transport) {
+  if (!dom.worldSelect) {
+    return;
+  }
+  const activeId = transport.getWorldId();
+  const list = Array.isArray(worlds) && worlds.length > 0 ? worlds : [];
+  if (list.length > 0) {
+    const opts = list.map((w) => {
+      const opt = document.createElement("option");
+      opt.value = w.id;
+      opt.textContent = w.title || w.id;
+      opt.selected = w.id === activeId;
+      return opt;
+    });
+    dom.worldSelect.replaceChildren(...opts);
+  }
+  dom.worldSelect.value = activeId;
+
+  if (transport.mode === "server") {
+    dom.worldSelect.disabled = true;
+    if (dom.worldPickerNote) {
+      dom.worldPickerNote.hidden = false;
+      dom.worldPickerNote.textContent = "Server runs one --world at a time";
+    }
+  } else {
+    dom.worldSelect.disabled = false;
+    if (dom.worldPickerNote) {
+      dom.worldPickerNote.hidden = true;
+      dom.worldPickerNote.textContent = "";
+    }
+  }
+}
+
 function setupEventListeners() {
+  dom.worldSelect?.addEventListener("change", () => {
+    selectWorld(dom.worldSelect.value);
+  });
+
+  dom.openMapBtn?.addEventListener("click", () => {
+    openMapModal();
+  });
+
   dom.executeSentenceBtn.addEventListener("click", handleSentenceExecute);
   dom.orderSubmitBtn.addEventListener("click", () => {
     appState.activeVerb = "order";
@@ -532,23 +835,28 @@ function setupEventListeners() {
     }
     const res = await appState.transport.reset();
     appState.selectedTargetName = "";
+    appState.forceSpawnReset = true;
     movePlayerToward(50, 82);
     dom.transcript.replaceChildren();
+    appState.modesController?.resetSearchState?.();
     renderScene(res);
     appendTranscriptEntry("[RESET WORLD]", res);
+    await refreshSitemapAndViews();
   });
 
   dom.exportBtn.addEventListener("click", async () => {
     if (!appState.transport) {
       return;
     }
+    const worldId = appState.transport.getWorldId();
+    const filename = `${worldId}-save.json`;
     const data = await appState.transport.exportState();
     const jsonText = JSON.stringify(data, null, 2);
     const blob = new Blob([jsonText], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "leftys-crud-bar-save.json";
+    link.download = filename;
     document.body.append(link);
     link.click();
     link.remove();
@@ -557,7 +865,7 @@ function setupEventListeners() {
     appendTranscriptEntry("[EXPORT JSON]", {
       ok: true,
       status: 200,
-      messages: ["Exported world state JSON download (leftys-crud-bar-save.json)."],
+      messages: [`Exported world state JSON download (${filename}).`],
       diffs: [],
     });
   });
@@ -579,6 +887,7 @@ function setupEventListeners() {
       dom.importError.textContent = "";
     } catch {
       dom.importError.textContent = "Unable to read the selected file.";
+      announce("Unable to read the selected file.");
     }
   });
 
@@ -594,6 +903,7 @@ function setupEventListeners() {
     const raw = dom.importTextarea.value.trim();
     if (!raw) {
       dom.importError.textContent = "Paste JSON or choose a save file first.";
+      announce("Paste JSON or choose a save file first.");
       return;
     }
     let parsed;
@@ -601,15 +911,26 @@ function setupEventListeners() {
       parsed = JSON.parse(raw);
     } catch {
       dom.importError.textContent = "Invalid JSON syntax.";
+      announce("Invalid JSON syntax.");
       return;
     }
     const res = await appState.transport.importState(parsed);
+    if (res.ok) {
+      appState.forceSpawnReset = true;
+      if (dom.worldSelect) {
+        dom.worldSelect.value = appState.transport.getWorldId();
+      }
+      appState.modesController?.resetSearchState?.();
+      await refreshBlueprint();
+    }
     renderScene(res);
     appendTranscriptEntry("[IMPORT JSON]", res);
+    await refreshSitemapAndViews();
     if (res.ok) {
       dom.importDialog.close("import");
     } else {
       dom.importError.textContent = res.messages?.[0] || "Import rejected.";
+      announce(dom.importError.textContent);
     }
   });
 }
@@ -620,12 +941,50 @@ async function initApp() {
   setupEventListeners();
   initSpeechControls(window.lslApp);
 
+  appState.mapController = createMapController({
+    dialogEl: dom.mapDialog,
+    bodyEl: dom.mapDialogBody,
+    titleEl: dom.mapDialogTitle,
+    subtitleEl: dom.mapDialogSubtitle,
+    statusEl: dom.mapDialogStatus,
+    closeBtnEl: dom.mapCloseBtn,
+    sidebarEl: dom.browseSidebar,
+    onTravel: (roomId) => travelToRoom(roomId),
+    onAnnounce: announce,
+  });
+
+  appState.modesController = createModesController({
+    adventureView: dom.adventureView,
+    browseView: dom.browseView,
+    browseContentEl: dom.browseContent,
+    browseSidebarEl: dom.browseSidebar,
+    wizardView: dom.wizardView,
+    modeButtons: [dom.modeAdventureBtn, dom.modeBrowseBtn, dom.modeWizardBtn],
+    mapController: appState.mapController,
+    app: window.lslApp,
+    onWorldSwitch: (worldId) => selectWorld(worldId),
+    onAnnounce: announce,
+  });
+
   try {
+    const manifest = await loadStageManifest("./assets/manifest.json").catch(() => null);
+    appState.stageManifest = manifest;
+    appState.stage = createStageController({
+      stageFrame: dom.stageFrame,
+      manifest,
+      manifestUrl: "./assets/manifest.json",
+    });
+    await appState.stage.init().catch(() => null);
+
     const transport = await createTransport();
     appState.transport = transport;
     const initRes = await transport.init();
+    appState.worlds = await transport.listWorlds().catch(() => []);
+    populateWorldPicker(appState.worlds, transport);
+    await refreshBlueprint();
     renderScene(initRes);
     appendTranscriptEntry(`[INIT ${transport.modeLabel}]`, initRes);
+    await refreshSitemapAndViews();
   } catch (err) {
     appendTranscriptEntry("[INIT ERROR]", {
       ok: false,
@@ -639,11 +998,22 @@ async function initApp() {
 window.lslApp = {
   runCommand: executeCommandString,
   runAction: executeStructuredAction,
+  travelTo: travelToRoom,
+  selectWorld,
+  setMode: (mode) => appState.modesController?.setMode?.(mode),
+  getMode: () => appState.modesController?.getMode?.() || "adventure",
+  openMap: openMapModal,
+  getWorldId: () => appState.transport?.getWorldId?.() || "leftys-bar",
+  getWorlds: () => appState.worlds,
   getScene: () => appState.scene,
   getVocabulary: () => appState.vocabulary,
+  getSitemap: () => appState.sitemap,
+  getBlueprint: () => appState.blueprint,
   getLastResponse: () => appState.lastResponse,
   getTransport: () => appState.transport,
   getSpeechSlot: () => dom.speechSlot,
+  getAuthSlot: () => dom.authSlot,
+  announce,
   appendTranscriptEntry,
   renderScene,
 };
