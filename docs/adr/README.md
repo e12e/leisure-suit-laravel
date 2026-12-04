@@ -7,3 +7,5 @@
 | [0003](0003-whisper-cpp-and-deterministic-core-with-local-llm.md) | `whisper.cpp` STT and Deterministic Core with Local LLM Intent Parsing | Accepted |
 | [0004](0004-unified-action-tuple-web-scumm-sierra.md) | Unified Action Tuple Across Web, SCUMM, Sierra, and Parser Modes | Accepted |
 | [0005](0005-github-pages-static-demo-deployment.md) | GitHub Pages Static Demo Deployment | Accepted |
+| [0006](0006-canvas-sci-graphics-pipeline.md) | Canvas 2D SCI/VGA Graphics Pipeline | Accepted |
+| [0007](0007-edge-passkey-auth-cloudflare-d1.md) | Edge Passkey Authentication and Multi-Tenant Persistence on Cloudflare Workers + D1 | Accepted |

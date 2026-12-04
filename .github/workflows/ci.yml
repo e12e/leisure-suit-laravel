@@ -22,6 +22,9 @@ jobs:
       - name: Run repository security and hygiene check
         run: python3 scripts/check_repo_hygiene.py --all-history
 
+      - name: Validate raster assets and manifest
+        run: python3 scripts/check_assets.py
+
       - name: Set up Racket
         uses: Bogdanp/setup-racket@8889db76ff6cdc86df8aa09fdd1729cd090b7144 # v1.16
         with:
@@ -42,7 +45,13 @@ jobs:
         run: raco test tests/
 
       - name: Verify RacketScript core portability
-        run: racket scripts/check_racks.rkt examples/leftys-crud-bar.lsl
+        run: |
+          racket scripts/check_racks.rkt examples/leftys-crud-bar.lsl
+          racket scripts/check_racks.rkt examples/blog-wiki.lsl
+          racket scripts/check_racks.rkt examples/tiny-linkedin.lsl
+
+      - name: Verify tutorial #lang lsl snippets
+        run: python3 scripts/check_tutorial_snippets.py
 
       - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -54,3 +63,16 @@ jobs:
 
       - name: Run Node 24 browser bundle smoke test
         run: node scripts/smoke_browser_bundle.mjs
+
+      - name: Run Node 24 multi-world smoke test
+        run: node scripts/smoke_v2_worlds.mjs
+
+      - name: Run Node 24 Canvas stage smoke test
+        run: node tests/test-stage-smoke.mjs
+
+      - name: Install Edge Worker dependencies
+        working-directory: adapters/edge/cloudflare
+        run: npm ci
+
+      - name: Run Edge Worker tests
+        run: node scripts/test_edge_worker.mjs
