@@ -12,13 +12,52 @@ import tempfile
 from pathlib import Path
 
 REQUIRED_EXPORTS = (
+    "listWorlds",
     "initWorld",
     "getScene",
     "getVocabulary",
+    "getSitemap",
+    "searchWorld",
     "runCommand",
     "runAction",
+    "getBlueprint",
     "exportState",
     "importState",
+)
+
+REQUIRED_WEB_FILES = (
+    "js-entry.js",
+    "index.html",
+    "style.css",
+    "app.js",
+    "storage.js",
+    "transport.js",
+    "speech.js",
+    "assets/manifest.json",
+    "assets/alley-plate.webp",
+    "assets/alley-plate.png",
+    "assets/bar-plate.webp",
+    "assets/bar-plate.png",
+    "assets/vip-plate.webp",
+    "assets/vip-plate.png",
+    "assets/blog-plate.webp",
+    "assets/blog-plate.png",
+    "assets/linkedin-plate.webp",
+    "assets/linkedin-plate.png",
+    "assets/bar-fg.png",
+    "assets/vip-fg.png",
+    "assets/larry-sheet.png",
+    "assets/alley.svg",
+    "assets/bar.svg",
+    "assets/vip.svg",
+)
+
+HTML_ABS_RE = re.compile(r'''(?:src|href|action|poster)\s*=\s*["']/(?!/)[^"']*["']''')
+CSS_ABS_RE = re.compile(
+    r'''url\(\s*["']?/(?!/)[^)"']*["']?\)|@import\s+["']/(?!/)[^"']*["']'''
+)
+JS_ABS_RE = re.compile(
+    r'''(?:from\s+|import\s*\(\s*|(?:src|href)\s*=\s*)["']/(?!/)[^"']*["']|url\(\s*["']?/(?!/)[^)"']*["']?\)|["']/(?:assets|js|css|style\.css|app\.js|stage\.js|modes\.js|map\.js|auth\.js|js-entry\.js|transport\.js|storage\.js|speech\.js|manifest\.json|index\.html)[^"']*["']'''
 )
 
 
@@ -70,9 +109,11 @@ def build_staged_env(racket_exe: str, stage_root: Path, addon_tmp: Path) -> dict
     if real_links.is_file():
         orig_lines = real_links.read_text(encoding="utf-8").splitlines()
         for line in orig_lines:
-            if line.strip().startswith('("lsl"'):
+            stripped = line.strip()
+            if stripped.startswith('("lsl"') or stripped.startswith('(("lsl"'):
+                leading = "(" if stripped.startswith('(("lsl"') else ""
                 trailing = ")" if line.rstrip().endswith("))") else ""
-                new_lines.append(f' ("lsl" #"{escaped_root}"){trailing}')
+                new_lines.append(f' {leading}("lsl" #"{escaped_root}"){trailing}')
                 replaced = True
             else:
                 new_lines.append(line)
@@ -88,7 +129,10 @@ def build_staged_env(racket_exe: str, stage_root: Path, addon_tmp: Path) -> dict
         else:
             new_lines = [f'(("lsl" #"{escaped_root}"))']
 
-    (temp_ver_dir / "links.rktd").write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    links_text = "\n".join(new_lines) + "\n"
+    if escaped_root not in links_text:
+        raise AssertionError("Failed to rewrite links.rktd with stage_root")
+    (temp_ver_dir / "links.rktd").write_text(links_text, encoding="utf-8")
     env["PLTADDONDIR"] = str(addon_tmp)
     return env
 
@@ -115,27 +159,34 @@ def stage_sources(repo_root: Path, stage_root: Path) -> None:
     )
 
 
-def check_no_root_absolute_assets(dist_dir: Path) -> None:
-    index_html = dist_dir / "index.html"
-    if index_html.is_file():
-        html_text = index_html.read_text(encoding="utf-8")
-        html_bad = re.findall(r'''(?:src|href)\s*=\s*["']/(?!/)[^"']*["']''', html_text)
-        if html_bad:
-            raise AssertionError(
-                f"Root-absolute asset path(s) found in dist/index.html: {html_bad}"
-            )
+def verify_dist_files(dist_dir: Path) -> None:
+    missing = [rel for rel in REQUIRED_WEB_FILES if not (dist_dir / rel).is_file()]
+    if missing:
+        raise FileNotFoundError(f"Missing required file(s) in {dist_dir}: {missing}")
 
-    app_js = dist_dir / "app.js"
-    if app_js.is_file():
-        js_text = app_js.read_text(encoding="utf-8")
-        js_bad = re.findall(
-            r'''(?:from\s+|import\s*\(\s*|(?:src|href)\s*=\s*)["']/(?!/)[^"']*["']|url\(\s*["']?/(?!/)[^)"']*["']?\)|["']/(?:assets|js|css|style\.css|app\.js|js-entry\.js|transport\.js|storage\.js|speech\.js|index\.html)[^"']*["']''',
-            js_text,
-        )
+
+def check_no_root_absolute_assets(dist_dir: Path) -> None:
+    for html_file in sorted(dist_dir.rglob("*.html")):
+        rel = html_file.relative_to(dist_dir).as_posix()
+        html_text = html_file.read_text(encoding="utf-8")
+        html_bad = HTML_ABS_RE.findall(html_text)
+        if html_bad:
+            raise AssertionError(f"Root-absolute asset path(s) found in dist/{rel}: {html_bad}")
+
+    for css_file in sorted(dist_dir.rglob("*.css")):
+        rel = css_file.relative_to(dist_dir).as_posix()
+        css_text = css_file.read_text(encoding="utf-8")
+        css_bad = CSS_ABS_RE.findall(css_text)
+        if css_bad:
+            raise AssertionError(f"Root-absolute asset path(s) found in dist/{rel}: {css_bad}")
+
+    js_files = sorted(set(dist_dir.rglob("*.js")) | set(dist_dir.rglob("*.mjs")))
+    for js_file in js_files:
+        rel = js_file.relative_to(dist_dir).as_posix()
+        js_text = js_file.read_text(encoding="utf-8")
+        js_bad = JS_ABS_RE.findall(js_text)
         if js_bad:
-            raise AssertionError(
-                f"Root-absolute asset path(s) found in dist/app.js: {js_bad}"
-            )
+            raise AssertionError(f"Root-absolute asset path(s) found in dist/{rel}: {js_bad}")
 
 
 def main() -> int:
@@ -190,12 +241,13 @@ def main() -> int:
     (dist_dir / "js-entry.js").write_text(js_entry_content, encoding="utf-8")
 
     if web_dir.is_dir():
-        for item in web_dir.iterdir():
-            dest = dist_dir / item.name
-            if item.is_dir():
-                shutil.copytree(item, dest, dirs_exist_ok=True)
-            else:
-                shutil.copy2(item, dest)
+        shutil.copytree(
+            web_dir,
+            dist_dir,
+            ignore=shutil.ignore_patterns(".DS_Store"),
+            dirs_exist_ok=True,
+        )
+        verify_dist_files(dist_dir)
         check_no_root_absolute_assets(dist_dir)
 
     print(f"Built browser bundle into {dist_dir} (entry: {entry_rel})")

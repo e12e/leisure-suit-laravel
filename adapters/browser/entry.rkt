@@ -1,20 +1,101 @@
 #lang racketscript/base
 
-(require racketscript/interop
-         (except-in "../../core/world.rkt" world-spec)
+(require (for-syntax racket/base)
+         racketscript/interop
+         "../../core/world.rkt"
          "../../core/actions.rkt"
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
-         "../../examples/leftys-crud-bar.lsl")
+         "../../core/search.rkt"
+         (prefix-in bar: "../../examples/leftys-crud-bar.lsl")
+         (prefix-in blog: "../../examples/blog-wiki.lsl")
+         (prefix-in linkedin: "../../examples/tiny-linkedin.lsl"))
 
 (provide
+ listWorlds
  initWorld
  getScene
  getVocabulary
+ getSitemap
+ searchWorld
  runCommand
  runAction
+ getBlueprint
  exportState
  importState)
+
+;; ---------------------------------------------------------------------------
+;; Compile-Time .lsl Source Embedding (Zero Runtime FS Dependencies)
+;; ---------------------------------------------------------------------------
+
+(begin-for-syntax
+  (define (read-lsl-file path)
+    (call-with-input-file path
+      (lambda (in)
+        (let loop ([chunks '()])
+          (define chunk (read-string 4096 in))
+          (if (eof-object? chunk)
+              (apply string-append (reverse chunks))
+              (loop (cons chunk chunks))))))))
+
+(define-syntax (include-lsl-source stx)
+  (define xs (syntax->list stx))
+  (unless (and xs (= (length xs) 2) (string? (syntax-e (cadr xs))))
+    (raise-syntax-error 'include-lsl-source "expected a filename string" stx))
+  (define fname (syntax-e (cadr xs)))
+  (define src (syntax-source stx))
+  (define base-dir
+    (cond
+      [(path? src)
+       (let-values ([(dir _name _must-be-dir) (split-path src)])
+         (if (path? dir) dir (current-directory)))]
+      [(string? src)
+       (let-values ([(dir _name _must-be-dir) (split-path (string->path src))])
+         (if (path? dir) dir (current-directory)))]
+      [else (current-directory)]))
+  (define full-path (build-path base-dir 'up 'up "examples" fname))
+  (unless (file-exists? full-path)
+    (raise-syntax-error 'include-lsl-source
+                        (format "LSL source file not found: ~a" full-path)
+                        stx))
+  (datum->syntax stx (read-lsl-file full-path)))
+
+(define bar-lsl-source (include-lsl-source "leftys-crud-bar.lsl"))
+(define blog-lsl-source (include-lsl-source "blog-wiki.lsl"))
+(define linkedin-lsl-source (include-lsl-source "tiny-linkedin.lsl"))
+
+;; ---------------------------------------------------------------------------
+;; Multi-World Registry & Opaque State Wrapper
+;; ---------------------------------------------------------------------------
+
+(define default-world-id "leftys-bar")
+
+(struct world-entry (id spec make-state lsl-source) #:transparent)
+(struct wrapped-state (world-id world-state) #:transparent)
+
+(define world-entries
+  (list
+   (world-entry "leftys-bar" bar:world-spec bar:make-world-state bar-lsl-source)
+   (world-entry "blog-wiki" blog:world-spec blog:make-world-state blog-lsl-source)
+   (world-entry "tiny-linkedin" linkedin:world-spec linkedin:make-world-state linkedin-lsl-source)))
+
+(define (find-world-entry wid)
+  (let loop ([es world-entries])
+    (cond
+      [(null? es) #f]
+      [(string=? (world-entry-id (car es)) wid) (car es)]
+      [else (loop (cdr es))])))
+
+(define (infer-world-id-from-spec spec)
+  (define title (if (world-spec? spec) (world-spec-title spec) #f))
+  (let loop ([es world-entries])
+    (cond
+      [(null? es) default-world-id]
+      [(or (eq? (world-entry-spec (car es)) spec)
+           (and (string? title)
+                (string=? (world-spec-title (world-entry-spec (car es))) title)))
+       (world-entry-id (car es))]
+      [else (loop (cdr es))])))
 
 ;; ---------------------------------------------------------------------------
 ;; Pure Racket <-> Plain JS Conversion Helpers
@@ -52,8 +133,32 @@
      (for-each (lambda (item) ($$ arr.push (rkt->js item))) (vector->list v))
      arr]
     [($/typeof v "string") v]
+    [(void? v) $/null]
     [(or ($/null? v) (not ($/defined? v))) $/null]
     [else v]))
+
+(define (sexpr->js v)
+  (cond
+    [(null? v) ($/array)]
+    [(boolean? v) v]
+    [(number? v) v]
+    [(symbol? v) (js-string (symbol->string v))]
+    [(string? v) (js-string v)]
+    [(list? v)
+     (define arr ($/array))
+     (for-each (lambda (item) ($$ arr.push (sexpr->js item))) v)
+     arr]
+    [(pair? v)
+     ($/array (sexpr->js (car v)) (sexpr->js (cdr v)))]
+    [(vector? v)
+     (define arr ($/array))
+     (for-each (lambda (item) ($$ arr.push (sexpr->js item))) (vector->list v))
+     arr]
+    [(hash? v) (rkt->js v)]
+    [(procedure? v) (js-string "<procedure>")]
+    [(void? v) $/null]
+    [(or ($/null? v) (not ($/defined? v))) $/null]
+    [else (js-string (format "~a" v))]))
 
 (define (js->rkt v)
   (cond
@@ -79,8 +184,11 @@
   (cond
     [(string? v) v]
     [($/typeof v "string") (js-string->string v)]
-    [(or ($/null? v) (not ($/defined? v))) ""]
-    [else (js-string->string ($$ v.toString))]))
+    [(symbol? v) (symbol->string v)]
+    [(or (not v) ($/null? v) (not ($/defined? v))) ""]
+    [($/typeof ($ v 'toString) "function")
+     (js-string->string ($$ v.toString))]
+    [else ""]))
 
 (define (js-arg->target v)
   (define r (js->rkt v))
@@ -93,71 +201,211 @@
          r)]
     [else (format "~a" r)]))
 
+(define (resolve-optional-world-id raw)
+  (cond
+    [(or (not raw) ($/null? raw) (not ($/defined? raw))) #f]
+    [(string? raw)
+     (let ([trimmed (str-trim raw)])
+       (if (string=? trimmed "") #f trimmed))]
+    [($/typeof raw "string")
+     (let ([trimmed (str-trim (js-string->string raw))])
+       (if (string=? trimmed "") #f trimmed))]
+    [(symbol? raw)
+     (let ([trimmed (str-trim (symbol->string raw))])
+       (if (string=? trimmed "") #f trimmed))]
+    [else
+     (let ([trimmed (str-trim (format "~a" (js->rkt raw)))])
+       (if (string=? trimmed "") #f trimmed))]))
+
+(define (resolve-world-entry [raw-world-id #f])
+  (define wid (or (resolve-optional-world-id raw-world-id) default-world-id))
+  (define entry (find-world-entry wid))
+  (unless entry
+    ($/throw ($/new (($ 'Error) (js-string (format "Unknown worldId: ~a" wid))))))
+  entry)
+
+(define (unwrap-world-id+state st)
+  (cond
+    [(wrapped-state? st)
+     (values (wrapped-state-world-id st) (wrapped-state-world-state st))]
+    [(world-state? st)
+     (values (infer-world-id-from-spec (world-state-spec st)) st)]
+    [else
+     ($/throw ($/new (($ 'Error) ($/str "Expected a valid world state."))))]))
+
+;; ---------------------------------------------------------------------------
+;; Blueprint Struct -> Plain JS Serializers
+;; ---------------------------------------------------------------------------
+
+(define (pairs-from-hash-or-alist v)
+  (cond
+    [(not v) '()]
+    [(hash? v) (hash-map v cons)]
+    [(list? v) v]
+    [else '()]))
+
+(define (exits->js exits)
+  (define obj ($/obj))
+  (for-each
+   (lambda (p)
+     (define k (if (symbol? (car p)) (symbol->string (car p)) (format "~a" (car p))))
+     (define v (if (symbol? (cdr p)) (symbol->string (cdr p)) (format "~a" (cdr p))))
+     ($/:= ($ obj (js-string k)) (js-string v)))
+   (pairs-from-hash-or-alist exits))
+  obj)
+
+(define (hotspots->js hotspots)
+  (define obj ($/obj))
+  (for-each
+   (lambda (p)
+     (define k (if (symbol? (car p)) (symbol->string (car p)) (format "~a" (car p))))
+     (define hs (cdr p))
+     (define hs-obj
+       (cond
+         [(hotspot-def? hs)
+          ($/obj
+           [x (hotspot-def-x hs)]
+           [y (hotspot-def-y hs)]
+           [w (hotspot-def-w hs)]
+           [h (hotspot-def-h hs)])]
+         [(hash? hs) (rkt->js hs)]
+         [else ($/obj [x 0] [y 0] [w 0] [h 0])]))
+     ($/:= ($ obj (js-string k)) hs-obj))
+   (pairs-from-hash-or-alist hotspots))
+  obj)
+
+(define (prop-defs->js prop-defs)
+  (define arr ($/array))
+  (for-each
+   (lambda (pd)
+     ($$ arr.push
+         ($/obj
+          [name (js-string (symbol->string (prop-def-name pd)))]
+          [type (js-string (symbol->string (prop-def-type pd)))]
+          [default (rkt->js (prop-def-default pd))])))
+   prop-defs)
+  arr)
+
 ;; ---------------------------------------------------------------------------
 ;; Response Envelope Formatting
 ;; ---------------------------------------------------------------------------
 
-(define (make-envelope ok? status messages diffs state [extra-candidates #f])
+(define (make-envelope ok? status messages diffs world-id ws [extra-candidates #f])
+  (define wrapped (wrapped-state world-id ws))
   (define base
     ($/obj
      [ok (if ok? #t #f)]
      [status status]
      [messages (rkt->js messages)]
      [diffs (rkt->js diffs)]
-     [scene (rkt->js (build-scene-data state))]
-     [vocabulary (rkt->js (valid-vocabulary state))]
-     [state state]))
+     [scene (rkt->js (build-scene-data ws))]
+     [vocabulary (rkt->js (valid-vocabulary ws))]
+     [state wrapped]))
   (when extra-candidates
     ($/:= ($ base 'candidates) (rkt->js extra-candidates)))
   base)
 
-(define (action-result->js res)
+(define (action-result->js world-id res)
   (make-envelope (action-result-ok? res)
                  (action-result-status res)
                  (action-result-messages res)
                  (action-result-diffs res)
+                 world-id
                  (action-result-state res)))
 
 ;; ---------------------------------------------------------------------------
 ;; Exported Browser Bridge API
 ;; ---------------------------------------------------------------------------
 
-(define (initWorld)
-  (make-world-state))
+(define (listWorlds)
+  (define arr ($/array))
+  (for-each
+   (lambda (entry)
+     (define spec (world-entry-spec entry))
+     (define kinds-arr ($/array))
+     (for-each
+      (lambda (kd)
+        ($$ kinds-arr.push (js-string (symbol->string (kind-def-name kd)))))
+      (world-kinds-list spec))
+     ($$ arr.push
+         ($/obj
+          [id (js-string (world-entry-id entry))]
+          [title (js-string (world-spec-title spec))]
+          [intro (js-string (world-spec-intro spec))]
+          [routeCount (length (world-rooms-list spec))]
+          [kinds kinds-arr])))
+   world-entries)
+  arr)
+
+(define (initWorld [world-id #f])
+  (define entry (resolve-world-entry world-id))
+  (wrapped-state (world-entry-id entry)
+                 ((world-entry-make-state entry))))
 
 (define (getScene state)
-  (rkt->js (build-scene-data state)))
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (rkt->js (build-scene-data ws)))
 
 (define (getVocabulary state)
-  (rkt->js (valid-vocabulary state)))
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (rkt->js (valid-vocabulary ws)))
+
+(define (getSitemap state)
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (rkt->js (build-sitemap-data ws)))
+
+(define (searchWorld state [query ""] [kind #f])
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (define q-str (js-text->rkt query))
+  (define kind-val (js-arg->target kind))
+  (define hits (search-world ws q-str kind-val))
+  (define arr ($/array))
+  (for-each
+   (lambda (h)
+     (define rid (search-hit-room-id h))
+     ($$ arr.push
+         ($/obj
+          [id (js-string (symbol->string (search-hit-id h)))]
+          [kind (js-string (symbol->string (search-hit-kind h)))]
+          [title (js-string (search-hit-title h))]
+          [roomId (if rid (js-string (symbol->string rid)) $/null)]
+          [score (search-hit-score h)]
+          [snippet (js-string (search-hit-snippet h))])))
+   hits)
+  arr)
 
 (define (runCommand state text)
+  (define-values (wid ws) (unwrap-world-id+state state))
   (define raw-text (js-text->rkt text))
-  (define parsed (parse-command state raw-text))
+  (define parsed (parse-command ws raw-text))
   (cond
     [(parse-ok? parsed)
-     (action-result->js (execute-action state (parse-ok-action parsed)))]
+     (action-result->js wid (execute-action ws (parse-ok-action parsed)))]
     [(parse-ambiguous? parsed)
      (make-envelope #f
                     300
                     (list (parse-ambiguous-prompt parsed))
                     '()
-                    state
+                    wid
+                    ws
                     (parse-ambiguous-candidates parsed))]
     [(parse-error? parsed)
      (make-envelope #f
                     400
                     (list (parse-error-message parsed))
                     '()
-                    state)]
+                    wid
+                    ws)]
     [else
      (make-envelope #f
                     400
                     (list "Unable to parse command.")
                     '()
-                    state)]))
+                    wid
+                    ws)]))
 
 (define (runAction state verb [direct #f] [indirect #f] [payload-obj #f])
+  (define-values (wid ws) (unwrap-world-id+state state))
   (define verb-sym (as-sym (js->rkt verb)))
   (cond
     [(not verb-sym)
@@ -165,7 +413,8 @@
                     400
                     (list "Missing action verb.")
                     '()
-                    state)]
+                    wid
+                    ws)]
     [else
      (define direct-val (js-arg->target direct))
      (define indirect-val (js-arg->target indirect))
@@ -175,13 +424,104 @@
            raw-payload
            (hasheq)))
      (action-result->js
-      (execute-action state (action verb-sym direct-val indirect-val payload)))]))
+      wid
+      (execute-action ws (action verb-sym direct-val indirect-val payload)))]))
+
+(define (getBlueprint [world-id #f])
+  (define entry (resolve-world-entry world-id))
+  (define spec (world-entry-spec entry))
+  (define routes-arr ($/array))
+  (for-each
+   (lambda (r)
+     ($$ routes-arr.push
+         ($/obj
+          [id (js-string (symbol->string (room-def-id r)))]
+          [name (js-string (room-def-name r))]
+          [route (js-string (room-def-route r))]
+          [description (js-string (room-def-description r))]
+          [backdrop (js-string (room-def-backdrop r))]
+          [exits (exits->js (room-def-exits r))]
+          [hotspots (hotspots->js (room-def-hotspots r))])))
+   (world-rooms-list spec))
+
+  (define models-arr ($/array))
+  (for-each
+   (lambda (kd)
+     (define kname (kind-def-name kd))
+     (define parent (kind-def-parent kd))
+     ($$ models-arr.push
+         ($/obj
+          [name (js-string (symbol->string kname))]
+          [parent (if parent (js-string (symbol->string parent)) $/null)]
+          [properties (prop-defs->js (world-kind-properties spec kname))]
+          [ownProperties (prop-defs->js (kind-def-properties kd))])))
+   (world-kinds-list spec))
+
+  (define rels-arr ($/array))
+  (for-each
+   (lambda (rd)
+     ($$ rels-arr.push
+         ($/obj
+          [name (js-string (symbol->string (relation-def-name rd)))]
+          [fromKind (js-string (symbol->string (relation-def-from-kind rd)))]
+          [toKind (js-string (symbol->string (relation-def-to-kind rd)))]
+          [cardinality (js-string (symbol->string (relation-def-cardinality rd)))])))
+   (world-spec-relations spec))
+
+  (define rules-arr ($/array))
+  (for-each
+   (lambda (r)
+     (define rv (rule-def-verb r))
+     ($$ rules-arr.push
+         ($/obj
+          [id (js-string (symbol->string (rule-def-id r)))]
+          [phase (js-string (symbol->string (rule-def-phase r)))]
+          [verb (if rv (js-string (symbol->string rv)) $/null)]
+          [targetSpec (sexpr->js (rule-def-target-spec r))]
+          [condition (sexpr->js (rule-def-condition r))]
+          [effect (sexpr->js (rule-def-effect r))]
+          [priority (rule-def-priority r)])))
+   (world-spec-rules spec))
+
+  (define init-room (world-spec-initial-room spec))
+  ($/obj
+   [worldId (js-string (world-entry-id entry))]
+   [title (js-string (world-spec-title spec))]
+   [intro (js-string (world-spec-intro spec))]
+   [initialRoom (if init-room (js-string (symbol->string init-room)) $/null)]
+   [routes routes-arr]
+   [models models-arr]
+   [relations rels-arr]
+   [rules rules-arr]
+   [lslSource (js-string (world-entry-lsl-source entry))]))
 
 (define (exportState state)
-  (rkt->js (world-state->data state)))
+  (define-values (wid ws) (unwrap-world-id+state state))
+  (define obj (rkt->js (world-state->data ws)))
+  ($/:= ($ obj 'worldId) (js-string wid))
+  obj)
 
-(define (importState js-obj)
+(define (importState js-obj [world-id #f])
   (define data (js->rkt js-obj))
-  (if (hash? data)
-      (data->world-state world-spec data)
-      ($/throw ($/new (($ 'Error) ($/str "importState expects a plain state object."))))))
+  (unless (hash? data)
+    ($/throw ($/new (($ 'Error) ($/str "importState expects a plain state object.")))))
+  (define explicit-wid (resolve-optional-world-id world-id))
+  (define snapshot-wid (resolve-optional-world-id (hash-ref data "worldId" #f)))
+  (when (and explicit-wid snapshot-wid (not (string=? explicit-wid snapshot-wid)))
+    ($/throw ($/new (($ 'Error)
+                     (js-string
+                      (format "Cross-world import mismatch: snapshot is for '~a', expected '~a'."
+                              snapshot-wid
+                              explicit-wid))))))
+  (define wid (or explicit-wid snapshot-wid default-world-id))
+  (define entry (resolve-world-entry wid))
+  (define spec (world-entry-spec entry))
+  (define ws (data->world-state spec data))
+  (define room-id (world-state-current-room ws))
+  (unless (world-room spec room-id)
+    ($/throw ($/new (($ 'Error)
+                     (js-string
+                      (format "Invalid currentRoom '~a' for world '~a'."
+                              room-id
+                              (world-entry-id entry)))))))
+  (wrapped-state (world-entry-id entry) ws))

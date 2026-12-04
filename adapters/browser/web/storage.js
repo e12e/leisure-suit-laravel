@@ -1,22 +1,49 @@
 /**
- * IndexedDB persistence for Lefty's CRUD Bar with graceful localStorage fallback.
+ * Per-world IndexedDB persistence for Leisure Suit Laravel
+ * with graceful localStorage and in-memory Map fallbacks.
  */
 
 export const DB_NAME = "lsl-leftys-db";
 export const DB_VERSION = 1;
 export const STORE_NAME = "saves";
 export const RECORD_KEY = "current";
+export const DEFAULT_WORLD_ID = "leftys-bar";
 
-const LOCAL_STORAGE_KEY = `${DB_NAME}:${STORE_NAME}:${RECORD_KEY}`;
-let memoryFallback = null;
+const memoryFallback = new Map();
+
+export function normalizeWorldId(worldId) {
+  if (typeof worldId === "string") {
+    const trimmed = worldId.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+  }
+  return DEFAULT_WORLD_ID;
+}
+
+export function recordKeyForWorld(worldId = DEFAULT_WORLD_ID) {
+  return `${RECORD_KEY}:${normalizeWorldId(worldId)}`;
+}
+
+function localStorageKeyForWorld(worldId = DEFAULT_WORLD_ID) {
+  return `${DB_NAME}:${STORE_NAME}:${recordKeyForWorld(worldId)}`;
+}
 
 function hasIndexedDb() {
-  return typeof globalThis !== "undefined" && typeof globalThis.indexedDB !== "undefined" && globalThis.indexedDB !== null;
+  return (
+    typeof globalThis !== "undefined" &&
+    typeof globalThis.indexedDB !== "undefined" &&
+    globalThis.indexedDB !== null
+  );
 }
 
 function hasLocalStorage() {
   try {
-    return typeof globalThis !== "undefined" && typeof globalThis.localStorage !== "undefined" && globalThis.localStorage !== null;
+    return (
+      typeof globalThis !== "undefined" &&
+      typeof globalThis.localStorage !== "undefined" &&
+      globalThis.localStorage !== null
+    );
   } catch {
     return false;
   }
@@ -40,15 +67,21 @@ function openDatabase() {
   });
 }
 
-function saveToFallback(obj) {
+function saveToFallback(obj, worldId = DEFAULT_WORLD_ID) {
+  const key = recordKeyForWorld(worldId);
+  const lsKey = localStorageKeyForWorld(worldId);
   const payload = obj === undefined ? null : obj;
-  memoryFallback = payload === null ? null : structuredClone(payload);
+  if (payload === null) {
+    memoryFallback.delete(key);
+  } else {
+    memoryFallback.set(key, structuredClone(payload));
+  }
   if (hasLocalStorage()) {
     try {
       if (payload === null) {
-        globalThis.localStorage.removeItem(LOCAL_STORAGE_KEY);
+        globalThis.localStorage.removeItem(lsKey);
       } else {
-        globalThis.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
+        globalThis.localStorage.setItem(lsKey, JSON.stringify(payload));
       }
     } catch {
       // Ignore quota / security errors when falling back to memory.
@@ -56,10 +89,12 @@ function saveToFallback(obj) {
   }
 }
 
-function loadFromFallback() {
+function loadFromFallback(worldId = DEFAULT_WORLD_ID) {
+  const key = recordKeyForWorld(worldId);
+  const lsKey = localStorageKeyForWorld(worldId);
   if (hasLocalStorage()) {
     try {
-      const raw = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY);
+      const raw = globalThis.localStorage.getItem(lsKey);
       if (raw) {
         return JSON.parse(raw);
       }
@@ -67,23 +102,32 @@ function loadFromFallback() {
       // Ignore malformed JSON or storage errors.
     }
   }
-  return memoryFallback ? structuredClone(memoryFallback) : null;
+  if (!memoryFallback.has(key)) {
+    return null;
+  }
+  return structuredClone(memoryFallback.get(key));
 }
 
-function clearFallback() {
-  memoryFallback = null;
+function clearFallback(worldId = DEFAULT_WORLD_ID) {
+  const key = recordKeyForWorld(worldId);
+  const lsKey = localStorageKeyForWorld(worldId);
+  memoryFallback.delete(key);
   if (hasLocalStorage()) {
     try {
-      globalThis.localStorage.removeItem(LOCAL_STORAGE_KEY);
+      globalThis.localStorage.removeItem(lsKey);
     } catch {
       // Ignore storage errors.
     }
   }
 }
 
-export async function saveState(obj) {
+export async function saveState(obj, worldId = DEFAULT_WORLD_ID) {
+  if (obj === null || obj === undefined) {
+    return clearState(worldId);
+  }
+  const key = recordKeyForWorld(worldId);
   if (!hasIndexedDb()) {
-    saveToFallback(obj);
+    saveToFallback(obj, worldId);
     return;
   }
 
@@ -93,14 +137,15 @@ export async function saveState(obj) {
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      const req = store.put(obj, RECORD_KEY);
+      const req = store.put(obj, key);
       req.onerror = () => reject(req.error || new Error("IndexedDB put failed"));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
       tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
     });
+    clearFallback(worldId);
   } catch {
-    saveToFallback(obj);
+    saveToFallback(obj, worldId);
   } finally {
     if (db) {
       db.close();
@@ -108,9 +153,10 @@ export async function saveState(obj) {
   }
 }
 
-export async function loadState() {
+export async function loadState(worldId = DEFAULT_WORLD_ID) {
+  const key = recordKeyForWorld(worldId);
   if (!hasIndexedDb()) {
-    return loadFromFallback();
+    return loadFromFallback(worldId);
   }
 
   let db;
@@ -119,13 +165,13 @@ export async function loadState() {
     const result = await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
-      const req = store.get(RECORD_KEY);
+      const req = store.get(key);
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => reject(req.error || new Error("IndexedDB get failed"));
     });
-    return result ?? loadFromFallback();
+    return result ?? loadFromFallback(worldId);
   } catch {
-    return loadFromFallback();
+    return loadFromFallback(worldId);
   } finally {
     if (db) {
       db.close();
@@ -133,8 +179,9 @@ export async function loadState() {
   }
 }
 
-export async function clearState() {
-  clearFallback();
+export async function clearState(worldId = DEFAULT_WORLD_ID) {
+  const key = recordKeyForWorld(worldId);
+  clearFallback(worldId);
   if (!hasIndexedDb()) {
     return;
   }
@@ -145,7 +192,7 @@ export async function clearState() {
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      const req = store.delete(RECORD_KEY);
+      const req = store.delete(key);
       req.onerror = () => reject(req.error || new Error("IndexedDB delete failed"));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
