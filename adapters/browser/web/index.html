@@ -9,15 +9,38 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <a href="#main-content" class="skip-link visually-hidden">Skip to game viewport</a>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
 
   <header class="top-header">
-    <div class="title-row">
-      <h1>Lefty's CRUD Bar</h1>
-      <p class="subtitle">Sierra AGI/SCI + RESTful CRUD Adventure</p>
+    <div class="header-top-row">
+      <div class="title-row">
+        <h1 id="app-title">Lefty's CRUD Bar</h1>
+        <p id="app-subtitle" class="subtitle">Sierra AGI/SCI + RESTful CRUD Adventure</p>
+      </div>
+
+      <div class="header-controls">
+        <div class="world-picker">
+          <label for="world-select">World</label>
+          <select id="world-select" name="world">
+            <option value="leftys-bar">Lefty's CRUD Bar</option>
+            <option value="blog-wiki">LSL Blog &amp; Wiki</option>
+            <option value="tiny-linkedin">Tiny LinkedIn</option>
+          </select>
+          <span id="world-picker-note" class="hint-text" hidden></span>
+        </div>
+
+        <nav class="mode-switcher" aria-label="Interface mode">
+          <button type="button" id="mode-adventure-btn" class="action-btn mode-btn" data-mode="adventure" aria-pressed="true">Adventure</button>
+          <button type="button" id="mode-browse-btn" class="action-btn mode-btn" data-mode="browse" aria-pressed="false">Browse Site</button>
+          <button type="button" id="mode-wizard-btn" class="action-btn mode-btn" data-mode="wizard" aria-pressed="false">Wizard / Build Site</button>
+        </nav>
+
+        <button type="button" id="open-map-btn" class="action-btn">Bar Map</button>
+        <div id="auth-slot" class="auth-slot" data-slot="auth"></div>
+      </div>
     </div>
 
-    <dl class="status-strip" aria-label="Game status">
+    <dl class="status-strip" aria-label="World status">
       <div class="status-item">
         <dt>Route</dt>
         <dd id="status-route" class="status-badge">GET /alley</dd>
@@ -41,97 +64,109 @@
     </dl>
   </header>
 
-  <main id="main-content" tabindex="-1" class="game-layout">
-    <section aria-labelledby="stage-heading" class="panel stage-panel">
-      <div class="section-bar">
-        <h2 id="stage-heading">The Back Alley</h2>
-        <span id="room-route-caption" class="route-pill">/alley</span>
-      </div>
-
-      <div class="stage-frame" id="stage-frame">
-        <img
-          id="room-backdrop"
-          src="./assets/alley.svg"
-          alt="The Back Alley: damp brick alley behind Lefty's Bar with a dumpster and glowing bar door."
-          width="800"
-          height="450"
-          fetchpriority="high"
-        >
-        <div id="hotspot-layer" class="hotspot-layer"></div>
-        <div id="player-marker" class="player-marker" aria-hidden="true" style="--px: 50%; --py: 82%;">
-          <svg viewBox="0 0 32 48" width="32" height="48" aria-hidden="true">
-            <rect x="11" y="2" width="10" height="5" rx="2" fill="#231915"/>
-            <circle cx="16" cy="10" r="5" fill="#f3c6a5"/>
-            <polygon points="10,16 22,16 24,33 8,33" fill="#f5f3ec" stroke="#2c2e3e" stroke-width="1.5"/>
-            <polygon points="14,16 18,16 16,24" fill="#c9364e"/>
-            <rect x="10" y="33" width="5" height="11" fill="#e6e2d8"/>
-            <rect x="17" y="33" width="5" height="11" fill="#e6e2d8"/>
-            <rect x="9" y="43" width="6" height="4" rx="1" fill="#181820"/>
-            <rect x="17" y="43" width="6" height="4" rx="1" fill="#181820"/>
-          </svg>
+  <main id="main-content" tabindex="-1">
+    <div id="adventure-view" class="game-layout">
+      <section aria-labelledby="stage-heading" class="panel stage-panel">
+        <div class="section-bar">
+          <h2 id="stage-heading">The Back Alley</h2>
+          <span id="room-route-caption" class="route-pill">/alley</span>
         </div>
-      </div>
-    </section>
+        <p id="stage-description" class="visually-hidden">The Back Alley: damp brick alley behind Lefty's Bar with a dumpster and glowing bar door.</p>
 
-    <section aria-labelledby="transcript-heading" class="panel transcript-panel">
-      <div class="section-bar">
-        <h2 id="transcript-heading">Turn Transcript</h2>
-      </div>
-      <ol id="transcript" class="transcript-list" aria-live="polite" aria-relevant="additions"></ol>
-    </section>
-
-    <section aria-labelledby="controls-heading" class="panel controls-panel">
-      <div class="section-bar">
-        <h2 id="controls-heading">SCUMM Controls &amp; Command Parser</h2>
-      </div>
-
-      <div class="sentence-bar">
-        <span id="sentence-preview" class="sentence-preview">EXAMINE ...</span>
-        <button type="button" id="execute-sentence-btn" class="action-btn primary-btn">Execute</button>
-      </div>
-
-      <div id="order-panel" class="order-panel" hidden>
-        <label for="order-drink-name">Drink name</label>
-        <input id="order-drink-name" type="text" value="Gin Fizz" autocomplete="off">
-        <button type="button" id="order-submit-btn" class="action-btn primary-btn">Order Drink</button>
-      </div>
-
-      <div class="scumm-grid">
-        <div class="verb-column">
-          <h3>SCUMM Verbs</h3>
-          <div id="verb-grid" class="verb-grid" role="group" aria-label="SCUMM Verbs"></div>
-        </div>
-
-        <div class="lists-column">
-          <div class="sub-panel">
-            <h3>Inventory</h3>
-            <ul id="inventory-list" class="chip-list"></ul>
-          </div>
-          <div class="sub-panel">
-            <h3>Exits</h3>
-            <ul id="exits-list" class="chip-list"></ul>
-          </div>
-        </div>
-      </div>
-
-      <form id="parser-form" class="parser-form">
-        <label for="parser-input">Command parser</label>
-        <span id="parser-hint" class="hint-text">
-          Type a command (for example: look, take id card, use id card, west, order drink "Gin Fizz") or use Up/Down for history.
-        </span>
-        <div class="parser-row">
-          <span class="prompt-glyph" aria-hidden="true">&gt;</span>
-          <input
-            id="parser-input"
-            type="text"
-            aria-describedby="parser-hint"
-            autocomplete="off"
-            spellcheck="false"
+        <div class="stage-frame" id="stage-frame">
+          <img
+            id="room-backdrop"
+            src="./assets/alley.svg"
+            alt="The Back Alley: damp brick alley behind Lefty's Bar with a dumpster and glowing bar door."
+            width="800"
+            height="450"
+            fetchpriority="high"
           >
-          <button type="submit" id="parser-submit-btn" class="action-btn primary-btn">Send</button>
+          <div id="hotspot-layer" class="hotspot-layer"></div>
+          <div id="player-marker" class="player-marker" aria-hidden="true" style="--px: 50%; --py: 82%;">
+            <svg viewBox="0 0 32 48" width="32" height="48" aria-hidden="true">
+              <rect x="11" y="2" width="10" height="5" rx="2" fill="#231915"/>
+              <circle cx="16" cy="10" r="5" fill="#f3c6a5"/>
+              <polygon points="10,16 22,16 24,33 8,33" fill="#f5f3ec" stroke="#2c2e3e" stroke-width="1.5"/>
+              <polygon points="14,16 18,16 16,24" fill="#c9364e"/>
+              <rect x="10" y="33" width="5" height="11" fill="#e6e2d8"/>
+              <rect x="17" y="33" width="5" height="11" fill="#e6e2d8"/>
+              <rect x="9" y="43" width="6" height="4" rx="1" fill="#181820"/>
+              <rect x="17" y="43" width="6" height="4" rx="1" fill="#181820"/>
+            </svg>
+          </div>
         </div>
-      </form>
-    </section>
+      </section>
+
+      <section aria-labelledby="transcript-heading" class="panel transcript-panel">
+        <div class="section-bar">
+          <h2 id="transcript-heading">Turn Transcript</h2>
+        </div>
+        <ol id="transcript" class="transcript-list"></ol>
+      </section>
+
+      <section aria-labelledby="controls-heading" class="panel controls-panel">
+        <div class="section-bar">
+          <h2 id="controls-heading">SCUMM Controls &amp; Command Parser</h2>
+        </div>
+
+        <div class="sentence-bar">
+          <span id="sentence-preview" class="sentence-preview">EXAMINE ...</span>
+          <button type="button" id="execute-sentence-btn" class="action-btn primary-btn">Execute</button>
+        </div>
+
+        <div id="order-panel" class="order-panel" hidden>
+          <label for="order-drink-name">Drink name</label>
+          <input id="order-drink-name" type="text" value="Gin Fizz" autocomplete="off">
+          <button type="button" id="order-submit-btn" class="action-btn primary-btn">Order Drink</button>
+        </div>
+
+        <div class="scumm-grid">
+          <div class="verb-column">
+            <h3>SCUMM Verbs</h3>
+            <div id="verb-grid" class="verb-grid" role="group" aria-label="SCUMM Verbs"></div>
+          </div>
+
+          <div class="lists-column">
+            <div class="sub-panel">
+              <h3>Inventory</h3>
+              <ul id="inventory-list" class="chip-list"></ul>
+            </div>
+            <div class="sub-panel">
+              <h3>Exits</h3>
+              <ul id="exits-list" class="chip-list"></ul>
+            </div>
+          </div>
+        </div>
+
+        <form id="parser-form" class="parser-form">
+          <label for="parser-input">Command parser</label>
+          <span id="parser-hint" class="hint-text">
+            Type a command (for example: look, take id card, use id card, west, map, search bourbon) or use Up/Down for history.
+          </span>
+          <div class="parser-row">
+            <span class="prompt-glyph" aria-hidden="true">&gt;</span>
+            <input
+              id="parser-input"
+              type="text"
+              aria-describedby="parser-hint"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <button type="submit" id="parser-submit-btn" class="action-btn primary-btn">Send</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div id="browse-view" class="browse-layout" hidden>
+      <div id="browse-content" class="browse-main"></div>
+      <aside id="browse-sitemap-sidebar" class="panel browse-sidebar" aria-label="Sitemap and table of contents"></aside>
+    </div>
+
+    <div id="wizard-view" class="wizard-layout" hidden></div>
+
+    <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
   </main>
 
   <footer class="bottom-footer">
@@ -144,7 +179,9 @@
   </footer>
 
   <dialog id="import-dialog" aria-labelledby="import-dialog-title">
-    <h1 id="import-dialog-title">Import World State JSON</h1>
+    <div class="dialog-header">
+      <h2 id="import-dialog-title">Import World State JSON</h2>
+    </div>
     <p class="dialog-copy">Load an exported JSON snapshot into browser storage.</p>
     <div class="dialog-field">
       <label for="import-file">Choose a JSON save file</label>
@@ -154,11 +191,21 @@
       <label for="import-textarea">Or paste exported JSON</label>
       <textarea id="import-textarea" rows="8" spellcheck="false"></textarea>
     </div>
-    <p id="import-error" class="dialog-error" role="status"></p>
+    <p id="import-error" class="dialog-error"></p>
     <div class="dialog-actions">
       <button type="button" id="import-cancel-btn" class="action-btn" autofocus>Cancel</button>
       <button type="button" id="import-confirm-btn" class="action-btn primary-btn">Import</button>
     </div>
+  </dialog>
+
+  <dialog id="map-dialog" class="map-dialog" aria-labelledby="map-dialog-title">
+    <div class="dialog-header">
+      <h2 id="map-dialog-title">Bar Map</h2>
+      <button type="button" id="map-close-btn" class="action-btn dialog-close-btn" aria-label="Close map" autofocus>Close</button>
+    </div>
+    <p id="map-dialog-subtitle" class="dialog-copy"></p>
+    <div id="map-dialog-body" class="map-dialog-body"></div>
+    <p id="map-dialog-status" class="dialog-error"></p>
   </dialog>
 
   <script type="module" src="./app.js"></script>
