@@ -26,8 +26,10 @@ import {
   uint8ArrayToBase64Url,
   ensureWebAuthnSupport,
   serializeCredentialResponse,
+  isLikelyInAppBrowser,
   createAuthController,
 } from "../dist/auth.js";
+import { classifyMicError, initSpeechControls } from "../dist/speech.js";
 
 function assertPlainJsValue(val, path = "root") {
   if (val === null || typeof val === "boolean" || typeof val === "number" || typeof val === "string") {
@@ -2251,6 +2253,244 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
       distAppSource.includes("onWorldChange"),
       "dist/app.js must wire authController.onWorldChange on world switch",
     );
+  }
+}
+
+// 14. PR 33 Mobile Passkey & Microphone Handling
+{
+  const makeResp = (status, json) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => "application/json; charset=utf-8" },
+    async json() {
+      return json;
+    },
+  });
+
+  // 14.1 User-agent in-app browser classification
+  assert.equal(isLikelyInAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Discord/250.0"), true);
+  assert.equal(isLikelyInAppBrowser("Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"), true);
+  assert.equal(isLikelyInAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"), false);
+  assert.equal(isLikelyInAppBrowser("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36"), false);
+
+  // 14.2 Conditional autofill async abort settles before explicit sign-in or registration
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    let conditionalSettled = true;
+    let sawSettledBeforeGet = false;
+    let sawSettledBeforeCreate = false;
+
+    const AsyncAbortPKC = {
+      getClientCapabilities: async () => ({ conditionalGet: true, passkeyPlatformAuthenticator: true }),
+      parseRequestOptionsFromJSON: (j) => j,
+      parseCreationOptionsFromJSON: (j) => j,
+    };
+
+    const creds = {
+      async get(opts) {
+        if (opts.mediation === "conditional") {
+          conditionalSettled = false;
+          return new Promise((_resolve, reject) => {
+            opts.signal.addEventListener("abort", () => {
+              setTimeout(() => {
+                conditionalSettled = true;
+                const err = new Error("Aborted");
+                err.name = "AbortError";
+                reject(err);
+              }, 15);
+            });
+          });
+        }
+        sawSettledBeforeGet = conditionalSettled;
+        return {
+          id: "cred-m1",
+          rawId: "AQ",
+          type: "public-key",
+          response: { clientDataJSON: "e30", authenticatorData: "AAAA", signature: "AQ" },
+        };
+      },
+      async create() {
+        sawSettledBeforeCreate = conditionalSettled;
+        return {
+          id: "cred-m2",
+          rawId: "Ag",
+          type: "public-key",
+          response: { clientDataJSON: "e30", attestationObject: "AQ", authenticatorData: "AAAA" },
+        };
+      },
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      publicKeyCredential: AsyncAbortPKC,
+      credentialsApi: creds,
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+        if (url === "./api/auth/login/options") return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "c1", options: { challenge: "AQID" } });
+        if (url === "./api/auth/login/verify") return makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u1", handle: "ada" } });
+        if (url === "./api/auth/register/options") return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "c2", options: { challenge: "AQID", rp: { id: "edge.example.com" }, user: { id: "AQI", name: "ada" } } });
+        if (url === "./api/auth/register/verify") return makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u1", handle: "ada" } });
+        if (url === "./api/sites") return makeResp(200, { ok: true, status: 200, sites: [] });
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    await ctrl.init();
+    assert.equal(conditionalSettled, false, "Conditional get should be actively pending after init");
+    const loginRes = await ctrl.signInWithPasskey();
+    assert.equal(loginRes.ok, true);
+    assert.equal(sawSettledBeforeGet, true, "Conditional abort must finish before explicit credentials.get()");
+
+    await ctrl.signOut();
+    await ctrl.initializeConditionalAutofill();
+    assert.equal(conditionalSettled, false, "Conditional get should re-arm before registration");
+    const regRes = await ctrl.registerPasskey({ handle: "ada", displayName: "Ada" });
+    assert.equal(regRes.ok, true);
+    assert.equal(sawSettledBeforeCreate, true, "Conditional abort must finish before explicit credentials.create()");
+  }
+
+  // 14.3 openDialog() retries probeSession() after transient offline probe & in-app browser diagnostics
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    let meHealthy = false;
+
+    const DiagPKC = {
+      getClientCapabilities: async () => ({ conditionalGet: false, passkeyPlatformAuthenticator: true }),
+      parseRequestOptionsFromJSON: (j) => j,
+      parseCreationOptionsFromJSON: (j) => j,
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      publicKeyCredential: DiagPKC,
+      credentialsApi: {
+        async get() {
+          const e = new Error("Not allowed in embedded webview");
+          e.name = "NotAllowedError";
+          throw e;
+        },
+        async create() {
+          const e = new Error("Authenticator failed");
+          e.name = "OperationError";
+          throw e;
+        },
+      },
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Instagram",
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") {
+          return meHealthy
+            ? makeResp(200, { ok: true, status: 200, authenticated: false, user: null })
+            : makeResp(503, { ok: false, status: 503 });
+        }
+        if (url === "./api/auth/login/options") {
+          return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "c1", options: { challenge: "AQ" } });
+        }
+        if (url === "./api/auth/register/options") {
+          return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "c2", options: { challenge: "AQ", rp: { id: "edge.example.com" }, user: { id: "AQ", name: "ada" } } });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    await ctrl.init();
+    assert.equal(ctrl.getState().edgeAvailable, false);
+    meHealthy = true;
+    ctrl.openDialog();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(ctrl.getState().edgeAvailable, true, "openDialog must retry transient offline probe on non-static origin");
+    const noticeText = dialog.querySelector("#auth-fallback-notice")?.textContent || "";
+    assert.ok(noticeText.includes("Chrome or Safari"), "In-app browser must show Chrome/Safari warning in #auth-fallback-notice");
+
+    const blockedLogin = await ctrl.signInWithPasskey();
+    assert.equal(blockedLogin.ok, false);
+    assert.equal(blockedLogin.cancelled, true);
+    assert.ok((dialog.querySelector("#auth-dialog-status")?.textContent || "").includes("Chrome or Safari"));
+
+    const opErrReg = await ctrl.registerPasskey({ handle: "ada" });
+    assert.equal(opErrReg.ok, false);
+    assert.ok((dialog.querySelector("#auth-dialog-status")?.textContent || "").includes("OperationError"));
+  }
+
+  // 14.4 Mobile microphone error classification & Unlock Mic flow
+  {
+    assert.ok(classifyMicError("not-allowed", { isSecureContext: false }).message.includes("HTTPS"));
+    assert.ok(
+      classifyMicError("not-allowed", { isSecureContext: true, inAppBrowser: true }).message.includes("Chrome or Safari"),
+    );
+    assert.ok(
+      classifyMicError("service-not-allowed", { isSecureContext: true }).message.includes("Dictation"),
+    );
+    assert.ok(classifyMicError("audio-capture", { isSecureContext: true }).message.includes("No microphone"));
+    assert.ok(classifyMicError("no-speech", { isSecureContext: true }).message.includes("No speech detected"));
+
+    const speechSlot = mockDoc.createElement("div");
+
+    // Insecure context disables Push to Talk cleanly
+    const insecureSlot = mockDoc.createElement("div");
+    initSpeechControls(null, {
+      doc: mockDoc,
+      slotEl: insecureSlot,
+      windowObj: { isSecureContext: false },
+      navigatorObj: { userAgent: "" },
+      RecognitionCtor: function FakeRec() {},
+    });
+    assert.equal(insecureSlot.querySelector("#voice-ptt-btn").disabled, true);
+    assert.equal(insecureSlot.querySelector("#voice-ptt-btn").textContent, "Mic Needs HTTPS");
+
+    // Permission recovery via Unlock Mic button calls getUserMedia and stops all tracks
+    let trackStopped = 0;
+    let getUserMediaCalls = 0;
+    function ErroringRecognition() {
+      this.start = () => {
+        this.onerror?.({ error: "not-allowed" });
+      };
+      this.stop = () => {};
+    }
+
+    initSpeechControls(null, {
+      doc: mockDoc,
+      slotEl: speechSlot,
+      windowObj: { isSecureContext: true, addEventListener() {} },
+      RecognitionCtor: ErroringRecognition,
+      navigatorObj: {
+        userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/133.0.0.0 Mobile Safari/537.36",
+        permissions: {
+          async query() {
+            return { state: "prompt", addEventListener() {} };
+          },
+        },
+        mediaDevices: {
+          async getUserMedia(constraints) {
+            getUserMediaCalls += 1;
+            assert.deepEqual(constraints, { audio: true });
+            return {
+              getTracks() {
+                return [{ stop() { trackStopped += 1; } }];
+              },
+            };
+          },
+        },
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 0));
+    await speechSlot.querySelector("#voice-ptt-btn").dispatch("click");
+    const unlockBtn = speechSlot.querySelector("#voice-mic-unlock-btn");
+    assert.equal(unlockBtn.hidden, false, "Unlock Mic button must appear after recoverable not-allowed error");
+
+    await unlockBtn.dispatch("click");
+    assert.equal(getUserMediaCalls, 1);
+    assert.equal(trackStopped, 1, "Unlock Mic must stop getUserMedia audio tracks immediately");
+    assert.equal(unlockBtn.hidden, true, "Unlock Mic button must hide after granting mic access");
+    assert.ok(speechSlot.querySelector("#speech-status").textContent.includes("Microphone unlocked"));
   }
 }
 

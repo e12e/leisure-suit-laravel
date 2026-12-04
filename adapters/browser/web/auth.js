@@ -19,6 +19,21 @@ import {
 export const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
 
+const IN_APP_BROWSER_RE =
+  /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram)/i;
+
+/**
+ * Detect embedded mobile WebViews / in-app browsers that commonly restrict WebAuthn or microphone APIs.
+ */
+export function isLikelyInAppBrowser(
+  userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "",
+) {
+  if (typeof userAgent !== "string" || !userAgent) {
+    return false;
+  }
+  return IN_APP_BROWSER_RE.test(userAgent);
+}
+
 /**
  * AAGUID -> provider UX hint map.
  * Used exclusively for non-authoritative display labels; never for access control.
@@ -406,7 +421,7 @@ export function ensureWebAuthnSupport(pkc = globalThis.PublicKeyCredential) {
   };
 }
 
-function buildFallbackNoticeChildren(doc, edgeUrl, reason) {
+function buildFallbackNoticeChildren(doc, edgeUrl, reason, onRetry = null) {
   const parts = [];
   const lead = doc.createElement("span");
   lead.textContent =
@@ -422,9 +437,23 @@ function buildFallbackNoticeChildren(doc, edgeUrl, reason) {
     link.href = edgeUrl;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.className = "auth-edge-link";
-    link.textContent = "Open Edge Passkey Demo";
+    link.className = "action-btn primary-btn auth-edge-link";
+    link.textContent = "Open Edge Passkey App";
     parts.push(spacer, link);
+  }
+
+  if (reason !== "github-pages" && reason !== "file-protocol" && typeof onRetry === "function") {
+    const retrySpacer = doc.createElement("span");
+    retrySpacer.textContent = " ";
+    const retryBtn = doc.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.id = "auth-retry-btn";
+    retryBtn.className = "action-btn auth-retry-btn";
+    retryBtn.textContent = "Retry Edge Connection";
+    retryBtn.addEventListener("click", () => {
+      onRetry();
+    });
+    parts.push(retrySpacer, retryBtn);
   }
   return parts;
 }
@@ -442,9 +471,12 @@ export function createAuthController(options = {}) {
     credentialsApi = typeof navigator !== "undefined" ? navigator.credentials : null,
     locationObj = typeof window !== "undefined" ? window.location : globalThis.location ?? null,
     abortControllerCtor = typeof AbortController !== "undefined" ? AbortController : null,
+    userAgent = typeof navigator !== "undefined" ? navigator.userAgent || "" : "",
     edgeUrl: explicitEdgeUrl = "",
     forceProbe = false,
   } = options;
+
+  const inAppBrowser = isLikelyInAppBrowser(userAgent);
 
   const configuredEdgeUrl =
     typeof explicitEdgeUrl === "string" && explicitEdgeUrl.trim()
@@ -467,6 +499,7 @@ export function createAuthController(options = {}) {
     passkeyPlatformAuthenticator: false,
   };
   let autofillAbortController = null;
+  let autofillPendingPromise = null;
   let activeCeremonyController = null;
   let currentWizardSlot = null;
   let currentWizardCtx = {};
@@ -522,6 +555,26 @@ export function createAuthController(options = {}) {
         // Ignore abort errors on cleanup.
       }
       autofillAbortController = null;
+    }
+  }
+
+  async function waitForConditionalAbort(timeoutMs = 120) {
+    const pending = autofillPendingPromise;
+    if (!pending) {
+      return;
+    }
+    let timerId = null;
+    try {
+      await Promise.race([
+        pending.catch(() => null),
+        new Promise((resolve) => {
+          timerId = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timerId !== null) {
+        clearTimeout(timerId);
+      }
     }
   }
 
@@ -715,12 +768,28 @@ export function createAuthController(options = {}) {
       if (!edgeAvailable) {
         dialogFallbackNotice.hidden = false;
         dialogFallbackNotice.replaceChildren(
-          ...buildFallbackNoticeChildren(doc, configuredEdgeUrl, fallbackReason),
+          ...buildFallbackNoticeChildren(doc, configuredEdgeUrl, fallbackReason, () => {
+            setDialogStatus("Retrying Edge Passkey connection...", true);
+            void probeSession().then((st) => {
+              if (st.edgeAvailable) {
+                setDialogStatus("Connected to Edge Passkey server.", true);
+                if (!st.authenticated && st.capabilities.conditionalGet) {
+                  void initializeConditionalAutofill();
+                }
+              } else {
+                setDialogStatus("Edge server is still unreachable from this origin.", false);
+              }
+            });
+          }),
         );
       } else if (!webAuthnReady) {
         dialogFallbackNotice.hidden = false;
         dialogFallbackNotice.textContent =
           "WebAuthn Passkeys are not supported in this browser or non-secure context (requires HTTPS or localhost).";
+      } else if (inAppBrowser) {
+        dialogFallbackNotice.hidden = false;
+        dialogFallbackNotice.textContent =
+          "Embedded in-app browsers often block Passkeys. If sign-in or registration fails, open this page in Chrome or Safari.";
       } else {
         dialogFallbackNotice.hidden = true;
         dialogFallbackNotice.replaceChildren();
@@ -1120,7 +1189,7 @@ export function createAuthController(options = {}) {
       return false;
     }
 
-    void (async () => {
+    const pending = (async () => {
       let credential;
       try {
         credential = await credPromise;
@@ -1149,7 +1218,40 @@ export function createAuthController(options = {}) {
       });
     })();
 
+    autofillPendingPromise = pending;
+    void pending.finally(() => {
+      if (autofillPendingPromise === pending) {
+        autofillPendingPromise = null;
+      }
+    });
+
     return true;
+  }
+
+  function formatCeremonyError(kind, err) {
+    const errName = err?.name ? String(err.name) : "";
+    if (errName === "InvalidStateError") {
+      return "A passkey already exists on this device for this account.";
+    }
+    if (errName === "SecurityError") {
+      return "WebAuthn RP ID or Secure Context mismatch (requires matching HTTPS origin).";
+    }
+    if (errName === "NotAllowedError" || errName === "AbortError") {
+      if (inAppBrowser) {
+        return `Passkey ${kind} cancelled or blocked (${errName}). Open this page in Chrome or Safari, or unlock device biometrics.`;
+      }
+      return `Passkey ${kind} cancelled.`;
+    }
+    if (errName === "OperationError" || errName === "NotSupportedError") {
+      const hint = inAppBrowser
+        ? "Open this page in Chrome or Safari."
+        : "Check that device screen lock and a Passkey provider are enabled.";
+      return `${errName}: ${err?.message || `Passkey ${kind} failed.`} ${hint}`;
+    }
+    if (errName && err?.message) {
+      return `${errName}: ${err.message}`;
+    }
+    return err?.message || `Passkey ${kind} failed.`;
   }
 
   async function signInWithPasskey() {
@@ -1177,6 +1279,11 @@ export function createAuthController(options = {}) {
       if (!caps.available || !credentialsApi?.get) {
         setDialogStatus("WebAuthn sign-in is not supported in this browser.", false);
         return { ok: false, status: 501 };
+      }
+
+      await waitForConditionalAbort();
+      if (isCancelled()) {
+        return { ok: false, cancelled: true };
       }
 
       const optRes = await fetchSameOriginJson("./api/auth/login/options", {
@@ -1223,12 +1330,11 @@ export function createAuthController(options = {}) {
         if (isCancelled()) {
           return { ok: false, cancelled: true, error: err };
         }
+        setDialogStatus(formatCeremonyError("sign-in", err), false);
         if (err?.name === "NotAllowedError" || err?.name === "AbortError") {
-          setDialogStatus("Passkey sign-in cancelled.", false);
           rearmConditional = true;
           return { ok: false, cancelled: true, error: err };
         }
-        setDialogStatus(err?.message || "Passkey sign-in failed.", false);
         return { ok: false, error: err };
       }
 
@@ -1302,6 +1408,11 @@ export function createAuthController(options = {}) {
         return { ok: false, status: 501 };
       }
 
+      await waitForConditionalAbort();
+      if (isCancelled()) {
+        return { ok: false, cancelled: true };
+      }
+
       const optRes = await fetchSameOriginJson("./api/auth/register/options", {
         method: "POST",
         body: { handle, displayName },
@@ -1346,15 +1457,9 @@ export function createAuthController(options = {}) {
         if (isCancelled()) {
           return { ok: false, cancelled: true, error: err };
         }
-        if (err?.name === "InvalidStateError") {
-          setDialogStatus("A passkey already exists on this device for this account.", false);
-        } else if (err?.name === "SecurityError") {
-          setDialogStatus("WebAuthn RP ID or Secure Context mismatch.", false);
-        } else if (err?.name === "NotAllowedError" || err?.name === "AbortError") {
-          setDialogStatus("Passkey registration cancelled.", false);
+        setDialogStatus(formatCeremonyError("registration", err), false);
+        if (err?.name === "NotAllowedError" || err?.name === "AbortError") {
           rearmConditional = true;
-        } else {
-          setDialogStatus(err?.message || "Passkey registration failed.", false);
         }
         return { ok: false, error: err };
       }
@@ -1765,6 +1870,14 @@ export function createAuthController(options = {}) {
     setDialogStatus("", true);
     renderAuthDialog();
     dialogEl.showModal?.();
+    if (!edgeAvailable && !isStaticSandboxOrigin(locationObj)) {
+      void probeSession().then((st) => {
+        if (st.edgeAvailable && !st.authenticated && st.capabilities.conditionalGet && !autofillAbortController && activeCeremonyCount === 0) {
+          void initializeConditionalAutofill();
+        }
+      });
+      return;
+    }
     if (edgeAvailable && !authenticated && !autofillAbortController && activeCeremonyCount === 0) {
       void initializeConditionalAutofill();
     }
@@ -1813,7 +1926,7 @@ export function createAuthController(options = {}) {
     const res = await fetchSameOriginJson("./api/auth/me", {
       method: "GET",
       fetchImpl,
-      timeoutMs: 1500,
+      timeoutMs: 6000,
     });
 
     if (myProbeGen !== sessionGeneration || activeCeremonyCount > 0) {

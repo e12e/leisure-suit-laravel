@@ -207,6 +207,11 @@
     text-underline-offset: 2px;
   }
 
+  .auth-edge-link.primary-btn {
+    color: var(--accent-amber-ink);
+    text-decoration: none;
+  }
+
   .auth-notice {
     background: var(--bg-inset);
     border: 1px solid var(--border-strong);
@@ -1295,6 +1300,8 @@
   dialog {
     margin: auto;
     max-inline-size: min(560px, calc(100vw - 2rem));
+    max-block-size: min(90dvh, 720px);
+    overflow-y: auto;
     inline-size: 100%;
     background: var(--bg-panel);
     color: var(--text-primary);
@@ -1429,6 +1436,22 @@
     transform: none;
     max-inline-size: none;
     inline-size: 100%;
+  }
+
+  .dialog-actions {
+    flex-wrap: wrap;
+  }
+
+  .auth-notice {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .auth-edge-link,
+  .auth-retry-btn {
+    inline-size: 100%;
+    justify-content: center;
+    text-decoration: none;
   }
 }
 
