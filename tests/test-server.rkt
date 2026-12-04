@@ -4,15 +4,20 @@
          db
          json
          net/url
+         net/http-client
          racket/file
          racket/path
+         racket/port
          racket/promise
          racket/runtime-path
+         racket/string
+         racket/tcp
          web-server/http
          (only-in "../examples/leftys-crud-bar.lsl" world-spec)
          "../adapters/server/db.rkt"
          "../adapters/server/http.rkt")
 
+(define-runtime-path repo-root "..")
 (define-runtime-path real-web-dir "../adapters/browser/web")
 
 (define (make-test-request method-str path-str [json-body #f])
@@ -237,6 +242,8 @@
       (display-to-file "body { color: #fff; }" (build-path tmp-dir "style.css"))
       (display-to-file "console.log('lsl');" (build-path tmp-dir "app.js"))
       (display-to-file "<svg></svg>" (build-path tmp-dir "assets" "bar.svg"))
+      (display-to-file "RIFFWEBPVP8 " (build-path tmp-dir "assets" "bar-plate.webp"))
+      (display-to-file "RIFFWEBPVP8 " (build-path tmp-dir "root-plate.webp"))
       (display-to-file "{\"ok\":true}" (build-path tmp-dir "manifest.json"))
 
       (define handler (make-lsl-handler world-spec conn #:static-dir tmp-dir))
@@ -261,6 +268,14 @@
       (define r-json (handler (make-test-request "GET" "/manifest.json")))
       (check-equal? (response-code r-json) 200)
       (check-equal? (response-mime r-json) #"application/json; charset=utf-8")
+
+      (define r-webp-asset (handler (make-test-request "GET" "/assets/bar-plate.webp")))
+      (check-equal? (response-code r-webp-asset) 200)
+      (check-equal? (response-mime r-webp-asset) #"image/webp")
+
+      (define r-webp-root (handler (make-test-request "GET" "/root-plate.webp")))
+      (check-equal? (response-code r-webp-root) 200)
+      (check-equal? (response-mime r-webp-root) #"image/webp")
 
       ;; Room routes still dispatch to world state even when static-dir is set
       (define r-room (handler (make-test-request "GET" "/alley")))
@@ -311,7 +326,244 @@
          (check-equal? (response-mime r) #"image/svg+xml"))
        '("/assets/alley.svg" "/assets/bar.svg" "/assets/vip.svg"))
 
+      (for-each
+       (lambda (webp-path)
+         (define r (handler (make-test-request "GET" webp-path)))
+         (check-equal? (response-code r) 200)
+         (check-equal? (response-mime r) #"image/webp"))
+       '("/assets/alley-plate.webp" "/assets/bar-plate.webp" "/assets/vip-plate.webp"))
+
+      (define r-manifest (handler (make-test-request "GET" "/assets/manifest.json")))
+      (check-equal? (response-code r-manifest) 200)
+      (check-equal? (response-mime r-manifest) #"application/json; charset=utf-8")
+
       (define r-trav (handler (make-test-request "GET" "/assets/../app.js")))
       (check-equal? (response-code r-trav) 403))
     (lambda ()
       (disconnect conn))))
+
+(test-case "GET /api/sitemap and GET /api/search reflect live state and FTS5 sync"
+  (define conn (open-world-db ":memory:" world-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler (make-lsl-handler world-spec conn))
+
+      ;; 1. Initial /api/sitemap shows back-alley as current and vip-lounge locked.
+      (define r-map0 (handler (make-test-request "GET" "/api/sitemap")))
+      (check-equal? (response-code r-map0) 200)
+      (check-equal? (find-header-val r-map0 #"Access-Control-Allow-Origin") "*")
+      (define j-map0 (response-json r-map0))
+      (check-equal? (hash-ref j-map0 'title) "Lefty's CRUD Bar")
+      (check-equal? (hash-ref j-map0 'currentRoom) "back-alley")
+      (define rooms0 (hash-ref j-map0 'rooms))
+      (define vip0 (for/first ([r (in-list rooms0)]
+                               #:when (equal? (hash-ref r 'id) "vip-lounge"))
+                     r))
+      (check-not-false vip0)
+      (check-true (hash-ref vip0 'locked))
+      (check-true (string? (hash-ref vip0 'lockReason)))
+      (check-true (integer? (hash-ref vip0 'x)))
+      (check-true (integer? (hash-ref vip0 'y)))
+      (check-true (pair? (hash-ref j-map0 'edges)))
+
+      ;; 2. Missing q -> 400; blank q -> 200 empty.
+      (define r-missing-q (handler (make-test-request "GET" "/api/search")))
+      (check-equal? (response-code r-missing-q) 400)
+      (define j-missing-q (response-json r-missing-q))
+      (check-false (hash-ref j-missing-q 'ok))
+      (check-equal? (hash-ref j-missing-q 'status) 400)
+      (check-equal? (hash-ref j-missing-q 'count) 0)
+      (check-equal? (hash-ref j-missing-q 'hits) '())
+
+      (define r-blank-q (handler (make-test-request "GET" "/api/search?q=%20%20")))
+      (check-equal? (response-code r-blank-q) 200)
+      (define j-blank-q (response-json r-blank-q))
+      (check-true (hash-ref j-blank-q 'ok))
+      (check-equal? (hash-ref j-blank-q 'query) "")
+      (check-equal? (hash-ref j-blank-q 'count) 0)
+      (check-equal? (hash-ref j-blank-q 'hits) '())
+
+      ;; 3. Ranked search hit + kind filtering + infix/route parity.
+      ;; "ale" hits House Ale via FTS5 first, plus Dumpster ("stale") via core/search infix merge.
+      (define r-ale (handler (make-test-request "GET" "/api/search?q=ale")))
+      (check-equal? (response-code r-ale) 200)
+      (check-equal? (find-header-val r-ale #"Access-Control-Allow-Origin") "*")
+      (define j-ale (response-json r-ale))
+      (check-true (hash-ref j-ale 'ok))
+      (check-equal? (hash-ref j-ale 'query) "ale")
+      (check-equal? (hash-ref j-ale 'count) 2)
+      (define ale-hit (car (hash-ref j-ale 'hits)))
+      (check-equal? (hash-ref ale-hit 'id) "house-ale")
+      (check-equal? (hash-ref ale-hit 'kind) "drink")
+      (check-equal? (hash-ref ale-hit 'title) "House Ale")
+      (check-equal? (hash-ref ale-hit 'roomId) "leftys-bar")
+      (check-true (> (hash-ref ale-hit 'score) 0))
+      (check-true (string? (hash-ref ale-hit 'snippet)))
+
+      (define r-ale-drink (handler (make-test-request "GET" "/api/search?q=ale&kind=drink")))
+      (check-equal? (response-code r-ale-drink) 200)
+      (check-equal? (hash-ref (response-json r-ale-drink) 'count) 1)
+
+      (define r-person (handler (make-test-request "GET" "/api/search?q=larry&kind=person")))
+      (check-equal? (response-code r-person) 200)
+      (check-equal? (hash-ref (response-json r-person) 'count) 1)
+
+      ;; 4. Authenticate + travel + CRUD updates both /api/sitemap and /api/search.
+      (handler (make-test-request "POST" "/api/action" (hasheq 'command "take id card")))
+      (handler (make-test-request "POST" "/api/action" (hasheq 'command "use id card")))
+      (handler (make-test-request "POST" "/api/action" (hasheq 'command "go west")))
+
+      (define r-map1 (handler (make-test-request "GET" "/api/sitemap")))
+      (define j-map1 (response-json r-map1))
+      (check-equal? (hash-ref j-map1 'currentRoom) "leftys-bar")
+      (define vip1 (for/first ([r (in-list (hash-ref j-map1 'rooms))]
+                               #:when (equal? (hash-ref r 'id) "vip-lounge"))
+                     r))
+      (check-false (hash-ref vip1 'locked))
+      (check-false (hash-ref vip1 'lockReason))
+
+      (define r-create
+        (handler (make-test-request "POST" "/bar/drinks"
+                                    (hasheq 'name "Scorpion Bowl"
+                                            'price 14
+                                            'description "A flaming tiki cocktail."))))
+      (check-equal? (response-code r-create) 201)
+      (define created-id (find-created-id (hash-ref (response-json r-create) 'diffs)))
+
+      (define r-search-new (handler (make-test-request "GET" "/api/search?q=Scorpion")))
+      (check-equal? (response-code r-search-new) 200)
+      (define j-search-new (response-json r-search-new))
+      (check-equal? (hash-ref j-search-new 'count) 1)
+      (check-equal? (hash-ref (car (hash-ref j-search-new 'hits)) 'id) created-id)
+
+      ;; Delete removes from FTS5 as well.
+      (handler (make-test-request "DELETE" (string-append "/bar/drinks/" created-id)))
+      (define r-search-del (handler (make-test-request "GET" "/api/search?q=Scorpion")))
+      (check-equal? (hash-ref (response-json r-search-del) 'count) 0)
+
+      ;; 5. FTS5 prefix hits never mask core/search infix hits on GET /api/search.
+      (define r-prefix-drink
+        (handler (make-test-request "POST" "/bar/drinks"
+                                    (hasheq 'name "Scriptorium Ale"
+                                            'price 9
+                                            'description "A cellar brew."))))
+      (check-equal? (response-code r-prefix-drink) 201)
+      (define prefix-id (find-created-id (hash-ref (response-json r-prefix-drink) 'diffs)))
+      (define r-infix-drink
+        (handler (make-test-request "POST" "/bar/drinks"
+                                    (hasheq 'name "Typewriter Bitter"
+                                            'price 10
+                                            'description "Tasting notes mention JavaScript."))))
+      (check-equal? (response-code r-infix-drink) 201)
+      (define infix-id (find-created-id (hash-ref (response-json r-infix-drink) 'diffs)))
+      (define r-merged (handler (make-test-request "GET" "/api/search?q=Script")))
+      (check-equal? (response-code r-merged) 200)
+      (define merged-ids
+        (map (lambda (h) (hash-ref h 'id))
+             (hash-ref (response-json r-merged) 'hits)))
+      (check-not-false (member prefix-id merged-ids))
+      (check-not-false (member infix-id merged-ids)))
+    (lambda ()
+      (disconnect conn))))
+
+(define (pick-free-tcp-port)
+  (define listener (tcp-listen 0 1 #t "127.0.0.1"))
+  (define-values (_lhost lport _rhost _rport) (tcp-addresses listener #t))
+  (tcp-close listener)
+  lport)
+
+(define (parse-http-status-code status-bytes)
+  (define m (regexp-match #rx#"^HTTP/[0-9.]+ ([0-9]+)" status-bytes))
+  (and m (string->number (bytes->string/utf-8 (cadr m)))))
+
+(define (find-http-header headers target-lower)
+  (for/first ([h (in-list headers)]
+              #:when (let* ([s (bytes->string/utf-8 h)]
+                            [parts (regexp-match #rx"^([^:]+):[ \t]*(.*)$" s)])
+                       (and parts (string=? (string-downcase (cadr parts)) target-lower))))
+    (caddr (regexp-match #rx"^([^:]+):[ \t]*(.*)$" (bytes->string/utf-8 h)))))
+
+(define (wait-for-http-ready port [attempts 60])
+  (let loop ([n attempts])
+    (define ok?
+      (with-handlers ([exn:fail? (lambda (_e) #f)])
+        (define-values (status _headers body-in)
+          (http-sendrecv "127.0.0.1" "/api/sitemap" #:port port #:method #"GET"))
+        (close-input-port body-in)
+        (equal? (parse-http-status-code status) 200)))
+    (unless ok?
+      (if (<= n 0)
+          (error 'wait-for-http-ready "Live server did not respond on port ~a" port)
+          (begin
+            (sleep 0.05)
+            (loop (- n 1)))))))
+
+(test-case "live TCP serve/servlet serves relative static-dir, .webp/.json MIME, and API endpoints"
+  (define port (pick-free-tcp-port))
+  (define cust (make-custodian))
+  (define srv-thread
+    (parameterize ([current-directory repo-root]
+                   [current-custodian cust]
+                   [current-output-port (open-output-nowhere)]
+                   [current-error-port (open-output-nowhere)])
+      (thread
+       (lambda ()
+         (start-lsl-server world-spec
+                           #:port port
+                           #:db ":memory:"
+                           #:static-dir "adapters/browser/web")))))
+  (dynamic-wind
+    void
+    (lambda ()
+      (wait-for-http-ready port)
+
+      ;; GET / -> 200 text/html; charset=utf-8
+      (define-values (st-root h-root p-root)
+        (http-sendrecv "127.0.0.1" "/" #:port port #:method #"GET"))
+      (define b-root (port->bytes p-root))
+      (close-input-port p-root)
+      (check-equal? (parse-http-status-code st-root) 200)
+      (check-equal? (find-http-header h-root "content-type") "text/html; charset=utf-8")
+      (check-true (> (bytes-length b-root) 0))
+
+      ;; GET /assets/alley-plate.webp -> 200 image/webp
+      (define-values (st-webp h-webp p-webp)
+        (http-sendrecv "127.0.0.1" "/assets/alley-plate.webp" #:port port #:method #"GET"))
+      (define b-webp (port->bytes p-webp))
+      (close-input-port p-webp)
+      (check-equal? (parse-http-status-code st-webp) 200)
+      (check-equal? (find-http-header h-webp "content-type") "image/webp")
+      (check-true (> (bytes-length b-webp) 0))
+
+      ;; GET /assets/manifest.json -> 200 application/json; charset=utf-8
+      (define-values (st-man h-man p-man)
+        (http-sendrecv "127.0.0.1" "/assets/manifest.json" #:port port #:method #"GET"))
+      (define b-man (port->bytes p-man))
+      (close-input-port p-man)
+      (check-equal? (parse-http-status-code st-man) 200)
+      (check-equal? (find-http-header h-man "content-type") "application/json; charset=utf-8")
+      (check-true (hash? (bytes->jsexpr b-man)))
+
+      ;; GET /api/sitemap -> 200 JSON
+      (define-values (st-map h-map p-map)
+        (http-sendrecv "127.0.0.1" "/api/sitemap" #:port port #:method #"GET"))
+      (define b-map (port->bytes p-map))
+      (close-input-port p-map)
+      (check-equal? (parse-http-status-code st-map) 200)
+      (check-equal? (find-http-header h-map "content-type") "application/json; charset=utf-8")
+      (check-equal? (hash-ref (bytes->jsexpr b-map) 'title) "Lefty's CRUD Bar")
+
+      ;; GET /api/search?q=ale&kind=drink -> 200 JSON
+      (define-values (st-srch h-srch p-srch)
+        (http-sendrecv "127.0.0.1" "/api/search?q=ale&kind=drink" #:port port #:method #"GET"))
+      (define b-srch (port->bytes p-srch))
+      (close-input-port p-srch)
+      (check-equal? (parse-http-status-code st-srch) 200)
+      (check-equal? (find-http-header h-srch "content-type") "application/json; charset=utf-8")
+      (define j-srch (bytes->jsexpr b-srch))
+      (check-true (hash-ref j-srch 'ok))
+      (check-equal? (hash-ref j-srch 'count) 1))
+    (lambda ()
+      (custodian-shutdown-all cust)
+      (sync/timeout 2 srv-thread))))

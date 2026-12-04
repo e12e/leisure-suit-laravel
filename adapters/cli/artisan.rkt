@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require racket/cmdline
+         racket/path
          racket/string
          racket/format
          racket/runtime-path
@@ -19,7 +20,44 @@
 
 (define default-db-path "lsl-world.sqlite")
 
+(define-runtime-path repo-root "../..")
 (define-runtime-path server-main-path "../server/main.rkt")
+
+(define (resolve-world-path raw-path)
+  (unless (and (string? raw-path) (not (string=? (str-trim raw-path) "")))
+    (raise-user-error 'artisan "World file path must be a non-empty string."))
+  (define cwd-candidate (simple-form-path raw-path))
+  (cond
+    [(file-exists? cwd-candidate) cwd-candidate]
+    [(relative-path? raw-path)
+     (define repo-candidate (simple-form-path (build-path repo-root raw-path)))
+     (if (file-exists? repo-candidate)
+         repo-candidate
+         (raise-user-error 'artisan "World file not found: ~a" raw-path))]
+    [else
+     (raise-user-error 'artisan "World file not found: ~a" raw-path)]))
+
+(define (load-world-spec raw-path)
+  (define resolved (resolve-world-path raw-path))
+  (define loaded
+    (with-handlers ([exn:fail:user? raise]
+                    [exn:fail?
+                     (lambda (e)
+                       (raise-user-error 'artisan
+                                         "Failed to load world file ~a: ~a"
+                                         raw-path
+                                         (exn-message e)))])
+      (dynamic-require resolved
+                       'world-spec
+                       (lambda ()
+                         (raise-user-error 'artisan
+                                           "World module does not export world-spec: ~a"
+                                           raw-path)))))
+  (unless (world-spec? loaded)
+    (raise-user-error 'artisan
+                      "Exported world-spec from ~a is not a valid world-spec."
+                      raw-path))
+  loaded)
 
 ;; ---------------------------------------------------------------------------
 ;; Route & Middleware Derivation (route:list)
@@ -112,6 +150,7 @@
 (define (gerund-verb verb)
   (case verb
     [(go) "entering"]
+    [(travel) "traveling"]
     [(order) "ordering"]
     [(delete) "deleting"]
     [(create) "creating"]
@@ -120,6 +159,9 @@
     [(look) "looking"]
     [(use) "using"]
     [(talk) "talking"]
+    [(search) "searching"]
+    [(take) "taking"]
+    [(drop) "dropping"]
     [else (symbol->string verb)]))
 
 (define (format-condition cond-expr)
@@ -372,7 +414,7 @@
               (dynamic-require server-main-path 'run-server (lambda () #f)))))
      (cond
        [(procedure? start-fn)
-        (start-fn #:port port #:db db-path)
+        (start-fn #:spec spec #:port port #:db db-path)
         0]
        [else
         (displayln "HTTP server not yet wired; implement PR 9 (adapters/server/main.rkt)" out)
@@ -383,12 +425,36 @@
 ;; ---------------------------------------------------------------------------
 
 (define (print-usage out)
-  (displayln "Usage: artisan <command> [options]" out)
+  (displayln "Usage: artisan [--world file.lsl] <command> [options]" out)
+  (displayln "Options:" out)
+  (displayln "  --world <file.lsl>              Load world module (default: examples/leftys-crud-bar.lsl)" out)
   (displayln "Commands:" out)
-  (displayln "  route:list                   List derived routes and Before/Check middleware" out)
-  (displayln "  migrate [--db path] [--fresh] Migrate and seed SQLite world database" out)
+  (displayln "  route:list                      List derived routes and Before/Check middleware" out)
+  (displayln "  migrate [--db path] [--fresh]   Migrate and seed SQLite world database" out)
   (displayln "  tinker [--db path] [--eval cmd] Evaluate commands against SQLite world state" out)
   (displayln "  serve [--port 8080] [--db path] Start native HTTP server" out))
+
+(define (extract-world-arg args)
+  (let loop ([rest args] [world-path #f] [kept-rev '()])
+    (cond
+      [(null? rest)
+       (values world-path (reverse kept-rev))]
+      [(string=? (car rest) "--")
+       (values world-path (append (reverse kept-rev) rest))]
+      [(string=? (car rest) "--world")
+       (if (null? (cdr rest))
+           (raise-user-error 'artisan "Missing path argument for --world.")
+           (loop (cddr rest) (cadr rest) kept-rev))]
+      [(string-prefix? (car rest) "--world=")
+       (define val (substring (car rest) (string-length "--world=")))
+       (when (string=? (string-trim val) "")
+         (raise-user-error 'artisan "Missing path argument for --world=."))
+       (loop (cdr rest) val kept-rev)]
+      [(and (member (car rest) '("--db" "--port" "--eval"))
+            (pair? (cdr rest)))
+       (loop (cddr rest) world-path (cons (cadr rest) (cons (car rest) kept-rev)))]
+      [else
+       (loop (cdr rest) world-path (cons (car rest) kept-rev))])))
 
 (define (run-artisan args
                      #:spec [spec default-world-spec]
@@ -401,19 +467,24 @@
                      (lambda (e)
                        (displayln (exn-message e) err)
                        1)])
+      (define-values (world-path clean-args) (extract-world-arg args))
+      (define active-spec
+        (if world-path
+            (load-world-spec world-path)
+            spec))
       (cond
-        [(or (null? args)
-             (member (car args) '("-h" "--help" "help")))
+        [(or (null? clean-args)
+             (member (car clean-args) '("-h" "--help" "help")))
          (print-usage out)
          0]
         [else
-         (define cmd (car args))
-         (define sub-args (cdr args))
+         (define cmd (car clean-args))
+         (define sub-args (cdr clean-args))
          (cond
-           [(string=? cmd "route:list") (cmd-route-list sub-args spec out err)]
-           [(string=? cmd "migrate") (cmd-migrate sub-args spec out err)]
-           [(string=? cmd "tinker") (cmd-tinker sub-args spec out err)]
-           [(string=? cmd "serve") (cmd-serve sub-args spec out err serve-fn)]
+           [(string=? cmd "route:list") (cmd-route-list sub-args active-spec out err)]
+           [(string=? cmd "migrate") (cmd-migrate sub-args active-spec out err)]
+           [(string=? cmd "tinker") (cmd-tinker sub-args active-spec out err)]
+           [(string=? cmd "serve") (cmd-serve sub-args active-spec out err serve-fn)]
            [else
             (fprintf err "Unknown artisan command: ~a~n" cmd)
             (print-usage err)

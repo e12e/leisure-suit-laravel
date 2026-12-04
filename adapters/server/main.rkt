@@ -1,13 +1,56 @@
 #lang racket/base
 
 (require racket/cmdline
+         racket/path
+         racket/runtime-path
          web-server/http
-         (only-in "../../examples/leftys-crud-bar.lsl" world-spec)
+         (only-in "../../core/world.rkt" world-spec? str-trim)
+         (rename-in "../../examples/leftys-crud-bar.lsl"
+                    [world-spec default-world-spec])
          "../ai/pipeline.rkt"
          "http.rkt")
 
-(provide run-server
+(provide load-world-spec
+         run-server
          make-request-voice-handler)
+
+(define-runtime-path repo-root "../..")
+
+(define (resolve-world-path raw-path)
+  (unless (and (string? raw-path) (not (string=? (str-trim raw-path) "")))
+    (raise-user-error 'load-world-spec "World file path must be a non-empty string."))
+  (define cwd-candidate (simple-form-path raw-path))
+  (cond
+    [(file-exists? cwd-candidate) cwd-candidate]
+    [(relative-path? raw-path)
+     (define repo-candidate (simple-form-path (build-path repo-root raw-path)))
+     (if (file-exists? repo-candidate)
+         repo-candidate
+         (raise-user-error 'load-world-spec "World file not found: ~a" raw-path))]
+    [else
+     (raise-user-error 'load-world-spec "World file not found: ~a" raw-path)]))
+
+(define (load-world-spec raw-path)
+  (define resolved (resolve-world-path raw-path))
+  (define loaded
+    (with-handlers ([exn:fail:user? raise]
+                    [exn:fail?
+                     (lambda (e)
+                       (raise-user-error 'load-world-spec
+                                         "Failed to load world file ~a: ~a"
+                                         raw-path
+                                         (exn-message e)))])
+      (dynamic-require resolved
+                       'world-spec
+                       (lambda ()
+                         (raise-user-error 'load-world-spec
+                                           "World module does not export world-spec: ~a"
+                                           raw-path)))))
+  (unless (world-spec? loaded)
+    (raise-user-error 'load-world-spec
+                      "Exported world-spec from ~a is not a valid world-spec."
+                      raw-path))
+  loaded)
 
 (define (multipart-request? req)
   (let loop ([hs (request-headers/raw req)])
@@ -42,15 +85,17 @@
     (voice-handler state (extract-voice-audio-bytes req))))
 
 (define (default-static-dir)
-  (and (directory-exists? "adapters/browser/web")
-       "adapters/browser/web"))
+  (define web-dir (simple-form-path (build-path repo-root "adapters" "browser" "web")))
+  (and (directory-exists? web-dir)
+       (path->string web-dir)))
 
-(define (run-server #:port [port 8080]
+(define (run-server #:spec [spec default-world-spec]
+                    #:port [port 8080]
                     #:db [db-path "lsl-world.sqlite"]
                     #:static-dir [static-dir (default-static-dir)]
                     #:ai-intent-fn [ai-intent-fn (make-server-intent-handler)]
                     #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)])
-  (start-lsl-server world-spec
+  (start-lsl-server spec
                     #:port port
                     #:db db-path
                     #:static-dir static-dir
@@ -61,10 +106,14 @@
   (define port-val 8080)
   (define db-val "lsl-world.sqlite")
   (define static-dir-val (default-static-dir))
+  (define world-path-val #f)
 
   (command-line
    #:program "lsl-server"
    #:once-each
+   [("--world") path
+                 "Path to .lsl world file (default: examples/leftys-crud-bar.lsl)"
+                 (set! world-path-val path)]
    [("--port" "-p") p
                    "HTTP listen port (default: 8080)"
                    (define parsed (string->number p))
@@ -78,6 +127,12 @@
                      "Optional directory for static assets"
                      (set! static-dir-val dir)])
 
-  (run-server #:port port-val
+  (define spec
+    (if world-path-val
+        (load-world-spec world-path-val)
+        default-world-spec))
+
+  (run-server #:spec spec
+              #:port port-val
               #:db db-val
               #:static-dir static-dir-val))

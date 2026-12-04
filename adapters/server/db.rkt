@@ -2,7 +2,9 @@
 
 (require db
          json
-         "../../core/world.rkt")
+         racket/string
+         "../../core/world.rkt"
+         "../../core/search.rkt")
 
 (provide
  open-world-db
@@ -11,7 +13,9 @@
  save-world-state!
  reset-world-state!
  kind->sql-table-name
- relation->sql-table-name)
+ relation->sql-table-name
+ fts5-available?
+ search-world-db)
 
 ;; ---------------------------------------------------------------------------
 ;; SQL Identifier Sanitization & Quoting
@@ -38,7 +42,7 @@
     "vacuum" "values" "view" "virtual" "when" "where" "window" "with" "without"))
 
 (define core-table-names
-  '("lsl_meta" "lsl_entities" "lsl_relations"))
+  '("lsl_meta" "lsl_entities" "lsl_relations" "lsl_search_fts"))
 
 (define base-kind-columns
   '("id" "entity_name" "room_id" "owner_id"))
@@ -168,7 +172,102 @@
     (save-world-state! conn (make-initial-state spec)))
   conn)
 
+(define (fts5-available? conn)
+  (> (query-value
+      conn
+      "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'lsl_search_fts'")
+     0))
+
+(define fts-preferred-prop-keys
+  '(body summary headline skills bio role company code title name))
+
+(define (fts-prop-val->text v)
+  (cond
+    [(string? v) v]
+    [(number? v) (number->string v)]
+    [(boolean? v) (if v "true" "false")]
+    [(symbol? v) (symbol->string v)]
+    [(list? v) (str-join (map fts-prop-val->text v) " ")]
+    [(not v) ""]
+    [else (format "~a" v)]))
+
+(define (format-props-for-fts props)
+  (define h (if (hash? props) props (hasheq)))
+  (define sorted
+    (sort (hasheq->alist h)
+          string<=?
+          #:key (lambda (p) (symbol->string (car p)))))
+  (define ordered-keys
+    (for/list ([k (in-list fts-preferred-prop-keys)]
+               #:when (hash-has-key? h k))
+      k))
+  (define remaining-pairs
+    (for/list ([p (in-list sorted)]
+               #:unless (memq (car p) fts-preferred-prop-keys))
+      p))
+  (define ordered-texts
+    (for/fold ([acc '()])
+              ([k (in-list ordered-keys)])
+      (define txt (str-trim (fts-prop-val->text (hash-ref h k ""))))
+      (if (string=? txt "") acc (cons txt acc))))
+  (define rest-texts
+    (for/fold ([acc '()])
+              ([p (in-list remaining-pairs)])
+      (define txt (str-trim (fts-prop-val->text (cdr p))))
+      (if (string=? txt "") acc (cons txt acc))))
+  (append (reverse ordered-texts) (reverse rest-texts)))
+
+(define (thing-display-title inst)
+  (define props (thing-inst-properties inst))
+  (define title-prop (and (hash? props) (hash-ref props 'title #f)))
+  (if (and (string? title-prop) (> (string-length (str-trim title-prop)) 0))
+      title-prop
+      (or (thing-inst-name inst) "")))
+
+(define (thing-room-metadata spec rid)
+  (if rid
+      (let ([r (world-room spec rid)])
+        (if r
+            (string-append (symbol->string rid) " "
+                           (room-def-name r) " "
+                           (room-def-route r))
+            (symbol->string rid)))
+      "inventory"))
+
+(define (thing-fts-body spec inst)
+  (define name-str (or (thing-inst-name inst) ""))
+  (define room-meta (thing-room-metadata spec (thing-inst-room-id inst)))
+  (define desc-str (or (thing-inst-description inst) ""))
+  (define props-str (str-join (format-props-for-fts (thing-inst-properties inst)) " "))
+  (define non-empty
+    (for/list ([part (in-list (list name-str room-meta desc-str props-str))]
+               #:when (not (string=? (str-trim part) "")))
+      part))
+  (str-join non-empty " "))
+
+(define (sync-fts-index! conn state)
+  (define spec (world-state-spec state))
+  (define things (world-things-list state))
+  (query-exec conn "DELETE FROM lsl_search_fts")
+  (for ([inst (in-list things)])
+    (define eid (symbol->string (thing-inst-id inst)))
+    (define kstr (symbol->string (thing-inst-kind inst)))
+    (define title (thing-display-title inst))
+    (define rid (thing-inst-room-id inst))
+    (define rid-str (if rid (symbol->string rid) ""))
+    (define body (thing-fts-body spec inst))
+    (query-exec conn
+                "INSERT INTO lsl_search_fts (entity_id, kind, name, room_id, body) VALUES (?, ?, ?, ?, ?)"
+                eid
+                kstr
+                title
+                rid-str
+                body)))
+
 (define (drop-all-user-tables! conn)
+  ;; Drop FTS5 virtual table first so SQLite removes shadow tables (lsl_search_fts_*)
+  ;; before scanning sqlite_master; dropping shadow tables directly raises error 1.
+  (query-exec conn "DROP TABLE IF EXISTS \"lsl_search_fts\"")
   (define all-tables
     (query-list conn
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
@@ -239,7 +338,20 @@
                      "to_id TEXT NOT NULL REFERENCES lsl_entities(id) ON DELETE CASCADE, "
                      "PRIMARY KEY (from_id, to_id)"
                      ")"))
-    (query-exec conn ddl)))
+    (query-exec conn ddl))
+  (with-handlers ([exn:fail? (lambda (_e) #f)])
+    (query-exec
+     conn
+     "CREATE VIRTUAL TABLE IF NOT EXISTS lsl_search_fts USING fts5(entity_id, kind, name, room_id, body, tokenize='unicode61')"))
+  (when (fts5-available? conn)
+    (define fts-count (query-value conn "SELECT COUNT(*) FROM lsl_search_fts"))
+    (define ent-count (query-value conn "SELECT COUNT(*) FROM lsl_entities"))
+    (when (and (= fts-count 0) (> ent-count 0))
+      (define existing-state (load-world-state conn spec))
+      (call-with-transaction
+       conn
+       (lambda ()
+         (sync-fts-index! conn existing-state))))))
 
 (define (prop->sql-param pd col-name inst)
   (define pname (prop-def-name pd))
@@ -369,7 +481,11 @@
          (query-exec conn
                      insert-sql
                      (symbol->string (car pair))
-                     (symbol->string (cdr pair))))))))
+                     (symbol->string (cdr pair)))))
+
+     ;; Atomically refresh FTS5 index when available.
+     (when (fts5-available? conn)
+       (sync-fts-index! conn state)))))
 
 (define (sql-nullable-sym v)
   (cond
@@ -466,3 +582,288 @@
   (define init-state (make-initial-state spec))
   (save-world-state! conn init-state)
   init-state)
+
+;; ---------------------------------------------------------------------------
+;; Full-Text Search (SQLite FTS5 + LIKE Fallback)
+;; ---------------------------------------------------------------------------
+
+(define (resolve-search-spec spec-or-state)
+  (cond
+    [(world-spec? spec-or-state) spec-or-state]
+    [(world-state? spec-or-state) (world-state-spec spec-or-state)]
+    [else
+     (raise-argument-error 'search-world-db
+                           "(or/c world-spec? world-state?)"
+                           spec-or-state)]))
+
+(define (as-kind-filter-sym v)
+  (cond
+    [(not v) #f]
+    [(symbol? v) v]
+    [(string? v)
+     (let ([t (str-trim v)])
+       (if (string=? t "") #f (normalize-id t)))]
+    [else #f]))
+
+(define (resolve-matching-kinds spec kind-filter)
+  (define filter-sym (as-kind-filter-sym kind-filter))
+  (if (not filter-sym)
+      #f
+      (let ([target (if (world-kind-def spec filter-sym)
+                        filter-sym
+                        (singularize-kind-token filter-sym))])
+        (for/list ([kd (in-list (world-kinds-list spec))]
+                   #:when (world-kind-is-a? spec (kind-def-name kd) target))
+          (symbol->string (kind-def-name kd))))))
+
+(define (escape-fts5-token tok)
+  (define escaped (string-replace tok "\"" "\"\""))
+  (string-append "\"" escaped "\"*"))
+
+(define (escape-like-pattern term-lower)
+  (define escaped
+    (list->string
+     (apply append
+            (for/list ([c (in-string term-lower)])
+              (if (or (char=? c #\\) (char=? c #\%) (char=? c #\_))
+                  (list #\\ c)
+                  (list c))))))
+  (string-append "%" escaped "%"))
+
+(define (count-term-matches text-lower terms)
+  (for/sum ([t (in-list terms)])
+    (if (str-contains? text-lower t) 1 0)))
+
+(define (find-ci-index haystack needle)
+  (define h-lower (str-downcase haystack))
+  (define n-lower (str-downcase needle))
+  (define hlen (string-length h-lower))
+  (define nlen (string-length n-lower))
+  (cond
+    [(or (= nlen 0) (> nlen hlen)) #f]
+    [else
+     (let loop ([i 0])
+       (cond
+         [(> (+ i nlen) hlen) #f]
+         [(string=? (substring h-lower i (+ i nlen)) n-lower) i]
+         [else (loop (+ i 1))]))]))
+
+(define (like-build-snippet prop-texts desc-text title room-text query-lower terms)
+  (define src
+    (or (for/first ([p (in-list prop-texts)]
+                    #:when (str-contains? (str-downcase p) query-lower))
+          p)
+        (for/first ([p (in-list prop-texts)]
+                    #:when (> (count-term-matches (str-downcase p) terms) 0))
+          p)
+        (and (not (string=? (str-trim desc-text) ""))
+             (> (count-term-matches (str-downcase desc-text) terms) 0)
+             desc-text)
+        (and (> (count-term-matches (str-downcase title) terms) 0)
+             title)
+        (and (> (count-term-matches (str-downcase room-text) terms) 0)
+             room-text)
+        (and (not (string=? (str-trim desc-text) "")) desc-text)
+        title))
+  (define text (str-trim (or src "")))
+  (define len (string-length text))
+  (cond
+    [(= len 0) ""]
+    [else
+     (define idx
+       (or (find-ci-index text query-lower)
+           (for/fold ([best #f])
+                     ([t (in-list terms)])
+             (define pos (find-ci-index text t))
+             (if (and pos (or (not best) (< pos best))) pos best))))
+     (if (not idx)
+         (if (> len 80)
+             (string-append (substring text 0 77) "...")
+             text)
+         (let* ([match-len (if (find-ci-index text query-lower)
+                               (string-length query-lower)
+                               (or (for/first ([t (in-list terms)]
+                                               #:when (equal? (find-ci-index text t) idx))
+                                     (string-length t))
+                                   1))]
+                [start (min (max 0 (- idx 24)) len)]
+                [end (max start (min (+ idx match-len 40) len))]
+                [slice (substring text start end)])
+           (string-append (if (> start 0) "..." "")
+                          slice
+                          (if (< end len) "..." ""))))]))
+
+(define (search-world-db-fts5 conn matching-kinds terms)
+  (define fts-query (str-join (map escape-fts5-token terms) " "))
+  (define kind-clause
+    (if matching-kinds
+        (string-append " AND kind IN ("
+                       (str-join (map (lambda (_) "?") matching-kinds) ", ")
+                       ")")
+        ""))
+  (define sql
+    (string-append
+     "SELECT entity_id, kind, name, room_id, "
+     "bm25(lsl_search_fts, 4.0, 3.0, 5.0, 2.5, 2.0) AS r, "
+     "snippet(lsl_search_fts, 4, '', '', '...', 12) AS snip "
+     "FROM lsl_search_fts "
+     "WHERE lsl_search_fts MATCH ?"
+     kind-clause
+     " ORDER BY r ASC, entity_id ASC"))
+  (define rows (apply query-rows conn sql (cons fts-query (or matching-kinds '()))))
+  (for/list ([row (in-list rows)])
+    (define eid-str (vector-ref row 0))
+    (define kind-str (vector-ref row 1))
+    (define title-str (vector-ref row 2))
+    (define rid-raw (vector-ref row 3))
+    (define bm25-raw (vector-ref row 4))
+    (define snip-raw (vector-ref row 5))
+    (define room-sym (sql-nullable-sym rid-raw))
+    (define score
+      (let ([flipped (if (number? bm25-raw) (- bm25-raw) 0.0)])
+        (if (> flipped 0.0) (exact->inexact flipped) 0.0001)))
+    (define snippet
+      (if (and (string? snip-raw) (not (string=? (str-trim snip-raw) "")))
+          snip-raw
+          title-str))
+    (search-hit (string->symbol eid-str)
+                (string->symbol kind-str)
+                title-str
+                room-sym
+                score
+                snippet)))
+
+(define (search-world-db-like conn spec matching-kinds query-lower terms-lower)
+  (define-values (where-parts params-rev)
+    (let ([init-parts
+           (if matching-kinds
+               (list (string-append "kind IN ("
+                                    (str-join (map (lambda (_) "?") matching-kinds) ", ")
+                                    ")"))
+               '())]
+          [init-params (if matching-kinds (reverse matching-kinds) '())])
+      (for/fold ([parts init-parts]
+                 [params init-params])
+                ([term (in-list terms-lower)])
+        (define pat (escape-like-pattern term))
+        (define matching-room-ids
+          (for/list ([rdef (in-list (world-rooms-list spec))]
+                     #:when (or (str-contains? (str-downcase (symbol->string (room-def-id rdef))) term)
+                                (str-contains? (str-downcase (room-def-name rdef)) term)
+                                (str-contains? (str-downcase (room-def-route rdef)) term)))
+            (symbol->string (room-def-id rdef))))
+        (define room-clause
+          (if (null? matching-room-ids)
+              ""
+              (string-append " OR room_id IN ("
+                             (str-join (map (lambda (_) "?") matching-room-ids) ", ")
+                             ")")))
+        (define term-clause
+          (string-append
+           "(LOWER(id) LIKE ? ESCAPE '\\' OR "
+           "LOWER(kind) LIKE ? ESCAPE '\\' OR "
+           "LOWER(name) LIKE ? ESCAPE '\\' OR "
+           "LOWER(COALESCE(room_id, 'inventory')) LIKE ? ESCAPE '\\' OR "
+           "LOWER(description) LIKE ? ESCAPE '\\' OR "
+           "LOWER(props_json) LIKE ? ESCAPE '\\'"
+           room-clause
+           ")"))
+        (define next-params
+          (append (reverse matching-room-ids)
+                  (list pat pat pat pat pat pat)
+                  params))
+        (values (cons term-clause parts) next-params))))
+  (define sql
+    (string-append
+     "SELECT id, kind, name, room_id, description, props_json "
+     "FROM lsl_entities WHERE "
+     (str-join (reverse where-parts) " AND ")
+     " ORDER BY id ASC"))
+  (define rows (apply query-rows conn sql (reverse params-rev)))
+  (define multi-term? (> (length terms-lower) 1))
+  (define hits
+    (for/fold ([acc '()])
+              ([row (in-list rows)])
+      (define id-str (vector-ref row 0))
+      (define kind-str (vector-ref row 1))
+      (define name-str (vector-ref row 2))
+      (define rid-sym (sql-nullable-sym (vector-ref row 3)))
+      (define desc-str (vector-ref row 4))
+      (define props-hash (ensure-symbol-hasheq (string->jsexpr (vector-ref row 5))))
+      (define title-prop (hash-ref props-hash 'title #f))
+      (define title
+        (if (and (string? title-prop) (> (string-length (str-trim title-prop)) 0))
+            title-prop
+            name-str))
+      (define room-text (thing-room-metadata spec rid-sym))
+      (define prop-texts (format-props-for-fts props-hash))
+      (define props-text (str-join prop-texts " "))
+      (define title-lower (str-downcase title))
+      (define name-lower (str-downcase name-str))
+      (define id-lower (str-downcase id-str))
+      (define kind-lower (str-downcase kind-str))
+      (define room-lower (str-downcase room-text))
+      (define desc-lower (str-downcase desc-str))
+      (define props-lower (str-downcase props-text))
+      (define searchable-fields
+        (list title-lower name-lower id-lower kind-lower room-lower desc-lower props-lower))
+      (define all-terms-match?
+        (for/and ([term (in-list terms-lower)])
+          (for/or ([field (in-list searchable-fields)])
+            (str-contains? field term))))
+      (if (not all-terms-match?)
+          acc
+          (let ()
+            (define score
+              (+ (if (string=? title-lower query-lower) 10.0 0.0)
+                 (if (and multi-term? (str-contains? title-lower query-lower)) 4.0 0.0)
+                 (* 5.0 (count-term-matches title-lower terms-lower))
+                 (if (string=? id-lower query-lower) 6.0 0.0)
+                 (* 4.0 (count-term-matches id-lower terms-lower))
+                 (* 3.0 (count-term-matches kind-lower terms-lower))
+                 (* 2.5 (count-term-matches room-lower terms-lower))
+                 (if (and multi-term? (str-contains? props-lower query-lower)) 2.5 0.0)
+                 (* 2.0 (count-term-matches props-lower terms-lower))
+                 (if (and multi-term? (str-contains? desc-lower query-lower)) 2.0 0.0)
+                 (* 1.5 (count-term-matches desc-lower terms-lower))
+                 0.5))
+            (define snippet
+              (like-build-snippet prop-texts desc-str title room-text query-lower terms-lower))
+            (cons (search-hit (string->symbol id-str)
+                              (string->symbol kind-str)
+                              title
+                              rid-sym
+                              (exact->inexact score)
+                              snippet)
+                  acc)))))
+  (sort hits
+        (lambda (a b)
+          (if (= (search-hit-score a) (search-hit-score b))
+              (string<=? (symbol->string (search-hit-id a))
+                         (symbol->string (search-hit-id b)))
+              (> (search-hit-score a) (search-hit-score b))))))
+
+(define (search-world-db conn spec-or-state query-string [kind-filter #f] #:force-like? [force-like? #f])
+  (define spec (resolve-search-spec spec-or-state))
+  (define raw-q
+    (cond
+      [(string? query-string) query-string]
+      [query-string (format "~a" query-string)]
+      [else ""]))
+  (define trimmed-q (str-trim raw-q))
+  (define terms (str-split-ws trimmed-q))
+  (cond
+    [(or (string=? trimmed-q "") (null? terms)) '()]
+    [else
+     (define matching-kinds (resolve-matching-kinds spec kind-filter))
+     (cond
+       [(and matching-kinds (null? matching-kinds)) '()]
+       [(and (not force-like?) (fts5-available? conn))
+        (with-handlers ([exn:fail?
+                         (lambda (_e)
+                           (define q-lower (str-downcase trimmed-q))
+                           (search-world-db-like conn spec matching-kinds q-lower (map str-downcase terms)))])
+          (search-world-db-fts5 conn matching-kinds terms))]
+       [else
+        (define q-lower (str-downcase trimmed-q))
+        (search-world-db-like conn spec matching-kinds q-lower (map str-downcase terms))])]))
