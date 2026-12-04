@@ -28,15 +28,19 @@ run = '"/Applications/Racket v9.3/bin/racket" adapters/cli/artisan.rkt'
 
 [tasks.build-browser]
 description = "Compile core and browser entry with RacketScript into dist/"
-run = '/Users/e12e/.local/share/mise/shims/python3 scripts/build_browser.py'
+run = 'python3 scripts/build_browser.py'
 
 [tasks.smoke-browser]
 description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
-run = '/Users/e12e/.local/share/mise/shims/node scripts/smoke_browser_bundle.mjs'
+run = 'node scripts/smoke_browser_bundle.mjs'
 
 [tasks.download-whisper-model]
 description = "Download whisper.cpp GGML model into git-ignored models/"
-run = '/Users/e12e/.local/share/mise/shims/python3 scripts/download_whisper_model.py'
+run = 'python3 scripts/download_whisper_model.py'
+
+[tasks.check-hygiene]
+description = "Scan tracked files, workflows, and full Git history for secrets and hygiene issues"
+run = 'python3 scripts/check_repo_hygiene.py --all-history'
 
 [tasks.voice-smoke]
 description = "Run local voice/NL smoke test (use -- --audio <wav> or --text <str> --no-llm)"

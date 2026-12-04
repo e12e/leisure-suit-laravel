@@ -1,6 +1,9 @@
 .agent_chat/
 .DS_Store
 .env
+.env.*
+.dev.vars
+.wrangler/
 compiled/
 *.zo
 *.dep
@@ -11,3 +14,10 @@ models/
 *.bin
 *.gguf
 *.wav
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-wal
+*.sqlite-shm
+__pycache__/
+*.pyc
