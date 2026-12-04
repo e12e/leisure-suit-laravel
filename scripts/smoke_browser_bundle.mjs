@@ -709,7 +709,7 @@ const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
 const styleCss = fs.readFileSync(path.join(distDir, "style.css"), "utf8");
 
 assert.equal((indexHtml.match(/<h1\b/g) || []).length, 1, "dist/index.html must contain exactly one <h1>");
-assert.ok(indexHtml.includes('<meta name="lsl-edge-url" content="">'));
+assert.ok(indexHtml.includes('<meta name="lsl-edge-url" content="https://leisure-suit-laravel-edge.incus.workers.dev">'));
 assert.ok(indexHtml.includes('<nav class="mode-switcher" aria-label="Interface mode">'));
 assert.ok(indexHtml.includes('<aside id="browse-sitemap-sidebar"'));
 assert.ok(indexHtml.includes('id="auth-slot"'));
