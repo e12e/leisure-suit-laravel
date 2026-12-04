@@ -7,6 +7,10 @@ run = [
   'which ollama',
 ]
 
+[tasks.setup-pkg]
+description = "Link local leisure-suit-laravel directory as the lsl Racket collection"
+run = '"/Applications/Racket v9.3/bin/raco" pkg install --link --auto --batch --name leisure-suit-laravel "{{config_root}}"'
+
 [tasks.test]
 description = "Run all rackunit tests"
 run = '"/Applications/Racket v9.3/bin/raco" test tests/'

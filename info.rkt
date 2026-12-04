@@ -1,5 +1,5 @@
 #lang info
-(define collection "leisure-suit-laravel")
+(define collection "lsl")
 (define version "0.1")
 (define deps '("base" "brag" "ollama"))
 (define build-deps '("rackunit-lib"))

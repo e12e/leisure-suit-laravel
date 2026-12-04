@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Racket
+        uses: Bogdanp/setup-racket@v1.11
+        with:
+          architecture: x64
+          distribution: regular
+          version: current
+
+      - name: Install Racket package dependencies
+        run: raco pkg install --auto --batch brag ollama racketscript-compiler
+
+      - name: Link local lsl package
+        run: raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
+
+      - name: Run rackunit tests
+        run: raco test tests/
