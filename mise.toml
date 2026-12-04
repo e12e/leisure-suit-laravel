@@ -1,0 +1,16 @@
+[tasks.check-tools]
+description = "Verify local Racket, RacketScript, Whisper.cpp, and Ollama tooling"
+run = [
+  '"/Applications/Racket v9.3/bin/racket" --version',
+  '"/Applications/Racket v9.3/bin/raco" pkg show --user',
+  'which whisper-cli',
+  'which ollama',
+]
+
+[tasks.test]
+description = "Run all rackunit tests"
+run = '"/Applications/Racket v9.3/bin/raco" test tests/'
+
+[tasks.repl]
+description = "Start Racket REPL"
+run = '"/Applications/Racket v9.3/bin/racket"'

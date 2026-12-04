@@ -1,0 +1,36 @@
+# AGENTS.md — Session Handover & Engineering Guidelines
+
+This file orients a dedicated coding session working in `leisure-suit-laravel`.
+
+## 1. Local Toolchain & Paths
+
+Do not install duplicate Homebrew Racket binaries unless explicitly requested; use the existing macOS Racket installation:
+
+- **Racket binary:** `"/Applications/Racket v9.3/bin/racket"` (Welcome to Racket v9.3 [cs])
+- **Raco binary:** `"/Applications/Racket v9.3/bin/raco"`
+- **Installed Racket user packages (`raco pkg show --user`):**
+  - `racketscript-compiler`
+  - `brag`
+  - `ollama` (`Bogdanp/racket-ollama`)
+- **Speech-to-text:** `/opt/homebrew/bin/whisper-cli` (`whisper.cpp` 1.9.6 via Homebrew; note `ggml` 1.1.1 and `llama.cpp` 1.1.0 are also installed). GGML `.bin` model files must be downloaded into a git-ignored `models/` directory before running inference.
+- **Audio preprocessing:** `/opt/homebrew/bin/ffmpeg`
+- **TTS (initial baseline):** `/usr/bin/say` (macOS native)
+- **Ollama:** `/opt/homebrew/bin/ollama` (start daemon with `ollama serve` when testing AI intent parsing; local manifests observed: `gemma4:e4b`, `qwen3:4b`, `llama3.2:latest`, `devstral:latest`).
+- **Node / Python:** Managed via `mise` (`/Users/e12e/.local/share/mise/shims/node`, `/Users/e12e/.local/share/mise/shims/python3`).
+
+## 2. Architectural Invariants
+
+1. **Keep `core/` strictly portable:** Code under `core/` and `lang/` runtime targets must compile on both native Racket v9.3 and `racketscript-compiler` (ES6 JS). Avoid `ffi/unsafe`, threads, `racket/web-server`, `db`, and full delimited/undelimited continuations inside `core/`.
+2. **Isolate side effects in `adapters/`:** HTTP (`adapters/server/`), browser DOM/Canvas/IndexedDB (`adapters/browser/`), and `whisper.cpp`/Ollama/TTS (`adapters/ai/`) consume pure IR and state transitions from `core/`.
+3. **LLM is translator-only:** Never allow an LLM to emit SQL, mutate state directly, or bypass `Before`/`Check` rulebooks. Every natural-language or voice input must resolve to a typed `(verb direct indirect)` action validated against the active room/world state.
+4. **Record architectural changes:** Any change to compilation targets, grammar design, or AI/voice boundaries requires updating or adding an ADR in `docs/adr/`.
+
+## 3. Licensing & Attribution
+
+- This repo uses the **Apache License 2.0** (`LICENSE`) with an explicit **AI-assisted / doubtful-copyright** disclosure in `NOTICE` and `README.md`. Preserve `NOTICE` when adding templates or headers.
+
+## 4. Communication & Command Hygiene
+
+- **Voice:** Plain, concise, modest, strictly factual (no marketing language, exclamation marks, or emojis).
+- **Commands:** Avoid chaining commands with `&&`, `;`, or `||`, avoid inline `python3 -c` / `node -e`, avoid `$()` command substitutions, and try sandboxed execution before requesting elevation.
+- **Git-ignored artifacts:** Never commit `.bin`, `.gguf`, `.wav`, `models/`, `js-build/`, `dist/`, or `.agent_chat/`.

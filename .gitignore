@@ -1,0 +1,13 @@
+.agent_chat/
+.DS_Store
+.env
+compiled/
+*.zo
+*.dep
+js-build/
+dist/
+node_modules/
+models/
+*.bin
+*.gguf
+*.wav
