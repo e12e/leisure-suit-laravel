@@ -192,10 +192,14 @@
     ("west" . west)
     ("u" . up)
     ("up" . up)
+    ("upstairs" . up)
     ("d" . down)
     ("down" . down)
+    ("downstairs" . down)
     ("in" . in)
-    ("out" . out)))
+    ("inside" . in)
+    ("out" . out)
+    ("outside" . out)))
 
 (define (lookup-direction state tok)
   (define entry (assoc tok direction-table))
@@ -211,25 +215,44 @@
 
 (define multiword-verb-table
   '(("look" "at" . examine)
+    ("check" "out" . examine)
     ("pick" "up" . take)
+    ("put" "down" . drop)
     ("talk" "to" . talk)
     ("talk" "with" . talk)
     ("speak" "to" . talk)
     ("speak" "with" . talk)
-    ("go" "to" . go)))
+    ("chat" "with" . talk)
+    ("chat" "to" . talk)
+    ("go" "to" . go)
+    ("walk" "to" . go)
+    ("head" "to" . go)
+    ("get" "in" . go)
+    ("get" "out" . go)
+    ("fast" "travel" . travel)
+    ("travel" "to" . travel)
+    ("warp" "to" . travel)
+    ("look" "up" . search)))
 
 (define (match-multiword-verb tokens)
   (if (or (null? tokens) (null? (cdr tokens)))
       #f
       (let ([w1 (car tokens)]
             [w2 (cadr tokens)])
-        (let loop ([entries multiword-verb-table])
-          (cond
-            [(null? entries) #f]
-            [(and (string=? w1 (caar entries))
-                  (string=? w2 (cadar entries)))
-             (cons (cddar entries) (cddr tokens))]
-            [else (loop (cdr entries))])))))
+        (cond
+          [(and (string=? w1 "get")
+                (or (string=? w2 "in") (string=? w2 "out")))
+           (if (null? (strip-fillers (cddr tokens)))
+               (cons 'go (list w2))
+               (cons 'go (cddr tokens)))]
+          [else
+           (let loop ([entries multiword-verb-table])
+             (cond
+               [(null? entries) #f]
+               [(and (string=? w1 (caar entries))
+                     (string=? w2 (cadr (car entries))))
+                (cons (cddr (car entries)) (cddr tokens))]
+               [else (loop (cdr entries))]))]))))
 
 (define verb-alias-table
   '(("look" . look)
@@ -239,22 +262,58 @@
     ("inspect" . examine)
     ("read" . examine)
     ("check" . examine)
+    ("view" . examine)
+    ("study" . examine)
     ("go" . go)
     ("walk" . go)
+    ("head" . go)
     ("move" . go)
     ("enter" . go)
+    ("step" . go)
+    ("exit" . go)
+    ("climb" . go)
+    ("travel" . travel)
+    ("warp" . travel)
+    ("sitemap" . travel)
+    ("map" . travel)
+    ("goto" . travel)
     ("take" . take)
     ("grab" . take)
     ("get" . take)
+    ("pickup" . take)
+    ("collect" . take)
+    ("acquire" . take)
+    ("snag" . take)
+    ("fetch" . take)
     ("drop" . drop)
+    ("discard" . drop)
+    ("toss" . drop)
+    ("leave" . drop)
     ("use" . use)
     ("flash" . use)
     ("show" . use)
     ("give" . use)
+    ("present" . use)
+    ("open" . use)
+    ("close" . use)
+    ("push" . use)
+    ("pull" . use)
+    ("activate" . use)
+    ("drink" . use)
+    ("sip" . use)
+    ("wear" . use)
     ("talk" . talk)
     ("speak" . talk)
+    ("ask" . talk)
+    ("chat" . talk)
+    ("greet" . talk)
+    ("hello" . talk)
+    ("hail" . talk)
     ("order" . order)
     ("buy" . order)
+    ("pour" . order)
+    ("serve" . order)
+    ("request" . order)
     ("create" . create)
     ("post" . create)
     ("new" . create)
@@ -264,10 +323,20 @@
     ("cancel" . delete)
     ("del" . delete)
     ("remove" . delete)
+    ("erase" . delete)
+    ("trash" . delete)
     ("update" . update)
     ("edit" . update)
     ("patch" . update)
     ("rename" . update)
+    ("modify" . update)
+    ("change" . update)
+    ("revise" . update)
+    ("search" . search)
+    ("find" . search)
+    ("lookup" . search)
+    ("query" . search)
+    ("filter" . search)
     ("inventory" . inventory)
     ("inv" . inventory)
     ("i" . inventory)
@@ -275,7 +344,9 @@
     ("status" . inventory)
     ("help" . help)
     ("h" . help)
-    ("?" . help)))
+    ("?" . help)
+    ("verbs" . help)
+    ("commands" . help)))
 
 (define (lookup-verb tok)
   (define entry (assoc tok verb-alias-table))
@@ -370,11 +441,10 @@
   (define combined (string-append name-lower " " id-str))
   (all-tokens-match? tokens combined words))
 
-;; Returns (values resolved-sym parse-err-or-ambig)
-(define (resolve-thing-noun state tokens)
+;; Returns (values resolved-thing-or-#f parse-err-or-ambig)
+(define (resolve-thing-inst-in-pool pool tokens)
   (define phrase (str-join tokens " "))
   (define slug (normalize-id tokens))
-  (define pool (sort-things-by-id (world-visible-things state)))
   (define exacts
     (let loop ([ts pool] [acc '()])
       (cond
@@ -384,7 +454,7 @@
         [else (loop (cdr ts) acc)])))
   (cond
     [(= (length exacts) 1)
-     (values (thing-inst-id (car exacts)) #f)]
+     (values (car exacts) #f)]
     [(> (length exacts) 1)
      (values #f
              (ambiguous-result
@@ -401,7 +471,7 @@
            [else (loop (cdr ts) acc)])))
      (cond
        [(= (length partials) 1)
-        (values (thing-inst-id (car partials)) #f)]
+        (values (car partials) #f)]
        [(> (length partials) 1)
         (values #f
                 (ambiguous-result
@@ -410,6 +480,23 @@
                       partials)))]
        [else
         (values #f #f)])]))
+
+;; Returns (values resolved-sym parse-err-or-ambig)
+(define (resolve-thing-noun-in-pool pool tokens)
+  (define-values (inst err) (resolve-thing-inst-in-pool pool tokens))
+  (if inst
+      (values (thing-inst-id inst) #f)
+      (values #f err)))
+
+(define (resolve-thing-noun state tokens)
+  (resolve-thing-noun-in-pool (sort-things-by-id (world-visible-things state)) tokens))
+
+(define (resolve-thing-inst-visible-or-all state tokens)
+  (define-values (vis-inst vis-err)
+    (resolve-thing-inst-in-pool (sort-things-by-id (world-visible-things state)) tokens))
+  (if (or vis-inst vis-err)
+      (values vis-inst vis-err)
+      (resolve-thing-inst-in-pool (sort-things-by-id (world-things-list state)) tokens)))
 
 (define (sort-rooms-by-id rs)
   (define (insert r sorted)
@@ -596,20 +683,111 @@
 (define (missing-direct-message verb)
   (cond
     [(eq? verb 'go) "Go where?"]
+    [(eq? verb 'travel) "Travel where?"]
     [(eq? verb 'talk) "Talk to whom?"]
     [(eq? verb 'order) "What do you want to order?"]
     [(eq? verb 'create) "What do you want to create?"]
+    [(eq? verb 'search) "What do you want to search?"]
     [else (string-append "What do you want to " (symbol->string verb) "?")]))
 
 (define (verb-allows-empty-direct? verb)
   (or (eq? verb 'look)
+      (eq? verb 'travel)
       (eq? verb 'inventory)
       (eq? verb 'help)))
+
+(define (list-last xs)
+  (if (null? (cdr xs))
+      (car xs)
+      (list-last (cdr xs))))
+
+(define (list-drop-last xs)
+  (if (null? (cdr xs))
+      '()
+      (cons (car xs) (list-drop-last (cdr xs)))))
+
+(define (find-update-prop-def spec kind-sym prop-sym)
+  (let loop ([ds (world-kind-properties spec kind-sym)])
+    (cond
+      [(null? ds) #f]
+      [(eq? (prop-def-name (car ds)) prop-sym) (car ds)]
+      [else (loop (cdr ds))])))
+
+(define (valid-update-prop-key? spec kind-sym prop-sym)
+  (or (eq? prop-sym 'name)
+      (eq? prop-sym 'description)
+      (eq? prop-sym 'portable)
+      (if (find-update-prop-def spec kind-sym prop-sym) #t #f)))
+
+(define (coerce-update-prop-value spec kind-sym prop-sym val-str)
+  (define pd (find-update-prop-def spec kind-sym prop-sym))
+  (define lower (str-downcase (str-trim val-str)))
+  (cond
+    [(and pd (eq? (prop-def-type pd) 'number))
+     (or (string->number val-str) val-str)]
+    [(or (and pd (eq? (prop-def-type pd) 'boolean))
+         (eq? prop-sym 'portable))
+     (cond
+       [(or (string=? lower "true") (string=? lower "yes")) #t]
+       [(or (string=? lower "false") (string=? lower "no")) #f]
+       [else val-str])]
+    [else val-str]))
+
+(define (resolve-update-command state raw-str direct-tokens quoted-list raw-payload)
+  (define spec (world-state-spec state))
+  (cond
+    [(and (null? direct-tokens) (>= (length quoted-list) 2))
+     (define q-tokens (strip-fillers (tokenize-unquoted (car quoted-list))))
+     (if (null? q-tokens)
+         (parse-error raw-str (missing-direct-message 'update))
+         (let-values ([(inst err) (resolve-thing-inst-visible-or-all state q-tokens)])
+           (cond
+             [err err]
+             [inst (parse-ok (action 'update (thing-inst-id inst) #f (hasheq 'name (cadr quoted-list))))]
+             [else (parse-ok (action 'update (normalize-id q-tokens) #f (hasheq 'name (cadr quoted-list))))])))]
+    [else
+     (define-values (full-inst full-err)
+       (resolve-thing-inst-visible-or-all state direct-tokens))
+     (cond
+       [full-err full-err]
+       [full-inst
+        (parse-ok (action 'update (thing-inst-id full-inst) #f raw-payload))]
+       [(and (pair? quoted-list) (>= (length direct-tokens) 2))
+        (define prefix (list-drop-last direct-tokens))
+        (define prop-sym (normalize-id (list-last direct-tokens)))
+        (define-values (p-inst p-err) (resolve-thing-inst-visible-or-all state prefix))
+        (cond
+          [p-err p-err]
+          [(and p-inst (valid-update-prop-key? spec (thing-inst-kind p-inst) prop-sym))
+           (parse-ok (action 'update (thing-inst-id p-inst) #f (hasheq prop-sym (car quoted-list))))]
+          [else
+           (parse-ok (action 'update (normalize-id direct-tokens) #f raw-payload))])]
+       [(and (null? quoted-list) (>= (length direct-tokens) 3))
+        (define drop-1 (list-drop-last direct-tokens))
+        (define prefix (list-drop-last drop-1))
+        (define prop-sym (normalize-id (list-last drop-1)))
+        (define val-str (list-last direct-tokens))
+        (define-values (p-inst p-err) (resolve-thing-inst-visible-or-all state prefix))
+        (cond
+          [p-err p-err]
+          [(and p-inst (valid-update-prop-key? spec (thing-inst-kind p-inst) prop-sym))
+           (define coerced (coerce-update-prop-value spec (thing-inst-kind p-inst) prop-sym val-str))
+           (parse-ok (action 'update (thing-inst-id p-inst) #f (hasheq prop-sym coerced)))]
+          [else
+           (parse-ok (action 'update (normalize-id direct-tokens) #f raw-payload))])]
+       [else
+        (parse-ok (action 'update (normalize-id direct-tokens) #f raw-payload))])]))
 
 (define (resolve-direct-for-verb state verb tokens)
   (cond
     [(eq? verb 'go)
      (resolve-exit-noun state tokens)]
+    [(eq? verb 'travel)
+     (define-values (rsym rambig)
+       (resolve-rooms-in-pool (world-rooms-list (world-state-spec state)) tokens))
+     (if (or rsym rambig)
+         (values rsym rambig)
+         (resolve-exit-noun state tokens))]
     [(or (eq? verb 'order) (eq? verb 'create))
      (define-values (ksym kambig) (resolve-kind-noun state tokens))
      (cond
@@ -619,6 +797,11 @@
         (if (or tsym tambig)
             (values tsym tambig)
             (values (normalize-id tokens) #f))])]
+    [(eq? verb 'update)
+     (define-values (inst err) (resolve-thing-inst-visible-or-all state tokens))
+     (if inst
+         (values (thing-inst-id inst) #f)
+         (values (if err #f (normalize-id tokens)) err))]
     [(eq? verb 'look)
      (define phrase (str-join tokens " "))
      (if (or (string=? phrase "room")
@@ -677,33 +860,84 @@
              (if mw-match
                  (car mw-match)
                  (lookup-verb (car tokens))))
-           (define after-verb
+           (define raw-after-verb
              (if mw-match
                  (cdr mw-match)
                  (cdr tokens)))
+           (define after-verb
+             (cond
+               [(and (or (eq? verb 'travel) (eq? verb 'go))
+                     (pair? raw-after-verb)
+                     (string=? (car raw-after-verb) "to")
+                     (or (pair? (cdr raw-after-verb)) (pair? quoted-list)))
+                (cdr raw-after-verb)]
+               [(and (eq? verb 'go)
+                     (pair? raw-after-verb)
+                     (or (string=? (car raw-after-verb) "in")
+                         (string=? (car raw-after-verb) "out"))
+                     (or (pair? (cdr raw-after-verb)) (pair? quoted-list)))
+                (cdr raw-after-verb)]
+               [else raw-after-verb]))
            (cond
              [(not verb)
               (parse-error raw-str
                            (string-append "I don't understand \"" (car tokens) "\"."))]
+             [(eq? verb 'search)
+              (define search-tokens
+                (if (and (pair? after-verb)
+                         (string=? (car after-verb) "for"))
+                    (cdr after-verb)
+                    after-verb))
+              (define stripped-tokens
+                (let ([s (strip-fillers search-tokens)])
+                  (if (null? s) search-tokens s)))
+              (define raw-q
+                (cond
+                  [(and (pair? stripped-tokens) (pair? quoted-list))
+                   (str-trim (string-append (str-join stripped-tokens " ")
+                                            " "
+                                            (str-join quoted-list " ")))]
+                  [(pair? stripped-tokens)
+                   (str-trim (str-join stripped-tokens " "))]
+                  [(pair? quoted-list)
+                   (str-trim (str-join quoted-list " "))]
+                  [else ""]))
+              (if (string=? raw-q "")
+                  (parse-error raw-str (missing-direct-message 'search))
+                  (parse-ok (action 'search raw-q #f (hasheq))))]
              [else
               ;; Special case: "go in" where "in" is both a direction and a preposition
-              (define-values (direct-raw prep indirect-raw)
+              ;; Also "rename <thing> to \"New Name\""
+              (define-values (direct-raw raw-prep indirect-raw)
                 (if (and (eq? verb 'go)
                          (pair? after-verb)
                          (null? (cdr after-verb))
                          (lookup-direction state (car after-verb)))
                     (values after-verb #f '())
                     (split-on-preposition after-verb)))
+              (define prep
+                (if (and (eq? verb 'update)
+                         (equal? raw-prep "to")
+                         (null? indirect-raw)
+                         (pair? quoted-list))
+                    #f
+                    raw-prep))
               (define direct-tokens (strip-fillers direct-raw))
               (define indirect-tokens (strip-fillers indirect-raw))
               (cond
                 [(and prep (null? indirect-tokens))
                  (parse-error raw-str
                               (string-append "Missing target after \"" prep "\"."))]
+                [(and (eq? verb 'update)
+                      (not prep)
+                      (or (pair? direct-tokens) (>= (length quoted-list) 2)))
+                 (resolve-update-command state raw-str direct-tokens quoted-list payload)]
                 [(and (null? direct-tokens)
                       (not prep)
                       (pair? quoted-list)
-                      (not (verb-allows-empty-direct? verb))
+                      (not (or (eq? verb 'look)
+                               (eq? verb 'inventory)
+                               (eq? verb 'help)))
                       (not (or (eq? verb 'order) (eq? verb 'create))))
                  (define q-tokens (strip-fillers (tokenize-unquoted (car quoted-list))))
                  (if (null? q-tokens)

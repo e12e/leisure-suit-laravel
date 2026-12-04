@@ -3,7 +3,8 @@
 (require rackunit
          "../core/world.rkt"
          "../core/actions.rkt"
-         "../core/rulebooks.rkt")
+         "../core/rulebooks.rkt"
+         "../lang/reader.rkt")
 
 ;; ---------------------------------------------------------------------------
 ;; Test Fixture: Lefty's-style 3-room CRUD Bar World
@@ -405,3 +406,237 @@
   (define r-wrong-kind (dispatch-http-intent s5 "GET" "/bar/drinks/larry"))
   (check-false (action-result-ok? r-wrong-kind))
   (check-equal? (action-result-status r-wrong-kind) 404))
+
+;; ---------------------------------------------------------------------------
+;; PR 18: Sitemap Projection, Quick Travel, Update Validation & Search Rules
+;; ---------------------------------------------------------------------------
+
+(test-case "build-sitemap-data returns rooms, edges, entity counts, coordinates, and lock status"
+  (define s0 (make-initial-state (make-rulebook-test-spec)))
+  (define map0 (build-sitemap-data s0))
+
+  (check-equal? (hash-ref map0 "title") "Lefty's CRUD Bar")
+  (check-equal? (hash-ref map0 "currentRoom") "alley")
+  (define rooms0 (hash-ref map0 "rooms"))
+  (check-equal? (length rooms0) 3)
+
+  (define (find-room-entry rs id-str)
+    (let loop ([xs rs])
+      (cond
+        [(null? xs) #f]
+        [(string=? (hash-ref (car xs) "id") id-str) (car xs)]
+        [else (loop (cdr xs))])))
+
+  (define r-alley (find-room-entry rooms0 "alley"))
+  (define r-bar (find-room-entry rooms0 "bar"))
+  (define r-vip (find-room-entry rooms0 "vip"))
+  (check-not-false r-alley)
+  (check-not-false r-bar)
+  (check-not-false r-vip)
+
+  (check-true (hash-ref r-alley "current"))
+  (check-false (hash-ref r-bar "current"))
+  (check-equal? (hash-ref r-alley "entityCount") 1)
+  (check-equal? (hash-ref r-bar "entityCount") 4)
+  (check-equal? (hash-ref r-vip "entityCount") 0)
+  (check-false (hash-ref r-alley "locked"))
+  (check-false (hash-ref r-alley "lockReason"))
+  (check-true (hash-ref r-vip "locked"))
+  (check-equal? (hash-ref r-vip "lockReason") "VIP lounge requires ID.")
+
+  (for-each (lambda (r)
+              (check-true (<= 20 (hash-ref r "x") 80))
+              (check-true (<= 20 (hash-ref r "y") 80)))
+            rooms0)
+  (check-true (> (hash-ref r-alley "x") (hash-ref r-bar "x")))
+  (check-true (< (hash-ref r-vip "y") (hash-ref r-bar "y")))
+
+  (define edges0 (hash-ref map0 "edges"))
+  (check-equal? (length edges0) 4)
+  (check-true (and (member (hash "from" "bar" "to" "vip" "direction" "north") edges0) #t))
+
+  ;; Once authenticated, VIP unlocks without mutating state
+  (define s1 (world-set-flag s0 'authenticated #t))
+  (define map1 (build-sitemap-data s1))
+  (define r-vip1 (find-room-entry (hash-ref map1 "rooms") "vip"))
+  (check-false (hash-ref r-vip1 "locked"))
+  (check-false (hash-ref r-vip1 "lockReason")))
+
+(test-case "travel enforces go Before/Check guards, supports bare sitemap, and avoids wildcard double-fire"
+  (define wildcard-count 0)
+  (define count-rule
+    (rule-def 'count-any 'before '* 'any #t
+              (lambda (st _act status msgs diffs)
+                (set! wildcard-count (+ wildcard-count 1))
+                (values #t status st msgs diffs))
+              100))
+  (define s0 (make-initial-state (make-rulebook-test-spec (list count-rule))))
+
+  ;; Bare travel -> 200 sitemap summary, zero diffs (build-sitemap-data probes 3 rooms -> 1 + 3 = 4)
+  (define bare-res (execute-action s0 (action 'travel #f #f (hasheq))))
+  (check-true (action-result-ok? bare-res))
+  (check-equal? (action-result-status bare-res) 200)
+  (check-equal? (action-result-diffs bare-res) '())
+  (check-true (str-contains? (car (action-result-messages bare-res)) "Leftys Bar (/bar)"))
+  (check-equal? wildcard-count 4)
+
+  ;; Unauthenticated travel to vip (by id and by route) -> 401 zero mutation
+  (set! wildcard-count 0)
+  (define deny-id (execute-action s0 (action 'travel 'vip #f (hasheq))))
+  (check-false (action-result-ok? deny-id))
+  (check-equal? (action-result-status deny-id) 401)
+  (check-equal? (action-result-state deny-id) s0)
+  (check-equal? wildcard-count 1)
+
+  (define deny-route (execute-action s0 (action 'travel "/vip" #f (hasheq))))
+  (check-false (action-result-ok? deny-route))
+  (check-equal? (action-result-status deny-route) 401)
+
+  ;; Authenticated travel directly from alley -> vip -> 200
+  (define s1 (world-set-flag s0 'authenticated #t))
+  (set! wildcard-count 0)
+  (define ok-travel (execute-action s1 (action 'travel "/vip" #f (hasheq))))
+  (check-true (action-result-ok? ok-travel))
+  (check-equal? (action-result-status ok-travel) 200)
+  (check-equal? (world-state-current-room (action-result-state ok-travel)) 'vip)
+  (check-equal? (action-result-diffs ok-travel) (list (hash "type" "enter" "room" "vip")))
+  (check-equal? wildcard-count 1)
+
+  ;; Unknown destination -> 404
+  (define miss-travel (execute-action s1 (action 'travel 'atlantis #f (hasheq))))
+  (check-false (action-result-ok? miss-travel))
+  (check-equal? (action-result-status miss-travel) 404))
+
+(test-case "update supports off-room targets, name/desc/portable/roomId validation, and rejects unknown props"
+  (define s0 (make-initial-state (make-rulebook-test-spec)))
+
+  ;; Off-room update from 'alley targeting 'house-ale in 'bar succeeds
+  (define off-res (execute-action s0 (action 'update 'house-ale #f (hasheq 'price 9))))
+  (check-true (action-result-ok? off-res))
+  (check-equal? (action-result-status off-res) 200)
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing (action-result-state off-res) 'house-ale)) 'price) 9)
+
+  ;; visible-only? #t blocks off-room update -> 404
+  (define vis-only (execute-action s0 (action 'update 'house-ale #f (hasheq 'price 9 'visible-only? #t))))
+  (check-false (action-result-ok? vis-only))
+  (check-equal? (action-result-status vis-only) 404)
+
+  ;; Empty or non-string 'name -> 422
+  (check-equal? (action-result-status (execute-action s0 (action 'update 'house-ale #f (hasheq 'name "  ")))) 422)
+  (check-equal? (action-result-status (execute-action s0 (action 'update 'house-ale #f (hasheq 'name 123)))) 422)
+
+  ;; Name update on kind without 'name prop-def updates thing-inst-name without polluting properties
+  (define badge-upd (execute-action s0 (action 'update 'id-card #f (hasheq 'name "Press Badge" 'description "Shiny pass." 'portable #f 'roomId "/bar"))))
+  (check-true (action-result-ok? badge-upd))
+  (define updated-card (world-get-thing (action-result-state badge-upd) 'id-card))
+  (check-equal? (thing-inst-name updated-card) "Press Badge")
+  (check-equal? (thing-inst-description updated-card) "Shiny pass.")
+  (check-false (thing-inst-portable? updated-card))
+  (check-equal? (thing-inst-room-id updated-card) 'bar)
+  (check-false (hash-has-key? (thing-inst-properties updated-card) 'name))
+  (check-equal? (action-result-diffs badge-upd)
+                (list (hash "type" "update" "id" "id-card")
+                      (hash "type" "move" "id" "id-card" "roomId" "bar")))
+
+  ;; Invalid description / portable / roomId -> 422
+  (check-equal? (action-result-status (execute-action s0 (action 'update 'id-card #f (hasheq 'description 42)))) 422)
+  (check-equal? (action-result-status (execute-action s0 (action 'update 'id-card #f (hasheq 'portable "no")))) 422)
+  (check-equal? (action-result-status (execute-action s0 (action 'update 'id-card #f (hasheq 'room-id 'nowhere)))) 422)
+
+  ;; Unknown property rejected with 422, while existing undeclared prop on lefty does not block name update
+  (define bad-prop (execute-action s0 (action 'update 'house-ale #f (hasheq 'bogus "x"))))
+  (check-false (action-result-ok? bad-prop))
+  (check-equal? (action-result-status bad-prop) 422)
+  (check-true (str-contains? (car (action-result-messages bad-prop)) "Unknown property 'bogus'"))
+
+  (define lefty-upd (execute-action s0 (action 'update 'lefty #f (hasheq 'name "Lefty Sr."))))
+  (check-true (action-result-ok? lefty-upd))
+  (check-equal? (thing-inst-name (world-get-thing (action-result-state lefty-upd) 'lefty)) "Lefty Sr."))
+
+(test-case "lang/expander compiles editing, searching, and traveling gerunds into working rulebooks"
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Gerund Test\".\n"
+     "A Post is a kind of thing.\n"
+     "A Post has a text called title and a text called body.\n"
+     "A Contact is a kind of thing.\n"
+     "A Contact has a text called role.\n"
+     "The Desk is a room at \"/desk\".\n"
+     "The VIP Lounge is a room at \"/vip\".\n"
+     "The VIP Lounge is east of The Desk.\n"
+     "The Welcome Post is a Post in The Desk with title \"Hello\" and body \"Racket search\".\n"
+     "Ada is a Contact in The Desk with role \"Architect\".\n"
+     "The player starts in The Desk.\n"
+     "Report editing a Post: say \"Post saved.\".\n"
+     "Before searching a Contact: say \"Searching contacts.\".\n"
+     "Check traveling to The VIP Lounge when the player is not authenticated: refuse 401 with \"VIP only.\".\n"))
+  (define stx (read-syntax 'gerund-test (open-input-string src)))
+  (define parent-ns (current-namespace))
+  (define ns (make-base-namespace))
+  (define spec
+    (parameterize ([current-namespace ns])
+      (namespace-attach-module parent-ns "../core/world.rkt")
+      (eval stx)
+      (dynamic-require ''lsl-world 'world-spec)))
+  (define s0 (make-initial-state spec))
+
+  (define rules (world-spec-rules spec))
+  (check-equal? (map rule-def-verb rules) '(update search travel))
+
+  (define upd-res (execute-action s0 (action 'update 'welcome-post #f (hasheq 'title "Hello v2"))))
+  (check-true (action-result-ok? upd-res))
+  (check-equal? (action-result-messages upd-res) '("Updated Welcome Post." "Post saved."))
+
+  (define srch-res
+    (execute-action (action-result-state upd-res)
+                    (action 'search "Architect" #f (hasheq 'kind 'contact))))
+  (check-true (action-result-ok? srch-res))
+  (check-equal? (car (action-result-messages srch-res)) "Searching contacts.")
+  (check-true (str-contains? (cadr (action-result-messages srch-res)) "Ada"))
+
+  (define trav-deny (execute-action s0 (action 'travel 'vip-lounge #f (hasheq))))
+  (check-false (action-result-ok? trav-deny))
+  (check-equal? (action-result-status trav-deny) 401)
+  (check-equal? (action-result-messages trav-deny) '("VIP only."))
+
+  ;; build-sitemap-data reflects Check traveling to <Room> lock status
+  (define gerund-map0 (build-sitemap-data s0))
+  (define gerund-vip0
+    (let loop ([rs (hash-ref gerund-map0 "rooms")])
+      (cond
+        [(null? rs) #f]
+        [(string=? (hash-ref (car rs) "id") "vip-lounge") (car rs)]
+        [else (loop (cdr rs))])))
+  (check-not-false gerund-vip0)
+  (check-true (hash-ref gerund-vip0 "locked"))
+  (check-equal? (hash-ref gerund-vip0 "lockReason") "VIP only.")
+
+  ;; "The VIP Lounge" string resolves on compiled #lang lsl spec where room-def-name is "VIP Lounge"
+  (define trav-str-deny (execute-action s0 (action 'travel "The VIP Lounge" #f (hasheq))))
+  (check-false (action-result-ok? trav-str-deny))
+  (check-equal? (action-result-status trav-str-deny) 401)
+  (check-equal? (action-result-messages trav-str-deny) '("VIP only."))
+
+  (define s-auth (world-set-flag s0 'authenticated #t))
+  (define gerund-map1 (build-sitemap-data s-auth))
+  (define gerund-vip1
+    (let loop ([rs (hash-ref gerund-map1 "rooms")])
+      (cond
+        [(null? rs) #f]
+        [(string=? (hash-ref (car rs) "id") "vip-lounge") (car rs)]
+        [else (loop (cdr rs))])))
+  (check-false (hash-ref gerund-vip1 "locked"))
+  (check-false (hash-ref gerund-vip1 "lockReason"))
+
+  (define trav-str-ok (execute-action s-auth (action 'travel "The VIP Lounge" #f (hasheq))))
+  (check-true (action-result-ok? trav-str-ok))
+  (check-equal? (action-result-status trav-str-ok) 200)
+  (check-equal? (world-state-current-room (action-result-state trav-str-ok)) 'vip-lounge))
+
+(test-case "build-sitemap-data handles empty-rooms spec with current-room = #f"
+  (define empty-spec (world-spec "Empty" "" '() '() '() '() '() #f (hasheq)))
+  (define empty-map (build-sitemap-data (make-initial-state empty-spec)))
+  (check-equal? (hash-ref empty-map "currentRoom") "")
+  (check-equal? (hash-ref empty-map "rooms") '())
+  (check-equal? (hash-ref empty-map "edges") '()))
