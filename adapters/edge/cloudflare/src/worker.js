@@ -1,0 +1,1383 @@
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+} from "@simplewebauthn/server";
+import { COSEALG, isoBase64URL } from "@simplewebauthn/server/helpers";
+
+const RP_NAME = "Leisure Suit Laravel";
+const SUPPORTED_ALGORITHMS = [COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256];
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const SESSION_TTL_SECONDS = 604800;
+const SESSION_COOKIE_NAME = "lsl_session";
+const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+
+const WORLD_DEFAULTS = {
+  "leftys-bar": {
+    title: "Lefty's CRUD Bar",
+    currentRoom: "back-alley",
+  },
+  "blog-wiki": {
+    title: "LSL Blog & Wiki",
+    currentRoom: "editorial-desk",
+  },
+  "tiny-linkedin": {
+    title: "Tiny LinkedIn",
+    currentRoom: "networking-lobby",
+  },
+};
+
+function jsonResponse(payload, status = 200, headers = {}) {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set("Content-Type", "application/json; charset=utf-8");
+  responseHeaders.set("Cache-Control", "no-store");
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: responseHeaders,
+  });
+}
+
+function htmlResponse(html, status = 200, headers = {}) {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set("Content-Type", "text/html; charset=utf-8");
+  responseHeaders.set("X-Content-Type-Options", "nosniff");
+  responseHeaders.set("Referrer-Policy", "same-origin");
+  return new Response(html, {
+    status,
+    headers: responseHeaders,
+  });
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+const FORBIDDEN_PROP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function safeDecodeURIComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+function copySafeProperties(target, source) {
+  if (!source || typeof source !== "object" || Array.isArray(source)) {
+    return target;
+  }
+  for (const [k, v] of Object.entries(source)) {
+    if (!FORBIDDEN_PROP_KEYS.has(k)) {
+      target[k] = v;
+    }
+  }
+  return target;
+}
+
+function parsePublishedFlag(rawValue, fallbackValue) {
+  if (rawValue === undefined) {
+    return { ok: true, value: fallbackValue };
+  }
+  if (typeof rawValue === "boolean") {
+    return { ok: true, value: rawValue ? 1 : 0 };
+  }
+  if (rawValue === 0 || rawValue === 1) {
+    return { ok: true, value: rawValue };
+  }
+  return { ok: false, value: fallbackValue };
+}
+
+async function readJsonBody(request, { optional = false } = {}) {
+  const raw = await request.text();
+  if (!raw.trim()) {
+    return optional ? {} : null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function getRpContext(request, env) {
+  const url = new URL(request.url);
+  const rpID = String(env?.WEBAUTHN_RP_ID || url.hostname).trim();
+  const expectedOrigin = String(env?.WEBAUTHN_ORIGIN || url.origin).replace(/\/+$/, "");
+  return { url, rpID, expectedOrigin };
+}
+
+function buildSessionCookie(token, maxAgeSeconds = SESSION_TTL_SECONDS) {
+  return `${SESSION_COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
+}
+
+function readCookie(request, name) {
+  const rawCookie = request.headers.get("cookie");
+  if (!rawCookie) {
+    return null;
+  }
+  const parts = rawCookie.split(";");
+  for (const part of parts) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) {
+      continue;
+    }
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return part.slice(idx + 1).trim();
+    }
+  }
+  return null;
+}
+
+async function sha256Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function parseTransports(raw) {
+  if (Array.isArray(raw)) {
+    return raw.filter((item) => typeof item === "string");
+  }
+  if (typeof raw !== "string" || !raw.trim()) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function extractChallengeFromResponse(response) {
+  try {
+    const clientDataB64 = response?.response?.clientDataJSON;
+    if (typeof clientDataB64 !== "string" || !clientDataB64) {
+      return null;
+    }
+    const decoded = isoBase64URL.toUTF8String(clientDataB64);
+    const parsed = JSON.parse(decoded);
+    return typeof parsed?.challenge === "string" && parsed.challenge ? parsed.challenge : null;
+  } catch {
+    return null;
+  }
+}
+
+async function createSession(env, userId) {
+  const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+  const token = isoBase64URL.fromBuffer(tokenBytes);
+  const tokenHash = await sha256Hex(token);
+  const sessionId = crypto.randomUUID();
+  const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
+
+  await env.DB.prepare(
+    "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)",
+  )
+    .bind(sessionId, userId, tokenHash, expiresAt)
+    .run();
+
+  return { token, expiresAt };
+}
+
+async function getSessionUser(request, env) {
+  const token = readCookie(request, SESSION_COOKIE_NAME);
+  if (!token) {
+    return null;
+  }
+  const tokenHash = await sha256Hex(token);
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    "SELECT u.id, u.handle, u.display_name, u.passkey_user_id, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+  )
+    .bind(tokenHash, now)
+    .first();
+  return row || null;
+}
+
+async function consumeChallenge(env, { challengeId, clientChallenge, ceremony }) {
+  const now = Date.now();
+  if (typeof challengeId === "string" && challengeId.trim()) {
+    const row = await env.DB.prepare(
+      "UPDATE auth_challenges SET consumed_at = ? WHERE id = ? AND ceremony = ? AND consumed_at IS NULL AND expires_at > ? RETURNING *",
+    )
+      .bind(now, challengeId.trim(), ceremony, now)
+      .first();
+    return row || null;
+  }
+  if (typeof clientChallenge === "string" && clientChallenge.trim()) {
+    const row = await env.DB.prepare(
+      "UPDATE auth_challenges SET consumed_at = ? WHERE challenge = ? AND ceremony = ? AND consumed_at IS NULL AND expires_at > ? RETURNING *",
+    )
+      .bind(now, clientChallenge.trim(), ceremony, now)
+      .first();
+    return row || null;
+  }
+  return null;
+}
+
+async function consumeChallengeBestEffort(env, { challengeId, clientChallenge, ceremony }) {
+  const now = Date.now();
+  if (typeof challengeId === "string" && challengeId.trim()) {
+    await env.DB.prepare(
+      "UPDATE auth_challenges SET consumed_at = ? WHERE id = ? AND ceremony = ? AND consumed_at IS NULL",
+    )
+      .bind(now, challengeId.trim(), ceremony)
+      .run();
+    return;
+  }
+  if (typeof clientChallenge === "string" && clientChallenge.trim()) {
+    await env.DB.prepare(
+      "UPDATE auth_challenges SET consumed_at = ? WHERE challenge = ? AND ceremony = ? AND consumed_at IS NULL",
+    )
+      .bind(now, clientChallenge.trim(), ceremony)
+      .run();
+  }
+}
+
+function normalizeWorldTemplate(raw) {
+  const value = typeof raw === "string" && raw.trim() ? raw.trim() : "leftys-bar";
+  return Object.hasOwn(WORLD_DEFAULTS, value) ? value : null;
+}
+
+function defaultStateForWorld(worldTemplate) {
+  const defaults = WORLD_DEFAULTS[worldTemplate] || WORLD_DEFAULTS["leftys-bar"];
+  return {
+    worldId: worldTemplate,
+    currentRoom: defaults.currentRoom,
+    things: [],
+    relations: {},
+    flags: {},
+    nextId: 1,
+    log: [],
+  };
+}
+
+function parseStatePayload(rawState, worldTemplate) {
+  if (rawState === undefined || rawState === null) {
+    return defaultStateForWorld(worldTemplate);
+  }
+  let parsed = rawState;
+  if (typeof rawState === "string") {
+    try {
+      parsed = JSON.parse(rawState);
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  const defaults = WORLD_DEFAULTS[worldTemplate] || WORLD_DEFAULTS["leftys-bar"];
+  const normalized = {
+    worldId: typeof parsed.worldId === "string" && parsed.worldId.trim() ? parsed.worldId.trim() : worldTemplate,
+    currentRoom:
+      typeof parsed.currentRoom === "string" && parsed.currentRoom.trim()
+        ? parsed.currentRoom.trim()
+        : defaults.currentRoom,
+    things: Array.isArray(parsed.things) ? parsed.things : [],
+    relations:
+      parsed.relations && typeof parsed.relations === "object" && !Array.isArray(parsed.relations)
+        ? parsed.relations
+        : {},
+    flags:
+      parsed.flags && typeof parsed.flags === "object" && !Array.isArray(parsed.flags)
+        ? parsed.flags
+        : {},
+    nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
+    log: Array.isArray(parsed.log) ? parsed.log : [],
+  };
+  return normalized;
+}
+
+function applyStructuredAction(state, { verb, direct, indirect, payload }) {
+  const cleanVerb = String(verb || "").trim().toLowerCase();
+  const body = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const nextState = structuredClone(state);
+  if (!Array.isArray(nextState.things)) {
+    nextState.things = [];
+  }
+  if (!Array.isArray(nextState.log)) {
+    nextState.log = [];
+  }
+  if (!Number.isInteger(nextState.nextId) || nextState.nextId < 1) {
+    nextState.nextId = nextState.things.length + 1;
+  }
+
+  const messages = [];
+  const diffs = [];
+
+  if (cleanVerb === "travel" || cleanVerb === "go") {
+    const dest = String(direct || body.roomId || body.room || "").trim();
+    if (!dest) {
+      return { ok: false, status: 400, error: "Destination room is required for travel/go." };
+    }
+    nextState.currentRoom = dest;
+    const msg = `Moved to ${dest}.`;
+    messages.push(msg);
+    diffs.push({ type: "move", roomId: dest });
+  } else if (cleanVerb === "create") {
+    const rawKind = String(body.kind || direct || "thing").trim() || "thing";
+    const rawName = String(body.name || body.title || direct || `Entry ${nextState.nextId}`).trim();
+    const id =
+      typeof body.id === "string" && body.id.trim()
+        ? body.id.trim()
+        : `${rawKind.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${nextState.nextId}`;
+    nextState.nextId += 1;
+
+    const reserved = new Set([
+      "id",
+      "kind",
+      "name",
+      "roomId",
+      "ownerId",
+      "description",
+      "portable",
+      "properties",
+    ]);
+    const properties = {};
+    for (const [k, v] of Object.entries(body)) {
+      if (!reserved.has(k) && !FORBIDDEN_PROP_KEYS.has(k)) {
+        properties[k] = v;
+      }
+    }
+    if (body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)) {
+      copySafeProperties(properties, body.properties);
+    }
+
+    const record = {
+      id,
+      kind: rawKind,
+      name: rawName,
+      roomId:
+        body.roomId !== undefined
+          ? body.roomId
+          : typeof indirect === "string" && indirect.trim()
+            ? indirect.trim()
+            : nextState.currentRoom,
+      ownerId: body.ownerId !== undefined ? body.ownerId : false,
+      properties,
+      description: typeof body.description === "string" ? body.description : "",
+      portable: typeof body.portable === "boolean" ? body.portable : false,
+    };
+    nextState.things.push(record);
+    messages.push(`Created ${rawKind} "${rawName}" (${id}).`);
+    diffs.push({ type: "create", id, kind: rawKind });
+  } else if (cleanVerb === "update") {
+    const targetKey = String(direct || body.id || "").trim();
+    if (!targetKey) {
+      return { ok: false, status: 400, error: "Target id or name is required for update." };
+    }
+    const idx = nextState.things.findIndex(
+      (item) =>
+        item &&
+        (item.id === targetKey ||
+          (typeof item.name === "string" && item.name.toLowerCase() === targetKey.toLowerCase())),
+    );
+    if (idx === -1) {
+      return { ok: false, status: 404, error: `Target '${targetKey}' not found in site state.` };
+    }
+    const current = nextState.things[idx];
+    const updated = {
+      ...current,
+      properties: copySafeProperties({}, current.properties),
+    };
+    if (typeof body.name === "string" && body.name.trim()) {
+      updated.name = body.name.trim();
+    }
+    if (typeof body.description === "string") {
+      updated.description = body.description;
+    }
+    if (body.roomId !== undefined) {
+      updated.roomId = body.roomId;
+    }
+    if (body.ownerId !== undefined) {
+      updated.ownerId = body.ownerId;
+    }
+    if (typeof body.portable === "boolean") {
+      updated.portable = body.portable;
+    }
+    if (body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)) {
+      copySafeProperties(updated.properties, body.properties);
+    }
+    const reserved = new Set([
+      "id",
+      "kind",
+      "name",
+      "roomId",
+      "ownerId",
+      "description",
+      "portable",
+      "properties",
+    ]);
+    for (const [k, v] of Object.entries(body)) {
+      if (!reserved.has(k) && !FORBIDDEN_PROP_KEYS.has(k)) {
+        updated.properties[k] = v;
+      }
+    }
+    nextState.things[idx] = updated;
+    messages.push(`Updated ${updated.id}.`);
+    diffs.push({ type: "update", id: updated.id });
+  } else if (cleanVerb === "delete") {
+    const targetKey = String(direct || body.id || "").trim();
+    if (!targetKey) {
+      return { ok: false, status: 400, error: "Target id or name is required for delete." };
+    }
+    const idx = nextState.things.findIndex(
+      (item) =>
+        item &&
+        (item.id === targetKey ||
+          (typeof item.name === "string" && item.name.toLowerCase() === targetKey.toLowerCase())),
+    );
+    if (idx === -1) {
+      return { ok: false, status: 404, error: `Target '${targetKey}' not found in site state.` };
+    }
+    const [removed] = nextState.things.splice(idx, 1);
+    messages.push(`Deleted ${removed.id}.`);
+    diffs.push({ type: "delete", id: removed.id });
+  } else if (cleanVerb === "take" || cleanVerb === "drop") {
+    const targetKey = String(direct || body.id || "").trim();
+    const item = nextState.things.find(
+      (entry) =>
+        entry &&
+        (entry.id === targetKey ||
+          (typeof entry.name === "string" && entry.name.toLowerCase() === targetKey.toLowerCase())),
+    );
+    if (!item) {
+      return { ok: false, status: 404, error: `Target '${targetKey}' not found in site state.` };
+    }
+    if (cleanVerb === "take") {
+      item.ownerId = "player";
+      item.roomId = false;
+      messages.push(`Taken ${item.name || item.id}.`);
+    } else {
+      item.ownerId = false;
+      item.roomId = nextState.currentRoom;
+      messages.push(`Dropped ${item.name || item.id}.`);
+    }
+    diffs.push({ type: cleanVerb, id: item.id });
+  } else if (cleanVerb === "look" || cleanVerb === "examine" || !cleanVerb) {
+    messages.push(`Room ${nextState.currentRoom} (${nextState.things.length} records).`);
+  } else {
+    return { ok: false, status: 400, error: `Unsupported site action verb '${cleanVerb}'.` };
+  }
+
+  for (const msg of messages) {
+    nextState.log.push(msg);
+  }
+  if (nextState.log.length > 50) {
+    nextState.log = nextState.log.slice(-50);
+  }
+
+  return { ok: true, state: nextState, messages, diffs };
+}
+
+function formatSiteRow(row, includeState = false) {
+  const base = {
+    id: row.id,
+    ownerUserId: row.owner_user_id,
+    slug: row.slug,
+    title: row.title,
+    worldTemplate: row.world_template,
+    published: Boolean(row.published),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+  if (includeState) {
+    let parsedState = null;
+    try {
+      parsedState = JSON.parse(row.state_json);
+    } catch {
+      parsedState = null;
+    }
+    base.state = parsedState;
+  }
+  return base;
+}
+
+function renderPublicSiteHtml({
+  handle,
+  displayName,
+  slug,
+  title,
+  worldTemplate,
+  state,
+  updatedAt,
+  hasTrailingSlash = false,
+}) {
+  const things = Array.isArray(state?.things) ? state.things : [];
+  const log = Array.isArray(state?.log) ? state.log : [];
+  const rootPrefix = hasTrailingSlash ? "../../../" : "../../";
+  const playHref = `${rootPrefix}?world=${encodeURIComponent(worldTemplate)}#world=${encodeURIComponent(worldTemplate)}`;
+  const jsonHref = `?format=json`;
+
+  const cardsHtml = things.length
+    ? things
+        .map((item) => {
+          const props =
+            item?.properties && typeof item.properties === "object"
+              ? Object.entries(item.properties)
+                  .map(
+                    ([k, v]) =>
+                      `<li><strong>${escapeHtml(k)}:</strong> ${escapeHtml(
+                        typeof v === "object" ? JSON.stringify(v) : v,
+                      )}</li>`,
+                  )
+                  .join("")
+              : "";
+          return `<article class="card">
+  <h3>${escapeHtml(item?.name || item?.id || "Record")}</h3>
+  <p class="meta">Kind: <code>${escapeHtml(item?.kind || "thing")}</code> | Room: <code>${escapeHtml(
+            item?.roomId || "inventory",
+          )}</code></p>
+  ${item?.description ? `<p>${escapeHtml(item.description)}</p>` : ""}
+  ${props ? `<ul>${props}</ul>` : ""}
+</article>`;
+        })
+        .join("\n")
+    : `<p class="empty">No records published in this site yet.</p>`;
+
+  const logHtml = log.length
+    ? `<section><h2>Activity Log</h2><ul>${log
+        .slice(-10)
+        .map((entry) => `<li>${escapeHtml(entry)}</li>`)
+        .join("")}</ul></section>`
+    : "";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(title)} — @${escapeHtml(handle)}</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 2rem 1rem; background: #121018; color: #f2ece4; line-height: 1.5; }
+    main { max-width: 56rem; margin: 0 auto; }
+    header { border-bottom: 1px solid #3c3148; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    .meta { color: #cbbba8; font-size: 0.92rem; }
+    .actions { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.75rem; }
+    a { color: #f6b24d; }
+    .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+    .card { background: #1c1824; border: 1px solid #3c3148; border-radius: 0.5rem; padding: 1rem; }
+    code { background: #262033; padding: 0.1rem 0.35rem; border-radius: 0.25rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="meta">@${escapeHtml(handle)} (${escapeHtml(displayName)}) &middot; /u/${escapeHtml(handle)}/${escapeHtml(slug)}</p>
+      <h1>${escapeHtml(title)}</h1>
+      <p class="meta">Template: <code>${escapeHtml(worldTemplate)}</code> &middot; Current Room: <code>${escapeHtml(
+        state?.currentRoom || "",
+      )}</code> &middot; Updated: ${escapeHtml(updatedAt)}</p>
+      <nav class="actions">
+        <a href="${escapeHtml(playHref)}">Open World in Adventure Sandbox</a>
+        <a href="${escapeHtml(jsonHref)}">View JSON Snapshot</a>
+      </nav>
+    </header>
+    <section>
+      <h2>Published Records (${things.length})</h2>
+      <div class="grid">
+        ${cardsHtml}
+      </div>
+    </section>
+    ${logHtml}
+  </main>
+</body>
+</html>`;
+}
+
+async function handleRegisterOptions(request, env) {
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+  const handle = String(body.handle ?? "").trim().toLowerCase();
+  if (!HANDLE_RE.test(handle)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        error: "Invalid handle. Use 2-32 lowercase letters, digits, '-' or '_', starting with alphanumeric.",
+      },
+      400,
+    );
+  }
+  const rawDisplay = typeof body.displayName === "string" ? body.displayName.trim() : "";
+  if (rawDisplay.length > 64) {
+    return jsonResponse({ ok: false, status: 400, error: "displayName exceeds 64 characters." }, 400);
+  }
+  const displayName = rawDisplay || handle;
+
+  const sessionUser = await getSessionUser(request, env);
+  const existingUser = await env.DB.prepare(
+    "SELECT id, handle, display_name, passkey_user_id FROM users WHERE handle = ?",
+  )
+    .bind(handle)
+    .first();
+
+  let excludeCredentials = [];
+  if (existingUser) {
+    if (!sessionUser || sessionUser.id !== existingUser.id) {
+      return jsonResponse({ ok: false, status: 409, error: "Handle is already registered." }, 409);
+    }
+    const credsResult = await env.DB.prepare(
+      "SELECT id, transports FROM passkey_credentials WHERE user_id = ?",
+    )
+      .bind(existingUser.id)
+      .all();
+    const creds = credsResult?.results || [];
+    excludeCredentials = creds.map((row) => ({
+      id: row.id,
+      transports: parseTransports(row.transports),
+    }));
+  }
+
+  const userIDBytes = existingUser
+    ? isoBase64URL.toBuffer(existingUser.passkey_user_id)
+    : crypto.getRandomValues(new Uint8Array(32));
+  const passkeyUserId = existingUser
+    ? existingUser.passkey_user_id
+    : isoBase64URL.fromBuffer(userIDBytes);
+
+  const { rpID } = getRpContext(request, env);
+  const options = await generateRegistrationOptions({
+    rpName: RP_NAME,
+    rpID,
+    userName: handle,
+    userDisplayName: displayName,
+    userID: userIDBytes,
+    attestationType: "none",
+    excludeCredentials,
+    authenticatorSelection: {
+      residentKey: "required",
+      requireResidentKey: true,
+      userVerification: "preferred",
+    },
+    supportedAlgorithmIDs: SUPPORTED_ALGORITHMS,
+  });
+
+  const challengeId = crypto.randomUUID();
+  const expiresAt = Date.now() + CHALLENGE_TTL_MS;
+  await env.DB.prepare(
+    "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at) VALUES (?, ?, 'registration', ?, ?, ?, ?, 'preferred', ?)",
+  )
+    .bind(
+      challengeId,
+      options.challenge,
+      existingUser ? existingUser.id : null,
+      handle,
+      displayName,
+      passkeyUserId,
+      expiresAt,
+    )
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    rpId: rpID,
+    challengeId,
+    options,
+  });
+}
+
+async function handleRegisterVerify(request, env) {
+  const body = await readJsonBody(request);
+  if (!body || !body.response || typeof body.response !== "object") {
+    return jsonResponse({ ok: false, status: 400, error: "Missing WebAuthn registration response." }, 400);
+  }
+
+  const clientChallenge = extractChallengeFromResponse(body.response);
+  const ch = await consumeChallenge(env, {
+    challengeId: body.challengeId,
+    clientChallenge,
+    ceremony: "registration",
+  });
+  if (!ch) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Invalid, expired, or already used registration challenge." },
+      400,
+    );
+  }
+
+  if (ch.user_id) {
+    const sessionUser = await getSessionUser(request, env);
+    if (!sessionUser) {
+      return jsonResponse(
+        { ok: false, status: 401, error: "Authentication required to add a passkey." },
+        401,
+      );
+    }
+    if (sessionUser.id !== ch.user_id) {
+      return jsonResponse(
+        { ok: false, status: 403, error: "Forbidden: registration challenge belongs to another user." },
+        403,
+      );
+    }
+  }
+
+  const { rpID, expectedOrigin } = getRpContext(request, env);
+  let verification;
+  try {
+    verification = await verifyRegistrationResponse({
+      response: body.response,
+      expectedChallenge: ch.challenge,
+      expectedOrigin,
+      expectedRPID: rpID,
+      requireUserPresence: true,
+      requireUserVerification: ch.expected_uv === "required",
+      supportedAlgorithmIDs: SUPPORTED_ALGORITHMS,
+    });
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, status: 400, error: err?.message || "Passkey registration verification failed." },
+      400,
+    );
+  }
+
+  if (!verification?.verified || !verification.registrationInfo) {
+    return jsonResponse({ ok: false, status: 400, error: "Passkey registration could not be verified." }, 400);
+  }
+
+  const regInfo = verification.registrationInfo;
+  const existingCred = await env.DB.prepare("SELECT id FROM passkey_credentials WHERE id = ?")
+    .bind(regInfo.credential.id)
+    .first();
+  if (existingCred) {
+    return jsonResponse({ ok: false, status: 409, error: "Credential ID is already registered." }, 409);
+  }
+
+  const existingUser = await env.DB.prepare(
+    "SELECT id, handle, display_name, passkey_user_id FROM users WHERE handle = ?",
+  )
+    .bind(ch.handle)
+    .first();
+
+  const transports = parseTransports(
+    regInfo.credential.transports || body.response?.response?.transports || [],
+  );
+  const credentialPublicKey = new Uint8Array(regInfo.credential.publicKey);
+  const deviceType = regInfo.credentialDeviceType || "singleDevice";
+  const backedUp = regInfo.credentialBackedUp ? 1 : 0;
+  const aaguid = regInfo.aaguid || "00000000-0000-0000-0000-000000000000";
+  const transportsJson = JSON.stringify(transports);
+  const counter = Number(regInfo.credential.counter || 0);
+
+  let userId;
+  let displayName;
+
+  if (!ch.user_id) {
+    if (existingUser) {
+      return jsonResponse({ ok: false, status: 409, error: "Handle is already registered." }, 409);
+    }
+    userId = crypto.randomUUID();
+    displayName = ch.display_name || ch.handle;
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO users (id, handle, display_name, passkey_user_id) VALUES (?, ?, ?, ?)",
+        ).bind(userId, ch.handle, displayName, ch.passkey_user_id),
+        env.DB.prepare(
+          "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).bind(
+          regInfo.credential.id,
+          userId,
+          ch.passkey_user_id,
+          credentialPublicKey,
+          deviceType,
+          backedUp,
+          aaguid,
+          transportsJson,
+          counter,
+        ),
+      ]);
+    } catch (err) {
+      const msg = String(err?.message || "");
+      if (/unique|constraint/i.test(msg)) {
+        return jsonResponse(
+          { ok: false, status: 409, error: "Handle or credential is already registered." },
+          409,
+        );
+      }
+      throw err;
+    }
+  } else {
+    if (
+      !existingUser ||
+      existingUser.id !== ch.user_id ||
+      existingUser.passkey_user_id !== ch.passkey_user_id
+    ) {
+      return jsonResponse(
+        { ok: false, status: 403, error: "Forbidden: registration challenge account mismatch." },
+        403,
+      );
+    }
+    userId = existingUser.id;
+    displayName = existingUser.display_name;
+    try {
+      await env.DB.prepare(
+        "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+        .bind(
+          regInfo.credential.id,
+          existingUser.id,
+          existingUser.passkey_user_id,
+          credentialPublicKey,
+          deviceType,
+          backedUp,
+          aaguid,
+          transportsJson,
+          counter,
+        )
+        .run();
+    } catch (err) {
+      const msg = String(err?.message || "");
+      if (/unique|constraint/i.test(msg)) {
+        return jsonResponse({ ok: false, status: 409, error: "Credential ID is already registered." }, 409);
+      }
+      throw err;
+    }
+  }
+
+  const session = await createSession(env, userId);
+  return jsonResponse(
+    {
+      ok: true,
+      status: 200,
+      verified: true,
+      user: {
+        id: userId,
+        handle: ch.handle,
+        displayName,
+      },
+      credentialId: regInfo.credential.id,
+    },
+    200,
+    { "Set-Cookie": buildSessionCookie(session.token) },
+  );
+}
+
+async function handleLoginOptions(request, env) {
+  const body = await readJsonBody(request, { optional: true });
+  if (body === null) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const { rpID } = getRpContext(request, env);
+  const options = await generateAuthenticationOptions({
+    rpID,
+    allowCredentials: [],
+    userVerification: "preferred",
+  });
+
+  const challengeId = crypto.randomUUID();
+  const expiresAt = Date.now() + CHALLENGE_TTL_MS;
+  await env.DB.prepare(
+    "INSERT INTO auth_challenges (id, challenge, ceremony, expected_uv, expires_at) VALUES (?, ?, 'authentication', 'preferred', ?)",
+  )
+    .bind(challengeId, options.challenge, expiresAt)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    rpId: rpID,
+    challengeId,
+    options,
+  });
+}
+
+async function handleLoginVerify(request, env) {
+  const body = await readJsonBody(request);
+  if (!body || !body.response || typeof body.response !== "object") {
+    return jsonResponse({ ok: false, status: 400, error: "Missing WebAuthn authentication response." }, 400);
+  }
+
+  const credentialId = typeof body.response.id === "string" ? body.response.id.trim() : "";
+  if (!credentialId) {
+    return jsonResponse({ ok: false, status: 400, error: "Missing credential id in response." }, 400);
+  }
+
+  const clientChallenge = extractChallengeFromResponse(body.response);
+  const credRow = await env.DB.prepare(
+    "SELECT c.id, c.user_id, c.passkey_user_id, c.credential_public_key, c.transports, c.counter, u.handle, u.display_name FROM passkey_credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
+  )
+    .bind(credentialId)
+    .first();
+
+  if (!credRow) {
+    await consumeChallengeBestEffort(env, {
+      challengeId: body.challengeId,
+      clientChallenge,
+      ceremony: "authentication",
+    });
+    return jsonResponse(
+      {
+        ok: false,
+        status: 404,
+        code: "UNKNOWN_CREDENTIAL",
+        error: "Unknown passkey credential.",
+      },
+      404,
+    );
+  }
+
+  const ch = await consumeChallenge(env, {
+    challengeId: body.challengeId,
+    clientChallenge,
+    ceremony: "authentication",
+  });
+  if (!ch) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Invalid, expired, or already used authentication challenge." },
+      400,
+    );
+  }
+
+  const { rpID, expectedOrigin } = getRpContext(request, env);
+  let verification;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: body.response,
+      expectedChallenge: ch.challenge,
+      expectedOrigin,
+      expectedRPID: rpID,
+      requireUserVerification: ch.expected_uv === "required",
+      credential: {
+        id: credRow.id,
+        publicKey: new Uint8Array(credRow.credential_public_key),
+        counter: Number(credRow.counter),
+        transports: parseTransports(credRow.transports),
+      },
+    });
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, status: 400, error: err?.message || "Passkey assertion verification failed." },
+      400,
+    );
+  }
+
+  if (!verification?.verified || !verification.authenticationInfo) {
+    return jsonResponse({ ok: false, status: 400, error: "Passkey assertion could not be verified." }, 400);
+  }
+
+  const newCounter = Number(verification.authenticationInfo.newCounter ?? credRow.counter);
+  await env.DB.prepare(
+    "UPDATE passkey_credentials SET counter = ?, last_used_at = datetime('now') WHERE id = ?",
+  )
+    .bind(newCounter, credRow.id)
+    .run();
+
+  const session = await createSession(env, credRow.user_id);
+  return jsonResponse(
+    {
+      ok: true,
+      status: 200,
+      verified: true,
+      user: {
+        id: credRow.user_id,
+        handle: credRow.handle,
+        displayName: credRow.display_name,
+      },
+      credentialId: credRow.id,
+    },
+    200,
+    { "Set-Cookie": buildSessionCookie(session.token) },
+  );
+}
+
+async function handleLogout(request, env) {
+  const token = readCookie(request, SESSION_COOKIE_NAME);
+  if (token) {
+    const tokenHash = await sha256Hex(token);
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+  }
+  return jsonResponse(
+    { ok: true, status: 200, authenticated: false, user: null },
+    200,
+    { "Set-Cookie": buildSessionCookie("", 0) },
+  );
+}
+
+async function handleMe(request, env) {
+  const user = await getSessionUser(request, env);
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    authenticated: Boolean(user),
+    user: user
+      ? {
+          id: user.id,
+          handle: user.handle,
+          displayName: user.display_name,
+        }
+      : null,
+  });
+}
+
+async function handleListSites(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const result = await env.DB.prepare(
+    "SELECT id, owner_user_id, slug, title, world_template, published, created_at, updated_at FROM sites WHERE owner_user_id = ? ORDER BY updated_at DESC, created_at DESC",
+  )
+    .bind(user.id)
+    .all();
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    sites: (result?.results || []).map((row) => formatSiteRow(row, false)),
+  });
+}
+
+async function handleCreateSite(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const slug = String(body.slug ?? "").trim().toLowerCase();
+  if (!SLUG_RE.test(slug)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        error: "Invalid slug. Use 2-49 lowercase letters, digits, or '-', starting with alphanumeric.",
+      },
+      400,
+    );
+  }
+
+  const worldTemplate = normalizeWorldTemplate(body.world_template ?? body.worldTemplate);
+  if (!worldTemplate) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        error: "Unsupported world_template. Expected 'leftys-bar', 'blog-wiki', or 'tiny-linkedin'.",
+      },
+      400,
+    );
+  }
+
+  const parsedState = parseStatePayload(body.state_json ?? body.state, worldTemplate);
+  if (!parsedState) {
+    return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
+  }
+
+  const defaultTitle = WORLD_DEFAULTS[worldTemplate]?.title || slug;
+  const title =
+    typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 120) : defaultTitle;
+  const parsedPublished = parsePublishedFlag(body.published, 0);
+  if (!parsedPublished.ok) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "published must be a boolean (or 0/1)." },
+      400,
+    );
+  }
+  const published = parsedPublished.value;
+
+  const existing = await env.DB.prepare(
+    "SELECT id FROM sites WHERE owner_user_id = ? AND slug = ?",
+  )
+    .bind(user.id, slug)
+    .first();
+  if (existing) {
+    return jsonResponse({ ok: false, status: 409, error: "Site slug already exists for user." }, 409);
+  }
+
+  const siteId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(siteId, user.id, slug, title, worldTemplate, JSON.stringify(parsedState), published)
+    .run();
+
+  const created = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteId).first();
+  return jsonResponse(
+    {
+      ok: true,
+      status: 201,
+      site: formatSiteRow(created, true),
+    },
+    201,
+  );
+}
+
+async function findOwnedSiteOrError(env, user, slug) {
+  if (!SLUG_RE.test(slug)) {
+    return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Invalid site slug." }, 400) };
+  }
+  const owned = await env.DB.prepare(
+    "SELECT * FROM sites WHERE owner_user_id = ? AND slug = ?",
+  )
+    .bind(user.id, slug)
+    .first();
+  if (owned) {
+    return { site: owned };
+  }
+  const other = await env.DB.prepare("SELECT id FROM sites WHERE slug = ? LIMIT 1")
+    .bind(slug)
+    .first();
+  if (other) {
+    return {
+      errorResponse: jsonResponse(
+        { ok: false, status: 403, error: "Forbidden: site is owned by another user." },
+        403,
+      ),
+    };
+  }
+  return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Site not found." }, 404) };
+}
+
+async function handleGetSite(request, env, slug) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const lookup = await findOwnedSiteOrError(env, user, slug);
+  if (lookup.errorResponse) {
+    return lookup.errorResponse;
+  }
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    site: formatSiteRow(lookup.site, true),
+  });
+}
+
+async function handleSiteAction(request, env, slug) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const lookup = await findOwnedSiteOrError(env, user, slug);
+  if (lookup.errorResponse) {
+    return lookup.errorResponse;
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const siteRow = lookup.site;
+  let nextWorldTemplate = siteRow.world_template;
+  if (body.world_template !== undefined || body.worldTemplate !== undefined) {
+    const candidate = normalizeWorldTemplate(body.world_template ?? body.worldTemplate);
+    if (!candidate) {
+      return jsonResponse({ ok: false, status: 400, error: "Unsupported world_template." }, 400);
+    }
+    nextWorldTemplate = candidate;
+  }
+
+  let nextTitle = siteRow.title;
+  if (typeof body.title === "string" && body.title.trim()) {
+    nextTitle = body.title.trim().slice(0, 120);
+  }
+
+  const parsedPublished = parsePublishedFlag(body.published, Number(siteRow.published) ? 1 : 0);
+  if (!parsedPublished.ok) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "published must be a boolean (or 0/1)." },
+      400,
+    );
+  }
+  const nextPublished = parsedPublished.value;
+
+  let nextState = parseStatePayload(siteRow.state_json, nextWorldTemplate);
+  if (!nextState) {
+    nextState = defaultStateForWorld(nextWorldTemplate);
+  }
+
+  let messages = [];
+  let diffs = [];
+
+  if (body.state_json !== undefined || body.state !== undefined) {
+    const snapshot = parseStatePayload(body.state_json ?? body.state, nextWorldTemplate);
+    if (!snapshot) {
+      return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
+    }
+    nextState = snapshot;
+    messages = ["Site snapshot saved."];
+    diffs = [{ type: "snapshot", slug }];
+  } else if (body.verb !== undefined) {
+    const applied = applyStructuredAction(nextState, {
+      verb: body.verb,
+      direct: body.direct,
+      indirect: body.indirect,
+      payload: body.payload,
+    });
+    if (!applied.ok) {
+      return jsonResponse({ ok: false, status: applied.status, error: applied.error }, applied.status);
+    }
+    nextState = applied.state;
+    messages = applied.messages;
+    diffs = applied.diffs;
+  } else if (
+    body.title === undefined &&
+    body.published === undefined &&
+    body.world_template === undefined &&
+    body.worldTemplate === undefined
+  ) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Provide state_json/state, verb action, or site metadata updates." },
+      400,
+    );
+  }
+
+  await env.DB.prepare(
+    "UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, updated_at = datetime('now') WHERE id = ? AND owner_user_id = ?",
+  )
+    .bind(nextTitle, nextWorldTemplate, JSON.stringify(nextState), nextPublished, siteRow.id, user.id)
+    .run();
+
+  const updated = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteRow.id).first();
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    site: formatSiteRow(updated, true),
+    state: nextState,
+    messages,
+    diffs,
+  });
+}
+
+async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
+  const decodedHandle = safeDecodeURIComponent(rawHandle);
+  const decodedSlug = safeDecodeURIComponent(rawSlug);
+  if (decodedHandle === null || decodedSlug === null) {
+    return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+  }
+  const handle = decodedHandle.trim().toLowerCase();
+  const slug = decodedSlug.trim().toLowerCase();
+  if (!HANDLE_RE.test(handle) || !SLUG_RE.test(slug)) {
+    return jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404);
+  }
+
+  const row = await env.DB.prepare(
+    "SELECT s.*, u.handle, u.display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE u.handle = ? AND s.slug = ? AND s.published = 1",
+  )
+    .bind(handle, slug)
+    .first();
+  if (!row) {
+    return jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404);
+  }
+
+  const state = parseStatePayload(row.state_json, row.world_template) || defaultStateForWorld(row.world_template);
+  const url = new URL(request.url);
+  const accept = (request.headers.get("accept") || "").toLowerCase();
+  const wantsJson =
+    url.searchParams.get("format") === "json" ||
+    (accept.includes("application/json") && !accept.includes("text/html"));
+
+  if (wantsJson) {
+    return jsonResponse({
+      ok: true,
+      status: 200,
+      handle: row.handle,
+      author: row.display_name,
+      slug: row.slug,
+      title: row.title,
+      worldTemplate: row.world_template,
+      state,
+      updatedAt: row.updated_at,
+    });
+  }
+
+  return htmlResponse(
+    renderPublicSiteHtml({
+      handle: row.handle,
+      displayName: row.display_name,
+      slug: row.slug,
+      title: row.title,
+      worldTemplate: row.world_template,
+      state,
+      updatedAt: row.updated_at,
+      hasTrailingSlash: url.pathname.endsWith("/"),
+    }),
+  );
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const { pathname } = url;
+    const method = request.method.toUpperCase();
+
+    if (pathname === "/api/auth/register/options" && method === "POST") {
+      return handleRegisterOptions(request, env);
+    }
+    if (pathname === "/api/auth/register/verify" && method === "POST") {
+      return handleRegisterVerify(request, env);
+    }
+    if (pathname === "/api/auth/login/options" && method === "POST") {
+      return handleLoginOptions(request, env);
+    }
+    if (pathname === "/api/auth/login/verify" && method === "POST") {
+      return handleLoginVerify(request, env);
+    }
+    if (pathname === "/api/auth/logout" && method === "POST") {
+      return handleLogout(request, env);
+    }
+    if (pathname === "/api/auth/me" && method === "GET") {
+      return handleMe(request, env);
+    }
+    if (pathname === "/api/sites" && method === "GET") {
+      return handleListSites(request, env);
+    }
+    if (pathname === "/api/sites" && method === "POST") {
+      return handleCreateSite(request, env);
+    }
+
+    const siteActionMatch = pathname.match(/^\/api\/sites\/([^/]+)\/action$/);
+    if (siteActionMatch && method === "PUT") {
+      const decodedSlug = safeDecodeURIComponent(siteActionMatch[1]);
+      if (decodedSlug === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleSiteAction(request, env, decodedSlug.trim().toLowerCase());
+    }
+
+    const siteMatch = pathname.match(/^\/api\/sites\/([^/]+)$/);
+    if (siteMatch && method === "GET") {
+      const decodedSlug = safeDecodeURIComponent(siteMatch[1]);
+      if (decodedSlug === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleGetSite(request, env, decodedSlug.trim().toLowerCase());
+    }
+
+    const publicSiteMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/?$/);
+    if (publicSiteMatch && method === "GET") {
+      return handlePublicUserSite(request, env, publicSiteMatch[1], publicSiteMatch[2]);
+    }
+
+    if (pathname.startsWith("/api/") || pathname.startsWith("/u/")) {
+      return jsonResponse({ ok: false, status: 404, error: "Route not found." }, 404);
+    }
+
+    if (env?.ASSETS && typeof env.ASSETS.fetch === "function") {
+      return env.ASSETS.fetch(request);
+    }
+
+    return jsonResponse({ ok: false, status: 404, error: "Not found." }, 404);
+  },
+};
