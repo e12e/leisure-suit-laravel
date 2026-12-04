@@ -7,6 +7,7 @@
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
          "../../core/search.rkt"
+         "../../core/tracker.rkt"
          (prefix-in bar: "../../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../../examples/blog-wiki.lsl")
          (prefix-in linkedin: "../../examples/tiny-linkedin.lsl"))
@@ -21,6 +22,9 @@
  runCommand
  runAction
  getBlueprint
+ listSoundtracks
+ getSoundtrack
+ soundtrackForRoom
  exportState
  importState)
 
@@ -525,3 +529,19 @@
                               room-id
                               (world-entry-id entry)))))))
   (wrapped-state (world-entry-id entry) ws))
+
+;; ---------------------------------------------------------------------------
+;; Tracker Soundtrack Exports (PR #30)
+;; ---------------------------------------------------------------------------
+
+(define (listSoundtracks)
+  (rkt->js (list-soundtracks)))
+
+(define (getSoundtrack song-id)
+  (define sid (js-text->rkt song-id))
+  (rkt->js (get-soundtrack sid)))
+
+(define (soundtrackForRoom world-id room-id)
+  (define wid (js-text->rkt world-id))
+  (define rid (js-text->rkt room-id))
+  (js-string (soundtrack-for-room wid rid)))

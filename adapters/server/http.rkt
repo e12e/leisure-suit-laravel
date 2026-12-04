@@ -165,6 +165,7 @@
     [(string=? ext ".png") #"image/png"]
     [(string=? ext ".webp") #"image/webp"]
     [(string=? ext ".json") #"application/json; charset=utf-8"]
+    [(string=? ext ".mod") #"application/octet-stream"]
     [else #"application/octet-stream"]))
 
 (define (allowed-root-static-file? name)
