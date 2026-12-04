@@ -38,6 +38,10 @@ run = '/Users/e12e/.local/share/mise/shims/node scripts/smoke_browser_bundle.mjs
 description = "Download whisper.cpp GGML model into git-ignored models/"
 run = '/Users/e12e/.local/share/mise/shims/python3 scripts/download_whisper_model.py'
 
+[tasks.voice-smoke]
+description = "Run local voice/NL smoke test (use -- --audio <wav> or --text <str> --no-llm)"
+run = '"/Applications/Racket v9.3/bin/racket" scripts/voice_smoke.rkt'
+
 [tasks.repl]
 description = "Start Racket REPL"
 run = '"/Applications/Racket v9.3/bin/racket"'
