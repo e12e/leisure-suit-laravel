@@ -8,6 +8,8 @@ import {
   createStageController,
   loadStageManifest,
   resolveRoomConfig,
+  resolveStylePlate,
+  normalizeGraphicsStyle,
   computeHotspotOverlayRect,
   computeExitHotspotRect,
 } from "./stage.js";
@@ -68,11 +70,13 @@ const WORLD_SUBTITLES = {
 
 const EXISTING_SVG_BACKDROPS = new Set(["alley.svg", "bar.svg", "vip.svg"]);
 const MAP_ITEM_IDS = new Set(["bar-map", "table-of-contents", "yellow-pages"]);
+const GRAPHICS_STORAGE_KEY = "lsl:graphics-style";
 
 const appState = {
   transport: null,
   stage: null,
   stageManifest: null,
+  graphicsStyle: "sci",
   modesController: null,
   mapController: null,
   authController: null,
@@ -96,6 +100,7 @@ const dom = {
   appSubtitle: document.getElementById("app-subtitle"),
   worldSelect: document.getElementById("world-select"),
   worldPickerNote: document.getElementById("world-picker-note"),
+  graphicsSelect: document.getElementById("graphics-select"),
   modeAdventureBtn: document.getElementById("mode-adventure-btn"),
   modeBrowseBtn: document.getElementById("mode-browse-btn"),
   modeWizardBtn: document.getElementById("mode-wizard-btn"),
@@ -190,15 +195,67 @@ async function walkBeforeAction(xPercent, yPercent) {
   }
 }
 
+function loadSavedGraphicsStyle() {
+  try {
+    return normalizeGraphicsStyle(window.localStorage?.getItem?.(GRAPHICS_STORAGE_KEY));
+  } catch {
+    return "sci";
+  }
+}
+
+function applyDocumentGraphicsStyle(style) {
+  const normalized = normalizeGraphicsStyle(style);
+  appState.graphicsStyle = normalized;
+  document.documentElement.dataset.graphicsStyle = normalized;
+  if (dom.graphicsSelect && dom.graphicsSelect.value !== normalized) {
+    dom.graphicsSelect.value = normalized;
+  }
+  return normalized;
+}
+
+async function setGraphicsStyle(nextStyle) {
+  const normalized = applyDocumentGraphicsStyle(nextStyle);
+  try {
+    window.localStorage?.setItem?.(GRAPHICS_STORAGE_KEY, normalized);
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+
+  if (appState.stage && typeof appState.stage.setGraphicsStyle === "function") {
+    await appState.stage.setGraphicsStyle(normalized).catch(() => null);
+  }
+
+  if (appState.scene && dom.roomBackdrop) {
+    const nextSrc = resolveSafeBackdropSrc(appState.scene);
+    if (dom.roomBackdrop.getAttribute("src") !== nextSrc) {
+      dom.roomBackdrop.setAttribute("src", nextSrc);
+    }
+  }
+
+  const label =
+    normalized === "noir" ? "Film-Noir (Blade Runner)" : "SCI / VGA (1990s)";
+  announce(`Graphics style switched to ${label}.`);
+  window.dispatchEvent(
+    new CustomEvent("lsl:graphics", {
+      detail: { style: normalized, label },
+    }),
+  );
+  return normalized;
+}
+
 function resolveSafeBackdropSrc(scene) {
   const room = scene?.room || {};
   if (appState.stageManifest) {
     const cfg = resolveRoomConfig(appState.stageManifest, scene);
+    const activePlate = resolveStylePlate(cfg, appState.graphicsStyle);
+    if (appState.graphicsStyle === "noir" && (activePlate?.webp || activePlate?.png)) {
+      return activePlate.webp || activePlate.png;
+    }
     if (cfg?.svgFallback) {
       return cfg.svgFallback;
     }
-    if (cfg?.plate?.png) {
-      return cfg.plate.png;
+    if (activePlate?.png || cfg?.plate?.png) {
+      return activePlate?.png || cfg.plate.png;
     }
   }
   const rawBackdrop = typeof room.backdrop === "string" ? room.backdrop.trim() : "";
@@ -800,6 +857,10 @@ function setupEventListeners() {
     selectWorld(dom.worldSelect.value);
   });
 
+  dom.graphicsSelect?.addEventListener("change", () => {
+    setGraphicsStyle(dom.graphicsSelect.value);
+  });
+
   dom.openMapBtn?.addEventListener("click", () => {
     openMapModal();
   });
@@ -967,6 +1028,7 @@ async function importPublishedState(snapshot) {
 }
 
 async function initApp() {
+  applyDocumentGraphicsStyle(loadSavedGraphicsStyle());
   renderVerbButtons();
   updateSentenceBar();
   setupEventListeners();
@@ -1010,6 +1072,7 @@ async function initApp() {
       stageFrame: dom.stageFrame,
       manifest,
       manifestUrl: "./assets/manifest.json",
+      graphicsStyle: appState.graphicsStyle,
     });
     await appState.stage.init().catch(() => null);
 
@@ -1038,6 +1101,8 @@ window.lslApp = {
   runAction: executeStructuredAction,
   travelTo: travelToRoom,
   selectWorld,
+  setGraphicsStyle,
+  getGraphicsStyle: () => appState.graphicsStyle,
   setMode: (mode) => appState.modesController?.setMode?.(mode),
   getMode: () => appState.modesController?.getMode?.() || "adventure",
   openMap: openMapModal,

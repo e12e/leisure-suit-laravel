@@ -13,6 +13,8 @@ export const DEFAULT_STAGE_WIDTH = 1280;
 export const DEFAULT_STAGE_HEIGHT = 720;
 export const DEFAULT_MANIFEST_URL = "./assets/manifest.json";
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+export const GRAPHICS_STYLES = Object.freeze(["sci", "noir"]);
+export const DEFAULT_GRAPHICS_STYLE = "sci";
 
 export const EXIT_HOTSPOTS = {
   "back-alley": {
@@ -166,6 +168,66 @@ function polygonCentroid(polygon) {
 
 function distanceBetween(a, b) {
   return Math.hypot((b.x || 0) - (a.x || 0), (b.y || 0) - (a.y || 0));
+}
+
+/**
+ * Normalize a graphics style name to a supported preset ("sci" or "noir").
+ */
+export function normalizeGraphicsStyle(style) {
+  return typeof style === "string" && style.trim().toLowerCase() === "noir"
+    ? "noir"
+    : DEFAULT_GRAPHICS_STYLE;
+}
+
+/**
+ * Resolve room backdrop plate config for the active graphics style.
+ */
+export function resolveStylePlate(roomConfig, graphicsStyle = DEFAULT_GRAPHICS_STYLE) {
+  const style = normalizeGraphicsStyle(graphicsStyle);
+  return roomConfig?.styles?.[style]?.plate || roomConfig?.plate || null;
+}
+
+/**
+ * Resolve optional foreground occlusion image for the active graphics style.
+ * Explicit null in roomConfig.styles[style].foreground intentionally suppresses cutouts.
+ */
+export function resolveStyleForeground(roomConfig, graphicsStyle = DEFAULT_GRAPHICS_STYLE) {
+  const style = normalizeGraphicsStyle(graphicsStyle);
+  const styleCfg = roomConfig?.styles?.[style];
+  if (styleCfg && typeof styleCfg === "object" && Object.prototype.hasOwnProperty.call(styleCfg, "foreground")) {
+    return styleCfg.foreground;
+  }
+  return roomConfig?.foreground ?? null;
+}
+
+/**
+ * Resolve room particle effect preset name for the active graphics style.
+ */
+export function resolveStyleEffectName(roomConfig, graphicsStyle = DEFAULT_GRAPHICS_STYLE) {
+  const style = normalizeGraphicsStyle(graphicsStyle);
+  return roomConfig?.styles?.[style]?.effect || roomConfig?.effect || null;
+}
+
+/**
+ * Resolve protagonist sprite metadata from manifest for the active graphics style.
+ */
+export function resolveStyleSpriteMeta(manifest, graphicsStyle = DEFAULT_GRAPHICS_STYLE) {
+  const style = normalizeGraphicsStyle(graphicsStyle);
+  const spriteKey = manifest?.graphicsStyles?.[style]?.sprite;
+  const sprites = manifest?.sprites;
+  if (
+    spriteKey &&
+    sprites &&
+    typeof sprites === "object" &&
+    Object.prototype.hasOwnProperty.call(sprites, spriteKey) &&
+    sprites[spriteKey]
+  ) {
+    return sprites[spriteKey];
+  }
+  if (sprites?.larry) {
+    return sprites.larry;
+  }
+  return null;
 }
 
 /**
@@ -824,8 +886,12 @@ export function computeSpriteDrawBox(
     Number.isFinite(spriteMeta?.frameHeight) && spriteMeta.frameHeight > 0
       ? spriteMeta.frameHeight
       : 96;
-  const dw = fw * scale;
-  const dh = fh * scale;
+  const displayScale =
+    Number.isFinite(spriteMeta?.displayScale) && spriteMeta.displayScale > 0
+      ? spriteMeta.displayScale
+      : 1;
+  const dw = fw * displayScale * scale;
+  const dh = fh * displayScale * scale;
 
   return {
     dx: stagePos.x - dw * anchorXRatio,
@@ -1232,6 +1298,116 @@ function renderEntityMarkers(ctx, entities, roomHotspots, roomConfig, width, hei
   callCtxMethod(ctx, "restore");
 }
 
+function addGradientStop(grad, offset, color) {
+  if (grad && typeof grad.addColorStop === "function") {
+    grad.addColorStop(offset, color);
+  }
+}
+
+/**
+ * Dreamy Blade Runner atmospheric pass: haze, horizontal anamorphic bloom,
+ * optional sweeping penthouse searchlight, and subtle 35mm noir vignette.
+ */
+export function renderNoirCinematicGrade(
+  ctx,
+  width,
+  height,
+  roomConfig,
+  effectConfig,
+  nowMs = 0,
+  reducedMotion = false,
+) {
+  if (!ctx || typeof ctx !== "object" || Object.isFrozen(ctx)) {
+    return;
+  }
+  const safeW = resolvePositiveDimension(width, DEFAULT_STAGE_WIDTH);
+  const safeH = resolvePositiveDimension(height, DEFAULT_STAGE_HEIGHT);
+  const atmo = effectConfig?.noirAtmosphere || {};
+  const hazeColor = atmo.hazeColor || "rgba(18, 52, 74, 0.20)";
+  const bloomColor = atmo.bloomColor || "rgba(255, 188, 94, 0.18)";
+  const bloomCenterY = clamp(atmo.bloomY ?? 0.36, 0.15, 0.75) * safeH;
+  const vignetteAlpha = clamp(atmo.vignetteAlpha ?? 0.44, 0.1, 0.75);
+  const createLinearGrad = readCtxProp(ctx, "createLinearGradient");
+  const createRadialGrad = readCtxProp(ctx, "createRadialGradient");
+
+  callCtxMethod(ctx, "save");
+
+  // 1. Soft teal/slate atmospheric ground mist rising over lower background
+  if (typeof createLinearGrad === "function") {
+    const hazeGrad = createLinearGrad.call(ctx, 0, safeH * 0.28, 0, safeH);
+    addGradientStop(hazeGrad, 0, "rgba(10, 22, 34, 0)");
+    addGradientStop(hazeGrad, 0.6, hazeColor);
+    addGradientStop(hazeGrad, 1, "rgba(6, 10, 18, 0.14)");
+    setCtxProp(ctx, "fillStyle", hazeGrad);
+  } else {
+    setCtxProp(ctx, "fillStyle", hazeColor);
+  }
+  callCtxMethod(ctx, "fillRect", 0, safeH * 0.28, safeW, safeH * 0.72);
+
+  // 2. Subtle horizontal anamorphic light flare / halation band
+  const prevComp = readCtxProp(ctx, "globalCompositeOperation");
+  setCtxProp(ctx, "globalCompositeOperation", "screen");
+  if (typeof createLinearGrad === "function") {
+    const bandHalf = safeH * 0.085;
+    const bloomGrad = createLinearGrad.call(
+      ctx,
+      0,
+      bloomCenterY - bandHalf,
+      0,
+      bloomCenterY + bandHalf,
+    );
+    addGradientStop(bloomGrad, 0, "rgba(0, 0, 0, 0)");
+    addGradientStop(bloomGrad, 0.5, bloomColor);
+    addGradientStop(bloomGrad, 1, "rgba(0, 0, 0, 0)");
+    setCtxProp(ctx, "fillStyle", bloomGrad);
+    callCtxMethod(ctx, "fillRect", 0, bloomCenterY - bandHalf, safeW, bandHalf * 2);
+  }
+
+  // 3. Optional slow Blade Runner searchlight cone (e.g. penthouse skyline)
+  if (atmo.searchlight) {
+    const sway = reducedMotion ? 0 : Math.sin((Number(nowMs) || 0) / 2600) * (safeW * 0.12);
+    const originX = safeW * 0.62;
+    const originY = safeH * 0.74;
+    const tipX = safeW * 0.44 + sway;
+    setCtxProp(ctx, "fillStyle", "rgba(125, 211, 252, 0.09)");
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "moveTo", originX - 24, originY);
+    callCtxMethod(ctx, "lineTo", tipX - 110, 0);
+    callCtxMethod(ctx, "lineTo", tipX + 70, 0);
+    callCtxMethod(ctx, "lineTo", originX + 24, originY);
+    callCtxMethod(ctx, "closePath");
+    callCtxMethod(ctx, "fill");
+  }
+
+  if (prevComp !== undefined) {
+    setCtxProp(ctx, "globalCompositeOperation", prevComp);
+  } else {
+    setCtxProp(ctx, "globalCompositeOperation", "source-over");
+  }
+
+  // 4. 35mm film-noir edge vignette keeping center stage warm and clear
+  if (typeof createRadialGrad === "function") {
+    const vigGrad = createRadialGrad.call(
+      ctx,
+      safeW * 0.5,
+      safeH * 0.52,
+      safeH * 0.34,
+      safeW * 0.5,
+      safeH * 0.52,
+      safeW * 0.72,
+    );
+    addGradientStop(vigGrad, 0, "rgba(4, 7, 14, 0)");
+    addGradientStop(vigGrad, 1, `rgba(4, 7, 14, ${vignetteAlpha.toFixed(2)})`);
+    setCtxProp(ctx, "fillStyle", vigGrad);
+    callCtxMethod(ctx, "fillRect", 0, 0, safeW, safeH);
+  } else if (roomConfig?.palette?.floorShadow) {
+    setCtxProp(ctx, "fillStyle", "rgba(4, 7, 14, 0.16)");
+    callCtxMethod(ctx, "fillRect", 0, 0, safeW, safeH * 0.08);
+  }
+
+  callCtxMethod(ctx, "restore");
+}
+
 function defaultLoadImage(src) {
   return new Promise((resolve, reject) => {
     const ImageCtor = globalThis.Image;
@@ -1341,6 +1517,10 @@ export function createStageController(options = {}) {
   let initialized = Boolean(manifest);
   let destroyed = false;
   let stageReady = false;
+  let graphicsStyle = normalizeGraphicsStyle(
+    options.graphicsStyle || manifest?.defaultGraphicsStyle,
+  );
+  let lastRoomAmbient = true;
 
   let currentScene = null;
   let currentEntities = [];
@@ -1370,6 +1550,10 @@ export function createStageController(options = {}) {
   const mql = typeof matchMediaFn === "function" ? matchMediaFn(REDUCED_MOTION_QUERY) : null;
   let reducedMotion =
     typeof options.reducedMotion === "boolean" ? options.reducedMotion : Boolean(mql?.matches);
+
+  if (stageFrame?.dataset) {
+    stageFrame.dataset.graphicsStyle = graphicsStyle;
+  }
 
   if (canvasEl) {
     configureCanvasElement(
@@ -1441,10 +1625,11 @@ export function createStageController(options = {}) {
     });
   }
 
-  async function loadPlateImage(roomConfig) {
+  async function loadPlateImage(roomConfig, style = graphicsStyle) {
+    const activePlate = resolveStylePlate(roomConfig, style);
     const candidates = [
-      roomConfig?.plate?.webp,
-      roomConfig?.plate?.png,
+      activePlate?.webp,
+      activePlate?.png,
       roomConfig?.svgFallback,
     ].filter((s) => typeof s === "string" && s.length > 0);
 
@@ -1461,9 +1646,9 @@ export function createStageController(options = {}) {
     return null;
   }
 
-  function getSpriteMeta() {
+  function getSpriteMeta(style = graphicsStyle) {
     return (
-      manifest?.sprites?.larry || {
+      resolveStyleSpriteMeta(manifest, style) || {
         src: "./assets/larry-sheet.png",
         frameWidth: 64,
         frameHeight: 96,
@@ -1481,11 +1666,12 @@ export function createStageController(options = {}) {
     );
   }
 
-  function getEffectConfig() {
-    if (!currentRoomConfig?.effect) {
+  function getEffectConfig(style = graphicsStyle) {
+    const effectName = resolveStyleEffectName(currentRoomConfig, style);
+    if (!effectName) {
       return null;
     }
-    return manifest?.effects?.[currentRoomConfig.effect] || null;
+    return manifest?.effects?.[effectName] || null;
   }
 
   function buildStateSnapshot() {
@@ -1495,6 +1681,7 @@ export function createStageController(options = {}) {
     return {
       initialized,
       destroyed,
+      graphicsStyle,
       roomId: currentRoomConfig?.id || null,
       roomKey: currentRoomKey,
       position: { x: position.x, y: position.y },
@@ -1574,11 +1761,35 @@ export function createStageController(options = {}) {
     const shadowRy = Math.max(1, Number.isFinite(drawBox.scale) ? 6 * drawBox.scale : 6);
     const shadowR = Math.max(1, Number.isFinite(drawBox.scale) ? 12 * drawBox.scale : 12);
     if (Number.isFinite(drawBox.anchorX) && Number.isFinite(drawBox.anchorY)) {
+      if (graphicsStyle === "noir") {
+        // Subtle wet-floor specular reflection ellipse beneath character stance
+        callCtxMethod(ctx, "save");
+        setCtxProp(ctx, "fillStyle", "rgba(125, 211, 252, 0.16)");
+        callCtxMethod(ctx, "beginPath");
+        if (typeof readCtxProp(ctx, "ellipse") === "function") {
+          callCtxMethod(
+            ctx,
+            "ellipse",
+            drawBox.anchorX,
+            drawBox.anchorY + 4 * drawBox.scale,
+            shadowRx * 1.45,
+            shadowRy * 1.85,
+            0,
+            0,
+            Math.PI * 2,
+          );
+        } else {
+          callCtxMethod(ctx, "arc", drawBox.anchorX, drawBox.anchorY + 4, shadowR, 0, Math.PI * 2);
+        }
+        callCtxMethod(ctx, "fill");
+        callCtxMethod(ctx, "restore");
+      }
+
       callCtxMethod(ctx, "save");
       setCtxProp(ctx, "fillStyle", currentRoomConfig?.palette?.floorShadow || "#060811");
       const alpha = readCtxProp(ctx, "globalAlpha");
       if (typeof alpha === "number" || alpha === undefined) {
-        setCtxProp(ctx, "globalAlpha", 0.45);
+        setCtxProp(ctx, "globalAlpha", graphicsStyle === "noir" ? 0.56 : 0.45);
       }
       callCtxMethod(ctx, "beginPath");
       if (typeof readCtxProp(ctx, "ellipse") === "function") {
@@ -1601,9 +1812,15 @@ export function createStageController(options = {}) {
     }
     renderOrder.push("shadow");
 
+    const styleConfig = manifest?.graphicsStyles?.[graphicsStyle] || null;
+    const useImageSmoothing =
+      typeof styleConfig?.imageSmoothing === "boolean"
+        ? styleConfig.imageSmoothing
+        : graphicsStyle === "noir";
+
     if (spriteImage) {
       callCtxMethod(ctx, "save");
-      setCtxProp(ctx, "imageSmoothingEnabled", false);
+      setCtxProp(ctx, "imageSmoothingEnabled", useImageSmoothing);
       callCtxMethod(
         ctx,
         "drawImage",
@@ -1621,10 +1838,25 @@ export function createStageController(options = {}) {
       renderOrder.push("sprite");
     }
 
-    // z=3: Foreground occlusion cutout strictly AFTER sprite drawImage
-    if (fgImage && currentRoomConfig?.foreground) {
+    // z=3: Foreground occlusion cutout strictly AFTER sprite drawImage (suppressed if style sets foreground: null)
+    const activeForeground = resolveStyleForeground(currentRoomConfig, graphicsStyle);
+    if (fgImage && activeForeground) {
       callCtxMethod(ctx, "drawImage", fgImage, 0, 0, width, height);
       renderOrder.push("foreground");
+    }
+
+    // z=3.5: Dreamy Blade Runner cinematic haze, bloom, searchlight & vignette
+    if (graphicsStyle === "noir" && styleConfig?.cinematicGrade !== false) {
+      renderNoirCinematicGrade(
+        ctx,
+        width,
+        height,
+        currentRoomConfig,
+        effectConfig,
+        _nowMs,
+        reducedMotion,
+      );
+      renderOrder.push("noir-grade");
     }
 
     lastRenderOrder = renderOrder;
@@ -1781,16 +2013,20 @@ export function createStageController(options = {}) {
 
     const width = resolvePositiveDimension(manifest?.stageWidth, DEFAULT_STAGE_WIDTH);
     const height = resolvePositiveDimension(manifest?.stageHeight, DEFAULT_STAGE_HEIGHT);
-    const nextEffectConfig = resolved?.effect
-      ? manifest?.effects?.[resolved.effect] || null
+    lastRoomAmbient = roomOptions.ambient !== false;
+    const styleForRoom = graphicsStyle;
+    const nextEffectName = resolveStyleEffectName(resolved, styleForRoom);
+    const nextEffectConfig = nextEffectName
+      ? manifest?.effects?.[nextEffectName] || null
       : null;
     const nextParticles = createParticles(nextEffectConfig, width, height, rng);
-    const spriteSrc = getSpriteMeta()?.src || "./assets/larry-sheet.png";
+    const spriteSrc = getSpriteMeta(styleForRoom)?.src || "./assets/larry-sheet.png";
+    const nextFgSrc = resolveStyleForeground(resolved, styleForRoom);
 
     const [loadedPlate, loadedFg, loadedSprite] = await Promise.all([
-      resolved ? loadPlateImage(resolved) : Promise.resolve(null),
-      resolved?.foreground
-        ? loadCachedImage(resolved.foreground).catch((err) => {
+      resolved ? loadPlateImage(resolved, styleForRoom) : Promise.resolve(null),
+      nextFgSrc
+        ? loadCachedImage(nextFgSrc).catch((err) => {
             options.onError?.(err);
             return null;
           })
@@ -1826,6 +2062,7 @@ export function createStageController(options = {}) {
 
     if (stageFrame?.dataset) {
       stageFrame.dataset.stageReady = "true";
+      stageFrame.dataset.graphicsStyle = styleForRoom;
     }
 
     const snapshot = renderFrame(nowFn());
@@ -1997,6 +2234,24 @@ export function createStageController(options = {}) {
     });
   }
 
+  async function setGraphicsStyle(nextStyle) {
+    if (destroyed) {
+      return buildStateSnapshot();
+    }
+    const normalized = normalizeGraphicsStyle(nextStyle);
+    graphicsStyle = normalized;
+    if (stageFrame?.dataset) {
+      stageFrame.dataset.graphicsStyle = normalized;
+    }
+    if (stageReady && currentRoomKey) {
+      return applyRoomState(currentRoomKey, {
+        preservePosition: true,
+        ambient: lastRoomAmbient,
+      });
+    }
+    return buildStateSnapshot();
+  }
+
   function setReducedMotion(enabled) {
     if (destroyed) {
       return buildStateSnapshot();
@@ -2071,6 +2326,8 @@ export function createStageController(options = {}) {
     setRoom,
     walkTo,
     renderFrame,
+    setGraphicsStyle,
+    getGraphicsStyle: () => graphicsStyle,
     setReducedMotion,
     isReducedMotion: () => reducedMotion,
     getState: buildStateSnapshot,

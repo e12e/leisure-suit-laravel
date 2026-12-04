@@ -24,6 +24,14 @@ REQUIRED_STEMS = ("alley", "bar", "vip", "blog", "linkedin")
 REQUIRED_FG = ("bar-fg.png", "vip-fg.png")
 REQUIRED_SVGS = ("alley.svg", "bar.svg", "vip.svg")
 REQUIRED_EFFECTS = ("rain", "neon-bar", "vip-shimmer", "paper-motes", "network-pulse")
+REQUIRED_NOIR_EFFECTS = (
+    "noir-rain",
+    "noir-lounge",
+    "noir-penthouse",
+    "noir-editorial",
+    "noir-atrium",
+)
+REQUIRED_GRAPHICS_STYLES = ("sci", "noir")
 REQUIRED_ROOMS = (
     "alley",
     "back-alley",
@@ -304,7 +312,7 @@ def validate_manifest(web_dir: Path, assets_dir: Path) -> dict[str, object]:
             "/" in sval
             or sval.endswith((".png", ".webp", ".svg"))
         )
-        if is_asset_ref and trail != "$.aspectRatio":
+        if is_asset_ref and trail != "$.aspectRatio" and not trail.endswith(".label"):
             if sval.startswith(("/", "http://", "https://", "file://", "data:")):
                 raise AssetError(f"{manifest_path} ({trail}): non-relative asset URL {sval!r}")
             if not sval.startswith("./assets/"):
@@ -317,9 +325,26 @@ def validate_manifest(web_dir: Path, assets_dir: Path) -> dict[str, object]:
     effects = manifest.get("effects")
     if not isinstance(effects, dict):
         raise AssetError(f"{manifest_path}: missing 'effects' object")
-    for eff in REQUIRED_EFFECTS:
+    for eff in (*REQUIRED_EFFECTS, *REQUIRED_NOIR_EFFECTS):
         if eff not in effects or not isinstance(effects[eff], dict):
             raise AssetError(f"{manifest_path}: missing required effect preset {eff!r}")
+
+    # Graphics styles coverage
+    sprites = manifest.get("sprites")
+    if not isinstance(sprites, dict):
+        raise AssetError(f"{manifest_path}: missing 'sprites' object")
+    graphics_styles = manifest.get("graphicsStyles")
+    if not isinstance(graphics_styles, dict):
+        raise AssetError(f"{manifest_path}: missing 'graphicsStyles' object")
+    for style_key in REQUIRED_GRAPHICS_STYLES:
+        style_cfg = graphics_styles.get(style_key)
+        if not isinstance(style_cfg, dict) or style_cfg.get("id") != style_key:
+            raise AssetError(f"{manifest_path}: invalid graphicsStyles.{style_key}")
+        sprite_key = style_cfg.get("sprite")
+        if not isinstance(sprite_key, str) or sprite_key not in sprites:
+            raise AssetError(
+                f"{manifest_path}: graphicsStyles.{style_key}.sprite {sprite_key!r} missing from sprites"
+            )
 
     # Backdrop aliases coverage
     aliases = manifest.get("backdropAliases")
@@ -363,6 +388,26 @@ def validate_manifest(web_dir: Path, assets_dir: Path) -> dict[str, object]:
         if room_key in ("vip", "vip-lounge") and room.get("foreground") != "./assets/vip-fg.png":
             raise AssetError(f"{manifest_path}: rooms.{room_key}.foreground must be ./assets/vip-fg.png")
 
+        styles = room.get("styles")
+        noir_style = styles.get("noir") if isinstance(styles, dict) else None
+        if not isinstance(noir_style, dict):
+            raise AssetError(f"{manifest_path}: rooms.{room_key}.styles.noir missing")
+        noir_plate = noir_style.get("plate")
+        if not isinstance(noir_plate, dict):
+            raise AssetError(f"{manifest_path}: rooms.{room_key}.styles.noir.plate missing")
+        if noir_plate.get("width") != STAGE_WIDTH or noir_plate.get("height") != STAGE_HEIGHT:
+            raise AssetError(
+                f"{manifest_path}: rooms.{room_key}.styles.noir.plate dimensions must be 1280x720"
+            )
+        for fmt in ("webp", "png"):
+            if not isinstance(noir_plate.get(fmt), str):
+                raise AssetError(f"{manifest_path}: rooms.{room_key}.styles.noir.plate.{fmt} missing")
+        noir_eff = noir_style.get("effect")
+        if noir_eff not in effects:
+            raise AssetError(
+                f"{manifest_path}: rooms.{room_key}.styles.noir.effect {noir_eff!r} unknown"
+            )
+
         poly = room.get("walkPolygon")
         if not isinstance(poly, list) or len(poly) < 3:
             raise AssetError(f"{manifest_path}: rooms.{room_key}.walkPolygon must have >= 3 points")
@@ -395,6 +440,91 @@ def validate_manifest(web_dir: Path, assets_dir: Path) -> dict[str, object]:
             raise AssetError(f"{manifest_path}: rooms.{room_key}.walkBounds invalid scale range")
 
     return manifest
+
+
+def validate_sprite_entry(
+    web_dir: Path,
+    sprites: dict[str, object],
+    sprite_key: str,
+    expected_sheet_size: tuple[int, int] | None = None,
+    expected_display_scale: float | None = None,
+) -> str:
+    """Validate one sprite sheet entry in manifest.json and its RGBA grid."""
+    meta = sprites.get(sprite_key)
+    if not isinstance(meta, dict):
+        raise AssetError(f"manifest.json missing sprites.{sprite_key}")
+
+    for field in ("frameWidth", "frameHeight", "columns", "rows", "frames", "fps"):
+        val = meta.get(field)
+        if not isinstance(val, int) or val <= 0:
+            raise AssetError(f"manifest.json sprites.{sprite_key}.{field} must be positive int")
+
+    if expected_display_scale is not None:
+        ds = meta.get("displayScale")
+        if not isinstance(ds, (int, float)) or abs(float(ds) - expected_display_scale) > 1e-6:
+            raise AssetError(
+                f"manifest.json sprites.{sprite_key}.displayScale must be {expected_display_scale}"
+            )
+
+    fw = int(meta["frameWidth"])
+    fh = int(meta["frameHeight"])
+    cols = int(meta["columns"])
+    rows = int(meta["rows"])
+    frames = int(meta["frames"])
+
+    sheet_path = (web_dir / str(meta["src"])[2:]).resolve()
+    sheet_bytes = check_size_budget(sheet_path)
+    sheet_info = parse_png(sheet_path, decode_rgba=True)
+    sw = int(sheet_info["width"])
+    sh = int(sheet_info["height"])
+
+    if expected_sheet_size is not None and (sw, sh) != expected_sheet_size:
+        raise AssetError(
+            f"{sheet_path}: expected {expected_sheet_size[0]}x{expected_sheet_size[1]}, got {sw}x{sh}"
+        )
+    if sw != cols * fw or sh != rows * fh:
+        raise AssetError(
+            f"{sheet_path}: dimensions {sw}x{sh} do not match {cols}x{rows} grid of {fw}x{fh}"
+        )
+    if frames > cols * rows:
+        raise AssetError(f"manifest.json sprites.{sprite_key}.frames={frames} > {cols * rows}")
+
+    alpha_rows = sheet_info["alpha_rows"]
+    assert isinstance(alpha_rows, list)
+    for idx in range(frames):
+        c = idx % cols
+        r = idx // cols
+        t_px, o_px = check_alpha_presence(alpha_rows, c * fw, r * fh, fw, fh)
+        if t_px == 0 or o_px == 0:
+            raise AssetError(
+                f"{sheet_path}: frame {idx} (col={c}, row={r}) missing transparent ({t_px}) or opaque ({o_px}) pixels"
+            )
+
+    animations = meta.get("animations")
+    if not isinstance(animations, dict):
+        raise AssetError(f"manifest.json sprites.{sprite_key}.animations missing")
+    for anim_name in ("idle", "walk-right", "walk-left"):
+        anim = animations.get(anim_name)
+        if not isinstance(anim, dict):
+            raise AssetError(f"manifest.json sprites.{sprite_key}.animations.{anim_name} missing")
+        arow = anim.get("row")
+        aframes = anim.get("frames")
+        indices = anim.get("frameIndices")
+        if not isinstance(arow, int) or not (0 <= arow < rows):
+            raise AssetError(
+                f"manifest.json sprites.{sprite_key}.animations.{anim_name}.row out of bounds"
+            )
+        if not isinstance(aframes, int) or aframes <= 0:
+            raise AssetError(
+                f"manifest.json sprites.{sprite_key}.animations.{anim_name}.frames invalid"
+            )
+        if isinstance(indices, list):
+            if len(indices) != aframes or not all(isinstance(i, int) and 0 <= i < frames for i in indices):
+                raise AssetError(
+                    f"manifest.json sprites.{sprite_key}.animations.{anim_name}.frameIndices invalid"
+                )
+
+    return f"{sheet_path.name}: {sheet_bytes}B RGBA {sw}x{sh} ({cols}x{rows} of {fw}x{fh}, {frames} non-blank frames)"
 
 
 def run_checks(repo_root: Path) -> list[str]:
@@ -437,6 +567,17 @@ def run_checks(repo_root: Path) -> list[str]:
             f"{stem}-plate: webp={w_bytes}B ({w_dim[0]}x{w_dim[1]}), png={p_bytes}B ({p_dim[0]}x{p_dim[1]})"
         )
 
+    # 3b. Validate 5 photorealistic noir WebP plates (1280x720, 16:9, <= 300 KB)
+    for stem in REQUIRED_STEMS:
+        noir_webp_path = assets_dir / f"{stem}-noir-plate.webp"
+        nw_bytes = check_size_budget(noir_webp_path)
+        nw_dim = parse_webp(noir_webp_path)
+        if nw_dim != (STAGE_WIDTH, STAGE_HEIGHT) or nw_dim[0] * 9 != nw_dim[1] * 16:
+            raise AssetError(
+                f"{noir_webp_path}: expected 1280x720 (16:9), got {nw_dim[0]}x{nw_dim[1]}"
+            )
+        summary.append(f"{stem}-noir-plate: webp={nw_bytes}B ({nw_dim[0]}x{nw_dim[1]})")
+
     # 4. Validate RGBA foreground occlusion PNGs (bar-fg.png, vip-fg.png)
     for fg_name in REQUIRED_FG:
         fg_path = assets_dir / fg_name
@@ -463,69 +604,19 @@ def run_checks(repo_root: Path) -> list[str]:
             f"{fg_name}: {fg_bytes}B RGBA, transparent={transparent}px, opaque={opaque}px"
         )
 
-    # 5. Validate Larry sprite sheet & grid alignment against manifest.json
+    # 5. Validate SCI & Noir sprite sheets & grid alignment against manifest.json
     sprites = manifest.get("sprites")
-    if not isinstance(sprites, dict) or not isinstance(sprites.get("larry"), dict):
-        raise AssetError("manifest.json missing sprites.larry")
-    larry_meta = sprites["larry"]
-
-    for field in ("frameWidth", "frameHeight", "columns", "rows", "frames", "fps"):
-        val = larry_meta.get(field)
-        if not isinstance(val, int) or val <= 0:
-            raise AssetError(f"manifest.json sprites.larry.{field} must be positive int")
-
-    fw = larry_meta["frameWidth"]
-    fh = larry_meta["frameHeight"]
-    cols = larry_meta["columns"]
-    rows = larry_meta["rows"]
-    frames = larry_meta["frames"]
-
-    sheet_path = (web_dir / str(larry_meta["src"])[2:]).resolve()
-    sheet_bytes = check_size_budget(sheet_path)
-    sheet_info = parse_png(sheet_path, decode_rgba=True)
-    sw = int(sheet_info["width"])
-    sh = int(sheet_info["height"])
-
-    if sw != cols * fw or sh != rows * fh:
-        raise AssetError(
-            f"{sheet_path}: dimensions {sw}x{sh} do not match {cols}x{rows} grid of {fw}x{fh}"
-        )
-    if frames > cols * rows:
-        raise AssetError(f"manifest.json sprites.larry.frames={frames} > {cols * rows}")
-
-    alpha_rows = sheet_info["alpha_rows"]
-    assert isinstance(alpha_rows, list)
-    for idx in range(frames):
-        c = idx % cols
-        r = idx // cols
-        t_px, o_px = check_alpha_presence(alpha_rows, c * fw, r * fh, fw, fh)
-        if t_px == 0 or o_px == 0:
-            raise AssetError(
-                f"{sheet_path}: frame {idx} (col={c}, row={r}) missing transparent ({t_px}) or opaque ({o_px}) pixels"
-            )
-
-    animations = larry_meta.get("animations")
-    if not isinstance(animations, dict):
-        raise AssetError("manifest.json sprites.larry.animations missing")
-    for anim_name in ("idle", "walk-right", "walk-left"):
-        anim = animations.get(anim_name)
-        if not isinstance(anim, dict):
-            raise AssetError(f"manifest.json sprites.larry.animations.{anim_name} missing")
-        arow = anim.get("row")
-        aframes = anim.get("frames")
-        indices = anim.get("frameIndices")
-        if not isinstance(arow, int) or not (0 <= arow < rows):
-            raise AssetError(f"manifest.json sprites.larry.animations.{anim_name}.row out of bounds")
-        if not isinstance(aframes, int) or aframes <= 0:
-            raise AssetError(f"manifest.json sprites.larry.animations.{anim_name}.frames invalid")
-        if isinstance(indices, list):
-            if len(indices) != aframes or not all(isinstance(i, int) and 0 <= i < frames for i in indices):
-                raise AssetError(
-                    f"manifest.json sprites.larry.animations.{anim_name}.frameIndices invalid"
-                )
-
+    if not isinstance(sprites, dict):
+        raise AssetError("manifest.json missing sprites")
+    summary.append(validate_sprite_entry(web_dir, sprites, "larry"))
     summary.append(
-        f"larry-sheet.png: {sheet_bytes}B RGBA {sw}x{sh} ({cols}x{rows} of {fw}x{fh}, {frames} non-blank frames)"
+        validate_sprite_entry(
+            web_dir,
+            sprites,
+            "larry-noir",
+            expected_sheet_size=(512, 576),
+            expected_display_scale=0.5,
+        )
     )
     return summary
 
