@@ -14,6 +14,7 @@ import {
 import { createModesController } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import { initAuthControls } from "./auth.js";
+import { initTrackerControls } from "./tracker.js";
 
 const SCUMM_VERBS = [
   { id: "look", label: "LOOK" },
@@ -145,6 +146,7 @@ const dom = {
   mapDialogStatus: document.getElementById("map-dialog-status"),
   mapCloseBtn: document.getElementById("map-close-btn"),
   authDialog: document.getElementById("auth-dialog"),
+  musicSlot: document.getElementById("music-controls-slot"),
   speechSlot: document.getElementById("speech-controls-slot"),
 };
 
@@ -549,6 +551,12 @@ function renderScene(response) {
   if (appState.stage && typeof appState.stage.setScene === "function") {
     appState.stage.setScene(scene, { preservePosition: preservePos }).catch(() => null);
   }
+
+  window.dispatchEvent(
+    new CustomEvent("lsl:scene", {
+      detail: { worldId, scene },
+    }),
+  );
 }
 
 async function refreshSitemapAndViews() {
@@ -963,6 +971,7 @@ async function initApp() {
   updateSentenceBar();
   setupEventListeners();
   initSpeechControls(window.lslApp);
+  initTrackerControls(window.lslApp);
   appState.authController = initAuthControls(window.lslApp, {
     dialogEl: dom.authDialog,
   });
@@ -1041,6 +1050,7 @@ window.lslApp = {
   getLastResponse: () => appState.lastResponse,
   getTransport: () => appState.transport,
   getSpeechSlot: () => dom.speechSlot,
+  getMusicSlot: () => dom.musicSlot,
   getAuthSlot: () => dom.authSlot,
   getAuthController: () => appState.authController,
   importPublishedState,

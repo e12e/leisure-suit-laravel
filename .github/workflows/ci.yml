@@ -46,6 +46,7 @@ jobs:
 
       - name: Verify RacketScript core portability
         run: |
+          racket scripts/check_racks.rkt core/tracker.rkt
           racket scripts/check_racks.rkt examples/leftys-crud-bar.lsl
           racket scripts/check_racks.rkt examples/blog-wiki.lsl
           racket scripts/check_racks.rkt examples/tiny-linkedin.lsl
@@ -69,6 +70,9 @@ jobs:
 
       - name: Run Node 24 Canvas stage smoke test
         run: node tests/test-stage-smoke.mjs
+
+      - name: Run Node 24 tracker and MOD parser test
+        run: node tests/test-tracker-mod.mjs
 
       - name: Install Edge Worker dependencies
         working-directory: adapters/edge/cloudflare
