@@ -13,6 +13,7 @@
          "../../core/actions.rkt"
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
+         "../../core/search.rkt"
          "db.rkt")
 
 (provide
@@ -162,6 +163,7 @@
     [(or (string=? ext ".js") (string=? ext ".mjs")) #"application/javascript; charset=utf-8"]
     [(string=? ext ".svg") #"image/svg+xml"]
     [(string=? ext ".png") #"image/png"]
+    [(string=? ext ".webp") #"image/webp"]
     [(string=? ext ".json") #"application/json; charset=utf-8"]
     [else #"application/octet-stream"]))
 
@@ -173,6 +175,7 @@
       (string-suffix? lower ".mjs")
       (string-suffix? lower ".svg")
       (string-suffix? lower ".png")
+      (string-suffix? lower ".webp")
       (string-suffix? lower ".json")))
 
 (define (static-route-segments? segs)
@@ -373,14 +376,95 @@
           [else
            (error-with-scene 500 "Unexpected response from voice handler." state headers)]))))
 
+(define (search-hit->jsexpr hit)
+  (hasheq 'id (symbol->string (search-hit-id hit))
+          'kind (symbol->string (search-hit-kind hit))
+          'title (search-hit-title hit)
+          'roomId (if (search-hit-room-id hit)
+                      (symbol->string (search-hit-room-id hit))
+                      #f)
+          'score (search-hit-score hit)
+          'snippet (search-hit-snippet hit)))
+
+(define (merge-search-hits db-hits core-hits)
+  (define-values (rev-merged _seen)
+    (for/fold ([acc (reverse db-hits)]
+               [seen (for/fold ([s (hasheq)])
+                               ([h (in-list db-hits)])
+                       (hash-set s (search-hit-id h) #t))])
+              ([h (in-list core-hits)])
+      (define id (search-hit-id h))
+      (if (hash-has-key? seen id)
+          (values acc seen)
+          (values (cons h acc) (hash-set seen id #t)))))
+  (reverse rev-merged))
+
+(define (handle-api-search conn spec req headers)
+  (define q-params (url-query (request-uri req)))
+  (define q-pair (assq 'q q-params))
+  (define kind-pair (assq 'kind q-params))
+  (define kind-str
+    (if (and kind-pair (string? (cdr kind-pair)))
+        (str-trim (cdr kind-pair))
+        ""))
+  (define kind-sym
+    (if (string=? kind-str "")
+        #f
+        (normalize-id kind-str)))
+  (define kind-json
+    (if kind-sym (symbol->string kind-sym) #f))
+  (cond
+    [(or (not q-pair) (not (cdr q-pair)))
+     (json-response 400
+                    (hasheq 'ok #f
+                            'status 400
+                            'messages (list "Missing 'q' query parameter.")
+                            'query ""
+                            'kind #f
+                            'count 0
+                            'hits '())
+                    headers)]
+    [else
+     (define trimmed-q (str-trim (cdr q-pair)))
+     (cond
+       [(string=? trimmed-q "")
+        (json-response 200
+                       (hasheq 'ok #t
+                               'status 200
+                               'query ""
+                               'kind kind-json
+                               'count 0
+                               'hits '())
+                       headers)]
+       [else
+        (define state (load-world-state conn spec))
+        (define db-hits (search-world-db conn state trimmed-q kind-sym))
+        (define core-hits (search-world state trimmed-q kind-sym))
+        (define hits (merge-search-hits db-hits core-hits))
+        (define hits-json (map search-hit->jsexpr hits))
+        (json-response 200
+                       (hasheq 'ok #t
+                               'status 200
+                               'query trimmed-q
+                               'kind kind-json
+                               'count (length hits-json)
+                               'hits hits-json)
+                       headers)])]))
+
 ;; ---------------------------------------------------------------------------
 ;; Handler Factory & Servlet Entry Point
 ;; ---------------------------------------------------------------------------
+
+(define (normalize-static-dir static-dir)
+  (and static-dir
+       (not (and (string? static-dir) (string=? static-dir "")))
+       (simple-form-path static-dir)))
 
 (define (make-lsl-handler spec conn
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f])
+  (define resolved-static-dir (normalize-static-dir static-dir))
   (lambda (req)
     (define method-str (request-method-string req))
     (define segs (request-raw-segments req))
@@ -398,6 +482,15 @@
                       (hasheq 'scene (->jsexpr (build-scene-data state))
                               'vocabulary (->jsexpr (valid-vocabulary state)))
                       resp-headers)]
+
+      [(and (string=? method-str "GET") (string=? path-str "/api/sitemap"))
+       (define state (load-world-state conn spec))
+       (json-response 200
+                      (->jsexpr (build-sitemap-data state))
+                      resp-headers)]
+
+      [(and (string=? method-str "GET") (string=? path-str "/api/search"))
+       (handle-api-search conn spec req resp-headers)]
 
       [(and (string=? method-str "POST") (string=? path-str "/api/action"))
        (define state (load-world-state conn spec))
@@ -431,8 +524,8 @@
        (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
 
       ;; Root & Static Files
-      [(and (string=? method-str "GET") static-dir (static-route-segments? segs))
-       (serve-static-file static-dir segs)]
+      [(and (string=? method-str "GET") resolved-static-dir (static-route-segments? segs))
+       (serve-static-file resolved-static-dir segs)]
 
       [(and (string=? method-str "GET") (string=? path-str "/"))
        (define state (load-world-state conn spec))
@@ -460,11 +553,12 @@
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f])
+  (define resolved-static-dir (normalize-static-dir static-dir))
   (define conn (open-world-db db-path spec))
   (define handler
     (make-lsl-handler spec
                       conn
-                      #:static-dir static-dir
+                      #:static-dir resolved-static-dir
                       #:ai-intent-fn ai-intent-fn
                       #:ai-voice-fn ai-voice-fn))
   (dynamic-wind

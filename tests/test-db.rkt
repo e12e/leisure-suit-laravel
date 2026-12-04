@@ -4,6 +4,7 @@
          db
          racket/file
          "../core/world.rkt"
+         "../core/search.rkt"
          "../adapters/server/db.rkt")
 
 (define (make-test-spec)
@@ -169,3 +170,88 @@
     (lambda ()
       (when (file-exists? tmp-db)
         (delete-file tmp-db)))))
+
+(test-case "SQLite FTS5 indexing, atomic sync, LIKE fallback, and #:fresh? drop"
+  (define spec (make-test-spec))
+  (define conn (open-world-db ":memory:" spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (check-true (fts5-available? conn))
+      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 3)
+
+      ;; Blank / #f queries return empty.
+      (check-equal? (search-world-db conn spec "") '())
+      (check-equal? (search-world-db conn spec "   \t ") '())
+      (check-equal? (search-world-db conn spec #f) '())
+
+      ;; Seeded FTS5 search finds entities and obeys kind inheritance.
+      (define ale-hits (search-world-db conn spec "ale"))
+      (check-equal? (map search-hit-id ale-hits) '(house-ale))
+      (check-equal? (search-hit-kind (car ale-hits)) 'drink)
+      (check-equal? (search-hit-room-id (car ale-hits)) 'bar)
+      (check-true (> (search-hit-score (car ale-hits)) 0.0))
+
+      (define person-hits (search-world-db conn spec "larry" 'person))
+      (check-equal? (map search-hit-id person-hits) '(larry))
+      (check-equal? (search-world-db conn spec "larry" 'drink) '())
+      (check-equal? (search-world-db conn spec "larry" 'nonexistent-kind) '())
+      (check-equal? (map search-hit-id (search-world-db conn spec "ale" "drinks")) '(house-ale))
+
+      ;; Punctuation and FTS5 reserved keywords do not trigger syntax errors.
+      ;; bar-stool ranks first because "Bar" matches its title (weight 5.0).
+      (define bar-hits (search-world-db conn spec "/bar"))
+      (check-equal? (search-hit-id (car bar-hits)) 'bar-stool)
+      (check-equal? (sort (map search-hit-id bar-hits) symbol<?)
+                    '(bar-stool house-ale larry))
+      (check-equal? (search-world-db conn spec "NOT") '())
+      (check-equal? (search-world-db conn spec "full-text") '())
+
+      ;; save-world-state! atomically syncs creates, updates, and deletes in lsl_search_fts.
+      (define s0 (load-world-state conn spec))
+      (define-values (s1 _d1)
+        (world-create-thing s0 'fizz 'drink "Gin Fizz" 'bar #f
+                            (hasheq 'name "Gin Fizz" 'price 8 'iced #t)
+                            "100% crisp_citrus cocktail." #t))
+      (define-values (s2 _u)
+        (world-update-thing s1 'bar-stool (hasheq) "Velvet Stool" "A plush velvet_100% stool."))
+      (define-values (s3 _del) (world-delete-thing s2 'house-ale))
+      (save-world-state! conn s3)
+
+      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 3)
+      (check-equal? (map search-hit-id (search-world-db conn spec "Gin Fizz")) '(fizz))
+      (check-equal? (map search-hit-id (search-world-db conn spec "Velvet")) '(bar-stool))
+      (check-equal? (search-world-db conn spec "House Ale") '())
+
+      ;; LIKE fallback via #:force-like? #t handles escaped % and _ and room routes.
+      (define like-pct (search-world-db conn spec "100%" #:force-like? #t))
+      (check-equal? (map search-hit-id like-pct) '(bar-stool fizz))
+      (define like-under (search-world-db conn spec "crisp_citrus" #:force-like? #t))
+      (check-equal? (map search-hit-id like-under) '(fizz))
+      (define like-route (search-world-db conn spec "/bar" 'person #:force-like? #t))
+      (check-equal? (map search-hit-id like-route) '(larry))
+
+      ;; LIKE fallback does not false-positive on props_json property key names.
+      (check-equal? (search-world-db conn spec "iced" #:force-like? #t) '())
+      (check-equal? (search-world-db conn spec "price" #:force-like? #t) '())
+      (check-equal? (search-world-db conn spec "vip" #:force-like? #t) '())
+
+      ;; reset-world-state! restores lsl_search_fts to initial state.
+      (reset-world-state! conn spec)
+      (check-equal? (search-world-db conn spec "Gin Fizz") '())
+      (check-equal? (map search-hit-id (search-world-db conn spec "House Ale")) '(house-ale))
+
+      ;; Dropping lsl_search_fts falls back cleanly to LIKE; migrate-world-db! backfills it.
+      (query-exec conn "DROP TABLE IF EXISTS lsl_search_fts")
+      (check-false (fts5-available? conn))
+      (check-equal? (map search-hit-id (search-world-db conn spec "ale")) '(house-ale))
+      (migrate-world-db! conn spec)
+      (check-true (fts5-available? conn))
+      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 3)
+
+      ;; migrate-world-db! #:fresh? #t drops lsl_search_fts & shadow tables without error 1.
+      (migrate-world-db! conn spec #:fresh? #t)
+      (check-true (fts5-available? conn))
+      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 0))
+    (lambda ()
+      (disconnect conn))))

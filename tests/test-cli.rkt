@@ -261,3 +261,56 @@
    (run-artisan '("nonexistent:cmd") #:spec world-spec #:out out2 #:err err2)
    1)
   (check-true (string-contains? (get-output-string err2) "Unknown artisan command")))
+
+(test-case "--world loads alternate .lsl specs before or after subcommand and forwards #:spec to serve"
+  (define out1 (open-output-string))
+  (define err1 (open-output-string))
+  (check-equal?
+   (run-artisan '("--world" "examples/blog-wiki.lsl" "route:list") #:out out1 #:err err1)
+   0)
+  (check-equal? (get-output-string err1) "")
+  (define blog-routes (get-output-string out1))
+  (check-not-false (find-line-containing blog-routes "GET" "/site" "Editorial Desk"))
+  (check-not-false (find-line-containing blog-routes "POST" "/site/posts" "create post" "Before"))
+
+  ;; --world after subcommand and --world=path syntax
+  (define out2 (open-output-string))
+  (define err2 (open-output-string))
+  (check-equal?
+   (run-artisan '("route:list" "--world=examples/tiny-linkedin.lsl") #:out out2 #:err err2)
+   0)
+  (check-equal? (get-output-string err2) "")
+  (define li-routes (get-output-string out2))
+  (check-not-false (find-line-containing li-routes "GET" "/lobby" "Networking Lobby"))
+  (check-not-false (find-line-containing li-routes "GET" "/lobby/contacts" "look contact"))
+
+  ;; serve forwards loaded spec to serve-fn
+  (define captured-spec #f)
+  (define out3 (open-output-string))
+  (define err3 (open-output-string))
+  (check-equal?
+   (run-artisan '("--world" "examples/blog-wiki.lsl" "serve" "--port" "9191")
+                #:out out3
+                #:err err3
+                #:serve-fn (lambda (#:spec s #:port _p #:db _d)
+                             (set! captured-spec s)))
+   0)
+  (check-equal? (get-output-string err3) "")
+  (check-equal? (world-spec-title captured-spec) "LSL Blog & Wiki")
+
+  ;; Missing --world file or missing argument fails cleanly with exit 1
+  (define err-missing (open-output-string))
+  (check-equal?
+   (run-artisan '("--world" "examples/does-not-exist.lsl" "route:list")
+                #:out (open-output-string)
+                #:err err-missing)
+   1)
+  (check-true (string-contains? (get-output-string err-missing) "World file not found"))
+
+  (define err-noarg (open-output-string))
+  (check-equal?
+   (run-artisan '("route:list" "--world")
+                #:out (open-output-string)
+                #:err err-noarg)
+   1)
+  (check-true (string-contains? (get-output-string err-noarg) "Missing path argument")))
