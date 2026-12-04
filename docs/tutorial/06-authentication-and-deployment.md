@@ -1,0 +1,113 @@
+# 06. Authentication and Deployment
+
+This chapter mirrors `laravel/rust-framework/docs/authentication.md`, `authorization.md`, and `deployment.md`. Laravel for Rust combines stateful `User` session guards and policy traits (`Authorize`) with single-binary release builds (`cargo build --release`). *Leisure Suit Laravel* separates in-world authorization (`authenticated` player state + `Before`/`Check` rulebooks) from multi-user edge authentication (Cloudflare Workers + D1 Passkeys via `@simplewebauthn/server`), while supporting both static GitHub Pages sandboxes and same-origin Edge deployments.
+
+## Crosswalk
+
+| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| --- | --- | --- |
+| User / Session Guard | `User` model + `Authenticate` middleware | World `authenticated` flag + Edge `sessions` (`lsl_session` cookie) |
+| Authorization Rules | Policy traits and `can:` / `Authorize` gates | `Before` and `Check` `refuse 401`/`403` + Edge `owner_user_id` ownership check |
+| Credential Storage | Hashed passwords / API tokens in SQLx | `passkey_credentials` (WebAuthn public key + counter) in Cloudflare D1 |
+| Static / Local Deploy | Local `laravel dev` | Native `artisan serve` or static GitHub Pages (`dist/` + `IndexedDB`) |
+| Cloud Production Deploy | `cargo build --release` + Laravel Cloud | Cloudflare Workers + D1 (`adapters/edge/cloudflare/wrangler.toml`) |
+
+## World-Level Authentication and Authorization
+
+Inside any `#lang lsl` world, player authorization is explicit state evaluated by rulebooks:
+
+- `The player starts not authenticated.` initializes the `authenticated` flag to `#f`.
+- `Instead of using <Badge>: set authenticated to true and say "...".` unlocks the session deterministically through an action.
+- `Before` and `Check` rules check `when the player is not authenticated` and abort with `refuse 401 with "..."` (or `403` for role/policy denials).
+
+This guarantees that CLI (`artisan tinker`), native HTTP (`dispatch-http-intent`), browser modes (`Adventure`, `Browse Site`, `Wizard`), and Quick Travel (`travel`) enforce identical authorization logic.
+
+## Multi-User Passkeys and Multi-Tenant Edge Architecture
+
+For multi-user hosting, `adapters/edge/cloudflare/` implements the Worker and D1 backend specified in `docs/adr/0007-edge-passkey-auth-cloudflare-d1.md`.
+
+### D1 Database Schema (`adapters/edge/cloudflare/schema.sql`)
+
+Five SQLite/D1 tables store passkeys, challenges, sessions, and published sites:
+
+- `users`: `id`, `handle` (unique), `display_name`, `passkey_user_id` (unique).
+- `passkey_credentials`: `id`, `user_id`, `passkey_user_id`, `credential_public_key` (`BLOB`), `credential_device_type`, `credential_backed_up`, `aaguid`, `transports`, `counter`, `registered_at`, `last_used_at`.
+- `auth_challenges`: single-use 5-minute TTL challenges (`challenge`, `ceremony`, `expected_uv`, `expires_at`, `consumed_at`).
+- `sessions`: `token_hash` (SHA-256 of the 32-byte cookie token) and `expires_at`.
+- `sites`: multi-tenant worlds (`owner_user_id`, `slug`, `title`, `world_template`, `state_json`, `published`).
+
+### Worker Routes (`adapters/edge/cloudflare/src/worker.js`)
+
+Using `@simplewebauthn/server` (`^14.1.0`) with pinned `[COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256]`:
+
+- `POST /api/auth/register/options` and `POST /api/auth/register/verify`: issues discoverable passkey registration options (`residentKey: "required"`, `userVerification: "preferred"`), derives `rpId` from `env.WEBAUTHN_RP_ID || url.hostname`, verifies attestation (`requireUserPresence: true`), consumes the challenge atomically (`UPDATE auth_challenges SET consumed_at = ? WHERE ... AND consumed_at IS NULL AND expires_at > ? RETURNING *`), and sets `lsl_session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`.
+- `POST /api/auth/login/options` and `POST /api/auth/login/verify`: emits `allowCredentials: []` for Conditional UI, verifies monotonic signature counters, and returns HTTP `404` (`UNKNOWN_CREDENTIAL`) when a credential ID is not registered.
+- `POST /api/auth/logout` and `GET /api/auth/me`: clears or inspects the current session user.
+- `GET|POST /api/sites`, `GET /api/sites/:slug`, `PUT /api/sites/:slug/action`: authenticates session cookies (`401` if missing) and enforces `owner_user_id` (`403` on cross-user access), persisting Wizard mutations or `exportState` snapshots into `sites.state_json`.
+- `GET /u/:handle/:slug`: serves HTML-escaped snapshots or JSON (`?format=json` / `Accept: application/json`) for `published = 1` sites (`404` if missing or unpublished).
+- Static fallback: delegates all non-`/api/*` and non-`/u/*` paths to `env.ASSETS.fetch(request)`.
+
+### Browser WebAuthn Integration Points
+
+In the current codebase (`8a9fb34`), `adapters/browser/web/index.html` exposes `<div id="auth-slot" class="auth-slot" data-slot="auth"></div>` and `adapters/browser/web/modes.js` exposes `<div id="wizard-publish-slot" ...>` as DOM mount points. As designed in `docs/adr/0007-edge-passkey-auth-cloudflare-d1.md`, browser passkey clients targeting this Worker use native `PublicKeyCredential` APIs (`getClientCapabilities()`, `parseCreationOptionsFromJSON()`, `parseRequestOptionsFromJSON()`, Conditional UI `AbortController`, server-returned `rpId`, and `signalUnknownCredential()` on `404 UNKNOWN_CREDENTIAL`), while keeping static GitHub Pages usable offline via `IndexedDB`.
+
+## Deploying Static Sandbox to GitHub Pages
+
+`.github/workflows/pages.yml` builds and publishes the static `dist/` directory:
+
+1. Checks out the repo, installs Racket v9.3 CS (`Bogdanp/setup-racket` pinned by 40-char SHA), installs `anaphoric`, `brag`, `ollama`, and `racketscript-compiler`, links the local package, and sets up Node 24.
+2. Runs `raco test tests/`, `python3 scripts/build_browser.py`, and `node scripts/smoke_browser_bundle.mjs`.
+3. Uploads `dist/` via `actions/upload-pages-artifact` and deploys via `actions/deploy-pages`.
+
+Because `build_browser.py` forbids root-absolute asset URLs, `dist/` works directly under a GitHub Pages repository subpath with zero backend services.
+
+## Deploying Same-Origin Edge Runtime to Cloudflare Workers + D1
+
+`adapters/edge/cloudflare/wrangler.toml` binds both static assets (`directory = "../../../dist"`, `binding = "ASSETS"`, `run_worker_first = ["/api/*", "/u/*"]`) and D1 (`binding = "DB"`, `database_name = "lsl-edge-db"`), with `compatibility_flags = ["nodejs_compat"]`.
+
+Before deploying or running locally against Wrangler:
+
+```text
+python3 scripts/build_browser.py
+npm --prefix adapters/edge/cloudflare ci
+npx --prefix adapters/edge/cloudflare wrangler d1 execute lsl-edge-db --remote --file adapters/edge/cloudflare/schema.sql
+mise run dev-edge
+```
+
+Never commit `.env`, `.dev.vars`, or `.wrangler/` state directories; `scripts/check_repo_hygiene.py` flags them automatically.
+
+## Step 6 (Build-Along): Auth-Guarded Publishing Flow
+
+This complete `#lang lsl` module adds `The Member Badge`, initializes the player as unauthenticated, unlocks `authenticated` on badge use, and enforces `Before`/`Check` `refuse 401` guards on room entry, record creation, and deletion:
+
+```lsl
+#lang lsl
+
+Title is "Tiny LinkedIn".
+Intro is "Use The Member Badge to authenticate before entering /cv or mutating Contacts.".
+
+A Contact is a kind of person.
+A Contact has a text called name and a text called headline.
+
+Networking Lobby is a room at "/lobby".
+The description of Networking Lobby is "Atrium with The Member Badge and links to /cv.".
+
+CV Studio is a room at "/cv".
+CV Studio is north of Networking Lobby.
+The description of CV Studio is "Protected studio for editing career entries.".
+
+The Member Badge is a thing in Networking Lobby.
+The description of The Member Badge is "Passkey-backed badge granting authenticated authoring access.".
+
+Grace Hopper is a Contact in Networking Lobby with name "Grace Hopper" and headline "Compiler Pioneer".
+
+The player starts in Networking Lobby.
+The player starts not authenticated.
+
+Check entering CV Studio when the player is not authenticated: refuse 401 with "Authenticate with The Member Badge before entering CV Studio.".
+Before creating a Contact when the player is not authenticated: refuse 401 with "Authentication required to create a Contact.".
+Before deleting a Contact when the player is not authenticated: refuse 401 with "Authentication required to delete a Contact.".
+Instead of using The Member Badge: set authenticated to true and say "Authenticated session active.".
+Carry out creating a Contact: create a Contact and say "Added Contact.".
+Carry out deleting a Contact: delete target and say "Removed Contact.".
+```
