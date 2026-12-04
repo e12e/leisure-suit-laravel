@@ -548,6 +548,25 @@
     align-items: center;
   }
 
+  .speech-btn[aria-pressed="true"] {
+    background: var(--accent-cyan);
+    color: var(--bg-canvas);
+    border-color: var(--accent-cyan);
+    font-weight: 700;
+  }
+
+  .speech-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .speech-status {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    padding-inline: 0.25rem;
+  }
+
   dialog {
     margin: auto;
     max-width: min(560px, calc(100vw - 2rem));
@@ -693,6 +712,7 @@
   }
 
   .verb-btn[aria-pressed="true"],
+  .speech-btn[aria-pressed="true"],
   .primary-btn {
     background: Highlight;
     color: HighlightText;
