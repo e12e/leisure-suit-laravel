@@ -34,3 +34,10 @@ Do not install duplicate Homebrew Racket binaries unless explicitly requested; u
 - **Voice:** Plain, concise, modest, strictly factual (no marketing language, exclamation marks, or emojis).
 - **Commands:** Avoid chaining commands with `&&`, `;`, or `||`, avoid inline `python3 -c` / `node -e`, avoid `$()` command substitutions, and try sandboxed execution before requesting elevation.
 - **Git-ignored artifacts:** Never commit `.bin`, `.gguf`, `.wav`, `models/`, `js-build/`, `dist/`, or `.agent_chat/`.
+
+## 5. Provenance Transcript Parity
+
+- Keep [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) in sync with merged PRs and major design or implementation waves.
+- **When to refresh:** Regenerate the transcript after merging feature or fix PRs, or at the end of a wave or coding session.
+- **Command:** Run `mise run export-transcript -- --transcript <appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (using a portable placeholder path; never commit local `/Users/...` or `/home/...` paths).
+- **Verification gate:** `scripts/export_transcript.py` executes built-in sanitization and leak verification (`verify_output`). Also run `mise run check-hygiene` before committing or opening a PR so no secrets, tokens, emails, UUIDs, or local host paths are committed.

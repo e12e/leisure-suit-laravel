@@ -42,6 +42,9 @@ Sanitized engineering transcript for [`e12e/leisure-suit-laravel`](https://githu
 | [#28](https://github.com/e12e/leisure-suit-laravel/pull/28) | 2026-12-04 18:01 UTC | [`56ee1f1d10`](https://github.com/e12e/leisure-suit-laravel/commit/56ee1f1d10c14cd39c9a4237fbb7fb1e850a0f5d68cb573ae8d9fe24765a0b43) | docs(release): add v2 E2E test suite, full CI pipeline, ADR index, and release docs |
 | [#29](https://github.com/e12e/leisure-suit-laravel/pull/29) | 2026-12-04 18:19 UTC | [`d4933f6528`](https://github.com/e12e/leisure-suit-laravel/commit/d4933f65280b97b6c4d92aa45f4ebbe540e1447c103544b07daa5386d1854bb4) | fix(edge,pages): fix deploy-edge workflow secret conditionals and wire lsl-edge-url |
 | [#30](https://github.com/e12e/leisure-suit-laravel/pull/30) | 2026-12-04 18:59 UTC | [`e40b791b0f`](https://github.com/e12e/leisure-suit-laravel/commit/e40b791b0f6d798611d02a20688062f99372dd264a21f057d95bed1bf2831dab) | feat: portable 80s chiptune tracker and ProTracker .MOD player |
+| [#31](https://github.com/e12e/leisure-suit-laravel/pull/31) | 2026-12-04 19:08 UTC | [`ae904c4fa8`](https://github.com/e12e/leisure-suit-laravel/commit/ae904c4fa88dd3d0db51a47756450466e194c66e137e57b50254c357a12d5a20) | docs: add sanitized provenance transcript and exporter |
+| [#32](https://github.com/e12e/leisure-suit-laravel/pull/32) | 2026-12-04 19:21 UTC | [`b9908a78b4`](https://github.com/e12e/leisure-suit-laravel/commit/b9908a78b43a329adde997b902df0cd4633fea7e8c26680a888919034eaeaf4e) | feat(graphics): add photorealistic film-noir graphics switcher |
+| [#33](https://github.com/e12e/leisure-suit-laravel/pull/33) | 2026-12-04 22:49 UTC | [`a411df6569`](https://github.com/e12e/leisure-suit-laravel/commit/a411df6569234a0e1f9e5749b5740d466906a9f3a336db247b418eafb4659fdf) | fix(mobile): harden WebAuthn passkey and microphone flows |
 
 ## Conversation Transcript
 
@@ -1578,8 +1581,474 @@ _Tools invoked: `update_focus`, `run_command` x2_
 
 #### Assistant (2026-12-04 18:56 UTC)
 
-[PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30) (`feat/80s-tracker-and-mod-player`) passed all local checks (102 `rackunit` tests, `check_repo_hygiene.py`, `check_assets.py`, `build-browser`, `smoke-browser`, `smoke_v2_worlds.mjs`, `test-stage-smoke.mjs`, `test-tracker-mod.mjs`) and is now running CI on GitHub before PR #31 is generated.
+[PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30) (`feat/80s-tracker-and-mod-player`) passed all local checks (102 `rackunit` tests, `check_repo_hygiene.py`, `check_assets.py`, `build-browser`, `smoke-browser`, `smoke_v2_worlds.mjs`, `test-stage-smoke.mjs`, `test-tracker-mod.mjs`) and is now running CI on GitHub before [PR #31](https://github.com/e12e/leisure-suit-laravel/pull/31) is generated.
 
 _Tools invoked: `update_focus` x3, `run_command` x11_
 
-_Tools invoked: `update_focus` x4, `run_command` x7, `read_file` x7, `enter_plan_mode`, `exit_plan_mode`, `write_file`, `edit_file` x4_
+#### Assistant (2026-12-04 19:02 UTC)
+
+Generated [`docs/provenance/TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (1,585 lines, 30 PR links, 0 sanitization findings) via [`scripts/export_transcript.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/export_transcript.py) and updated [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md). `scripts/check_repo_hygiene.py --all-history` passed; waiting for `mise run test` to finish before staging and opening [PR #31](https://github.com/e12e/leisure-suit-laravel/pull/31).
+
+_Tools invoked: `update_focus` x5, `run_command` x9, `read_file` x7, `enter_plan_mode`, `exit_plan_mode`, `write_file`, `edit_file` x4_
+
+#### Assistant (2026-12-04 19:03 UTC)
+
+`mise run test` (102 tests passed) and `check_repo_hygiene.py --all-history` (0 findings across 118 tracked files) passed. Opened [PR #31](https://github.com/e12e/leisure-suit-laravel/pull/31) on `docs/sanitized-provenance-transcript` and waiting for `CI/test` to finish.
+
+_Tools invoked: `update_focus` x3, `run_command` x7_
+
+#### Assistant (2026-12-04 19:08 UTC)
+
+Implemented the 80s chiptune tracker / ProTracker `.mod` player ([PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30), squash-merged to `main` at `e40b791`) and exported the sanitized provenance transcript ([PR #31](https://github.com/e12e/leisure-suit-laravel/pull/31), squash-merged to `main` at `ae904c4`).
+
+### 1. 80s Chiptune Tracker & Vintage `.MOD` Player ([PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30))
+
+- **Portable Racket core ([`core/tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tracker.rkt)):** Implements the Amiga PAL period table (`AMIGA-PAL-CLOCK`, `note->period`, `period->note`, `period->hz`), 5 original 4-channel 64-row compositions (`alley-vice`, `leftys-lounge`, `vip-velvet`, `space-editorial`, `rolodex-synth`), room mapping (`soundtrack-for-room`), and binary `M.K.` module serialization (`export-soundtrack->mod-bytes`), documented in [`docs/adr/0008-portable-80s-tracker-and-protracker-mod-audio.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0008-portable-80s-tracker-and-protracker-mod-audio.md).
+- **Browser audio & `.mod` playback ([`adapters/browser/web/mod-parser.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/mod-parser.js), [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js), [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js)):** Exposes `listSoundtracks`, `getSoundtrack`, and `soundtrackForRoom` via [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt), parses `M.K.` / `4CHN` / `FLT4` / `6CHN` / `8CHN` / 15-sample vintage `.mod` files, drives Web Audio playback from a footer transport with file picker and drag-and-drop support, and bundles the generated [`adapters/browser/web/assets/leftys-theme.mod`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/leftys-theme.mod) (5,052 bytes, generated by [`scripts/generate_demo_mod.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_demo_mod.rkt)).
+- **Live deployments verified (`curl -sI`):**
+  - GitHub Pages: `https://e12e.github.io/leisure-suit-laravel/assets/leftys-theme.mod` returned `HTTP/2 200` (`5052` bytes).
+  - Cloudflare Edge Worker: `https://leisure-suit-laravel-edge.incus.workers.dev/assets/leftys-theme.mod` returned `HTTP/2 200`.
+
+### 2. Sanitized Provenance Transcript ([PR #31](https://github.com/e12e/leisure-suit-laravel/pull/31))
+
+- **Exporter ([`scripts/export_transcript.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/export_transcript.py)):** Hydrates truncated messages from sibling `transcript_full.jsonl`, strips internal wrapper tags and raw `GENERIC` command stdout, collapses silent tool-only intermediate steps into per-turn summaries, rewrites local repository `file://` links and `PR #N` references to canonical GitHub URLs, fetches merged PR metadata via `gh`, redacts credentials/tokens/emails/32-hex IDs/UUIDs/SSH fingerprints/host paths, and runs post-write verification before exiting `0`.
+- **Transcript & Index ([`docs/provenance/TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md), [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md)):** 1,585 lines containing the PR provenance table (`#1`–`#30` with merge timestamps and commit SHA links) and chronological transcript; linked under `Repository Documents` in [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md).
+
+### Verification
+
+- `mise run test`: 102 `rackunit` tests passed across `tests/` (including `tests/test-tracker.rkt`).
+- `scripts/check_repo_hygiene.py --all-history` on `main` (`ae904c4`): `0 secret patterns across 118 tracked files (77 commits / 202 blobs scanned)`, `0 forbidden artifacts across 118 tracked paths (139 historical object paths)`, `0 host-specific user paths across 93 runnable config/source files`.
+- GitHub Actions: `CI/test` on [PR #31](https://github.com/e12e/leisure-suit-laravel/pull/31) passed (`4m19s`); post-merge `CI` and deploy workflows on `main` for `ae904c4` were in progress at handoff.
+- `git status -sb`: `## main...origin/main` with only pre-existing untracked [`PLAN.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.html).
+
+_Tools invoked: `update_focus` x2, `run_command` x6_
+
+### Turn 36 — User (2026-12-04 18:56 UTC)
+
+Would also like an option to switch graphics to photorealistic film-noir, dreamy blade runner like.
+
+#### Assistant (2026-12-04 19:11 UTC)
+
+Created branch `feat/photorealistic-noir-graphics` and registered ADR 0009 in [`docs/adr/README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md). Next, generating the 5 photorealistic film-noir room plates via `image-generator` into scratch storage.
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x3, `read_file` x19, `run_command` x6, `exit_plan_mode`, `update_steps` x2, `write_file`, `edit_file`_
+
+#### Assistant (2026-12-04 19:12 UTC)
+
+Generated and visually inspected 4 of the 5 photorealistic film-noir plates (`alley`, `vip`, `blog`, `linkedin`). Waiting for `Noir Plate Generator Bar` to finish.
+
+_Tools invoked: `invoke_subagent` x5, `update_focus` x2, `write_file` x2, `read_file` x4, `manage_subagents`_
+
+#### Assistant (2026-12-04 19:12 UTC)
+
+All 5 photorealistic film-noir room plates passed visual inspection (`alley`, `bar`, `vip`, `blog`, `linkedin`). Next, organizing the raw masters in scratch storage and encoding compressed `1280x720` WebP plates plus the `larry-noir-sheet.png` sprite sheet.
+
+_Tools invoked: `read_file`, `update_steps`, `update_focus`, `run_command` x5_
+
+#### Assistant (2026-12-04 19:13 UTC)
+
+Step 3 assets generated (`alley-noir-plate.webp` through `linkedin-noir-plate.webp` at 49.7–86.3 KB, and `larry-noir-sheet.png` at 50.5 KB). Verifying the updated detective sprite sheet before updating [`adapters/browser/web/assets/manifest.json`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json).
+
+_Tools invoked: `update_focus` x2, `run_command` x3, `read_file` x3, `edit_file` x2, `update_steps`_
+
+#### Assistant (2026-12-04 19:14 UTC)
+
+[`manifest.json`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json) updated with dual `sci`/`noir` graphics styles, `larry-noir` sprite config, 5 Blade Runner effect presets, and per-room `styles.noir` definitions. Next, extending [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js) for dual-style rendering, `displayScale`, wet-floor reflection, and the `noir-grade` post-pass.
+
+_Tools invoked: `write_file`, `update_steps`, `update_focus`, `edit_file` x2_
+
+#### Assistant (2026-12-04 19:15 UTC)
+
+Extended [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js) with style resolution, `displayScale`, wet-floor reflections, and the `noir-grade` post-pass. Next, adding the graphics switcher UI, Blade Runner CSS theme tokens, and `localStorage` persistence in [`index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css), and [`app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js).
+
+_Tools invoked: `edit_file` x14, `update_steps`, `update_focus`, `run_command`_
+
+#### Assistant (2026-12-04 19:15 UTC)
+
+Added the `Graphics` switcher (`#graphics-select`), Blade Runner CSS theme tokens, and `localStorage` persistence in [`index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css), and [`app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js). Next, updating [`scripts/check_assets.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_assets.py), [`scripts/build_browser.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py), [`tests/test-stage-smoke.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-stage-smoke.mjs), and [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md).
+
+_Tools invoked: `edit_file` x7, `update_steps`, `update_focus`, `run_command`, `read_file` x2_
+
+#### Assistant (2026-12-04 19:16 UTC)
+
+Updated [`scripts/check_assets.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_assets.py), [`scripts/build_browser.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py), [`tests/test-stage-smoke.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-stage-smoke.mjs), and [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md). Running local asset validation, repo hygiene, smoke tests, and Racket unit tests before building `dist/`.
+
+_Tools invoked: `edit_file` x11, `update_steps`, `update_focus`, `run_command` x5_
+
+#### Assistant (2026-12-04 19:16 UTC)
+
+`scripts/check_assets.py`, `scripts/check_repo_hygiene.py`, `tests/test-stage-smoke.mjs`, and `tests/test-tracker-mod.mjs` passed. Waiting for `mise run test` to finish before running the browser bundle build and smoke suite.
+
+_Tools invoked: `edit_file`, `run_command`_
+
+#### Assistant (2026-12-04 19:17 UTC)
+
+`mise run test` passed (102 tests). Building the browser bundle via `mise run build-browser`; waiting for compilation into `dist/` to complete.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-04 19:18 UTC)
+
+Committed `feat/photorealistic-noir-graphics` (`902f9a5`, 19 files), passed post-stage `check_repo_hygiene.py --all-history` across 127 tracked files, and opened [PR #32](https://github.com/e12e/leisure-suit-laravel/pull/32). Waiting for `CI/test` to finish.
+
+_Tools invoked: `update_focus` x4, `run_command` x10, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-04 19:22 UTC)
+
+Added a toggleable photorealistic film-noir / Blade Runner graphics mode alongside the default SCI/VGA pipeline in [PR #32](https://github.com/e12e/leisure-suit-laravel/pull/32), squash-merged onto `main` at `b9908a7`.
+
+### Changes
+
+- **Architecture & Asset Pipeline ([`docs/adr/0009-photorealistic-noir-graphics-mode.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0009-photorealistic-noir-graphics-mode.md), [`docs/adr/README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md)):** Recorded the dual-style stage architecture, size budgets, anti-aliased `displayScale` sprite scaling, and accessibility invariants as ADR 0009.
+- **Noir Room Plates & Detective Sprite ([`scripts/encode_noir_plates.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/encode_noir_plates.py), [`scripts/generate_noir_sprite.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_noir_sprite.py)):**
+  - Generated and encoded 5 `1280x720` photorealistic WebP plates into `adapters/browser/web/assets/`: [`alley-noir-plate.webp`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/alley-noir-plate.webp) (86,284 B), [`bar-noir-plate.webp`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/bar-noir-plate.webp) (53,792 B), [`vip-noir-plate.webp`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/vip-noir-plate.webp) (49,734 B), [`blog-noir-plate.webp`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/blog-noir-plate.webp) (52,854 B), and [`linkedin-noir-plate.webp`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/linkedin-noir-plate.webp) (55,522 B).
+  - Generated [`adapters/browser/web/assets/larry-noir-sheet.png`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/larry-noir-sheet.png) (50,460 B, `512x576` RGBA, 4x3 grid of `128x192` 2x-supersampled frames).
+- **Manifest & Stage Renderer ([`adapters/browser/web/assets/manifest.json`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json), [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js)):**
+  - Added `graphicsStyles` (`sci`, `noir`), `sprites["larry-noir"]` (`displayScale: 0.5`), 5 noir effect presets (`noir-rain`, `noir-lounge`, `noir-penthouse`, `noir-editorial`, `noir-atrium`), and `styles.noir` (`foreground: null`) across all 14 room entries.
+  - Added `normalizeGraphicsStyle`, `resolveStylePlate`, `resolveStyleForeground`, `resolveStyleEffectName`, `resolveStyleSpriteMeta`, `renderNoirCinematicGrade` (atmospheric haze, anamorphic bloom, penthouse searchlight cone, 35mm vignette), wet-floor specular ellipse beneath the character shadow, `displayScale` math in `computeSpriteDrawBox`, and `setGraphicsStyle` / `getGraphicsStyle` on the controller while preserving `prefers-reduced-motion: reduce`.
+- **UI Switcher & Persistence ([`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css), [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js)):**
+  - Added `#graphics-select` (`SCI / VGA (1990s)` and `Film-Noir (Blade Runner)`), `:root[data-graphics-style="noir"]` theme overrides and glassmorphic stage/hotspot accents, `localStorage` persistence (`lsl:graphics-style`), screen-reader announcements, and `window.lslApp.setGraphicsStyle` / `getGraphicsStyle`.
+- **Checks, Build & Docs ([`scripts/check_assets.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_assets.py), [`scripts/build_browser.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py), [`tests/test-stage-smoke.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-stage-smoke.mjs), [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md)):**
+  - Extended asset validation, `dist/` bundle file verification, Section 13 stage switcher tests, and documentation.
+
+### Verification
+
+- `scripts/check_assets.py`: all SCI and noir assets, sprite sheets, and `manifest.json` checks passed.
+- `tests/test-stage-smoke.mjs` and `tests/test-tracker-mod.mjs`: all assertions passed.
+- `mise run test`: 102 `rackunit` tests passed.
+- `mise run build-browser`, `mise run smoke-browser`, and `scripts/smoke_v2_worlds.mjs`: all passed against `dist/`.
+- `scripts/check_repo_hygiene.py --all-history` on `main` (`b9908a7`): 0 secret patterns and 0 forbidden artifacts across 127 tracked files (79 commits / 221 blobs), 0 host-specific paths across 101 runnable files.
+- GitHub Actions: `CI/test` on [PR #32](https://github.com/e12e/leisure-suit-laravel/pull/32) passed (`2m37s`); post-merge `CI`, GitHub Pages, and Cloudflare Edge deploy runs on `main` (`b9908a7`) are currently in progress.
+- `git status -sb`: `## main...origin/main` with only pre-existing untracked [`PLAN.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.html).
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `update_steps`_
+
+### Turn 37 — User (2026-12-04 22:32 UTC)
+
+Can you sum up the current state of the project for me please? Do please generate an audio file so I can listen to the status.
+
+### Turn 38 — User (2026-12-04 22:32 UTC)
+
+Resume
+
+#### Assistant (2026-12-04 22:33 UTC)
+
+Synthesizing the spoken status summary with `edge-tts` (`en-GB-SoniaNeural`). Waiting for the audio file to finish writing before verifying duration and presenting the summary.
+
+_Tools invoked: `update_focus` x2, `run_command` x5, `read_file`, `exit_plan_mode`, `update_steps`, `write_file`_
+
+#### Assistant (2026-12-04 22:35 UTC)
+
+Spoken status audio synthesized with `edge-tts` (`en-GB-SoniaNeural`, MP3, `120.14s`, `720,864` bytes):
+- Audio file: [`leisure-suit-laravel-status.mp3`](<local-artifact>)
+- Spoken script: [`status-script.txt`](<local-artifact>)
+
+### Project Status (`main` at `b9908a7`)
+
+- **Repository & History:** 32 squash-merged pull requests (`#1`–`#32`) and 9 Architecture Decision Records (`ADR 0001`–`ADR 0009`) in [`docs/adr/README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md). Local working tree is clean on `main` with only pre-existing untracked [`PLAN.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.html).
+- **Portable `#lang lsl` Core & Native Runtimes:** Compiles to both native Racket 9.3 and ES6 JavaScript via RacketScript, serving three showcase worlds (`Lefty's CRUD Bar`, `LSL Blog & Wiki`, `Tiny LinkedIn`). Includes an SQLite + FTS5 HTTP server ([`adapters/server/http.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt)), Artisan-style CLI, and optional local `whisper.cpp`, Ollama, and speech adapters.
+- **Browser Application & Edge Platform:** Triple live interface (`Adventure`, `Browse Site`, `Wizard / Build Site`), hand-drawn SVG maps, per-world `IndexedDB` persistence, WebAuthn Passkey authentication, and multi-tenant site publishing on Cloudflare Workers + D1.
+- **Recent Features (`[PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30)`–`#32`):**
+  - [PR #30](https://github.com/e12e/leisure-suit-laravel/pull/30): Portable 4-channel 80s chiptune tracker (`core/tracker.rkt`) and vintage ProTracker `.mod` player with [`leftys-theme.mod`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/leftys-theme.mod).
+  - [PR #31](https://github.com/e12e/leisure-suit-laravel/pull/31): Sanitized build transcript with PR/commit provenance links ([`docs/provenance/TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md)) and [`scripts/export_transcript.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/export_transcript.py).
+  - [PR #32](https://github.com/e12e/leisure-suit-laravel/pull/32): Toggleable Photorealistic Film-Noir / Blade Runner mode (`#graphics-select`) with 5 `1280x720` WebP plates, [`larry-noir-sheet.png`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/larry-noir-sheet.png), wet-floor reflection, and atmospheric lighting pass in [`stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js).
+- **CI & Live Deployments:** Post-merge `CI` (`3m31s`), `Deploy GitHub Pages Demo` (`2m23s`), and `Deploy Cloudflare Edge Worker` (`2m32s`) workflows on `main` (`b9908a7`) all succeeded. Both `https://e12e.github.io/leisure-suit-laravel/assets/alley-noir-plate.webp` (`86,284` B) and `https://leisure-suit-laravel-edge.incus.workers.dev/assets/alley-noir-plate.webp` returned `HTTP/2 200`.
+
+_Tools invoked: `update_steps`, `run_command`_
+
+### Turn 39 — User (2026-12-04 22:37 UTC)
+
+Looks like can't login/ register with passkey on mobile? Access to mix denied for voice input on mobile?
+
+#### Assistant (2026-12-04 22:41 UTC)
+
+Switched to branch `fix/mobile-passkey-and-mic`. Applying Step 2 hardening to [`adapters/browser/web/transport.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js) and [`adapters/browser/web/auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js).
+
+_Tools invoked: `update_focus` x3, `read_file` x17, `run_command` x11, `exit_plan_mode`, `update_steps` x2, `edit_file` x12_
+
+#### Assistant (2026-12-04 22:42 UTC)
+
+Hardened WebAuthn conditional-autofill abort sequencing, cold-start timeouts, in-app WebView guidance, and offline retry controls in [`transport.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js) and [`auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js). Next, fixing mobile microphone error handling and permission recovery in [`speech.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js), plus mobile form/dialog ergonomics in [`index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) and [`style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css).
+
+_Tools invoked: `update_steps`, `update_focus`, `write_file`, `edit_file` x3_
+
+#### Assistant (2026-12-04 22:43 UTC)
+
+Finished mobile microphone diagnostics/unlock controls in [`speech.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js) and mobile dialog/form ergonomics in [`index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) and [`style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css). Next, ensuring `.auth-edge-link.primary-btn` contrast and adding mobile passkey/microphone tests in [`scripts/smoke_browser_bundle.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs).
+
+_Tools invoked: `read_file` x4, `update_steps`, `update_focus`, `edit_file` x3_
+
+#### Assistant (2026-12-04 22:43 UTC)
+
+Added Section 14 tests for mobile WebAuthn conditional abort settling, offline probe retry, in-app WebView diagnostics, and microphone permission recovery in [`scripts/smoke_browser_bundle.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs). Running syntax checks, repo hygiene, and Racket tests before rebuilding `dist/` and running the browser smoke suites.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x5_
+
+#### Assistant (2026-12-04 22:43 UTC)
+
+Syntax checks (`auth.js`, `speech.js`, `transport.js`) and `check_repo_hygiene.py --all-history` passed. Waiting for `mise run test` to finish before building `dist/` and running the browser/edge smoke suites.
+
+#### Assistant (2026-12-04 22:44 UTC)
+
+`mise run test` (102 tests), `mise run test-edge`, and `tests/test-stage-smoke.mjs` passed. Waiting for `mise run build-browser` to finish before running `mise run smoke-browser` and `scripts/smoke_v2_worlds.mjs`.
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-04 22:45 UTC)
+
+All browser bundle and mobile passkey/microphone smoke assertions passed. Checking `git status` before staging [`adapters/browser/web/{auth.js,speech.js,transport.js,index.html,style.css}`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js) and [`scripts/smoke_browser_bundle.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs) for [PR #33](https://github.com/e12e/leisure-suit-laravel/pull/33).
+
+_Tools invoked: `update_focus` x2, `run_command` x5, `read_file` x2, `edit_file` x4_
+
+#### Assistant (2026-12-04 22:46 UTC)
+
+Committed `fix/mobile-passkey-and-mic` (`27ab9a8`, 6 files), passed post-stage `check_repo_hygiene.py --all-history` across 127 tracked files, and opened [PR #33](https://github.com/e12e/leisure-suit-laravel/pull/33). Waiting for `CI/test` to complete.
+
+_Tools invoked: `run_command` x7, `update_steps`, `update_focus` x2_
+
+#### Assistant (2026-12-04 22:49 UTC)
+
+Implemented mobile WebAuthn Passkey and microphone fixes in [PR #33](https://github.com/e12e/leisure-suit-laravel/pull/33), squash-merged onto `main` at `a411df6`, informed by Modern Web Guidance.
+
+### Root Causes & Fixes
+
+1. **Mobile Passkey Login & Registration ([`adapters/browser/web/auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [`adapters/browser/web/transport.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js)):**
+   - **Conditional autofill race:** On mobile OS Credential Managers, aborting a pending `mediation: "conditional"` request does not finish synchronously. Added `waitForConditionalAbort()` so `signInWithPasskey()` and `registerPasskey()` wait for the aborted conditional `get()` promise to settle (bounded at 120 ms) after `checkCapabilities()` before invoking explicit `credentials.get()` / `credentials.create()`.
+   - **Cold-start timeouts & retry:** Raised `./api/auth/me` probe timeout from 1,500 ms to 6,000 ms and `fetchSameOriginJson` default timeout from 4,000 ms to 10,000 ms. `openDialog()` now automatically retries `probeSession()` if Edge Auth was offline on a non-static origin and renders a `Retry Edge Connection` button alongside a full button-styled `Open Edge Passkey App` link to the Edge origin.
+   - **Mobile form & dialog ergonomics ([`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css)):** Added `autocapitalize="none" autocorrect="off" spellcheck="false"` on `#auth-handle`, `max-block-size: min(90dvh, 720px); overflow-y: auto` on `dialog`, wrapping `.dialog-actions`, and 44 px `.auth-edge-link` / `.auth-retry-btn` targets under `@media (max-width: 600px)`.
+   - **In-app browser & error reporting:** Added `isLikelyInAppBrowser()` to warn in `#auth-fallback-notice` and surface full exception names (`NotAllowedError`, `OperationError`, `NotSupportedError`) when embedded WebViews block WebAuthn.
+
+2. **Mobile Voice Microphone Access ([`adapters/browser/web/speech.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js)):**
+   - Kept `recognition.start()` synchronous inside the `Push to Talk` click handler to preserve mobile user activation, while gating `window.isSecureContext === false` (`Mic Needs HTTPS`).
+   - Added `Permissions` API pre-checks (`navigator.permissions.query({ name: "microphone" })`), `classifyMicError()` diagnostics (distinguishing insecure context, in-app WebView blocks, iOS `service-not-allowed` / Dictation setting, `not-allowed`, `audio-capture`, and `no-speech`), and a `#voice-mic-unlock-btn` (`Unlock Mic`) button that invokes `navigator.mediaDevices.getUserMedia({ audio: true })` and immediately stops all returned audio tracks.
+
+### Mobile Operational Notes
+
+- Passkeys only run on the Edge origin (`https://leisure-suit-laravel-edge.incus.workers.dev/`), not on the static GitHub Pages origin (`e12e.github.io`), where passkeys are intentionally disabled and linked via `Open Edge Passkey App`.
+- Embedded in-app browsers (such as Discord, Instagram, or Android WebViews) often block both WebAuthn and Microphone permissions; opening the Edge URL directly in mobile Safari or Chrome avoids those WebView restrictions. On iOS Safari, Web Speech recognition also requires Settings > General > Keyboard > Enable Dictation.
+
+### Verification
+
+- `node --check` passed on [`auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [`speech.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js), and [`transport.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js).
+- `mise run test` (102 `rackunit` tests), `mise run test-edge`, `tests/test-stage-smoke.mjs`, `mise run build-browser`, `scripts/smoke_v2_worlds.mjs`, and `mise run smoke-browser` (including Section 14 mobile passkey and microphone regression tests in [`scripts/smoke_browser_bundle.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs)) all passed.
+- `scripts/check_repo_hygiene.py --all-history` on `main` (`a411df6`): 0 secret patterns and 0 forbidden artifacts across 127 tracked files (81 commits / 227 blobs), 0 host-specific paths across 101 runnable files.
+- GitHub Actions: `CI/test` on [PR #33](https://github.com/e12e/leisure-suit-laravel/pull/33) passed (`2m33s`); post-merge `CI`, GitHub Pages, and Cloudflare Edge deploy runs on `main` (`a411df6`) are currently running.
+- `git status -sb`: `## main...origin/main` with only pre-existing untracked [`PLAN.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.html).
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `update_steps`_
+
+### Turn 40 — User (2026-12-04 23:05 UTC)
+
+Incoming: gemeni ai investigation:
+
+What It Is & How It Works
+Leisure Suit Laravel (leisure-suit-laravel-edge.incus.workers.dev) is a retro point-and-click / text-parser adventure game built as an interactive metaphor for a RESTful CRUD web application—styled after 1990s Sierra On-Line (Leisure Suit Larry AGI/SCI) and LucasArts (SCUMM) adventure games.
+Instead of playing a traditional narrative game alone, every location, action, and state transition maps directly to HTTP routes, authentication states, and database mutations:
+ * HUD Telemetry: A persistent status bar displays live backend telemetry alongside gameplay: current Route (e.g., GET /alley), Auth state (AUTH: false), Ledger (Guests: 1 | Tab: 0), Last HTTP status (HTTP 200), and execution Mode (PROBING...).
+ * Dual Interaction Model: You can play using classic SCUMM-style verb buttons (EXAMINE, inventory, exits, contextual actions like Order Drink) or type directly into a Command Parser (look, take id card, use id card, west, map, search bourbon) with Up/Down command history.
+ * Graphics Toggles: A switcher lets you toggle the scene visuals between SCI / VGA (1990s) pixel-art aesthetics and a Film-Noir (Blade Runner) theme.
+ * Client-Side Persistence & Snapshots: Game state runs on a Cloudflare Workers Edge deployment (*.incus.workers.dev) with browser storage persistence, plus Reset World, Export JSON, and Import JSON snapshot tools.
+Analysis of the Specific Features Requested
+1. The Three "Worlds" / Game Modes
+Looking at the top navigation bar, the app divides its experience across two distinct axes—Worlds (3 environments) and Play/Site Modes (3 modes):
+ * The Three Worlds (Domains):
+   * Lefty's CRUD Bar: The flagship Sierra-inspired adventure environment starting in /alley (a damp brick alley behind Lefty's Bar with a dumpster and glowing bar door), teaching REST/CRUD mechanics through bar interactions (ordering drinks, managing a tab, checking IDs).
+   * LSL Blog & Wiki: A content/publishing domain modeled as an explorable world.
+   * Tiny LinkedIn: A professional networking/profile CRUD domain modeled as an explorable world.
+ * The Three Interaction Modes:
+   * Adventure: The core Sierra/SCUMM game interface with scene art, Turn Transcript, verb matrix, inventory, and command parser.
+   * Browse Site: Lets you view/interact with the underlying web application as a standard browsable site rather than a text-adventure room.
+   * Wizard / Build Site: A guided builder/wizard mode for constructing or scaffolding site resources directly.
+2. Passkey Login (Not Passcode)
+Rather than a numeric passcode, the site implements WebAuthn Passkey authentication (## Passkey Account):
+ * How it works: It supports both Sign In with Passkey (using an existing discoverable credential) and Register Passkey (requiring an Account handle and optional Display name).
+ * Architecture: Credentials are registered and verified directly against the Cloudflare Workers Edge deployment, flipping the HUD's AUTH: false state to authenticated so protected routes and state mutations become accessible.
+3. Source Repository & Voice Input/Output (Tooling Limitations)
+ * Source Repository: No public GitHub/GitLab repository URL appears in the rendered DOM or public search indexes for leisure-suit-laravel or incus.workers.dev. Because the browsing tool extracts static/initial DOM text rather than executing full client-side JS bundles or inspecting source maps, any repository link hidden inside compiled JavaScript chunks or behind client-side hydration isn't exposed here.
+ * Voice Input / Output: Similarly, there are no visible voice input (microphone/SpeechRecognition) or voice output (TTS/SpeechSynthesis) controls in the initial rendered HTML interface—only the text <input> command parser and verb buttons. If voice features exist, they are either injected dynamically by client-side JavaScript after hydration (such as when Mode: PROBING... finishes initializing) or gated behind one of the other worlds/modes.
+UX Critique: Clarity & Ease of Use
+| Dimension | Assessment | Details |
+|---|---|---|
+| Concept Clarity (Is it easy to understand what it is?) | Moderate — High for devs, cryptic for general users | The title (Leisure Suit Laravel) and subtitle (Sierra AGI/SCI + RESTful CRUD Adventure) immediately signal the joke to web developers. However, landing directly in /alley with Mode: PROBING... and no onboarding modal leaves first-time visitors unsure whether it's a playable parody game, an interactive API tutorial, or a CMS disguised as a game. |
+| Ease of Use (Is it easy to use?) | Good, with minor friction | Strengths: Offering clickable SCUMM verbs alongside a command parser with example hints (look, take id card, west) removes the classic "guess-the-verb" frustration of 1980s parser games. JSON export/import and instant theme switching (SCI / VGA vs. Film-Noir) are snappy and forgiving.
+Friction points: Having two separate 3-way toggles at the top (World vs. Adventure / Browse Site / Wizard) without brief tooltips makes it unclear whether switching modes preserves your current world state or switches apps entirely. |
+If you'd like to share the repository URL (or paste the main JS bundle/README), I can do a deeper architectural and code-level breakdown of how the Cloudflare Worker, passkey verification, and game engine are wired together.
+
+What the Repository Is (e12e/leisure-suit-laravel)
+Leisure Suit Laravel is a Racket #lang lsl system inspired by both Inform 7 (natural-language interactive fiction: kinds, relations, rooms, rulebooks) and Laravel (web app architecture: schemas, routes, middleware, CRUD, sitemaps, search). Born out of the "Laravel Multiverse" wave (laravel/rust-framework, laravel/go, laravel-cobol, and a Hacker News comment about "Laravel on Inform 7"), it compiles a single .lsl specification into multiple targets:
+ * Portable Core (core/, lang/): Shared world/rulebook engine and search logic (core/search.rkt, core/tracker.rkt) compiled via RacketScript (racketscript-compiler) into ES6 JavaScript (dist/) for the browser, while also running natively in Racket.
+ * Native Racket Server & CLI (adapters/server/main.rkt, adapters/cli/artisan.rkt): Runs locally via mise run serve / mise run artisan, backed by SQLite FTS5 (lsl_search_fts) and supporting --world <file.lsl>.
+ * Browser Bundle (adapters/browser/web/): Renders the Canvas 2D stage (stage.js), SVG route maps (map.js), interface mode switcher (modes.js), auth UI (auth.js), and a 4-channel Amiga ProTracker / .MOD player (tracker.rkt + Web Audio).
+ * Cloudflare Workers + D1 Edge Target (adapters/edge/cloudflare/): Serves static assets, handles @simplewebauthn/server passkeys (/api/auth/*), manages HttpOnly; Secure; SameSite=Lax D1 sessions, stores multi-tenant sites (/api/sites/*), and serves published pages (/u/:handle/:slug).
+How the Requested Pieces Actually Work in the Codebase
+1. The Three Worlds vs. The Three Interface Modes
+The "three game modes" mentioned earlier actually map to three showcase .lsl worlds and three interface modes (adapters/browser/web/modes.js):
+ * Three .lsl Worlds (examples/):
+   * examples/leftys-crud-bar.lsl — /alley, /bar, /vip; Drink and Guest models, Tab relation, and The Bar Map.
+   * examples/blog-wiki.lsl — /site, /wiki, /drafts; Post and WikiPage models, author badge guards, and The Table-of-Contents.
+   * examples/tiny-linkedin.lsl — /lobby, /rolodex, /cv; Contact, WebPage, and Experience models, Connection and Endorsement relations, and The Yellow Pages.
+ * Three Interface Modes (modes.js):
+   * Adventure: Canvas 2D SCI/VGA (1280x720 plates, walk cycles, hotspots, optional Film-Noir Blade Runner toggle) + SCUMM verb bar + Zork-style command parser.
+   * Browse Site: Multi-page reader view with live search and Sitemap/TOC navigation.
+   * Wizard / Build Site: Record CRUD forms, #lang lsl blueprint inspector/export, and Edge publishing slot.
+2. Voice Input & Output
+Voice support exists across two separate layers—browser Web Speech and local CLI/server tooling—rather than a single unified button on every deployment:
+ * Browser (Web Speech): The static/browser bundle includes optional Web Speech API push-to-talk input and read-aloud output controls.
+ * Local Server / CLI Voice Pipeline: Uses whisper-cli (whisper.cpp), ffmpeg, and ollama (/api/intent, /api/voice, mise run voice-smoke -- --text "look" --no-llm), where Ollama translates natural-language speech/text into structured game/app intents when running locally.
+3. Passkey Login (Why It Looks Like "Passcode" on the Edge)
+The live edge deployment uses WebAuthn Passkeys (@simplewebauthn/server on Cloudflare Workers + D1), not a numeric PIN/passcode:
+ * On the Cloudflare Edge (leisure-suit-laravel-edge.incus.workers.dev), passkey registration and sign-in run via /api/auth/* and set HttpOnly; Secure; SameSite=Lax D1 session cookies, unlocking multi-tenant site persistence (/api/sites/*) and auth-gated routes (401 guards on protected travel/actions).
+ * On the GitHub Pages static sandbox (e12e.github.io/leisure-suit-laravel/), state lives locally in browser IndexedDB (lsl-leftys-db), and adapters/browser/web/auth.js explicitly notes that passkey accounts require the Cloudflare Workers deployment.
+Clarity & Usability Verdict (Code + Live App Together)
+ * Is it easy to understand what it is? Once you see the README, the concept clicks fast: it's an Inform 7 + Laravel mashup in Racket that treats CRUD web apps and adventure-game worlds as the same rulebook model. Without the README, landing directly in /alley with Mode: PROBING... makes the dual nature (parody game vs. web app builder/CMS) look more mysterious than it is.
+ * Is it easy to use? Playing or clicking around in the browser is straightforward thanks to clickable verbs, parser examples, deep links (#world= / ?world=), and JSON/IndexedDB state. Running the full local stack requires a fairly specific developer toolchain (Racket v9.3 CS with anaphoric, brag, ollama, and racketscript-compiler, Node 24, Python 3, mise, plus optional whisper-cli and ffmpeg), though mise and the docs/tutorial/ chapters (01–07) give clear entry points.
+If you want to dig into a specific part of the repo—such as lang/ rule compilation, adapters/edge/cloudflare/src/worker.js, core/search.rkt, or the .MOD tracker (core/tracker.rkt)—point to the file or topic and we can inspect it.
+
+And some notes of my own. This is no longer the Gemini reflexion.
+
+Some obvious points:
+- We should link to the source from the demos so you can go back and forth.
+- The link to the demo should be prominent in the README.
+- I am a little uncertain if you've actually achieved your goal. In Form 7, Laravel implies that you can write fiction adventure and end up with a CRUD web application that is industrial grade.
+- Perhaps we should have a demo mode where you see an Inform 7-like source code of your site and can browse it next to it. Maybe that makes more sense and is more what we're actually going after.
+- We should also be consistent in style and look.
+- Lesser Larry is maybe more than '90s so upgrade the ship too and a little bit to '90s as well.
+- Same goes for the noir look. Maybe make it a little bit more worn down and get some inspiration from Terminator as well. Not the future Terminator but the present-day part of Terminator and other successful films of that era, early '90s.
+ 
+We need to make it obvious and useful how this tooling can be actually used to create an industrial-grade website with authentication and structured data. If that's not quite possible now then we have to adapt to do that. I'm going to put you in plan mode after you've gotten this data in.
+
+#### Assistant (2026-12-04 23:06 UTC)
+
+### Honest Assessment of Current State vs. Goal
+
+Today, *Leisure Suit Laravel* proves the core idea locally (`mise run serve -- --world <file.lsl>` compiles a `.lsl` file into SQLite/FTS5 tables and HTTP routes), but it does **not** yet deliver an unmistakable, industrial-grade "write Inform 7 prose, get a real authenticated web application" workflow in the live demo. Four structural gaps stand in the way:
+
+1. **Read-only `.lsl` in the browser and Edge:** [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt) only bundles 3 compile-time worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`). In [`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js), the `.lsl` panel is read-only. You cannot edit Inform 7 prose and watch the site recompile live next to it.
+2. **Disconnected authentication:** In-world `AUTH: false` (unlocked by picking up a fictional ID Card or Author Badge) is separate from real Cloudflare D1 WebAuthn Passkey sessions. A real site needs Passkey identity (`authenticated`, `owner`, `role`) to enforce the `.lsl` rulebooks directly.
+3. **Edge `/u/:handle/:slug` does not execute `.lsl` specs:** [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js) stores `state_json` against a fixed `world_template` and renders a single flat card page with a simplified JS `applyStructuredAction` switch rather than running the user's `.lsl` routes, rulebooks, and schema validation.
+4. **Missing web-app primitives in [`lang/grammar.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/grammar.rkt):** Properties only support `text`, `number`, and `boolean` (no `required`, `unique`, `email`, `url`, `markdown`, `date`, or `enum`), and rulebooks lack `update`, `relate`/`unrelate`, and owner/role guards.
+5. **Discoverability & cohesion:** [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) has no link back to the GitHub repository, [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) does not prominently link the live Cloudflare Edge app at the top, and the visual/audio themes still mix late-80s chiptune with clean sci-fi noir rather than a cohesive early-'90s aesthetic.
+
+---
+
+### Proposed v3 Plan (Waves A–D, PRs #34–#37)
+
+#### Wave A (PR #34) — Bidirectional Links, Prominent Demo Entry & UX Clarity
+- **README ([`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md)):** Place a prominent `Try It Live` block immediately under the title linking both the primary Cloudflare Edge app (`https://leisure-suit-laravel-edge.incus.workers.dev/`) and the GitHub Pages static sandbox (`https://e12e.github.io/leisure-suit-laravel/`).
+- **Demo-to-Source links ([`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):** Add visible `Source on GitHub` and `Build Transcript` links in the rendered static HTML header/footer and in published `/u/:handle/:slug` pages so both visitors and crawlers can move cleanly between demo and repo.
+- **Clarity without clutter:** Replace raw `Mode: PROBING...` initial HTML text with explicit status copy, add concise tooltips/sublabels clarifying that switching `Adventure` / `Live Spec` / `Browse Site` / `Wizard` views the same live state, and expose static HTML fallback labels for voice/music slots.
+
+#### Wave B (PR #35) — Portable Live `#lang lsl` Compiler & Side-by-Side "Live Spec" Mode
+- **Portable runtime compiler (`core/lsl-compiler.rkt` + [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)):** Implement a portable `#lang racket/base` `#lang lsl` parser/compiler (compilable via RacketScript into `dist/`) producing the exact `world-spec` IR from `core/world.rkt` with line-numbered diagnostics. Export `compileLslSource(sourceText)` and `initCustomWorld(sourceText)` to JS.
+- **Side-by-side `Live Spec` mode ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js), [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html)):**
+  - Left pane: editable Inform 7-like `.lsl` source editor with live compile status, starter templates (`Blog & Wiki`, `Tiny LinkedIn`, `Lefty's Bar`, `Blank Authenticated App`), and line-level error reporting.
+  - Right pane: live rendered website view of that exact `.lsl` specification (routes, records, create/edit/delete forms, generated SQLite/D1 `CREATE TABLE` DDL preview, and live HTTP status telemetry) that updates immediately as you edit the prose.
+
+#### Wave C (PR #36) — Industrial-Grade Data, Real Passkey Auth Binding & Live Edge App Runtime
+- **Schema & rulebook upgrades ([`lang/grammar.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/grammar.rkt), `core/world.rkt`, `core/rulebooks.rkt`, `core/lsl-compiler.rkt`):**
+  - Property types and constraints: `email`, `url`, `markdown`, `date`, `enum`, plus `required` and `unique` modifiers returning deterministic `422` field errors.
+  - Authorization predicates tied to real user sessions: `when the visitor is not authenticated`, `when the visitor is not the owner`, `when the visitor has role "admin"`.
+  - Full rulebook mutations: `update target`, `relate ... to ...`, `unrelate ... from ...`.
+- **Unified Passkey Auth -> App Rules ([`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), [`adapters/browser/web/auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):**
+  - Bind the Cloudflare D1 WebAuthn Passkey session (`user.id`, `user.handle`, `isOwner`) directly into `.lsl` rule evaluation so signing in with a real Passkey unlocks creating/editing/deleting records and private routes (such as `/drafts`).
+  - Add a D1 migration (`lsl_source TEXT` on `sites`) so publishing a custom `.lsl` app from `Live Spec` / `Wizard` deploys the actual specification.
+  - Upgrade `/u/:handle/:slug` and `/u/:handle/:slug/<route>` on the Cloudflare Worker to execute the stored `.lsl` spec (multi-page HTML routes, JSON REST API, server-side search, `401`/`403`/`422` rulebook enforcement, and real Passkey-protected write actions).
+
+#### Wave D (PR #37) — Cohesive Early-'90s Style, Music & Gritty LA Street-Noir
+- **Early-'90s Audio Upgrade ([`core/tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tracker.rkt), [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js), [`adapters/browser/web/assets/leftys-theme.mod`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/leftys-theme.mod)):**
+  - Upgrade synthesis and generated `.mod` PCM samples from 8-bit chiptune square/saw waves to early-'90s **Roland MT-32 / Sound Blaster / Amiga 500** instrumentation: FM electric piano, slap/picked synth bass, sax/brass lead, chorus pad, and punchier 90s percussion, while keeping full vintage `.mod` playback compatibility.
+- **Gritty Early-'90s LA Street-Noir Plates (`adapters/browser/web/assets/*-noir-plate.webp`, [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js)):**
+  - Replace the clean futuristic cyberpunk plates with worn-down early-'90s Los Angeles street-noir photography inspired by present-day *The Terminator* / *Terminator 2*, *Blade Runner*, and early-'90s thrillers: rain-stained cracked concrete, chain-link fences, buzzing fluorescent tubes, sodium-vapor streetlamps, payphones, chipped paint, faded bar vinyl, scuffed tile floors, and 35mm film grain.
+- **Visual Consistency Across All Views ([`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css)):**
+  - Align `Adventure`, `Live Spec`, `Browse Site`, and `Wizard` onto two cohesive, consistent visual systems: **Early '90s VGA / SCI1** and **Gritty '90s LA Noir**.
+
+---
+
+### Decisions Needed Before Execution
+
+1. **Default landing view:** Should first-time visitors land in the new side-by-side **Live Spec** mode (so the "write fiction -> get a live CRUD website" thesis is immediate) or stay in **Adventure** mode with `Live Spec` next to it?
+2. **Scope & cadence:** Do you want all four waves (`PR #34`–`#37`) executed sequentially, or should we start with Waves A + B first and review before Waves C + D?
+
+_Tools invoked: `update_focus`, `read_file` x9_
+
+### Turn 41 — User (2026-12-04 23:09 UTC)
+
+Make sure that the AI has access via MCP both to the main project and to generated projects. Also make sure that blind or impaired users have access to audio input/output.
+
+#### Assistant (2026-12-04 23:10 UTC)
+
+Updated the v3 plan to incorporate **MCP access for both the main project and every generated project** and **blind / visually impaired audio input and output** across both the main app and generated sites.
+
+---
+
+### Updated v3 Plan (Waves A–E, PRs #34–#38)
+
+#### Wave A (PR #34) — Bidirectional Links, Prominent Demo Entry & Concept Clarity
+- **[`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md):** Add a prominent `Try It Live` block immediately under the title linking both the Cloudflare Edge deployment (`https://leisure-suit-laravel-edge.incus.workers.dev/`) and the GitHub Pages static sandbox (`https://e12e.github.io/leisure-suit-laravel/`).
+- **[`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) & [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js):** Add visible `Source on GitHub` and `Build Transcript` links in the rendered static HTML header/footer and in published `/u/:handle/:slug` pages.
+- **Clarity:** Replace `Mode: PROBING...` initial HTML text with explicit status copy, add tooltips/sublabels clarifying that switching modes views the same live state, and include static HTML fallback text inside the audio/voice slots.
+
+#### Wave B (PR #35) — Portable Live `#lang lsl` Compiler & Side-by-Side "Live Spec" Mode
+- **Portable runtime compiler (`core/lsl-compiler.rkt`, [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)):** Pure `#lang racket/base` parser/compiler compiling arbitrary `#lang lsl` source text into `core/world.rkt` IR structs on both native Racket and RacketScript ES6 JS (`compileLslSource`, `initCustomWorld`, line-numbered diagnostics, and SQLite/D1 DDL generation).
+- **Side-by-side `Live Spec` mode ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js), [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html)):**
+  - Left pane: editable Inform 7-like `.lsl` editor with live diagnostics and starter templates (`Blog & Wiki`, `Tiny LinkedIn`, `Lefty's Bar`, `Blank Authenticated App`).
+  - Right pane: live browsable site preview of that exact `.lsl` spec (routes, CRUD forms, generated SQL DDL, HTTP status telemetry, and live jump into `Adventure` view).
+
+#### Wave C (PR #36) — Industrial-Grade Data, Real Passkey Auth Binding & Live Edge App Runtime
+- **Schema & rulebook extensions ([`lang/grammar.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/grammar.rkt), `core/world.rkt`, `core/rulebooks.rkt`, `core/lsl-compiler.rkt`):**
+  - Typed and validated fields: `email`, `url`, `markdown`, `date`, `enum`, plus `required` and `unique` modifiers returning deterministic `422` errors.
+  - Real identity guards: `when the visitor is not authenticated`, `when the visitor is not the owner`, `when the visitor has role "admin"`.
+  - Rulebook effects: `update target`, `relate ... to ...`, `unrelate ... from ...`.
+- **Unified Passkey Auth & Edge Execution ([`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), [`adapters/browser/web/auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js), [`adapters/edge/cloudflare/schema.sql`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql)):**
+  - Bind the Cloudflare D1 WebAuthn Passkey session (`user.id`, `user.handle`, `isOwner`) directly into `.lsl` rule evaluation.
+  - Add `lsl_source TEXT` column to D1 `sites` and run the user's compiled `.lsl` specification at `/u/:handle/:slug` and `/u/:handle/:slug/<route>` (multi-page HTML + JSON REST routes, search, `401`/`403`/`422` rulebook enforcement, and Passkey-protected write actions).
+
+#### Wave D (PR #37) — MCP Access for Main Project & Every Generated Project + Blind / Visually Impaired Audio I/O
+- **Model Context Protocol (MCP) — Main Project & Generated Projects (new ADR 0010, `adapters/mcp/`, [`adapters/server/http.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):**
+  - Implement JSON-RPC 2.0 MCP (`initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`) strictly enforcing `.lsl` rulebooks and schema validation (never raw SQL).
+  - **Main project local Stdio MCP:** `adapters/mcp/stdio.mjs` (`mise run mcp -- --world <file.lsl>`) plus documented client config snippet for Antigravity / Claude Desktop / Cursor.
+  - **Main project HTTP Streamable MCP:** `POST /mcp` on both the native Racket server (`http://127.0.0.1:8080/mcp`) and the Cloudflare Edge deployment (`https://leisure-suit-laravel-edge.incus.workers.dev/mcp`), exposing `lsl://project/manifest`, `lsl://world/<id>/{source,blueprint,state}`, and tools (`lsl_list_worlds`, `lsl_compile_spec`, `lsl_get_scene`, `lsl_get_sitemap`, `lsl_search`, `lsl_run_command`, `lsl_run_action`).
+  - **Per-generated-project HTTP Streamable MCP:** `POST /u/:handle/:slug/mcp` automatically enabled on every published site, scoped strictly to that generated project's `.lsl` source, schema/DDL, routes, search, and rulebook-guarded actions. Public reads work anonymously on published sites; write and private-route MCP calls require an authenticated session or a revocable SHA-256-hashed Bearer token (`mcp_tokens` D1 table) managed inside the Passkey Account dialog. Each published `/u/:handle/:slug` page displays its copyable MCP URL and client snippet.
+- **Blind & Visually Impaired Audio Input / Output ([`adapters/browser/web/speech.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js), [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js), [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):**
+  - **Top-of-page keyboard-first Audio & Accessibility bar** with dedicated skip links (`Skip to audio & voice controls`, `Skip to command input`) and global shortcuts: `Alt+V` (Push to Talk), `Alt+R` (Read Aloud toggle, persisted in `localStorage` with speech rate `0.8x–1.6x` and voice selector), `Alt+D` (Describe Scene — speaks full structured room/page title, route, narrative, objects/records, exits, and auth state because `<canvas>` is `aria-hidden="true"`), and `Alt+K` (focus command input).
+  - **Audio earcons & automatic music ducking:** Distinct Web Audio chimes for mic start, command recognized, and error (`401`/`403`/`422`), plus automatic ducking (`tracker.setDucking(true/false)`) so background music never drowns out speech input or output.
+  - **Dual audio input path:** Uses Web Speech `SpeechRecognition` when available, automatically falls back to `MediaRecorder` -> `POST ./api/voice` (`whisper.cpp`) when connected to the local server on browsers without `SpeechRecognition` (such as Firefox), and provides spoken OS-dictation guidance when neither is available.
+  - **Dual `aria-live` regions & accessible generated sites:** Separate `aria-live="polite"` status and `aria-live="assertive"` error alert regions in both the main app and every published `/u/:handle/:slug` site, plus a built-in `Read Page Aloud` and `Voice Command` bar on generated sites.
+
+#### Wave E (PR #38) — Cohesive Early-'90s Audio/Visual Upgrade (`1991–1993` VGA/MT-32 & Gritty LA Street-Noir)
+- **Early-'90s Music Upgrade ([`core/tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tracker.rkt), [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js), [`adapters/browser/web/assets/leftys-theme.mod`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/leftys-theme.mod)):** Upgrade synthesis and generated `.mod` PCM samples to early-'90s Roland MT-32 / Sound Blaster / Amiga 500 timbre (FM electric piano, slap/picked synth bass, sax/brass lead, chorus pad, punchier 90s percussion) while keeping full vintage `.mod` playback.
+- **Gritty Early-'90s LA Street-Noir Plates (`adapters/browser/web/assets/*-noir-plate.webp`, [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js)):** Regenerate the 5 photorealistic plates as worn-down early-'90s Los Angeles street-noir inspired by present-day *The Terminator* / *Terminator 2*, *Blade Runner*, and early-'90s thrillers (cracked rain-soaked concrete, chain-link fences, buzzing fluorescent tubes, sodium-vapor lamps, payphones, chipped paint, faded vinyl booths, scuffed linoleum, 35mm grain).
+- **Consistent UI Chrome ([`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css)):** Unify styling across `Adventure`, `Live Spec`, `Browse Site`, and `Wizard` for both `Early '90s VGA` and `Gritty '90s LA Noir`.
+
+---
+
+### Confirm Before Execution
+
+1. **Default landing view:** Land first-time visitors in the side-by-side **Live Spec** mode (with one-click switch to `Adventure`), or stay on **Adventure** by default?
+2. **Execution order:** Proceed straight through Waves A–E (`PR #34`–`#38`), or pause after Waves A + B for your review?
+
+_Tools invoked: `run_command`_
+
+### Turn 42 — User (2026-12-04 23:11 UTC)
+
+Generate human friendly summary as audio
+
+#### Assistant (2026-12-04 23:12 UTC)
+
+Synthesizing the spoken v3 plan summary (`en-GB-SoniaNeural`) into `v3-plan-summary.mp3`. Waiting for the audio generation task to complete.
+
+_Tools invoked: `exit_plan_mode`, `update_focus` x2, `write_file`, `run_command`_
+
+#### Assistant (2026-12-04 23:13 UTC)
+
+Generated the spoken audio summary of the v3 plan (`en-GB-SoniaNeural`).
+
+- Audio file: [v3-plan-summary.mp3](<local-artifact>) (`mp3`, `120.48s`, `722,880` bytes via `ffprobe`)
+- Transcript text: [v3-plan-summary.txt](<local-artifact>)
+
+Before starting implementation on Waves A through E, please confirm two points:
+
+1. Should default visitors land in `Live Spec` mode first or `Adventure` mode first.
+2. Should execution run through all five waves (`A`–`E`) continuously, or pause for review after Waves `A` and `B`.
+
+_Tools invoked: `update_focus`, `run_command`, `read_file`_
