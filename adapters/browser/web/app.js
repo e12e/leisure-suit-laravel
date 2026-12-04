@@ -13,6 +13,7 @@ import {
 } from "./stage.js";
 import { createModesController } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
+import { initAuthControls } from "./auth.js";
 
 const SCUMM_VERBS = [
   { id: "look", label: "LOOK" },
@@ -73,6 +74,7 @@ const appState = {
   stageManifest: null,
   modesController: null,
   mapController: null,
+  authController: null,
   worlds: [],
   scene: null,
   vocabulary: null,
@@ -142,6 +144,7 @@ const dom = {
   mapDialogBody: document.getElementById("map-dialog-body"),
   mapDialogStatus: document.getElementById("map-dialog-status"),
   mapCloseBtn: document.getElementById("map-close-btn"),
+  authDialog: document.getElementById("auth-dialog"),
   speechSlot: document.getElementById("speech-controls-slot"),
 };
 
@@ -662,6 +665,7 @@ async function selectWorld(worldId) {
   await refreshBlueprint();
   renderScene(res);
   appendTranscriptEntry(`[WORLD ${activeWorld}]`, res);
+  appState.authController?.onWorldChange?.(activeWorld);
   await refreshSitemapAndViews();
   announce(`Switched to ${res.scene?.title || activeWorld}.`);
   return res;
@@ -935,11 +939,33 @@ function setupEventListeners() {
   });
 }
 
+async function importPublishedState(snapshot) {
+  if (!appState.transport || !snapshot) {
+    return null;
+  }
+  const res = await appState.transport.importState(snapshot);
+  if (res.ok) {
+    appState.forceSpawnReset = true;
+    if (dom.worldSelect) {
+      dom.worldSelect.value = appState.transport.getWorldId();
+    }
+    appState.modesController?.resetSearchState?.();
+    await refreshBlueprint();
+  }
+  renderScene(res);
+  appendTranscriptEntry("[IMPORT PUBLISHED]", res);
+  await refreshSitemapAndViews();
+  return res;
+}
+
 async function initApp() {
   renderVerbButtons();
   updateSentenceBar();
   setupEventListeners();
   initSpeechControls(window.lslApp);
+  appState.authController = initAuthControls(window.lslApp, {
+    dialogEl: dom.authDialog,
+  });
 
   appState.mapController = createMapController({
     dialogEl: dom.mapDialog,
@@ -964,6 +990,8 @@ async function initApp() {
     app: window.lslApp,
     onWorldSwitch: (worldId) => selectWorld(worldId),
     onAnnounce: announce,
+    onWizardRender: (publishSlot, ctx) =>
+      appState.authController?.mountWizardPublish?.(publishSlot, ctx),
   });
 
   try {
@@ -985,6 +1013,7 @@ async function initApp() {
     renderScene(initRes);
     appendTranscriptEntry(`[INIT ${transport.modeLabel}]`, initRes);
     await refreshSitemapAndViews();
+    await appState.authController?.init?.().catch(() => null);
   } catch (err) {
     appendTranscriptEntry("[INIT ERROR]", {
       ok: false,
@@ -1013,6 +1042,8 @@ window.lslApp = {
   getTransport: () => appState.transport,
   getSpeechSlot: () => dom.speechSlot,
   getAuthSlot: () => dom.authSlot,
+  getAuthController: () => appState.authController,
+  importPublishedState,
   announce,
   appendTranscriptEntry,
   renderScene,

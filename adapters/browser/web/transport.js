@@ -757,6 +757,123 @@ function getConfiguredTransportPreference() {
   return "auto";
 }
 
+export function sanitizeEdgeUrl(rawUrl) {
+  if (typeof rawUrl !== "string") {
+    return "";
+  }
+  const raw = rawUrl.trim();
+  if (!raw) {
+    return "";
+  }
+  if (
+    !/^https:\/\/[^\s]+$/i.test(raw) &&
+    !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/[^\s]*)?$/i.test(raw)
+  ) {
+    return "";
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "https:" && parsed.hostname) {
+      return raw.replace(/\/+$/, "");
+    }
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return raw.replace(/\/+$/, "");
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+export function getConfiguredEdgeUrl(doc = globalThis.document) {
+  if (!doc || typeof doc.querySelector !== "function") {
+    return "";
+  }
+  const meta = doc.querySelector('meta[name="lsl-edge-url"]');
+  const raw = meta?.getAttribute?.("content") || "";
+  return sanitizeEdgeUrl(raw);
+}
+
+export function isStaticSandboxOrigin(locationObj = getLocationObject()) {
+  if (!locationObj || typeof locationObj !== "object") {
+    return false;
+  }
+  const protocol = typeof locationObj.protocol === "string" ? locationObj.protocol.toLowerCase() : "";
+  if (protocol === "file:") {
+    return true;
+  }
+  const hostname = typeof locationObj.hostname === "string" ? locationObj.hostname.toLowerCase() : "";
+  if (hostname === "github.io" || hostname.endsWith(".github.io")) {
+    return true;
+  }
+  return false;
+}
+
+export async function fetchSameOriginJson(url, options = {}) {
+  const {
+    method = "GET",
+    body = undefined,
+    headers = {},
+    credentials = "same-origin",
+    timeoutMs = 4000,
+    signal = null,
+    fetchImpl = globalThis.fetch,
+  } = options;
+
+  if (typeof fetchImpl !== "function") {
+    return {
+      ok: false,
+      status: 0,
+      json: null,
+      contentType: "",
+      networkError: true,
+    };
+  }
+
+  const reqHeaders = {
+    Accept: "application/json",
+    ...headers,
+  };
+  let serializedBody;
+  if (body !== undefined) {
+    serializedBody = typeof body === "string" ? body : JSON.stringify(body);
+    if (!Object.keys(reqHeaders).some((k) => k.toLowerCase() === "content-type")) {
+      reqHeaders["Content-Type"] = "application/json";
+    }
+  }
+
+  try {
+    const resp = await fetchImpl(url, {
+      method,
+      headers: reqHeaders,
+      credentials,
+      ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+      signal: signal || createTimeoutSignal(timeoutMs),
+    });
+    const contentType = resp?.headers?.get?.("content-type") || "";
+    const json = await readJsonResponse(resp);
+    return {
+      ok: Boolean(resp?.ok),
+      status: Number(resp?.status || 0),
+      json,
+      contentType,
+      networkError: false,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      json: null,
+      contentType: "",
+      networkError: true,
+      error: err,
+    };
+  }
+}
+
 export async function createTransport(options = {}) {
   const prefOption =
     typeof options.preference === "string" ? options.preference.trim().toLowerCase() : "";

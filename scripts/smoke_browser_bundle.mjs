@@ -15,9 +15,19 @@ import {
   exportState,
   importState,
 } from "../dist/js-entry.js";
-import { LocalRacketScriptTransport } from "../dist/transport.js";
+import { LocalRacketScriptTransport, sanitizeEdgeUrl, getConfiguredEdgeUrl, isStaticSandboxOrigin, fetchSameOriginJson } from "../dist/transport.js";
 import { createMapController, getMapThemeForWorld, renderMapGraph } from "../dist/map.js";
 import { createModesController, isSafeHttpUrl, isSafeMailto } from "../dist/modes.js";
+import {
+  PASSKEY_PROVIDER_HINTS,
+  resolveAuthenticatorProviderHint,
+  extractAaguidFromAuthData,
+  base64UrlToUint8Array,
+  uint8ArrayToBase64Url,
+  ensureWebAuthnSupport,
+  serializeCredentialResponse,
+  createAuthController,
+} from "../dist/auth.js";
 
 function assertPlainJsValue(val, path = "root") {
   if (val === null || typeof val === "boolean" || typeof val === "number" || typeof val === "string") {
@@ -230,6 +240,12 @@ function createMockDom() {
       this.selected = false;
       this.value = "";
       this.title = "";
+      this.name = "";
+      this.autocomplete = "";
+      this.placeholder = "";
+      this.maxLength = 0;
+      this.target = "";
+      this.rel = "";
       this.open = false;
       this.returnValue = "";
       this._textContent = "";
@@ -291,6 +307,10 @@ function createMockDom() {
     getAttribute(name) {
       return this.attributes.get(name) ?? null;
     }
+    removeAttribute(name) {
+      this.attributes.delete(name);
+    }
+    remove() {}
 
     append(...nodes) {
       for (const n of nodes) {
@@ -475,6 +495,7 @@ const mapCtrl = createMapController({
   onAnnounce: (msg) => announcements.push(msg),
 });
 
+let wizardRenderHook = null;
 const modesCtrl = createModesController({
   adventureView,
   browseView,
@@ -493,6 +514,9 @@ const modesCtrl = createModesController({
     modesCtrl.renderActiveMode();
   },
   onAnnounce: (msg) => announcements.push(msg),
+  onWizardRender: (slot, ctx) => {
+    wizardRenderHook?.(slot, ctx);
+  },
 });
 
 // Test Map modal & 401 guard in leftys-bar
@@ -685,13 +709,1549 @@ const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
 const styleCss = fs.readFileSync(path.join(distDir, "style.css"), "utf8");
 
 assert.equal((indexHtml.match(/<h1\b/g) || []).length, 1, "dist/index.html must contain exactly one <h1>");
+assert.ok(indexHtml.includes('<meta name="lsl-edge-url" content="">'));
 assert.ok(indexHtml.includes('<nav class="mode-switcher" aria-label="Interface mode">'));
 assert.ok(indexHtml.includes('<aside id="browse-sitemap-sidebar"'));
 assert.ok(indexHtml.includes('id="auth-slot"'));
+assert.ok(indexHtml.includes('<dialog id="auth-dialog"'));
+assert.ok(indexHtml.includes('aria-labelledby="auth-dialog-title"'));
+assert.ok(indexHtml.includes('aria-describedby="auth-dialog-desc"'));
+assert.ok(indexHtml.includes('<label for="auth-handle">'));
+assert.ok(indexHtml.includes('autocomplete="username webauthn"'));
+assert.ok(indexHtml.includes('<label for="auth-display-name">'));
 assert.equal((indexHtml.match(/aria-live="polite"/g) || []).length, 1, "Single centralized aria-live='polite' announcer");
 assert.ok(!indexHtml.includes('<ol id="transcript" class="transcript-list" aria-live'));
 assert.ok(styleCss.includes("prefers-reduced-motion: reduce"));
 assert.ok(styleCss.includes("min-block-size: 44px"));
 assert.match(styleCss, /\.field-checkbox\s+label\s*\{[^}]*min-block-size:\s*44px/);
+assert.ok(fs.existsSync(path.join(distDir, "auth.js")), "dist/auth.js must be bundled");
+
+// ===========================================================================
+// 12. PR 26 Browser Passkey Client (auth.js), Fallbacks, Signal API & Publish
+// ===========================================================================
+
+// 12a. Pure Base64URL, AAGUID UX hint, and offline WebAuthn shim checks
+{
+  const sampleBytes = new Uint8Array([0, 1, 2, 254, 255, 42, 99]);
+  const b64u = uint8ArrayToBase64Url(sampleBytes);
+  assert.ok(!b64u.includes("+") && !b64u.includes("/") && !b64u.includes("="));
+  assert.deepEqual(base64UrlToUint8Array(b64u), sampleBytes);
+
+  // Build synthetic authData with AT bit (0x40) + iCloud Keychain AAGUID bytes at 37..52
+  const authData = new Uint8Array(55);
+  authData[32] = 0x41; // UP | AT
+  const icloudHex = "fbfc3007154e4ecc8c0b6e02055707bd";
+  for (let i = 0; i < 16; i += 1) {
+    authData[37 + i] = Number.parseInt(icloudHex.slice(i * 2, i * 2 + 2), 16);
+  }
+  const aaguid = extractAaguidFromAuthData(authData);
+  assert.equal(aaguid, "fbfc3007-154e-4ecc-8c0b-6e02055707bd");
+  assert.equal(resolveAuthenticatorProviderHint(aaguid), "iCloud Keychain");
+  assert.equal(PASSKEY_PROVIDER_HINTS[aaguid], "iCloud Keychain");
+
+  // Without AT flag, extractAaguidFromAuthData returns null
+  authData[32] = 0x01;
+  assert.equal(extractAaguidFromAuthData(authData), null);
+
+  // Undefined PublicKeyCredential handled cleanly
+  assert.equal(ensureWebAuthnSupport(undefined).supported, false);
+
+  // Bare PublicKeyCredential gets offline Baseline 2025 shims installed
+  class ShimPKC {
+    static async isConditionalMediationAvailable() {
+      return true;
+    }
+    static async isUserVerifyingPlatformAuthenticatorAvailable() {
+      return true;
+    }
+  }
+  const support = ensureWebAuthnSupport(ShimPKC);
+  assert.equal(support.supported, true);
+  assert.equal(support.polyfilled, true);
+  const caps = await ShimPKC.getClientCapabilities();
+  assert.equal(caps.conditionalGet, true);
+  assert.equal(caps.passkeyPlatformAuthenticator, true);
+
+  const parsedCreate = ShimPKC.parseCreationOptionsFromJSON({
+    challenge: uint8ArrayToBase64Url(new Uint8Array([10, 20, 30])),
+    rp: { id: "edge.example.com", name: "LSL" },
+    user: { id: uint8ArrayToBase64Url(new Uint8Array([1, 2, 3, 4])), name: "ada" },
+    excludeCredentials: [{ id: uint8ArrayToBase64Url(new Uint8Array([9, 8])), type: "public-key" }],
+  });
+  assert.ok(parsedCreate.challenge instanceof Uint8Array);
+  assert.ok(parsedCreate.user.id instanceof Uint8Array);
+  assert.ok(parsedCreate.excludeCredentials[0].id instanceof Uint8Array);
+  assert.equal(parsedCreate.rp.id, "edge.example.com");
+
+  const parsedReq = ShimPKC.parseRequestOptionsFromJSON({
+    challenge: uint8ArrayToBase64Url(new Uint8Array([7, 6, 5])),
+    rpId: "edge.example.com",
+    allowCredentials: [{ id: uint8ArrayToBase64Url(new Uint8Array([4, 3])), type: "public-key" }],
+  });
+  assert.ok(parsedReq.challenge instanceof Uint8Array);
+  assert.ok(parsedReq.allowCredentials[0].id instanceof Uint8Array);
+
+  const mockCred = new ShimPKC();
+  mockCred.id = "cred-shim-1";
+  mockCred.rawId = new Uint8Array([5, 6, 7]).buffer;
+  mockCred.type = "public-key";
+  mockCred.response = {
+    clientDataJSON: new Uint8Array([1, 2]).buffer,
+    authenticatorData: new Uint8Array([3, 4]).buffer,
+    signature: new Uint8Array([5, 6]).buffer,
+    userHandle: new Uint8Array([7, 8]).buffer,
+  };
+  const jsonCred = mockCred.toJSON();
+  assert.equal(jsonCred.id, "cred-shim-1");
+  assert.equal(typeof jsonCred.rawId, "string");
+  assert.equal(typeof jsonCred.response.signature, "string");
+}
+
+// Helper to build a mock #auth-dialog tree matching index.html
+function createMockAuthDialog(doc, edgeMetaUrl = "") {
+  const dialog = doc.createElement("dialog");
+  dialog.id = "auth-dialog";
+  const closeBtn = doc.createElement("button");
+  closeBtn.id = "auth-close-btn";
+  const fallbackNotice = doc.createElement("div");
+  fallbackNotice.id = "auth-fallback-notice";
+  fallbackNotice.hidden = true;
+  const form = doc.createElement("form");
+  form.id = "auth-form";
+  const handleInput = doc.createElement("input");
+  handleInput.id = "auth-handle";
+  const displayNameInput = doc.createElement("input");
+  displayNameInput.id = "auth-display-name";
+  const signInBtn = doc.createElement("button");
+  signInBtn.id = "auth-signin-btn";
+  const registerBtn = doc.createElement("button");
+  registerBtn.id = "auth-register-btn";
+  const statusEl = doc.createElement("p");
+  statusEl.id = "auth-dialog-status";
+  form.append(handleInput, displayNameInput, signInBtn, registerBtn);
+  dialog.append(closeBtn, fallbackNotice, form, statusEl);
+
+  const metaEl = doc.createElement("meta");
+  metaEl.setAttribute("name", "lsl-edge-url");
+  metaEl.setAttribute("content", edgeMetaUrl);
+  const queryDoc = {
+    createElement: (t) => doc.createElement(t),
+    createElementNS: (ns, t) => doc.createElementNS(ns, t),
+    querySelector(sel) {
+      if (sel === 'meta[name="lsl-edge-url"]') {
+        return metaEl;
+      }
+      return dialog.querySelector(sel);
+    },
+  };
+  return { dialog, fallbackNotice, handleInput, displayNameInput, signInBtn, registerBtn, statusEl, queryDoc };
+}
+
+// 12b. Static sandbox (GitHub Pages / file: / 404 HTML / 501) graceful fallback
+{
+  assert.equal(isStaticSandboxOrigin({ protocol: "file:", hostname: "" }), true);
+  assert.equal(isStaticSandboxOrigin({ protocol: "https:", hostname: "e12e.github.io" }), true);
+  assert.equal(isStaticSandboxOrigin({ protocol: "https:", hostname: "lsl-edge.example.workers.dev" }), false);
+
+  const { dialog, fallbackNotice, signInBtn, registerBtn, queryDoc } = createMockAuthDialog(
+    mockDoc,
+    "https://lsl-edge.example.workers.dev/",
+  );
+  assert.equal(getConfiguredEdgeUrl(queryDoc), "https://lsl-edge.example.workers.dev");
+
+  const authSlot = mockDoc.createElement("div");
+  authSlot.id = "auth-slot";
+  const wizardPublishSlot = mockDoc.createElement("div");
+  wizardPublishSlot.id = "wizard-publish-slot";
+
+  let fetchCalls = 0;
+  const pagesCtrl = createAuthController({
+    slotEl: authSlot,
+    dialogEl: dialog,
+    doc: queryDoc,
+    app: appBridge,
+    locationObj: { protocol: "https:", hostname: "e12e.github.io" },
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      throw new Error("Should not fetch /api/auth/me on github.io");
+    },
+  });
+  const pagesState = await pagesCtrl.init();
+  assert.equal(fetchCalls, 0, "github.io static sandbox must not emit guaranteed-404 auth probe");
+  assert.equal(pagesState.edgeAvailable, false);
+  assert.equal(pagesState.fallbackReason, "github-pages");
+  assert.ok(authSlot.textContent.includes("Offline (Sandbox)"));
+  assert.equal(fallbackNotice.hidden, false);
+  assert.ok(fallbackNotice.textContent.includes("Cloudflare Workers + D1"));
+  assert.equal(fallbackNotice.querySelector("a")?.getAttribute("href"), "https://lsl-edge.example.workers.dev");
+  assert.equal(signInBtn.disabled, true);
+  assert.equal(registerBtn.disabled, true);
+
+  pagesCtrl.mountWizardPublish(wizardPublishSlot, { worldId: "tiny-linkedin" });
+  assert.ok(wizardPublishSlot.querySelector("#wizard-publish-fallback"));
+
+  // Non-static origin returning HTTP 404 HTML or 501 JSON degrades cleanly without throwing
+  for (const [status, ctype, body] of [
+    [404, "text/html", "<html>404</html>"],
+    [501, "application/json", JSON.stringify({ ok: false })],
+  ]) {
+    const fallbackAuthSlot = mockDoc.createElement("div");
+    const fallbackCtrl = createAuthController({
+      slotEl: fallbackAuthSlot,
+      dialogEl: createMockAuthDialog(mockDoc).dialog,
+      doc: mockDoc,
+      app: appBridge,
+      locationObj: { protocol: "https:", hostname: "localhost" },
+      fetchImpl: async () => ({
+        ok: false,
+        status,
+        headers: { get: (h) => (h.toLowerCase() === "content-type" ? ctype : null) },
+        json: async () => JSON.parse(body),
+      }),
+    });
+    const st = await fallbackCtrl.init();
+    assert.equal(st.edgeAvailable, false);
+    assert.equal(st.fallbackReason, `http-${status}`);
+  }
+}
+
+// 12c. Native WebAuthn flow, Conditional UI AbortController, server rpId,
+//      segregated signalUnknownCredential, and Wizard Publishing across re-renders
+{
+  const {
+    dialog,
+    handleInput,
+    displayNameInput,
+    queryDoc,
+  } = createMockAuthDialog(mockDoc);
+  const authSlot = mockDoc.createElement("div");
+  authSlot.id = "auth-slot";
+
+  const SERVER_RP_ID = "edge-parent.example.com";
+  const WINDOW_HOST = "sub.edge-parent.example.com"; // intentionally different from SERVER_RP_ID
+
+  const serverSites = new Map();
+  let serverSessionUser = null;
+  let verifyLoginMode = "unknown"; // "unknown" | "ok"
+  let verifyRegisterMode = "orphan"; // "orphan" | "ok"
+  const apiCalls = [];
+  const signalCalls = [];
+  const credGetCalls = [];
+  const credCreateCalls = [];
+
+  class MockNativePKC {
+    static async getClientCapabilities() {
+      return { conditionalGet: true, passkeyPlatformAuthenticator: true };
+    }
+    static parseCreationOptionsFromJSON(json) {
+      return {
+        ...json,
+        challenge: base64UrlToUint8Array(json.challenge),
+        user: { ...json.user, id: base64UrlToUint8Array(json.user.id) },
+      };
+    }
+    static parseRequestOptionsFromJSON(json) {
+      return {
+        ...json,
+        challenge: base64UrlToUint8Array(json.challenge),
+      };
+    }
+    static async signalUnknownCredential(arg) {
+      signalCalls.push(arg);
+    }
+  }
+
+  let nextGetBehavior = "pending"; // "pending" | "not_allowed" | "ok_unknown" | "ok_valid"
+  let nextCreateBehavior = "invalid_state"; // "invalid_state" | "ok_orphan" | "ok_valid"
+
+  const mockCredentialsApi = {
+    async get(opts) {
+      credGetCalls.push(opts);
+      if (opts.mediation === "conditional") {
+        // Stay pending until aborted via AbortController
+        return new Promise((_resolve, reject) => {
+          opts.signal?.addEventListener?.("abort", () => {
+            const err = new Error("Aborted conditional mediation");
+            err.name = "AbortError";
+            reject(err);
+          });
+          if (opts.signal?.aborted) {
+            const err = new Error("Aborted conditional mediation");
+            err.name = "AbortError";
+            reject(err);
+          }
+        });
+      }
+      if (nextGetBehavior === "not_allowed") {
+        const err = new Error("User cancelled");
+        err.name = "NotAllowedError";
+        throw err;
+      }
+      const credId = nextGetBehavior === "ok_unknown" ? "cred-unknown-1" : "cred-ada-1";
+      return {
+        id: credId,
+        rawId: new Uint8Array([1, 2, 3]),
+        type: "public-key",
+        toJSON() {
+          return {
+            id: credId,
+            rawId: uint8ArrayToBase64Url(new Uint8Array([1, 2, 3])),
+            type: "public-key",
+            response: {
+              clientDataJSON: "e30",
+              authenticatorData: "AAAA",
+              signature: "AQID",
+              userHandle: null,
+            },
+            clientExtensionResults: {},
+          };
+        },
+      };
+    },
+    async create(opts) {
+      credCreateCalls.push(opts);
+      if (nextCreateBehavior === "invalid_state") {
+        const err = new Error("Credential already exists");
+        err.name = "InvalidStateError";
+        throw err;
+      }
+      const authData = new Uint8Array(55);
+      authData[32] = 0x41;
+      const icloudHex = "fbfc3007154e4ecc8c0b6e02055707bd";
+      for (let i = 0; i < 16; i += 1) {
+        authData[37 + i] = Number.parseInt(icloudHex.slice(i * 2, i * 2 + 2), 16);
+      }
+      const credId = nextCreateBehavior === "ok_orphan" ? "cred-orphan-1" : "cred-ada-1";
+      return {
+        id: credId,
+        rawId: new Uint8Array([9, 8, 7]),
+        type: "public-key",
+        response: {
+          getAuthenticatorData: () => authData,
+          getTransports: () => ["internal"],
+        },
+        toJSON() {
+          return {
+            id: credId,
+            rawId: uint8ArrayToBase64Url(new Uint8Array([9, 8, 7])),
+            type: "public-key",
+            response: {
+              clientDataJSON: "e30",
+              attestationObject: "AQID",
+              transports: ["internal"],
+            },
+            clientExtensionResults: {},
+          };
+        },
+      };
+    },
+  };
+
+  const makeMockResp = (status, jsonBody) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (h) => (h.toLowerCase() === "content-type" ? "application/json" : null) },
+    json: async () => jsonBody,
+  });
+
+  const mockEdgeFetch = async (url, opts = {}) => {
+    const method = opts.method || "GET";
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    apiCalls.push({ url: String(url), method, body });
+
+    if (url === "./api/auth/me" && method === "GET") {
+      return makeMockResp(200, {
+        ok: true,
+        status: 200,
+        authenticated: Boolean(serverSessionUser),
+        user: serverSessionUser,
+      });
+    }
+    if (url === "./api/auth/login/options" && method === "POST") {
+      return makeMockResp(200, {
+        ok: true,
+        status: 200,
+        rpId: SERVER_RP_ID,
+        challengeId: "chal-login-1",
+        options: {
+          challenge: uint8ArrayToBase64Url(new Uint8Array([1, 2, 3, 4])),
+          rpId: SERVER_RP_ID,
+          allowCredentials: [],
+          userVerification: "preferred",
+        },
+      });
+    }
+    if (url === "./api/auth/login/verify" && method === "POST") {
+      if (verifyLoginMode === "unknown") {
+        return makeMockResp(404, {
+          ok: false,
+          status: 404,
+          code: "UNKNOWN_CREDENTIAL",
+          error: "Unknown passkey credential.",
+        });
+      }
+      serverSessionUser = { id: "user-1", handle: "ada", displayName: "Ada Lovelace" };
+      return makeMockResp(200, {
+        ok: true,
+        status: 200,
+        verified: true,
+        user: serverSessionUser,
+        credentialId: body.response.id,
+      });
+    }
+    if (url === "./api/auth/register/options" && method === "POST") {
+      return makeMockResp(200, {
+        ok: true,
+        status: 200,
+        rpId: SERVER_RP_ID,
+        challengeId: "chal-reg-1",
+        options: {
+          challenge: uint8ArrayToBase64Url(new Uint8Array([5, 6, 7, 8])),
+          rp: { id: SERVER_RP_ID, name: "Leisure Suit Laravel Edge" },
+          user: {
+            id: uint8ArrayToBase64Url(new Uint8Array([11, 12])),
+            name: body.handle,
+            displayName: body.displayName,
+          },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "preferred" },
+        },
+      });
+    }
+    if (url === "./api/auth/register/verify" && method === "POST") {
+      if (verifyRegisterMode === "orphan") {
+        return makeMockResp(400, { ok: false, status: 400, error: "Challenge mismatch" });
+      }
+      serverSessionUser = { id: "user-1", handle: "ada", displayName: "Ada Lovelace" };
+      return makeMockResp(200, {
+        ok: true,
+        status: 200,
+        verified: true,
+        user: serverSessionUser,
+        credentialId: body.response.id,
+      });
+    }
+    if (url === "./api/auth/logout" && method === "POST") {
+      serverSessionUser = null;
+      return makeMockResp(200, { ok: true, status: 200, authenticated: false, user: null });
+    }
+    if (url === "./api/sites" && method === "GET") {
+      return makeMockResp(200, { ok: true, status: 200, sites: Array.from(serverSites.values()) });
+    }
+    if (url === "./api/sites" && method === "POST") {
+      if (serverSites.has(body.slug)) {
+        return makeMockResp(409, { ok: false, status: 409, error: "Slug exists" });
+      }
+      const site = {
+        id: `site-${body.slug}`,
+        ownerUserId: serverSessionUser.id,
+        slug: body.slug,
+        title: body.title,
+        worldTemplate: body.world_template,
+        published: Boolean(body.published),
+        state: body.state_json,
+      };
+      serverSites.set(body.slug, site);
+      return makeMockResp(201, { ok: true, status: 201, site });
+    }
+    if (url.startsWith("./api/sites/") && url.endsWith("/action") && method === "PUT") {
+      const slug = decodeURIComponent(url.slice("./api/sites/".length, -"/action".length));
+      const existing = serverSites.get(slug);
+      if (!existing) {
+        return makeMockResp(404, { ok: false, status: 404, error: "Not found" });
+      }
+      const updated = {
+        ...existing,
+        title: body.title ?? existing.title,
+        worldTemplate: body.world_template ?? existing.worldTemplate,
+        published: typeof body.published === "boolean" ? body.published : existing.published,
+        state: body.state_json ?? existing.state,
+      };
+      serverSites.set(slug, updated);
+      return makeMockResp(200, { ok: true, status: 200, site: updated, state: updated.state });
+    }
+    return makeMockResp(404, { ok: false, status: 404 });
+  };
+
+  const authCtrl = createAuthController({
+    slotEl: authSlot,
+    dialogEl: dialog,
+    doc: queryDoc,
+    app: appBridge,
+    fetchImpl: mockEdgeFetch,
+    publicKeyCredential: MockNativePKC,
+    credentialsApi: mockCredentialsApi,
+    locationObj: { protocol: "https:", hostname: WINDOW_HOST },
+  });
+
+  wizardRenderHook = (slot, ctx) => authCtrl.mountWizardPublish(slot, ctx);
+
+  // Init probes /api/auth/me and arms Conditional UI
+  const initState = await authCtrl.init();
+  assert.equal(initState.edgeAvailable, true);
+  assert.equal(initState.authenticated, false);
+  assert.equal(credGetCalls.length, 1);
+  assert.equal(credGetCalls[0].mediation, "conditional");
+  const conditionalSignal = credGetCalls[0].signal;
+  assert.equal(conditionalSignal.aborted, false);
+
+  // Explicit sign-in NotAllowedError aborts Conditional UI and NEVER calls signalUnknownCredential
+  nextGetBehavior = "not_allowed";
+  authCtrl.openDialog();
+  const cancelledRes = await authCtrl.signInWithPasskey();
+  assert.equal(cancelledRes.cancelled, true);
+  assert.equal(conditionalSignal.aborted, true, "Explicit sign-in must abort prior Conditional UI");
+  assert.equal(signalCalls.length, 0, "NotAllowedError must NOT trigger signalUnknownCredential");
+  // Wait a microtask for Conditional UI re-arm while dialog is open
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(credGetCalls.length >= 2 && credGetCalls.at(-1).mediation === "conditional", "Cancelled sign-in with open dialog must re-arm Conditional UI");
+
+  // Explicit sign-in 404 UNKNOWN_CREDENTIAL invokes signalUnknownCredential with server rpId (NOT WINDOW_HOST)
+  nextGetBehavior = "ok_unknown";
+  verifyLoginMode = "unknown";
+  const unknownRes = await authCtrl.signInWithPasskey();
+  assert.equal(unknownRes.status, 404);
+  assert.equal(signalCalls.length, 1);
+  assert.deepEqual(signalCalls[0], { rpId: SERVER_RP_ID, credentialId: "cred-unknown-1" });
+  assert.notEqual(signalCalls[0].rpId, WINDOW_HOST);
+
+  // Registration InvalidStateError does NOT invoke signalUnknownCredential
+  nextCreateBehavior = "invalid_state";
+  const dupRes = await authCtrl.registerPasskey({ handle: "ada", displayName: "Ada" });
+  assert.equal(dupRes.ok, false);
+  assert.equal(signalCalls.length, 1);
+
+  // Registration orphaned verification failure invokes signalUnknownCredential with server rpId
+  nextCreateBehavior = "ok_orphan";
+  verifyRegisterMode = "orphan";
+  const orphanRes = await authCtrl.registerPasskey({ handle: "ada", displayName: "Ada" });
+  assert.equal(orphanRes.ok, false);
+  assert.equal(orphanRes.orphanedSignaled, true);
+  assert.equal(signalCalls.length, 2);
+  assert.deepEqual(signalCalls[1], { rpId: SERVER_RP_ID, credentialId: "cred-orphan-1" });
+
+  // Successful registration via dialog form submit + AAGUID provider hint
+  nextCreateBehavior = "ok_valid";
+  verifyRegisterMode = "ok";
+  handleInput.value = "ada";
+  displayNameInput.value = "Ada Lovelace";
+  await dialog.querySelector("#auth-form").dispatch("submit");
+  const authedState = authCtrl.getState();
+  assert.equal(authedState.authenticated, true);
+  assert.equal(authedState.user.handle, "ada");
+  assert.equal(dialog.open, false);
+  assert.equal(authSlot.querySelector("#auth-user-badge")?.textContent, "@ada");
+
+  // Wizard Publish drawer: POST ./api/sites, survive renderActiveMode() re-renders, then PUT ./api/sites/:slug/action
+  await modesCtrl.setMode("wizard");
+  const slugInput = wizardView.querySelector("#wizard-publish-slug");
+  assert.ok(slugInput, "Authenticated user must see #wizard-publish-slug");
+  slugInput.value = "my-tiny-linkedin";
+  await slugInput.dispatch("input");
+  await wizardView.querySelector("#wizard-publish-form").dispatch("submit");
+
+  assert.ok(
+    apiCalls.some((c) => c.url === "./api/sites" && c.method === "POST" && c.body.slug === "my-tiny-linkedin" && c.body.state_json?.currentRoom),
+    "First publish must POST ./api/sites with state_json"
+  );
+  const pubLink = wizardView.querySelector("#wizard-publish-link");
+  assert.equal(pubLink?.getAttribute("href") || pubLink?.href, "./u/ada/my-tiny-linkedin");
+
+  // Re-render Wizard view (destroying & recreating #wizard-publish-slot) -> publish state must persist!
+  modesCtrl.renderActiveMode();
+  assert.equal(wizardView.querySelector("#wizard-publish-slug")?.value, "my-tiny-linkedin");
+  assert.equal(
+    wizardView.querySelector("#wizard-publish-link")?.getAttribute("href") || wizardView.querySelector("#wizard-publish-link")?.href,
+    "./u/ada/my-tiny-linkedin",
+  );
+  assert.equal(wizardView.querySelector("#wizard-publish-btn")?.textContent, "Update Published Site");
+
+  // Second submit updates existing site via PUT ./api/sites/my-tiny-linkedin/action
+  await wizardView.querySelector("#wizard-publish-form").dispatch("submit");
+  assert.ok(
+    apiCalls.some((c) => c.url === "./api/sites/my-tiny-linkedin/action" && c.method === "PUT"),
+    "Updating existing slug must PUT ./api/sites/:slug/action"
+  );
+
+  // Guard exportState() without currentRoom cleanly
+  const origGetTransportForPub = appBridge.getTransport;
+  appBridge.getTransport = () => ({ mode: "server", exportState: async () => ({ format: "lsl-server-scene-snapshot" }) });
+  const badPubRes = await authCtrl.publishCurrentSite();
+  assert.equal(badPubRes.ok, false);
+  assert.equal(badPubRes.status, 400);
+  appBridge.getTransport = origGetTransportForPub;
+
+  // Sign out clears session & updates both #auth-slot and #wizard-publish-slot
+  await authCtrl.signOut();
+  assert.equal(authCtrl.getState().authenticated, false);
+  assert.ok(authSlot.querySelector("#auth-open-btn"));
+  assert.ok(wizardView.querySelector("#wizard-publish-signin-btn"));
+
+  // Explicit sign-in succeeding returns authenticated user and restores sites
+  nextGetBehavior = "ok_valid";
+  verifyLoginMode = "ok";
+  const okLoginRes = await authCtrl.signInWithPasskey();
+  assert.equal(okLoginRes.ok, true);
+  assert.equal(authCtrl.getState().authenticated, true);
+  assert.equal(authCtrl.getState().user.handle, "ada");
+}
+
+// 12d. PR 26 Iteration 2 Regression Tests (async races, malformed options, frozen PKC, URL validation, world switch)
+{
+  const makeResp = (status, jsonBody) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (h) => (h.toLowerCase() === "content-type" ? "application/json" : null) },
+    json: async () => jsonBody,
+  });
+
+  // (1) PUBLISH_SIGNOUT_CRASH & (4) PUBLISH_CONCURRENT_DOUBLE_SUBMIT
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    const wizardSlot = mockDoc.createElement("div");
+
+    let resolveExport;
+    let exportCalls = 0;
+    let resolvePublishFetch;
+    let postSiteCount = 0;
+
+    const fakeApp = {
+      getWorldId: () => "tiny-linkedin",
+      getScene: () => ({ title: "Tiny LinkedIn" }),
+      getTransport: () => ({
+        exportState: async () => {
+          exportCalls += 1;
+          return new Promise((resolve) => {
+            resolveExport = resolve;
+          });
+        },
+      }),
+      announce() {},
+    };
+
+    const raceFetch = async (url, opts = {}) => {
+      const method = opts.method || "GET";
+      if (url === "./api/auth/me" && method === "GET") {
+        return makeResp(200, {
+          ok: true,
+          status: 200,
+          authenticated: true,
+          user: { id: "u1", handle: "ada", displayName: "Ada" },
+        });
+      }
+      if (url === "./api/sites" && method === "GET") {
+        return makeResp(200, { ok: true, status: 200, sites: [] });
+      }
+      if (url === "./api/sites" && method === "POST") {
+        postSiteCount += 1;
+        return new Promise((resolve) => {
+          resolvePublishFetch = resolve;
+        });
+      }
+      if (url === "./api/auth/logout" && method === "POST") {
+        return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+      }
+      return makeResp(404, { ok: false, status: 404 });
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: fakeApp,
+      fetchImpl: raceFetch,
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+    });
+    await ctrl.init();
+    ctrl.mountWizardPublish(wizardSlot, { worldId: "tiny-linkedin" });
+
+    // Concurrent double submit while exportState() is suspended -> second rejected with 409, only 1 POST
+    const p1 = ctrl.publishCurrentSite();
+    const p2 = ctrl.publishCurrentSite();
+    const p2Res = await p2;
+    assert.equal(p2Res.ok, false);
+    assert.equal(p2Res.status, 409, "Concurrent double-submit must return 409");
+    assert.equal(exportCalls, 1, "Second concurrent publish must not call exportState()");
+
+    resolveExport({ worldId: "tiny-linkedin", currentRoom: "lobby", things: [] });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(postSiteCount, 1, "Only one POST ./api/sites must be issued");
+
+    // Sign out while POST ./api/sites is still suspended -> must NOT crash reading user.handle
+    const signOutPromise = ctrl.signOut();
+    resolvePublishFetch(
+      makeResp(201, {
+        ok: true,
+        status: 201,
+        site: { slug: "tiny-linkedin", title: "Tiny LinkedIn", worldTemplate: "tiny-linkedin", published: true },
+      }),
+    );
+    const [p1Res] = await Promise.all([p1, signOutPromise]);
+    assert.equal(p1Res.ok, false);
+    assert.equal(p1Res.status, 401, "In-flight publish invalidated by signOut must return 401 cleanly");
+    assert.equal(ctrl.getState().authenticated, false);
+    assert.equal(ctrl.getState().publish.busy, false);
+    assert.equal(ctrl.getState().publish.publishedUrl, "");
+  }
+
+  // (2) CONDITIONAL_UI_RACE_WITH_EXPLICIT_SIGNIN
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    const capResolvers = [];
+    const getCalls = [];
+
+    class RacePKC {
+      static getClientCapabilities() {
+        return new Promise((resolve) => {
+          capResolvers.push(resolve);
+        });
+      }
+      static parseRequestOptionsFromJSON(json) {
+        return { ...json, challenge: base64UrlToUint8Array(json.challenge) };
+      }
+    }
+
+    const mockCreds = {
+      async get(opts) {
+        getCalls.push(opts);
+        return {
+          id: "cred-race-1",
+          rawId: new Uint8Array([1, 2]),
+          type: "public-key",
+          toJSON() {
+            return {
+              id: "cred-race-1",
+              rawId: "AQI",
+              type: "public-key",
+              response: { clientDataJSON: "e30", authenticatorData: "AAAA", signature: "AQID", userHandle: null },
+              clientExtensionResults: {},
+            };
+          },
+        };
+      },
+      async create() {
+        return null;
+      },
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: appBridge,
+      publicKeyCredential: RacePKC,
+      credentialsApi: mockCreds,
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") {
+          return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+        }
+        if (url === "./api/auth/login/options") {
+          return makeResp(200, {
+            ok: true,
+            status: 200,
+            rpId: "edge.example.com",
+            challengeId: "c-race",
+            options: { challenge: "AQID", rpId: "edge.example.com" },
+          });
+        }
+        if (url === "./api/auth/login/verify") {
+          return makeResp(200, {
+            ok: true,
+            status: 200,
+            verified: true,
+            user: { id: "u1", handle: "ada", displayName: "Ada" },
+          });
+        }
+        if (url === "./api/sites") {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    // Probe session first without calling init()'s checkCapabilities
+    await ctrl.probeSession();
+    const condPromise = ctrl.initializeConditionalAutofill();
+    const loginPromise = ctrl.signInWithPasskey();
+    // Resolve deferred capabilities after explicit sign-in has already begun
+    assert.equal(capResolvers.length, 2, "Both conditional and explicit ceremonies should have awaited capabilities");
+    for (const resolve of capResolvers) {
+      resolve({ conditionalGet: true, passkeyPlatformAuthenticator: true });
+    }
+
+    const [condStarted, loginRes] = await Promise.all([condPromise, loginPromise]);
+    assert.equal(condStarted, false, "Pending Conditional UI must abort cleanly when explicit sign-in starts");
+    assert.equal(loginRes.ok, true);
+    assert.ok(
+      getCalls.every((c) => c.mediation !== "conditional"),
+      "Conditional credentials.get must NOT fire after explicit sign-in started",
+    );
+  }
+
+  // (3) PARSE_REQUEST_OPTIONS_UNCAUGHT, PARSE_CREATION_OPTIONS_UNCAUGHT, and getAuthenticatorData() throw
+  {
+    const { dialog, statusEl, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    const signalCalls = [];
+    let throwOnGetAuthData = false;
+
+    class BadParsePKC {
+      static async getClientCapabilities() {
+        return { conditionalGet: true, passkeyPlatformAuthenticator: true };
+      }
+      static parseRequestOptionsFromJSON() {
+        throw new SyntaxError("Bad base64url in request options");
+      }
+      static parseCreationOptionsFromJSON() {
+        throw new SyntaxError("Bad base64url in creation options");
+      }
+      static async signalUnknownCredential(arg) {
+        signalCalls.push(arg);
+      }
+    }
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: appBridge,
+      publicKeyCredential: BadParsePKC,
+      credentialsApi: {
+        async get() {
+          throw new Error("Should not reach credentials.get on bad options");
+        },
+        async create() {
+          return {
+            id: "cred-authdata-err",
+            rawId: new Uint8Array([1, 2]),
+            type: "public-key",
+            response: {
+              getAuthenticatorData() {
+                if (throwOnGetAuthData) {
+                  throw new Error("Malformed authData");
+                }
+                return new Uint8Array(0);
+              },
+            },
+            toJSON() {
+              return {
+                id: "cred-authdata-err",
+                rawId: "AQI",
+                type: "public-key",
+                response: { clientDataJSON: "e30", attestationObject: "AQID" },
+                clientExtensionResults: {},
+              };
+            },
+          };
+        },
+      },
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") {
+          return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+        }
+        if (url === "./api/auth/login/options") {
+          return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "c1", options: { challenge: "!!!" } });
+        }
+        if (url === "./api/auth/register/options") {
+          return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "c2", options: { challenge: "!!!" } });
+        }
+        if (url === "./api/auth/register/verify") {
+          return makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u2", handle: "grace", displayName: "Grace" } });
+        }
+        if (url === "./api/sites") {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    await ctrl.probeSession();
+    const condRes = await ctrl.initializeConditionalAutofill();
+    assert.equal(condRes, false, "initializeConditionalAutofill must catch parseRequestOptionsFromJSON error");
+
+    const loginErrRes = await ctrl.signInWithPasskey();
+    assert.equal(loginErrRes.ok, false, "signInWithPasskey must return { ok: false } instead of rejecting");
+    assert.ok(statusEl.textContent.includes("Bad base64url"));
+    assert.equal(signalCalls.length, 0, "Parse error must NOT invoke signalUnknownCredential");
+
+    const regErrRes = await ctrl.registerPasskey({ handle: "grace", displayName: "Grace" });
+    assert.equal(regErrRes.ok, false, "registerPasskey must return { ok: false } instead of rejecting");
+    assert.ok(statusEl.textContent.includes("Bad base64url"));
+    assert.equal(signalCalls.length, 0);
+
+    // Also test getAuthenticatorData() throwing during registration
+    BadParsePKC.parseCreationOptionsFromJSON = (json) => ({ ...json, challenge: new Uint8Array([1, 2]) });
+    throwOnGetAuthData = true;
+    const regAuthDataErrRes = await ctrl.registerPasskey({ handle: "grace", displayName: "Grace" });
+    assert.equal(regAuthDataErrRes.ok, true, "Throwing getAuthenticatorData() must not crash registration");
+    assert.equal(regAuthDataErrRes.aaguid, null);
+  }
+
+  // (5) WEBAUTHN_FROZEN_PKC_THROWS & (6) EXPLICIT_EDGE_URL_UNVALIDATED
+  {
+    const FrozenPKC = Object.freeze(function FrozenPKC() {});
+    const frozenSupport = ensureWebAuthnSupport(FrozenPKC);
+    assert.equal(frozenSupport.supported, true, "ensureWebAuthnSupport must not throw on frozen PublicKeyCredential");
+
+    const FullyFrozenPKC = Object.freeze(function FullyFrozenPKC() {});
+    Object.freeze(FullyFrozenPKC.prototype);
+    const fullyFrozenSupport = ensureWebAuthnSupport(FullyFrozenPKC);
+    assert.equal(fullyFrozenSupport.supported, true, "ensureWebAuthnSupport must not throw when both PKC and prototype are frozen");
+    assert.equal(fullyFrozenSupport.polyfilled, false);
+
+    assert.equal(sanitizeEdgeUrl("javascript:alert(1)"), "");
+    assert.equal(sanitizeEdgeUrl("JAVASCRIPT:alert(1)"), "");
+    assert.equal(sanitizeEdgeUrl("data:text/html,xss"), "");
+    assert.equal(sanitizeEdgeUrl("vbscript:msgbox(1)"), "");
+    assert.equal(sanitizeEdgeUrl("http://evil.example.com"), "");
+    assert.equal(sanitizeEdgeUrl("http://localhost.evil.com"), "");
+    assert.equal(sanitizeEdgeUrl("//evil.com"), "");
+    assert.equal(sanitizeEdgeUrl("https://"), "");
+    assert.equal(sanitizeEdgeUrl("https://lsl-edge.example.workers.dev/"), "https://lsl-edge.example.workers.dev");
+
+    const { dialog, fallbackNotice, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    const badUrlCtrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: appBridge,
+      edgeUrl: "javascript:alert(document.domain)",
+      publicKeyCredential: FrozenPKC,
+      locationObj: { protocol: "https:", hostname: "e12e.github.io" },
+    });
+    const st = await badUrlCtrl.init();
+    assert.equal(st.edgeUrl, "", "Invalid explicit edgeUrl must be sanitized to empty string");
+    assert.equal(fallbackNotice.querySelector("a"), null, "Sanitized invalid edgeUrl must not render <a> link");
+  }
+
+  // (7) World switch clears publishedUrl when slug is not dirty
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    const wizardSlot = mockDoc.createElement("div");
+    let currentWorld = "tiny-linkedin";
+
+    const fakeApp = {
+      getWorldId: () => currentWorld,
+      getScene: () => ({ title: currentWorld }),
+      getTransport: () => ({
+        exportState: async () => ({ worldId: currentWorld, currentRoom: "lobby", things: [] }),
+      }),
+      announce() {},
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: fakeApp,
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url, opts = {}) => {
+        if (url === "./api/auth/me") {
+          return makeResp(200, { ok: true, status: 200, authenticated: true, user: { id: "u1", handle: "ada" } });
+        }
+        if (url === "./api/sites" && (!opts.method || opts.method === "GET")) {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        if (url === "./api/sites" && opts.method === "POST") {
+          const body = JSON.parse(opts.body);
+          return makeResp(201, {
+            ok: true,
+            status: 201,
+            site: { slug: body.slug, title: body.title, worldTemplate: body.world_template, published: true },
+          });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+    await ctrl.init();
+    ctrl.mountWizardPublish(wizardSlot, { worldId: "tiny-linkedin" });
+    const pubOk = await ctrl.publishCurrentSite();
+    assert.equal(pubOk.ok, true);
+    assert.equal(ctrl.getState().publish.publishedUrl, "./u/ada/tiny-linkedin");
+
+    // Switch world -> publishedUrl and statusText should clear for the new world
+    currentWorld = "blog-wiki";
+    ctrl.mountWizardPublish(wizardSlot, { worldId: "blog-wiki" });
+    assert.equal(ctrl.getState().publish.slug, "blog-wiki");
+    assert.equal(ctrl.getState().publish.publishedUrl, "");
+  }
+}
+
+// 12e. PR 26 Iteration 3 Regression Tests (7 Challenger async races + world-switch header link)
+{
+  const makeResp = (status, jsonBody) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (h) => (h.toLowerCase() === "content-type" ? "application/json" : null) },
+    json: async () => jsonBody,
+  });
+
+  // (1) CONCURRENT_CEREMONY_OVERLAP & (2) CEREMONY_FIRES_AFTER_DIALOG_CLOSE
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    let capResolvers = [];
+    let getCalls = 0;
+    let createCalls = 0;
+    let loginOptCalls = 0;
+    let regOptCalls = 0;
+    let activeWebAuthn = 0;
+    let maxConcurrentWebAuthn = 0;
+
+    class DeferredCapPKC {
+      static getClientCapabilities() {
+        return new Promise((resolve) => {
+          capResolvers.push(resolve);
+        });
+      }
+      static parseRequestOptionsFromJSON(json) {
+        return { ...json, challenge: base64UrlToUint8Array(json.challenge) };
+      }
+      static parseCreationOptionsFromJSON(json) {
+        return {
+          ...json,
+          challenge: base64UrlToUint8Array(json.challenge),
+          user: { ...json.user, id: base64UrlToUint8Array(json.user.id) },
+        };
+      }
+    }
+
+    const trackedCreds = {
+      async get() {
+        getCalls += 1;
+        activeWebAuthn += 1;
+        maxConcurrentWebAuthn = Math.max(maxConcurrentWebAuthn, activeWebAuthn);
+        await new Promise((r) => setTimeout(r, 5));
+        activeWebAuthn -= 1;
+        return {
+          id: "cred-login-1",
+          rawId: new Uint8Array([1, 2]),
+          type: "public-key",
+          toJSON() {
+            return {
+              id: "cred-login-1",
+              rawId: "AQI",
+              type: "public-key",
+              response: { clientDataJSON: "e30", authenticatorData: "AAAA", signature: "AQID", userHandle: null },
+              clientExtensionResults: {},
+            };
+          },
+        };
+      },
+      async create() {
+        createCalls += 1;
+        activeWebAuthn += 1;
+        maxConcurrentWebAuthn = Math.max(maxConcurrentWebAuthn, activeWebAuthn);
+        await new Promise((r) => setTimeout(r, 5));
+        activeWebAuthn -= 1;
+        return {
+          id: "cred-reg-1",
+          rawId: new Uint8Array([3, 4]),
+          type: "public-key",
+          toJSON() {
+            return {
+              id: "cred-reg-1",
+              rawId: "AwQ",
+              type: "public-key",
+              response: { clientDataJSON: "e30", attestationObject: "AQID" },
+              clientExtensionResults: {},
+            };
+          },
+        };
+      },
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: appBridge,
+      publicKeyCredential: DeferredCapPKC,
+      credentialsApi: trackedCreds,
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") {
+          return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+        }
+        if (url === "./api/auth/login/options") {
+          loginOptCalls += 1;
+          return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "c1", options: { challenge: "AQID" } });
+        }
+        if (url === "./api/auth/login/verify") {
+          return makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u1", handle: "ada" } });
+        }
+        if (url === "./api/auth/register/options") {
+          regOptCalls += 1;
+          return makeResp(200, {
+            ok: true,
+            status: 200,
+            rpId: "edge.example.com",
+            challengeId: "c2",
+            options: { challenge: "AQID", rp: { id: "edge.example.com", name: "LSL" }, user: { id: "AQI", name: "ada", displayName: "Ada" } },
+          });
+        }
+        if (url === "./api/auth/register/verify") {
+          return makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u1", handle: "ada" } });
+        }
+        if (url === "./api/sites") {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    const initP = ctrl.init();
+    assert.equal(capResolvers.length, 1);
+    capResolvers.splice(0).forEach((r) => r({ conditionalGet: false, passkeyPlatformAuthenticator: true }));
+    await initP;
+
+    // (1) CONCURRENT_CEREMONY_OVERLAP: signInWithPasskey + registerPasskey while checkCapabilities() is pending
+    const signInP = ctrl.signInWithPasskey();
+    const regP = ctrl.registerPasskey({ handle: "ada", displayName: "Ada" });
+    assert.equal(capResolvers.length, 2);
+    capResolvers.forEach((r) => r({ conditionalGet: false, passkeyPlatformAuthenticator: true }));
+    capResolvers = [];
+
+    const [signInRes, regRes] = await Promise.all([signInP, regP]);
+    assert.equal(signInRes.ok, false);
+    assert.equal(signInRes.cancelled, true, "Superseded signInWithPasskey must return cancelled: true");
+    assert.equal(regRes.ok, true, "Superseding registerPasskey must succeed");
+    assert.equal(getCalls, 0, "Superseded signInWithPasskey must never invoke credentials.get");
+    assert.equal(createCalls, 1, "Only winning ceremony must invoke credentials.create");
+    assert.equal(maxConcurrentWebAuthn, 1, "At most 1 WebAuthn ceremony may run concurrently");
+
+    // Sign out for dialog-close test
+    await ctrl.signOut();
+    getCalls = 0;
+    createCalls = 0;
+    loginOptCalls = 0;
+    regOptCalls = 0;
+
+    // (2) CEREMONY_FIRES_AFTER_DIALOG_CLOSE: close dialog while checkCapabilities() is pending
+    capResolvers.splice(0).forEach((r) => r({ conditionalGet: false, passkeyPlatformAuthenticator: true }));
+    await new Promise((r) => setTimeout(r, 0));
+
+    ctrl.openDialog();
+    const pLoginAfterClose = ctrl.signInWithPasskey();
+    assert.ok(capResolvers.length >= 1, "checkCapabilities() must be pending");
+    await dialog.querySelector("#auth-close-btn").dispatch("click");
+    capResolvers.splice(0).forEach((r) => r({ conditionalGet: false, passkeyPlatformAuthenticator: true }));
+    const closedLoginRes = await pLoginAfterClose;
+    assert.equal(closedLoginRes.ok, false);
+    assert.equal(closedLoginRes.cancelled, true, "signInWithPasskey after dialog close must return cancelled: true");
+    assert.equal(loginOptCalls, 0, "Aborted ceremony must not fetch login options after dialog close");
+    assert.equal(getCalls, 0, "Aborted ceremony must not invoke credentials.get after dialog close");
+
+    ctrl.openDialog();
+    const pRegAfterClose = ctrl.registerPasskey({ handle: "ada", displayName: "Ada" });
+    assert.ok(capResolvers.length >= 1, "checkCapabilities() must be pending");
+    await dialog.querySelector("#auth-close-btn").dispatch("click");
+    capResolvers.splice(0).forEach((r) => r({ conditionalGet: false, passkeyPlatformAuthenticator: true }));
+    const closedRegRes = await pRegAfterClose;
+    assert.equal(closedRegRes.ok, false);
+    assert.equal(closedRegRes.cancelled, true, "registerPasskey after dialog close must return cancelled: true");
+    assert.equal(regOptCalls, 0, "Aborted ceremony must not fetch register options after dialog close");
+    assert.equal(createCalls, 0, "Aborted ceremony must not invoke credentials.create after dialog close");
+  }
+
+  // (3) REGISTER_VERIFY_RELOGS_AFTER_SIGNOUT & login verify symmetry
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    const signalCalls = [];
+    let resolveRegVerify;
+    let resolveLoginVerify;
+
+    class FastPKC {
+      static async getClientCapabilities() {
+        return { conditionalGet: false, passkeyPlatformAuthenticator: true };
+      }
+      static parseRequestOptionsFromJSON(json) {
+        return { ...json, challenge: base64UrlToUint8Array(json.challenge) };
+      }
+      static parseCreationOptionsFromJSON(json) {
+        return {
+          ...json,
+          challenge: base64UrlToUint8Array(json.challenge),
+          user: { ...json.user, id: base64UrlToUint8Array(json.user.id) },
+        };
+      }
+      static async signalUnknownCredential(arg) {
+        signalCalls.push(arg);
+      }
+    }
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: appBridge,
+      publicKeyCredential: FastPKC,
+      credentialsApi: {
+        async get() {
+          return {
+            id: "cred-l1",
+            rawId: new Uint8Array([1]),
+            type: "public-key",
+            toJSON() {
+              return { id: "cred-l1", rawId: "AQ", type: "public-key", response: { clientDataJSON: "e30", authenticatorData: "AAAA", signature: "AQ" }, clientExtensionResults: {} };
+            },
+          };
+        },
+        async create() {
+          return {
+            id: "cred-r1",
+            rawId: new Uint8Array([2]),
+            type: "public-key",
+            toJSON() {
+              return { id: "cred-r1", rawId: "Ag", type: "public-key", response: { clientDataJSON: "e30", attestationObject: "AQ" }, clientExtensionResults: {} };
+            },
+          };
+        },
+      },
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") {
+          return makeResp(200, { ok: true, status: 200, authenticated: true, user: { id: "u1", handle: "ada" } });
+        }
+        if (url === "./api/sites") {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        if (url === "./api/auth/register/options") {
+          return makeResp(200, {
+            ok: true,
+            status: 200,
+            rpId: "edge.example.com",
+            challengeId: "cr1",
+            options: { challenge: "AQID", rp: { id: "edge.example.com", name: "LSL" }, user: { id: "AQI", name: "ada", displayName: "Ada" } },
+          });
+        }
+        if (url === "./api/auth/register/verify") {
+          return new Promise((resolve) => {
+            resolveRegVerify = resolve;
+          });
+        }
+        if (url === "./api/auth/login/options") {
+          return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "cl1", options: { challenge: "AQID" } });
+        }
+        if (url === "./api/auth/login/verify") {
+          return new Promise((resolve) => {
+            resolveLoginVerify = resolve;
+          });
+        }
+        if (url === "./api/auth/logout") {
+          return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    await ctrl.init();
+    assert.equal(ctrl.getState().authenticated, true);
+
+    const regP = ctrl.registerPasskey({ handle: "ada", displayName: "Ada" });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(resolveRegVerify, "register/verify must be suspended in flight");
+    await ctrl.signOut();
+    resolveRegVerify(makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u1", handle: "ada" } }));
+    const regRes = await regP;
+    assert.equal(regRes.ok, false, "register/verify after signOut must not succeed");
+    assert.equal(regRes.cancelled, true);
+    assert.equal(ctrl.getState().authenticated, false, "signOut during register/verify must keep authenticated=false");
+    assert.equal(ctrl.getState().user, null);
+    assert.equal(signalCalls.length, 0, "signOut interruption must not trigger signalUnknownCredential");
+
+    // Login verify symmetry after signOut
+    const loginP = ctrl.signInWithPasskey();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(resolveLoginVerify, "login/verify must be suspended in flight");
+    await ctrl.signOut();
+    resolveLoginVerify(makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u1", handle: "ada" } }));
+    const loginRes = await loginP;
+    assert.equal(loginRes.ok, false, "login/verify after signOut must not succeed");
+    assert.equal(loginRes.cancelled, true);
+    assert.equal(ctrl.getState().authenticated, false);
+  }
+
+  // (4) PROBE_SESSION_STALE_OVERWRITE
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    let resolveStaleMe;
+    let meCount = 0;
+
+    class FastLoginPKC {
+      static async getClientCapabilities() {
+        return { conditionalGet: false, passkeyPlatformAuthenticator: true };
+      }
+      static parseRequestOptionsFromJSON(json) {
+        return { ...json, challenge: base64UrlToUint8Array(json.challenge) };
+      }
+    }
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: appBridge,
+      publicKeyCredential: FastLoginPKC,
+      credentialsApi: {
+        async get() {
+          return {
+            id: "cred-p1",
+            rawId: new Uint8Array([1]),
+            type: "public-key",
+            toJSON() {
+              return { id: "cred-p1", rawId: "AQ", type: "public-key", response: { clientDataJSON: "e30", authenticatorData: "AAAA", signature: "AQ" }, clientExtensionResults: {} };
+            },
+          };
+        },
+        async create() {
+          return null;
+        },
+      },
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") {
+          meCount += 1;
+          if (meCount === 1) {
+            return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+          }
+          return new Promise((resolve) => {
+            resolveStaleMe = resolve;
+          });
+        }
+        if (url === "./api/auth/login/options") {
+          return makeResp(200, { ok: true, status: 200, rpId: "edge.example.com", challengeId: "cp1", options: { challenge: "AQID" } });
+        }
+        if (url === "./api/auth/login/verify") {
+          return makeResp(200, { ok: true, status: 200, verified: true, user: { id: "u1", handle: "ada" } });
+        }
+        if (url === "./api/sites") {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    await ctrl.probeSession();
+    const staleProbeP = ctrl.probeSession();
+    const signInRes = await ctrl.signInWithPasskey();
+    assert.equal(signInRes.ok, true);
+    assert.equal(ctrl.getState().authenticated, true);
+
+    resolveStaleMe(makeResp(200, { ok: true, status: 200, authenticated: false, user: null }));
+    await staleProbeP;
+    assert.equal(ctrl.getState().authenticated, true, "Stale probeSession must NOT overwrite newer login session");
+    assert.equal(ctrl.getState().user?.handle, "ada");
+    assert.equal(authSlot.querySelector("#auth-user-badge")?.textContent, "@ada");
+  }
+
+  // (5) LOAD_SIGNOUT_IMPORT_RACE, (6) LOAD_USER_SWITCH_RACE, (7) LOAD_CONCURRENT_STALE_OVERWRITE
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    let activeUser = { id: "u-ada", handle: "ada" };
+    let resolveSlowFetch;
+    let resolveImport;
+    let importedOrder = [];
+    let suspendImport = false;
+
+    const fakeApp = {
+      getWorldId: () => "tiny-linkedin",
+      getScene: () => ({ title: "Tiny LinkedIn" }),
+      getTransport: () => ({ exportState: async () => ({ worldId: "tiny-linkedin", currentRoom: "lobby" }) }),
+      async importPublishedState(state) {
+        if (suspendImport) {
+          await new Promise((resolve) => {
+            resolveImport = resolve;
+          });
+        }
+        importedOrder.push(state.slug);
+        return { ok: true };
+      },
+      announce() {},
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: fakeApp,
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url, opts = {}) => {
+        if (url === "./api/auth/me") {
+          return makeResp(200, { ok: true, status: 200, authenticated: Boolean(activeUser), user: activeUser });
+        }
+        if (url === "./api/sites" && (!opts.method || opts.method === "GET")) {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        if (url === "./api/auth/logout" && opts.method === "POST") {
+          activeUser = null;
+          return makeResp(200, { ok: true, status: 200, authenticated: false, user: null });
+        }
+        if (url === "./api/sites/my-site") {
+          return makeResp(200, { ok: true, status: 200, site: { slug: "my-site", published: true, state: { slug: "my-site", currentRoom: "lobby" } } });
+        }
+        if (url === "./api/sites/ada-site") {
+          return makeResp(200, { ok: true, status: 200, site: { slug: "ada-site", published: true, state: { slug: "ada-site", currentRoom: "lobby" } } });
+        }
+        if (url === "./api/sites/slow-site") {
+          return new Promise((resolve) => {
+            resolveSlowFetch = resolve;
+          });
+        }
+        if (url === "./api/sites/fast-site") {
+          return makeResp(200, { ok: true, status: 200, site: { slug: "fast-site", published: true, state: { slug: "fast-site", currentRoom: "lobby" } } });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+
+    await ctrl.init();
+
+    // (5) LOAD_SIGNOUT_IMPORT_RACE
+    suspendImport = true;
+    const loadSignoutP = ctrl.loadPublishedSite("my-site");
+    await new Promise((r) => setTimeout(r, 0));
+    await ctrl.signOut();
+    resolveImport();
+    const loadSignoutRes = await loadSignoutP;
+    assert.equal(loadSignoutRes.ok, false, "loadPublishedSite after signOut during import must fail");
+    assert.equal(loadSignoutRes.cancelled, true);
+    assert.equal(ctrl.getState().authenticated, false);
+    assert.equal(ctrl.getState().publish.publishedUrl, "");
+    assert.notEqual(ctrl.getState().publish.slug, "my-site");
+
+    // Re-login as @ada for (6) LOAD_USER_SWITCH_RACE
+    activeUser = { id: "u-ada", handle: "ada" };
+    await ctrl.probeSession();
+    suspendImport = true;
+    resolveImport = null;
+    const loadUserSwitchP = ctrl.loadPublishedSite("ada-site");
+    await new Promise((r) => setTimeout(r, 0));
+    activeUser = { id: "u-grace", handle: "grace" };
+    await ctrl.probeSession();
+    resolveImport();
+    const loadUserSwitchRes = await loadUserSwitchP;
+    assert.equal(loadUserSwitchRes.ok, false, "loadPublishedSite after user switch during import must fail");
+    assert.equal(loadUserSwitchRes.cancelled, true);
+    assert.equal(ctrl.getState().user.handle, "grace");
+    assert.notEqual(ctrl.getState().publish.publishedUrl, "./u/grace/ada-site");
+    assert.notEqual(ctrl.getState().publish.slug, "ada-site");
+
+    // (7) LOAD_CONCURRENT_STALE_OVERWRITE
+    suspendImport = false;
+    importedOrder = [];
+    const slowLoadP = ctrl.loadPublishedSite("slow-site");
+    const fastLoadP = ctrl.loadPublishedSite("fast-site");
+    const fastRes = await fastLoadP;
+    assert.equal(fastRes.ok, true);
+    resolveSlowFetch(makeResp(200, { ok: true, status: 200, site: { slug: "slow-site", published: true, state: { slug: "slow-site", currentRoom: "lobby" } } }));
+    const slowRes = await slowLoadP;
+    assert.equal(slowRes.ok, false, "Stale concurrent slow-site load must not overwrite fast-site");
+    assert.equal(slowRes.cancelled, true);
+    assert.deepEqual(importedOrder, ["fast-site"], "Stale slow-site must not invoke importPublishedState after fast-site");
+    assert.equal(ctrl.getState().publish.slug, "fast-site");
+    assert.equal(ctrl.getState().publish.publishedUrl, "./u/grace/fast-site");
+
+    // Also test concurrent overlap while slow-site is suspended inside importPublishedState
+    let slowImportOnly = true;
+    resolveImport = null;
+    fakeApp.importPublishedState = async (state) => {
+      if (slowImportOnly && state.slug === "ada-site") {
+        slowImportOnly = false;
+        await new Promise((resolve) => {
+          resolveImport = resolve;
+        });
+      }
+      return { ok: true };
+    };
+    const slowImportP = ctrl.loadPublishedSite("ada-site");
+    await new Promise((r) => setTimeout(r, 0));
+    const fastOverrideP = ctrl.loadPublishedSite("fast-site");
+    const fastOverrideRes = await fastOverrideP;
+    assert.equal(fastOverrideRes.ok, true);
+    resolveImport();
+    const slowImportRes = await slowImportP;
+    assert.equal(slowImportRes.ok, false, "slow-site suspended during importPublishedState must not overwrite fast-site");
+    assert.equal(slowImportRes.cancelled, true);
+    assert.equal(ctrl.getState().publish.slug, "fast-site");
+    assert.equal(ctrl.getState().publish.publishedUrl, "./u/grace/fast-site");
+  }
+
+  // (8) World-switch clears header #auth-published-link outside Wizard mode
+  {
+    const { dialog, queryDoc } = createMockAuthDialog(mockDoc);
+    const authSlot = mockDoc.createElement("div");
+    let currentWorld = "tiny-linkedin";
+
+    const fakeApp = {
+      getWorldId: () => currentWorld,
+      getScene: () => ({ title: currentWorld }),
+      getTransport: () => ({
+        exportState: async () => ({ worldId: currentWorld, currentRoom: "lobby", things: [] }),
+      }),
+      announce() {},
+    };
+
+    const ctrl = createAuthController({
+      slotEl: authSlot,
+      dialogEl: dialog,
+      doc: queryDoc,
+      app: fakeApp,
+      locationObj: { protocol: "https:", hostname: "edge.example.com" },
+      fetchImpl: async (url, opts = {}) => {
+        if (url === "./api/auth/me") {
+          return makeResp(200, { ok: true, status: 200, authenticated: true, user: { id: "u1", handle: "ada" } });
+        }
+        if (url === "./api/sites" && (!opts.method || opts.method === "GET")) {
+          return makeResp(200, { ok: true, status: 200, sites: [] });
+        }
+        if (url === "./api/sites" && opts.method === "POST") {
+          const body = JSON.parse(opts.body);
+          return makeResp(201, {
+            ok: true,
+            status: 201,
+            site: { slug: body.slug, title: body.title, worldTemplate: body.world_template, published: true },
+          });
+        }
+        return makeResp(404, { ok: false, status: 404 });
+      },
+    });
+    await ctrl.init();
+    const wizardSlot = mockDoc.createElement("div");
+    ctrl.mountWizardPublish(wizardSlot, { worldId: "tiny-linkedin" });
+    const pubRes = await ctrl.publishCurrentSite();
+    assert.equal(pubRes.ok, true);
+    assert.ok(authSlot.querySelector("#auth-published-link"), "Header must show #auth-published-link after publishing");
+
+    // Simulate switching worlds while in Adventure / Browse mode (calling onWorldChange without re-mounting Wizard)
+    currentWorld = "blog-wiki";
+    ctrl.onWorldChange("blog-wiki");
+    assert.equal(ctrl.getState().publish.slug, "blog-wiki");
+    assert.equal(ctrl.getState().publish.publishedUrl, "");
+    assert.equal(
+      authSlot.querySelector("#auth-published-link"),
+      null,
+      "Switching worlds outside Wizard mode must clear stale #auth-published-link from header",
+    );
+
+    const distAppSource = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist/app.js"),
+      "utf8",
+    );
+    assert.ok(
+      distAppSource.includes("onWorldChange"),
+      "dist/app.js must wire authController.onWorldChange on world switch",
+    );
+  }
+}
 
 console.log("smoke_browser_bundle.mjs: all assertions passed");
