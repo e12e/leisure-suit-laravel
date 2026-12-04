@@ -685,3 +685,24 @@ flowchart LR
 - **Map / Yellow Pages & Quick Travel Contract (`adapters/browser/web/map.js`, PR 24):** Renders the hand-drawn SVG room/route graph (`<dialog>` in Adventure mode and TOC/Sitemap drawer in Browse mode) using native `<button type="button">` nodes with `aria-current="location"` on the current room, lock indicators from `getSitemap()`, Quick Travel dispatching `(action 'travel ...)`, and strictly relative `./...` asset paths.
 - **Edge Passkey & Multi-Tenant Sites Contract (`adapters/edge/cloudflare/` + `adapters/browser/web/auth.js`, PRs 25–26):** Worker endpoints (`/api/auth/{register,login}/{options,verify}`, `/api/auth/{logout,me}`, `/api/sites`, `/u/<handle>/<slug>`) verify FIDO2 via `@simplewebauthn/server`, persist single-use challenges and `HttpOnly; Secure; SameSite=Lax` sessions in D1, pass offline `scripts/test_edge_worker.mjs` (`node:sqlite` D1 shim) without live cloud credentials, and pair with native browser `PublicKeyCredential` APIs (`getClientCapabilities()`, `parseCreationOptionsFromJSON()`, `parseRequestOptionsFromJSON()`, Conditional UI `AbortController` coordination, server-provided `rpId`, `signalUnknownCredential` cleanup, and AAGUID UX-only hints).
 - **Tutorial & Snippet Verification Contract (`docs/tutorial/` + `scripts/check_tutorial_snippets.py`, PR 27):** Extracts every fenced `lsl` block from `docs/tutorial/*.md`, compiles each via `#lang lsl` and RacketScript, and fails CI if any tutorial example falls out of sync with the language or examples.
+
+---
+
+## v2 Implementation Status (Waves 7–12, Complete)
+
+All v2 priorities (P0–P6) and Waves 7–12 (PRs 17–28) are implemented:
+
+| Wave | PR | Priority | Status | Summary of Delivered Artifacts |
+| --- | --- | --- | --- | --- |
+| 7 | 17 | P0 | Complete | `docs/SECURITY_AUDIT.md`, `scripts/check_repo_hygiene.py`, SHA-pinned `.github/workflows/{ci,pages}.yml` with explicit permissions, portable `mise.toml`, hardened `.gitignore`. |
+| 8 | 18 | P1, P3, P4 | Complete | `core/search.rkt`, `(build-sitemap-data state)`, `update` & `travel` rulebook execution, expanded Infocom/Sierra/SCUMM synonyms in `core/parser.rkt`, `tests/test-search.rkt`. |
+| 8 | 20 | P1, P3, P4 | Complete | `examples/blog-wiki.lsl`, `examples/tiny-linkedin.lsl`, `The Bar Map` in `examples/leftys-crud-bar.lsl`, `tests/test-examples-v2.rkt`. |
+| 8 | 21 | P2 | Complete | `docs/adr/0006-canvas-sci-graphics-pipeline.md`, `1280x720` noir room plates (`alley`, `bar`, `vip`, `blog`, `linkedin` in `.webp`/`.png`), `bar-fg.png`, `vip-fg.png`, `larry-sheet.png`, `manifest.json`, `scripts/check_assets.py`. |
+| 9 | 19 | P1, P3, P4 | Complete | SQLite FTS5 (`lsl_search_fts`), `GET /api/search`, `GET /api/sitemap`, `.webp`/`.json` MIME types, `--world <file.lsl>` in `artisan.rkt` and `adapters/server/main.rkt`, `tests/test-fts-and-world-cli.rkt`. |
+| 9 | 22 | P1, P3, P4 | Complete | Multi-world `adapters/browser/entry.rkt`, per-world `IndexedDB` (`storage.js`), `transport.js` world switching & deep-linking, `scripts/smoke_v2_worlds.mjs`. |
+| 9 | 23 | P2 | Complete | `adapters/browser/web/stage.js` Canvas 2D SCI renderer with layered plates, depth-scaled sprites, occlusion, ambient particles, and `prefers-reduced-motion` fallback, `tests/test-stage-smoke.mjs`. |
+| 10 | 24 | P1–P4 | Complete | `adapters/browser/web/modes.js`, `adapters/browser/web/map.js`, integrated into `index.html`, `style.css`, and `app.js` for World Picker, `Adventure` / `Browse Site` / `Wizard / Build Site`, and SVG Map / TOC / Yellow Pages Quick Travel. |
+| 10 | 25 | P5 | Complete | `docs/adr/0007-edge-passkey-auth-cloudflare-d1.md`, `adapters/edge/cloudflare/{wrangler.toml,package.json,package-lock.json,schema.sql,src/worker.js}`, `scripts/test_edge_worker.mjs`, `mise.toml` `dev-edge`/`test-edge`. |
+| 11 | 26 | P5 | Complete | `adapters/browser/web/auth.js` native WebAuthn passkey client + GitHub Pages fallback + Wizard publishing, `.github/workflows/deploy-edge.yml`. |
+| 11 | 27 | P6 | Complete | `docs/tutorial/{README,01-installation,02-lifecycle-and-rulebooks,03-routing-and-middleware,04-models-database-and-search,05-frontend-modes-and-graphics,06-authentication-and-deployment,07-testing}.md`, `scripts/check_tutorial_snippets.py`. |
+| 12 | 28 | P0–P6 | Pre-merge QA complete | `tests/test-v2-e2e.rkt`, expanded `.github/workflows/ci.yml`, `docs/adr/README.md` (`0001`–`0007`), updated `README.md` and `PLAN.md`, and release QA gates (ready for merge and live GitHub Pages / Cloudflare Workers + D1 verification). |
