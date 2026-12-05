@@ -2819,4 +2819,22 @@ Rebuilding browser bundle with `mise run build-browser` after filtering `content
 
 _Tools invoked: `run_command` x13, `read_file` x6, `manage_task` x2, `edit_file`_
 
-_Tools invoked: `run_command` x5, `update_focus`_
+#### Assistant (2026-12-05 03:32 UTC)
+
+Running `mise run test` and `mise run build-browser` for Wave 3 verification.
+
+_Tools invoked: `run_command` x25, `update_focus` x6, `enter_plan_mode` x2, `read_file` x24, `exit_plan_mode` x2, `write_file` x9, `edit_file` x9_
+
+#### Assistant (2026-12-05 03:33 UTC)
+
+Re-running `mise run test` and `mise run build-browser` after adjusting `examples/blog-wiki.lsl` wikilink targets to preserve FTS5 query specificity.
+
+_Tools invoked: `manage_task` x2, `run_command` x7, `read_file`, `edit_file`_
+
+#### Assistant (2026-12-05 03:34 UTC)
+
+`check_tutorial_snippets.py` passed (7/7 snippets verified). Waiting for `mise run test` and `mise run build-browser` to finish after updating `examples/blog-wiki.lsl` wikilinks.
+
+_Tools invoked: `manage_task` x2, `run_command` x9, `edit_file`_
+
+_Tools invoked: `manage_task` x2, `run_command` x7_

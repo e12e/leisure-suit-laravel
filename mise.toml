@@ -69,3 +69,7 @@ run = 'node scripts/mcp_stdio_server.mjs'
 [tasks.test-gherkin]
 description = "Execute Gherkin E2E feature specifications against the compiled ES6 runtime"
 run = 'node tests/gherkin/runner.mjs'
+
+[tasks.test-unit]
+description = "Run Node 24 unit tests under tests/unit/"
+run = 'node --test tests/unit/*.test.mjs'

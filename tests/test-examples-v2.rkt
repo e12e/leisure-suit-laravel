@@ -90,11 +90,16 @@
   (check-true (> (string-length (world-spec-intro blog:world-spec)) 0))
 
   (check-true (world-kind-is-a? blog:world-spec 'post 'thing))
+  (check-true (world-kind-is-a? blog:world-spec 'post 'content))
   (check-true (world-kind-is-a? blog:world-spec 'wikipage 'thing))
+  (check-true (world-kind-is-a? blog:world-spec 'wikipage 'content))
+  (check-true (world-kind-is-content? blog:world-spec 'post))
+  (check-true (world-kind-is-content? blog:world-spec 'wikipage))
+  (check-false (world-kind-is-content? blog:world-spec 'thing))
   (check-equal? (map prop-def-name (world-kind-properties blog:world-spec 'post))
                 '(title slug body published))
   (check-equal? (map prop-def-type (world-kind-properties blog:world-spec 'post))
-                '(text text text boolean))
+                '(text unique-slug markdown boolean))
   (check-equal? (map prop-def-name (world-kind-properties blog:world-spec 'wikipage))
                 '(title slug body published))
 

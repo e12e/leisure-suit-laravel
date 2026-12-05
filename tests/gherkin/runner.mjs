@@ -10,6 +10,9 @@ const FEATURES_DIR = path.join(ROOT, "tests", "features");
 const DIST_ENTRY = path.join(ROOT, "dist", "js-entry.js");
 
 const engine = await import(DIST_ENTRY);
+const { computeBacklinks } = await import(
+  path.join(ROOT, "adapters", "browser", "web", "modes", "markdown.js")
+);
 
 function parseFeatureFile(filePath) {
   const raw = fs.readFileSync(filePath, "utf8");
@@ -98,7 +101,8 @@ async function runScenario(featureFile, scenario) {
     const t = step.text;
     let m;
 
-    if ((m = t.match(/^the world "([^"]+)" is loaded(?: at "([^"]+)")?$/))) {
+    if ((m = t.match(/^the world "([^"]+)" is loaded(?: at "([^"]+)")?$/)) ||
+        (m = t.match(/^the "([^"]+)" world is started$/))) {
       ctx.state = engine.initWorld(m[1]);
       ctx.lastRes = { ok: true, status: 200, messages: [], scene: engine.getScene(ctx.state) };
       ctx.lastText = "";
@@ -187,11 +191,62 @@ async function runScenario(featureFile, scenario) {
       ctx.lastRes = engine.runAction(ctx.state, "update", m[1], null, { body: m[2] });
       if (ctx.lastRes.state) ctx.state = ctx.lastRes.state;
       ctx.lastText = (ctx.lastRes.messages || []).join("\n");
-    } else if ((m = t.match(/^the error message mentions "([^"]+)"$/))) {
+    } else if ((m = t.match(/^the error message mentions "([^"]+)"$/)) ||
+               (m = t.match(/^the last message contains "([^"]+)"$/))) {
       assert.ok(
         ctx.lastText.toLowerCase().includes(m[1].toLowerCase()),
         `Expected error message to mention "${m[1]}", got: ${ctx.lastText}`,
       );
+    } else if ((m = t.match(/^content items include "([^"]+)" and "([^"]+)"$/))) {
+      const contentNames = (engine.getScene(ctx.state)?.allThings || [])
+        .filter((item) => item.isContent === true)
+        .map((item) => item.name);
+      assert.ok(contentNames.includes(m[1]), `Missing content item ${m[1]}`);
+      assert.ok(contentNames.includes(m[2]), `Missing content item ${m[2]}`);
+    } else if ((m = t.match(/^stage fixtures exclude "([^"]+)" and "([^"]+)" and "([^"]+)" from content items$/))) {
+      const contentNames = (engine.getScene(ctx.state)?.allThings || [])
+        .filter((item) => item.isContent === true)
+        .map((item) => item.name);
+      for (const fixtureName of [m[1], m[2], m[3]]) {
+        assert.equal(contentNames.includes(fixtureName), false, `Fixture ${fixtureName} leaked into content`);
+      }
+    } else if ((m = t.match(/^I run command "((?:[^"\\]|\\.)*)"$/))) {
+      const cmd = m[1].replace(/\\"/g, '"');
+      ctx.lastRes = engine.runCommand(ctx.state, cmd);
+      if (ctx.lastRes.state) ctx.state = ctx.lastRes.state;
+      ctx.lastText = (ctx.lastRes.messages || []).join("\n");
+    } else if ((m = t.match(/^I update "([^"]+)" with slug "([^"]+)" and body "((?:[^"\\]|\\.)*)"$/))) {
+      ctx.lastRes = engine.runAction(ctx.state, "update", m[1], null, {
+        slug: m[2],
+        body: m[3].replace(/\\n/g, "\n").replace(/\\"/g, '"'),
+      });
+      if (ctx.lastRes.state) ctx.state = ctx.lastRes.state;
+      ctx.lastText = (ctx.lastRes.messages || []).join("\n");
+    } else if ((m = t.match(/^I update "([^"]+)" with body "((?:[^"\\]|\\.)*)"$/))) {
+      ctx.lastRes = engine.runAction(ctx.state, "update", m[1], null, {
+        body: m[2].replace(/\\n/g, "\n").replace(/\\"/g, '"'),
+      });
+      if (ctx.lastRes.state) ctx.state = ctx.lastRes.state;
+      ctx.lastText = (ctx.lastRes.messages || []).join("\n");
+    } else if ((m = t.match(/^I create a "([^"]+)" named "([^"]+)" with slug "([^"]+)" and body "((?:[^"\\]|\\.)*)"$/))) {
+      ctx.lastRes = engine.runAction(ctx.state, "create", m[1], null, {
+        name: m[2],
+        title: m[2],
+        slug: m[3],
+        body: m[4].replace(/\\n/g, "\n").replace(/\\"/g, '"'),
+        published: true,
+      });
+      if (ctx.lastRes.state) ctx.state = ctx.lastRes.state;
+      ctx.lastText = (ctx.lastRes.messages || []).join("\n");
+    } else if ((m = t.match(/^the last response status is (\d+)$/))) {
+      assert.equal(ctx.lastRes?.status, Number(m[1]), `Messages: ${ctx.lastText}`);
+    } else if ((m = t.match(/^"([^"]+)" has (\d+) recorded revision$/))) {
+      const revs = engine.getScene(ctx.state)?.revisions?.[m[1]] || [];
+      assert.equal(revs.length, Number(m[2]));
+    } else if ((m = t.match(/^backlinks to "([^"]+)" include "([^"]+)"$/))) {
+      const bl = computeBacklinks(engine.getScene(ctx.state)?.allThings || []);
+      const hits = bl.get(m[1]) || [];
+      assert.ok(hits.some((h) => h.id === m[2]), `Expected backlink from ${m[2]} to ${m[1]}`);
     } else {
       throw new Error(`Unhandled Gherkin step (${path.basename(featureFile)}:${step.line}): ${t}`);
     }

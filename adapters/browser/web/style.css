@@ -1604,6 +1604,96 @@
   }
 }
 
+/* Wiki Reader, Markdown, Backlinks, and Fixtures Strip */
+.browse-fixtures-strip {
+  margin-top: 0.75rem;
+}
+
+.fixture-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.article-reader-heading {
+  font-size: 1.35rem;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.markdown-prose {
+  line-height: 1.6;
+  margin: 0.75rem 0 1rem;
+}
+
+.markdown-prose h1,
+.markdown-prose h2,
+.markdown-prose h3 {
+  color: var(--accent);
+  margin: 1rem 0 0.45rem;
+}
+
+.markdown-prose pre {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  padding: 0.65rem 0.85rem;
+  overflow-x: auto;
+}
+
+.markdown-prose code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.markdown-prose blockquote {
+  border-left: 3px solid var(--accent);
+  margin: 0.6rem 0;
+  padding-left: 0.85rem;
+  color: var(--muted);
+}
+
+.wikilink {
+  color: var(--accent);
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+.wikilink-missing {
+  color: #f87171;
+  text-decoration-style: dashed;
+}
+
+.article-subsection {
+  border-top: 1px solid var(--border);
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
+}
+
+.backlinks-list,
+.revision-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.revision-list {
+  flex-direction: column;
+}
+
+.revision-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+}
+
 @media (forced-colors: active) {
   .panel,
   .top-header,
