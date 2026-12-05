@@ -1,6 +1,6 @@
 /**
  * Native Browser WebAuthn Passkey Client, Static Sandbox Fallback,
- * and Edge Site Publishing UI (PR 26).
+ * and Edge Site Publishing UI (PR 26 / Wave 6 modular barrel).
  *
  * Uses native PublicKeyCredential APIs directly with a self-contained
  * offline polyfill/shim (`ensureWebAuthnSupport`), server-provided `rpId`,
@@ -15,448 +15,43 @@ import {
   isStaticSandboxOrigin,
   fetchSameOriginJson,
 } from "./transport.js";
+import {
+  HANDLE_RE,
+  SLUG_RE,
+  isLikelyInAppBrowser,
+  PASSKEY_PROVIDER_HINTS,
+  base64UrlToUint8Array,
+  uint8ArrayToBase64Url,
+  resolveAuthenticatorProviderHint,
+  extractAaguidFromAuthData,
+  serializeCredentialResponse,
+  getClientCapabilitiesFallback,
+  parseCreationOptionsFromJSONFallback,
+  parseRequestOptionsFromJSONFallback,
+  ensureWebAuthnSupport,
+  buildFallbackNoticeChildren,
+  buildPublicSiteRelativeUrl,
+  formatCeremonyError,
+} from "./auth/webauthn.js";
+import { renderMcpTokenSlotView } from "./auth/mcp-tokens.js";
+import {
+  renderWizardPublishSlotView,
+  publishSiteAction,
+  loadPublishedSiteAction,
+} from "./auth/publish.js";
 
-export const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
-export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
-
-const IN_APP_BROWSER_RE =
-  /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram)/i;
-
-/**
- * Detect embedded mobile WebViews / in-app browsers that commonly restrict WebAuthn or microphone APIs.
- */
-export function isLikelyInAppBrowser(
-  userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "",
-) {
-  if (typeof userAgent !== "string" || !userAgent) {
-    return false;
-  }
-  return IN_APP_BROWSER_RE.test(userAgent);
-}
-
-/**
- * AAGUID -> provider UX hint map.
- * Used exclusively for non-authoritative display labels; never for access control.
- */
-export const PASSKEY_PROVIDER_HINTS = Object.freeze({
-  "00000000-0000-0000-0000-000000000000": "Platform Passkey",
-  "fbfc3007-154e-4ecc-8c0b-6e02055707bd": "iCloud Keychain",
-  "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": "iCloud Keychain (macOS)",
-  "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4": "Google Password Manager",
-  "bada5566-a7aa-401f-bd96-45619a55120d": "1Password",
-  "d548826e-79b4-db40-a3d8-11116f7e8349": "Bitwarden",
-  "531126d6-e717-415c-9320-3d9aa6981239": "Dashlane",
-  "08987058-cadc-4b81-b6e1-30de50dcbe96": "Windows Hello",
-  "9ddd1817-af5a-4672-a2b9-3e3dd95000a9": "Windows Hello Hardware",
-  "2fc0579f-8113-47ea-b116-bb5a8db9202a": "YubiKey 5 Series",
-  "cb69481e-8ff7-4039-93ec-0a2729a154a8": "YubiKey 5 NFC",
-  "ee882879-721c-4913-9775-3dfcce97072a": "YubiKey Bio",
-  "adce0002-35bc-c60a-648b-0b25f1f05503": "Chrome on macOS",
-});
-
-const BASE64URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-const BASE64_LOOKUP = (() => {
-  const table = new Int16Array(128).fill(-1);
-  for (let i = 0; i < BASE64URL_ALPHABET.length; i += 1) {
-    table[BASE64URL_ALPHABET.charCodeAt(i)] = i;
-  }
-  table["+".charCodeAt(0)] = 62;
-  table["/".charCodeAt(0)] = 63;
-  return table;
-})();
-
-export function base64UrlToUint8Array(input) {
-  if (input instanceof Uint8Array) {
-    return input;
-  }
-  if (input instanceof ArrayBuffer) {
-    return new Uint8Array(input);
-  }
-  if (ArrayBuffer.isView(input)) {
-    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-  }
-  const clean = String(input || "")
-    .trim()
-    .replace(/=+$/g, "");
-  if (!clean) {
-    return new Uint8Array(0);
-  }
-  const outLen = Math.floor((clean.length * 3) / 4);
-  const bytes = new Uint8Array(outLen);
-  let outIdx = 0;
-  for (let i = 0; i < clean.length; i += 4) {
-    const c0 = clean.charCodeAt(i);
-    const c1 = clean.charCodeAt(i + 1);
-    const c2 = i + 2 < clean.length ? clean.charCodeAt(i + 2) : -1;
-    const c3 = i + 3 < clean.length ? clean.charCodeAt(i + 3) : -1;
-
-    const v0 = c0 < 128 ? BASE64_LOOKUP[c0] : -1;
-    const v1 = c1 < 128 ? BASE64_LOOKUP[c1] : -1;
-    const v2 = c2 >= 0 && c2 < 128 ? BASE64_LOOKUP[c2] : 0;
-    const v3 = c3 >= 0 && c3 < 128 ? BASE64_LOOKUP[c3] : 0;
-
-    if (v0 < 0 || v1 < 0 || (c2 >= 0 && v2 < 0) || (c3 >= 0 && v3 < 0)) {
-      throw new Error("Invalid Base64URL string.");
-    }
-
-    const triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
-    if (outIdx < outLen) {
-      bytes[outIdx] = (triple >> 16) & 0xff;
-      outIdx += 1;
-    }
-    if (c2 >= 0 && outIdx < outLen) {
-      bytes[outIdx] = (triple >> 8) & 0xff;
-      outIdx += 1;
-    }
-    if (c3 >= 0 && outIdx < outLen) {
-      bytes[outIdx] = triple & 0xff;
-      outIdx += 1;
-    }
-  }
-  return bytes;
-}
-
-export function uint8ArrayToBase64Url(input) {
-  if (!input) {
-    return "";
-  }
-  let bytes;
-  if (input instanceof Uint8Array) {
-    bytes = input;
-  } else if (input instanceof ArrayBuffer) {
-    bytes = new Uint8Array(input);
-  } else if (ArrayBuffer.isView(input)) {
-    bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-  } else if (typeof input === "string") {
-    return input;
-  } else {
-    return "";
-  }
-
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const hasB1 = i + 1 < bytes.length;
-    const hasB2 = i + 2 < bytes.length;
-    const b1 = hasB1 ? bytes[i + 1] : 0;
-    const b2 = hasB2 ? bytes[i + 2] : 0;
-    const triple = (b0 << 16) | (b1 << 8) | b2;
-
-    out += BASE64URL_ALPHABET[(triple >> 18) & 0x3f];
-    out += BASE64URL_ALPHABET[(triple >> 12) & 0x3f];
-    if (hasB1) {
-      out += BASE64URL_ALPHABET[(triple >> 6) & 0x3f];
-    }
-    if (hasB2) {
-      out += BASE64URL_ALPHABET[triple & 0x3f];
-    }
-  }
-  return out;
-}
-
-function normalizeAaguid(aaguid) {
-  if (typeof aaguid !== "string") {
-    return "";
-  }
-  const hex = aaguid.trim().toLowerCase().replace(/[^0-9a-f]/g, "");
-  if (hex.length !== 32) {
-    return "";
-  }
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-}
-
-export function resolveAuthenticatorProviderHint(aaguid) {
-  const normalized = normalizeAaguid(aaguid);
-  if (!normalized) {
-    return "Passkey Authenticator";
-  }
-  return PASSKEY_PROVIDER_HINTS[normalized] || "Passkey Authenticator";
-}
-
-export function extractAaguidFromAuthData(authData) {
-  if (!authData) {
-    return null;
-  }
-  try {
-    const bytes =
-      typeof authData === "string"
-        ? base64UrlToUint8Array(authData)
-        : authData instanceof Uint8Array
-          ? authData
-          : authData instanceof ArrayBuffer
-            ? new Uint8Array(authData)
-            : ArrayBuffer.isView(authData)
-              ? new Uint8Array(authData.buffer, authData.byteOffset, authData.byteLength)
-              : null;
-
-    if (!bytes || bytes.length < 53) {
-      return null;
-    }
-    // Byte 32 flags: bit 6 (0x40) indicates attestedCredentialData is present.
-    if ((bytes[32] & 0x40) === 0) {
-      return null;
-    }
-    let hex = "";
-    for (let i = 37; i < 53; i += 1) {
-      hex += bytes[i].toString(16).padStart(2, "0");
-    }
-    return normalizeAaguid(hex) || null;
-  } catch {
-    return null;
-  }
-}
-
-function serializeCredentialRaw(credential) {
-  if (!credential || typeof credential !== "object") {
-    return null;
-  }
-  const resp = credential.response || {};
-  const outResp = {};
-
-  if (resp.clientDataJSON !== undefined) {
-    outResp.clientDataJSON = uint8ArrayToBase64Url(resp.clientDataJSON);
-  }
-  if (resp.attestationObject !== undefined) {
-    outResp.attestationObject = uint8ArrayToBase64Url(resp.attestationObject);
-    if (typeof resp.getTransports === "function") {
-      try {
-        outResp.transports = resp.getTransports();
-      } catch {
-        // Optional helper
-      }
-    } else if (Array.isArray(resp.transports)) {
-      outResp.transports = [...resp.transports];
-    }
-    if (typeof resp.getAuthenticatorData === "function") {
-      try {
-        const authData = resp.getAuthenticatorData();
-        if (authData) {
-          outResp.authenticatorData = uint8ArrayToBase64Url(authData);
-        }
-      } catch {
-        // Optional helper
-      }
-    }
-    if (typeof resp.getPublicKeyAlgorithm === "function") {
-      try {
-        outResp.publicKeyAlgorithm = resp.getPublicKeyAlgorithm();
-      } catch {
-        // Optional helper
-      }
-    }
-  } else {
-    if (resp.authenticatorData !== undefined) {
-      outResp.authenticatorData = uint8ArrayToBase64Url(resp.authenticatorData);
-    }
-    if (resp.signature !== undefined) {
-      outResp.signature = uint8ArrayToBase64Url(resp.signature);
-    }
-    if (resp.userHandle !== undefined) {
-      outResp.userHandle = resp.userHandle ? uint8ArrayToBase64Url(resp.userHandle) : null;
-    }
-  }
-
-  let clientExtensionResults = {};
-  if (typeof credential.getClientExtensionResults === "function") {
-    try {
-      clientExtensionResults = credential.getClientExtensionResults() || {};
-    } catch {
-      clientExtensionResults = {};
-    }
-  } else if (credential.clientExtensionResults && typeof credential.clientExtensionResults === "object") {
-    clientExtensionResults = credential.clientExtensionResults;
-  }
-
-  const rawIdEncoded = credential.rawId !== undefined ? uint8ArrayToBase64Url(credential.rawId) : "";
-  const id = typeof credential.id === "string" && credential.id ? credential.id : rawIdEncoded;
-
-  return {
-    id,
-    rawId: rawIdEncoded || id,
-    type: credential.type || "public-key",
-    ...(credential.authenticatorAttachment
-      ? { authenticatorAttachment: credential.authenticatorAttachment }
-      : {}),
-    response: outResp,
-    clientExtensionResults,
-  };
-}
-
-export function serializeCredentialResponse(credential) {
-  if (!credential || typeof credential !== "object") {
-    return null;
-  }
-  if (typeof credential.toJSON === "function" && !credential.toJSON.__lslShim) {
-    return credential.toJSON();
-  }
-  return serializeCredentialRaw(credential);
-}
-
-function decodeDescriptorList(list) {
-  if (!Array.isArray(list)) {
-    return [];
-  }
-  return list.map((item) => ({
-    ...item,
-    id: base64UrlToUint8Array(item.id),
-  }));
-}
-
-async function getClientCapabilitiesFallback(pkc) {
-  let conditionalGet = false;
-  let userVerifyingPlatformAuthenticator = false;
-  if (typeof pkc?.isConditionalMediationAvailable === "function") {
-    try {
-      conditionalGet = Boolean(await pkc.isConditionalMediationAvailable());
-    } catch {
-      conditionalGet = false;
-    }
-  }
-  if (typeof pkc?.isUserVerifyingPlatformAuthenticatorAvailable === "function") {
-    try {
-      userVerifyingPlatformAuthenticator = Boolean(
-        await pkc.isUserVerifyingPlatformAuthenticatorAvailable(),
-      );
-    } catch {
-      userVerifyingPlatformAuthenticator = false;
-    }
-  }
-  return {
-    conditionalGet,
-    userVerifyingPlatformAuthenticator,
-    passkeyPlatformAuthenticator: userVerifyingPlatformAuthenticator,
-  };
-}
-
-function parseCreationOptionsFromJSONFallback(json) {
-  const src = json && typeof json === "object" ? json : {};
-  return {
-    ...src,
-    challenge: base64UrlToUint8Array(src.challenge),
-    user: src.user
-      ? {
-          ...src.user,
-          id: base64UrlToUint8Array(src.user.id),
-        }
-      : undefined,
-    ...(Array.isArray(src.excludeCredentials)
-      ? { excludeCredentials: decodeDescriptorList(src.excludeCredentials) }
-      : {}),
-  };
-}
-
-function parseRequestOptionsFromJSONFallback(json) {
-  const src = json && typeof json === "object" ? json : {};
-  return {
-    ...src,
-    challenge: base64UrlToUint8Array(src.challenge),
-    ...(Array.isArray(src.allowCredentials)
-      ? { allowCredentials: decodeDescriptorList(src.allowCredentials) }
-      : {}),
-  };
-}
-
-function tryInstallMethod(target, prop, fn) {
-  if (!target || typeof target[prop] === "function") {
-    return false;
-  }
-  const desc = Object.getOwnPropertyDescriptor(target, prop);
-  if (desc && (desc.writable === false || desc.configurable === false)) {
-    return false;
-  }
-  if (!desc && !Object.isExtensible(target)) {
-    return false;
-  }
-  try {
-    target[prop] = fn;
-    return typeof target[prop] === "function";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Installs self-contained offline shims for Baseline 2025 WebAuthn Level 3
- * methods (`getClientCapabilities`, `parseCreationOptionsFromJSON`,
- * `parseRequestOptionsFromJSON`, and `prototype.toJSON`) when missing on `pkc`
- * and `pkc` is extensible. Safe on frozen/read-only `PublicKeyCredential`.
- */
-export function ensureWebAuthnSupport(pkc = globalThis.PublicKeyCredential) {
-  if (!pkc || (typeof pkc !== "object" && typeof pkc !== "function")) {
-    return {
-      supported: false,
-      polyfilled: false,
-      hasSignalUnknownCredential: false,
-    };
-  }
-
-  let polyfilled = false;
-
-  if (tryInstallMethod(pkc, "getClientCapabilities", () => getClientCapabilitiesFallback(pkc))) {
-    polyfilled = true;
-  }
-
-  if (tryInstallMethod(pkc, "parseCreationOptionsFromJSON", parseCreationOptionsFromJSONFallback)) {
-    polyfilled = true;
-  }
-
-  if (tryInstallMethod(pkc, "parseRequestOptionsFromJSON", parseRequestOptionsFromJSONFallback)) {
-    polyfilled = true;
-  }
-
-  if (pkc.prototype) {
-    const toJsonShim = function toJSON() {
-      return serializeCredentialRaw(this);
-    };
-    toJsonShim.__lslShim = true;
-    if (tryInstallMethod(pkc.prototype, "toJSON", toJsonShim)) {
-      polyfilled = true;
-    }
-  }
-
-  return {
-    supported: true,
-    polyfilled,
-    hasSignalUnknownCredential: typeof pkc.signalUnknownCredential === "function",
-  };
-}
-
-function buildFallbackNoticeChildren(doc, edgeUrl, reason, onRetry = null) {
-  const parts = [];
-  const lead = doc.createElement("span");
-  lead.textContent =
-    reason === "github-pages" || reason === "file-protocol"
-      ? "Passkey Edge Auth is disabled in this static sandbox. Hosting with passkeys and published /u/<handle>/<slug> sites runs on the Cloudflare Workers + D1 Edge deployment."
-      : "Passkey Edge Auth is unavailable on this origin (requires the Cloudflare Workers + D1 Edge deployment in adapters/edge/cloudflare/).";
-  parts.push(lead);
-
-  if (edgeUrl) {
-    const spacer = doc.createElement("span");
-    spacer.textContent = " ";
-    const link = doc.createElement("a");
-    link.href = edgeUrl;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.className = "action-btn primary-btn auth-edge-link";
-    link.textContent = "Open Edge Passkey App";
-    parts.push(spacer, link);
-  }
-
-  if (reason !== "github-pages" && reason !== "file-protocol" && typeof onRetry === "function") {
-    const retrySpacer = doc.createElement("span");
-    retrySpacer.textContent = " ";
-    const retryBtn = doc.createElement("button");
-    retryBtn.type = "button";
-    retryBtn.id = "auth-retry-btn";
-    retryBtn.className = "action-btn auth-retry-btn";
-    retryBtn.textContent = "Retry Edge Connection";
-    retryBtn.addEventListener("click", () => {
-      onRetry();
-    });
-    parts.push(retrySpacer, retryBtn);
-  }
-  return parts;
-}
+export {
+  HANDLE_RE,
+  SLUG_RE,
+  isLikelyInAppBrowser,
+  PASSKEY_PROVIDER_HINTS,
+  base64UrlToUint8Array,
+  uint8ArrayToBase64Url,
+  resolveAuthenticatorProviderHint,
+  extractAaguidFromAuthData,
+  serializeCredentialResponse,
+  ensureWebAuthnSupport,
+};
 
 export function createAuthController(options = {}) {
   const {
@@ -523,7 +118,6 @@ export function createAuthController(options = {}) {
     busy: false,
   };
 
-  // Resolve dialog child controls once (works in both browser DOM and MockElement).
   const dialogCloseBtn = dialogEl?.querySelector?.("#auth-close-btn") || null;
   const dialogFallbackNotice = dialogEl?.querySelector?.("#auth-fallback-notice") || null;
   const dialogForm = dialogEl?.querySelector?.("#auth-form") || null;
@@ -662,13 +256,6 @@ export function createAuthController(options = {}) {
     } catch {
       return false;
     }
-  }
-
-  function buildPublicSiteRelativeUrl(handle, slug) {
-    if (!handle || !slug) {
-      return "";
-    }
-    return `./u/${encodeURIComponent(handle)}/${encodeURIComponent(slug)}`;
   }
 
   async function refreshSites(expectedSessionGen = sessionGeneration) {
@@ -847,298 +434,63 @@ export function createAuthController(options = {}) {
     }
   }
 
-  function renderWizardPublishSlot() {
-    if (!currentWizardSlot || !doc) {
-      return;
-    }
-
-    if (!edgeAvailable) {
-      const notice = doc.createElement("div");
-      notice.id = "wizard-publish-fallback";
-      notice.className = "auth-notice wizard-publish-notice";
-      notice.append(...buildFallbackNoticeChildren(doc, configuredEdgeUrl, fallbackReason));
-      currentWizardSlot.replaceChildren(notice);
-      return;
-    }
-
-    if (!authenticated || !user) {
-      const wrap = doc.createElement("div");
-      wrap.className = "wizard-publish-unauth";
-
-      const btn = doc.createElement("button");
-      btn.type = "button";
-      btn.id = "wizard-publish-signin-btn";
-      btn.className = "action-btn";
-      btn.textContent = "Sign in with Passkey to Publish";
-      btn.addEventListener("click", () => {
-        openDialog();
-      });
-      wrap.append(btn);
-      currentWizardSlot.replaceChildren(wrap);
-      return;
-    }
-
-    const activeWorldId =
-      currentWizardCtx?.worldId || app?.getWorldId?.() || "leftys-bar";
-    const { changed } = syncWorldContext(activeWorldId);
-    if (changed) {
-      renderAuthSlot();
-    }
-
-    const form = doc.createElement("form");
-    form.id = "wizard-publish-form";
-    form.className = "wizard-publish-form";
-
-    const slugWrap = doc.createElement("div");
-    slugWrap.className = "wizard-publish-field";
-    const slugLabel = doc.createElement("label");
-    slugLabel.htmlFor = "wizard-publish-slug";
-    slugLabel.textContent = "Publish slug";
-    const slugInput = doc.createElement("input");
-    slugInput.id = "wizard-publish-slug";
-    slugInput.name = "slug";
-    slugInput.type = "text";
-    slugInput.value = publishState.slug;
-    slugInput.placeholder = activeWorldId;
-    slugInput.maxLength = 49;
-    slugInput.addEventListener("input", () => {
-      publishState.slug = slugInput.value;
-      publishState.slugDirty = true;
+  function renderMcpTokenSlot() {
+    renderMcpTokenSlotView({
+      mcpSlot: currentWizardCtx?.mcpSlot || null,
+      doc,
+      edgeAvailable,
+      authenticated,
+      user,
+      mcpState,
+      publishState,
+      fetchImpl,
+      fetchSameOriginJson,
+      rerender: renderMcpTokenSlot,
     });
-    slugWrap.append(slugLabel, slugInput);
-    form.append(slugWrap);
-
-    const pubWrap = doc.createElement("div");
-    pubWrap.className = "field-checkbox";
-    const pubCheck = doc.createElement("input");
-    pubCheck.id = "wizard-publish-public";
-    pubCheck.type = "checkbox";
-    pubCheck.checked = Boolean(publishState.published);
-    pubCheck.addEventListener("change", () => {
-      publishState.published = Boolean(pubCheck.checked);
-    });
-    const pubLabel = doc.createElement("label");
-    pubLabel.htmlFor = "wizard-publish-public";
-    pubLabel.textContent = "Published";
-    pubWrap.append(pubCheck, pubLabel);
-    form.append(pubWrap);
-
-    const isExisting = publishState.sites.some(
-      (s) => s.slug === publishState.slug.trim().toLowerCase(),
-    );
-    const submitBtn = doc.createElement("button");
-    submitBtn.type = "submit";
-    submitBtn.id = "wizard-publish-btn";
-    submitBtn.className = "action-btn primary-btn";
-    submitBtn.disabled = publishState.busy;
-    submitBtn.textContent = publishState.busy
-      ? "Publishing..."
-      : isExisting
-        ? "Update Published Site"
-        : "Publish Site";
-    form.append(submitBtn);
-
-    if (publishState.sites.length > 0) {
-      const loadWrap = doc.createElement("div");
-      loadWrap.className = "wizard-publish-field";
-      const loadLabel = doc.createElement("label");
-      loadLabel.htmlFor = "wizard-publish-existing";
-      loadLabel.textContent = "Saved sites";
-      const loadSelect = doc.createElement("select");
-      loadSelect.id = "wizard-publish-existing";
-      for (const site of publishState.sites) {
-        const opt = doc.createElement("option");
-        opt.value = site.slug;
-        opt.textContent = `${site.slug} (${site.published ? "public" : "draft"})`;
-        if (site.slug === publishState.slug.trim().toLowerCase()) {
-          opt.selected = true;
-        }
-        loadSelect.append(opt);
-      }
-      const loadBtn = doc.createElement("button");
-      loadBtn.type = "button";
-      loadBtn.id = "wizard-publish-load-btn";
-      loadBtn.className = "action-btn";
-      loadBtn.textContent = "Load";
-      loadBtn.addEventListener("click", () => {
-        loadPublishedSite(loadSelect.value);
-      });
-      loadWrap.append(loadLabel, loadSelect, loadBtn);
-      form.append(loadWrap);
-    }
-
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      await publishCurrentSite();
-    });
-
-    const parts = [form];
-
-    if (publishState.statusText) {
-      const statusEl = doc.createElement("span");
-      statusEl.id = "wizard-publish-status";
-      statusEl.className = publishState.statusOk
-        ? "wizard-publish-status wizard-status-ok"
-        : "wizard-publish-status dialog-error";
-      statusEl.textContent = publishState.statusText;
-      parts.push(statusEl);
-    }
-
-    if (publishState.publishedUrl) {
-      const link = doc.createElement("a");
-      link.id = "wizard-publish-link";
-      link.className = "wizard-publish-link";
-      link.href = publishState.publishedUrl;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = `Open ${publishState.publishedUrl.replace(/^\./, "")}`;
-      parts.push(link);
-    }
-
-    currentWizardSlot.replaceChildren(...parts);
-    renderMcpTokenSlot();
   }
 
-  function renderMcpTokenSlot() {
-    const mcpSlot = currentWizardCtx?.mcpSlot || null;
-    if (!mcpSlot || !doc) {
-      return;
-    }
-    if (!edgeAvailable || !authenticated || !user) {
-      const note = doc.createElement("p");
-      note.className = "hint-text";
-      note.textContent = edgeAvailable
-        ? "Sign in with a Passkey to create or revoke scoped MCP Bearer tokens for write access."
-        : "Passkey-scoped MCP tokens are available on the Cloudflare Workers Edge deployment.";
-      mcpSlot.replaceChildren(note);
-      return;
-    }
+  function getSessionState() {
+    return {
+      edgeAvailable,
+      authenticated,
+      user,
+      sessionGeneration,
+    };
+  }
 
-    const wrap = doc.createElement("div");
-    wrap.className = "mcp-token-manager";
+  function buildPublishActionContext() {
+    return {
+      currentWizardSlot,
+      doc,
+      edgeAvailable,
+      configuredEdgeUrl,
+      fallbackReason,
+      authenticated,
+      user,
+      currentWizardCtx,
+      app,
+      publishState,
+      fetchImpl,
+      fetchSameOriginJson,
+      openDialog,
+      syncWorldContext,
+      renderAuthSlot,
+      renderWizardPublishSlot,
+      renderMcpTokenSlot,
+      renderAll,
+      publishCurrentSite,
+      loadPublishedSite,
+      getSessionState,
+      nextLoadGeneration: () => {
+        loadGeneration += 1;
+        return loadGeneration;
+      },
+      getLoadGeneration: () => loadGeneration,
+    };
+  }
 
-    const row = doc.createElement("div");
-    row.className = "source-actions";
-
-    const labelInput = doc.createElement("input");
-    labelInput.id = "wizard-mcp-token-label";
-    labelInput.type = "text";
-    labelInput.placeholder = "Agent token label (e.g. Claude / Antigravity)";
-
-    const scopeSelect = doc.createElement("select");
-    scopeSelect.id = "wizard-mcp-token-scope";
-    const optRw = doc.createElement("option");
-    optRw.value = "read-write";
-    optRw.textContent = "read-write";
-    const optRead = doc.createElement("option");
-    optRead.value = "read";
-    optRead.textContent = "read-only";
-    scopeSelect.append(optRw, optRead);
-
-    const createBtn = doc.createElement("button");
-    createBtn.type = "button";
-    createBtn.id = "wizard-mcp-create-token-btn";
-    createBtn.className = "action-btn primary-btn";
-    createBtn.disabled = mcpState.busy;
-    createBtn.textContent = mcpState.busy ? "Working..." : "Create MCP Token";
-    createBtn.addEventListener("click", async () => {
-      mcpState.busy = true;
-      renderMcpTokenSlot();
-      try {
-        const res = await fetchSameOriginJson("./api/mcp/tokens", {
-          method: "POST",
-          body: {
-            label: labelInput.value.trim() || "MCP Client Token",
-            scope: scopeSelect.value,
-            ...(publishState.slug.trim() ? { site_slug: publishState.slug.trim().toLowerCase() } : {}),
-          },
-          fetchImpl,
-        });
-        if (res.ok && res.json?.token) {
-          mcpState.lastPlaintextToken = res.json.token;
-          mcpState.statusText = "Created MCP token (copied shown below once — store it securely).";
-          const listRes = await fetchSameOriginJson("./api/mcp/tokens", { method: "GET", fetchImpl });
-          if (listRes.ok && Array.isArray(listRes.json?.tokens)) {
-            mcpState.tokens = listRes.json.tokens;
-          }
-        } else {
-          mcpState.statusText = res.json?.error || "Failed to create MCP token.";
-        }
-      } finally {
-        mcpState.busy = false;
-        renderMcpTokenSlot();
-      }
-    });
-
-    const loadTokensBtn = doc.createElement("button");
-    loadTokensBtn.type = "button";
-    loadTokensBtn.id = "wizard-mcp-refresh-tokens-btn";
-    loadTokensBtn.className = "action-btn";
-    loadTokensBtn.textContent = "Load My Tokens";
-    loadTokensBtn.addEventListener("click", async () => {
-      mcpState.busy = true;
-      renderMcpTokenSlot();
-      try {
-        const listRes = await fetchSameOriginJson("./api/mcp/tokens", { method: "GET", fetchImpl });
-        if (listRes.ok && Array.isArray(listRes.json?.tokens)) {
-          mcpState.tokens = listRes.json.tokens;
-          mcpState.statusText = `Loaded ${mcpState.tokens.length} token(s).`;
-        } else {
-          mcpState.statusText = listRes.json?.error || "Could not load tokens.";
-        }
-      } finally {
-        mcpState.busy = false;
-        renderMcpTokenSlot();
-      }
-    });
-
-    row.append(labelInput, scopeSelect, createBtn, loadTokensBtn);
-    wrap.append(row);
-
-    if (mcpState.lastPlaintextToken) {
-      const secretBox = doc.createElement("p");
-      secretBox.className = "wizard-status-ok";
-      secretBox.id = "wizard-mcp-secret-preview";
-      secretBox.textContent = `Token (shown once): ${mcpState.lastPlaintextToken}`;
-      wrap.append(secretBox);
-    }
-    if (mcpState.statusText) {
-      const st = doc.createElement("p");
-      st.className = "hint-text";
-      st.textContent = mcpState.statusText;
-      wrap.append(st);
-    }
-
-    if (mcpState.tokens.length > 0) {
-      const ul = doc.createElement("ul");
-      ul.className = "blueprint-list";
-      for (const tok of mcpState.tokens) {
-        const li = doc.createElement("li");
-        li.textContent = `${tok.label} [${tok.scope}]${tok.siteSlug ? ` (${tok.siteSlug})` : ""}${tok.revoked ? " [REVOKED]" : ""} `;
-        if (!tok.revoked) {
-          const revBtn = doc.createElement("button");
-          revBtn.type = "button";
-          revBtn.className = "action-btn";
-          revBtn.textContent = "Revoke";
-          revBtn.addEventListener("click", async () => {
-            await fetchSameOriginJson(`./api/mcp/tokens/${encodeURIComponent(tok.id)}`, {
-              method: "DELETE",
-              fetchImpl,
-            });
-            const listRes = await fetchSameOriginJson("./api/mcp/tokens", { method: "GET", fetchImpl });
-            if (listRes.ok && Array.isArray(listRes.json?.tokens)) {
-              mcpState.tokens = listRes.json.tokens;
-            }
-            renderMcpTokenSlot();
-          });
-          li.append(revBtn);
-        }
-        ul.append(li);
-      }
-      wrap.append(ul);
-    }
-
-    mcpSlot.replaceChildren(wrap);
+  function renderWizardPublishSlot() {
+    renderWizardPublishSlotView(buildPublishActionContext());
   }
 
   function renderAll() {
@@ -1394,32 +746,6 @@ export function createAuthController(options = {}) {
     return true;
   }
 
-  function formatCeremonyError(kind, err) {
-    const errName = err?.name ? String(err.name) : "";
-    if (errName === "InvalidStateError") {
-      return "A passkey already exists on this device for this account.";
-    }
-    if (errName === "SecurityError") {
-      return "WebAuthn RP ID or Secure Context mismatch (requires matching HTTPS origin).";
-    }
-    if (errName === "NotAllowedError" || errName === "AbortError") {
-      if (inAppBrowser) {
-        return `Passkey ${kind} cancelled or blocked (${errName}). Open this page in Chrome or Safari, or unlock device biometrics.`;
-      }
-      return `Passkey ${kind} cancelled.`;
-    }
-    if (errName === "OperationError" || errName === "NotSupportedError") {
-      const hint = inAppBrowser
-        ? "Open this page in Chrome or Safari."
-        : "Check that device screen lock and a Passkey provider are enabled.";
-      return `${errName}: ${err?.message || `Passkey ${kind} failed.`} ${hint}`;
-    }
-    if (errName && err?.message) {
-      return `${errName}: ${err.message}`;
-    }
-    return err?.message || `Passkey ${kind} failed.`;
-  }
-
   async function signInWithPasskey() {
     if (!edgeAvailable) {
       setDialogStatus("Passkey Edge Auth is disabled in this static sandbox.", false);
@@ -1485,7 +811,6 @@ export function createAuthController(options = {}) {
       const rpId = publicKey?.rpId || optRes.json.rpId || "";
       const challengeId = optRes.json.challengeId;
 
-      // Ceremony try/catch: MUST NOT invoke signalUnknownCredential on WebAuthn exceptions.
       let credential;
       try {
         credential = await credentialsApi.get({
@@ -1496,7 +821,7 @@ export function createAuthController(options = {}) {
         if (isCancelled()) {
           return { ok: false, cancelled: true, error: err };
         }
-        setDialogStatus(formatCeremonyError("sign-in", err), false);
+        setDialogStatus(formatCeremonyError("sign-in", err, inAppBrowser), false);
         if (err?.name === "NotAllowedError" || err?.name === "AbortError") {
           rearmConditional = true;
           return { ok: false, cancelled: true, error: err };
@@ -1612,7 +937,6 @@ export function createAuthController(options = {}) {
       const rpId = publicKey?.rp?.id || optRes.json.rpId || "";
       const challengeId = optRes.json.challengeId;
 
-      // Ceremony try/catch: MUST NOT call signalUnknownCredential on WebAuthn exceptions.
       let credential;
       try {
         credential = await credentialsApi.create({
@@ -1623,7 +947,7 @@ export function createAuthController(options = {}) {
         if (isCancelled()) {
           return { ok: false, cancelled: true, error: err };
         }
-        setDialogStatus(formatCeremonyError("registration", err), false);
+        setDialogStatus(formatCeremonyError("registration", err, inAppBrowser), false);
         if (err?.name === "NotAllowedError" || err?.name === "AbortError") {
           rearmConditional = true;
         }
@@ -1654,7 +978,6 @@ export function createAuthController(options = {}) {
       const encoded = serializeCredentialResponse(credential);
       const startSessionGen = sessionGeneration;
 
-      // Segregated verification try/catch: signalUnknownCredential on orphaned verify failure.
       try {
         const verifyRes = await fetchSameOriginJson("./api/auth/register/verify", {
           method: "POST",
@@ -1777,247 +1100,11 @@ export function createAuthController(options = {}) {
   }
 
   async function publishCurrentSite() {
-    if (publishState.busy) {
-      return { ok: false, status: 409, error: "Publish already in progress." };
-    }
-    if (!edgeAvailable || !authenticated || !user) {
-      publishState.statusText = "Sign in with a passkey on the Edge Worker first.";
-      publishState.statusOk = false;
-      renderWizardPublishSlot();
-      return { ok: false, status: 401, error: publishState.statusText };
-    }
-
-    const slug = String(publishState.slug || "").trim().toLowerCase();
-    if (!SLUG_RE.test(slug)) {
-      publishState.statusText = "Slug must be 2–49 lowercase letters, digits, or hyphens.";
-      publishState.statusOk = false;
-      renderWizardPublishSlot();
-      return { ok: false, status: 400, error: publishState.statusText };
-    }
-    publishState.slug = slug;
-
-    const authGen = sessionGeneration;
-    const activeHandle = user?.handle;
-    publishState.busy = true;
-    renderWizardPublishSlot();
-
-    try {
-      const transport = app?.getTransport?.();
-      let stateJson = null;
-      if (transport && typeof transport.exportState === "function") {
-        try {
-          stateJson = await transport.exportState();
-        } catch {
-          stateJson = null;
-        }
-      }
-
-      if (authGen !== sessionGeneration || !authenticated || !user) {
-        if (!authenticated || !user) {
-          publishState.publishedUrl = "";
-        }
-        return { ok: false, status: 401, error: "Signed out while publishing." };
-      }
-
-      if (!stateJson || typeof stateJson.currentRoom !== "string" || !stateJson.currentRoom) {
-        publishState.statusText = "Publishing requires a local world snapshot with currentRoom.";
-        publishState.statusOk = false;
-        return { ok: false, status: 400, error: publishState.statusText };
-      }
-
-      const worldTemplate =
-        (typeof stateJson.worldId === "string" && stateJson.worldId) ||
-        app?.getWorldId?.() ||
-        "leftys-bar";
-      const lslSource =
-        (typeof stateJson.lslSource === "string" && stateJson.lslSource.trim()) ||
-        (typeof app?.getBlueprint?.()?.lslSource === "string" &&
-          app.getBlueprint().lslSource.trim()) ||
-        "";
-      const title = app?.getScene?.()?.title || worldTemplate;
-      const isPublished = Boolean(publishState.published);
-
-      const sitePayload = {
-        title,
-        world_template: worldTemplate,
-        state_json: stateJson,
-        published: isPublished,
-        ...(worldTemplate === "custom" && lslSource ? { lsl_source: lslSource } : {}),
-      };
-
-      const slugExists = publishState.sites.some((s) => s.slug === slug);
-      let res;
-      if (slugExists) {
-        res = await fetchSameOriginJson(
-          `./api/sites/${encodeURIComponent(slug)}/action`,
-          {
-            method: "PUT",
-            body: sitePayload,
-            fetchImpl,
-          },
-        );
-        if (authGen !== sessionGeneration || !authenticated || !user) {
-          if (!authenticated || !user) {
-            publishState.publishedUrl = "";
-          }
-          return { ok: false, status: 401, error: "Signed out while publishing." };
-        }
-        if (!res.ok && res.status === 404) {
-          res = await fetchSameOriginJson("./api/sites", {
-            method: "POST",
-            body: {
-              slug,
-              ...sitePayload,
-            },
-            fetchImpl,
-          });
-        }
-      } else {
-        res = await fetchSameOriginJson("./api/sites", {
-          method: "POST",
-          body: {
-            slug,
-            ...sitePayload,
-          },
-          fetchImpl,
-        });
-        if (authGen !== sessionGeneration || !authenticated || !user) {
-          if (!authenticated || !user) {
-            publishState.publishedUrl = "";
-          }
-          return { ok: false, status: 401, error: "Signed out while publishing." };
-        }
-        if (!res.ok && res.status === 409) {
-          res = await fetchSameOriginJson(
-            `./api/sites/${encodeURIComponent(slug)}/action`,
-            {
-              method: "PUT",
-              body: sitePayload,
-              fetchImpl,
-            },
-          );
-        }
-      }
-
-      if (authGen !== sessionGeneration || !authenticated || !user) {
-        if (!authenticated || !user) {
-          publishState.publishedUrl = "";
-        }
-        return { ok: false, status: 401, error: "Signed out while publishing." };
-      }
-
-      if (!res.ok || !res.json?.ok) {
-        publishState.statusText = res.json?.error || `Publish failed (${res.status || "network"}).`;
-        publishState.statusOk = false;
-        return { ok: false, status: res.status, message: publishState.statusText };
-      }
-
-      const savedSite = res.json.site || {
-        slug,
-        title,
-        worldTemplate,
-        published: isPublished,
-      };
-      const otherSites = publishState.sites.filter((s) => s.slug !== savedSite.slug);
-      publishState.sites = [savedSite, ...otherSites];
-      if (!publishState.lastWorldId) {
-        publishState.lastWorldId = worldTemplate;
-      }
-      publishState.publishedUrl = savedSite.published
-        ? buildPublicSiteRelativeUrl(activeHandle || user.handle, savedSite.slug)
-        : "";
-      publishState.statusOk = true;
-      publishState.statusText = savedSite.published
-        ? `Published to ${publishState.publishedUrl}`
-        : `Saved draft "${savedSite.slug}".`;
-      app?.announce?.(publishState.statusText);
-      return { ok: true, status: res.status, site: savedSite, url: publishState.publishedUrl };
-    } finally {
-      publishState.busy = false;
-      renderAll();
-    }
+    return publishSiteAction(buildPublishActionContext());
   }
 
   async function loadPublishedSite(slug) {
-    const clean = String(slug || "").trim().toLowerCase();
-    if (!edgeAvailable || !authenticated || !user || !clean) {
-      return { ok: false };
-    }
-    const myLoadGen = ++loadGeneration;
-    const authGen = sessionGeneration;
-    const expectedUserId = user?.id;
-    const activeHandle = user?.handle;
-
-    const getInvalidation = () => {
-      if (
-        authGen !== sessionGeneration ||
-        !authenticated ||
-        !user ||
-        user.id !== expectedUserId
-      ) {
-        return { ok: false, status: 401, cancelled: true, error: "Session changed while loading site." };
-      }
-      if (myLoadGen !== loadGeneration) {
-        return { ok: false, status: 409, cancelled: true, error: "Superseded by newer site load." };
-      }
-      return null;
-    };
-
-    const res = await fetchSameOriginJson(
-      `./api/sites/${encodeURIComponent(clean)}`,
-      { method: "GET", fetchImpl },
-    );
-    const afterFetchInvalid = getInvalidation();
-    if (afterFetchInvalid) {
-      return afterFetchInvalid;
-    }
-    if (!res.ok || !res.json?.site?.state) {
-      publishState.statusText = res.json?.error || "Could not load saved site.";
-      publishState.statusOk = false;
-      renderWizardPublishSlot();
-      return { ok: false, status: res.status };
-    }
-
-    const site = res.json.site;
-    let importRes;
-    try {
-      if (typeof app?.importPublishedState === "function") {
-        importRes = await app.importPublishedState(site.state);
-      } else if (typeof app?.getTransport === "function") {
-        importRes = await app.getTransport()?.importState?.(site.state);
-      }
-    } catch (err) {
-      const afterImportErrInvalid = getInvalidation();
-      if (afterImportErrInvalid) {
-        return afterImportErrInvalid;
-      }
-      publishState.statusText = err?.message || "Could not import saved site.";
-      publishState.statusOk = false;
-      renderWizardPublishSlot();
-      return { ok: false, status: 500 };
-    }
-
-    const afterImportInvalid = getInvalidation();
-    if (afterImportInvalid) {
-      return afterImportInvalid;
-    }
-    if (importRes === null || (importRes && importRes.ok === false)) {
-      publishState.statusText = importRes?.messages?.[0] || "Could not import saved site.";
-      publishState.statusOk = false;
-      renderWizardPublishSlot();
-      return { ok: false, status: importRes?.status || 400 };
-    }
-
-    publishState.slug = site.slug;
-    publishState.slugDirty = true;
-    publishState.published = Boolean(site.published);
-    publishState.publishedUrl = site.published
-      ? buildPublicSiteRelativeUrl(activeHandle || user?.handle, site.slug)
-      : "";
-    publishState.statusOk = true;
-    publishState.statusText = `Loaded "${site.slug}".`;
-    renderAll();
-    return { ok: true, site };
+    return loadPublishedSiteAction(buildPublishActionContext(), slug);
   }
 
   function ensureDialogWired() {
@@ -2203,12 +1290,11 @@ export function initAuthControls(app, options = {}) {
     doc?.getElementById?.("auth-dialog") ||
     null;
 
-  const controller = createAuthController({
+  return createAuthController({
     ...options,
     app,
     doc,
     slotEl,
     dialogEl,
   });
-  return controller;
 }

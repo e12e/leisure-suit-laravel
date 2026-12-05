@@ -6,9 +6,9 @@ This chapter mirrors `laravel/rust-framework/docs/testing.md`. Laravel for Rust 
 
 | Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Unit and Integration Tests | `#[laravel::test]` + `cargo test` | `mise run test` (`raco test tests/`) |
+| Unit and Integration Tests | `#[laravel::test]` + `cargo test` | `mise run test` (`raco test tests/`) + `mise run test-unit` (`tests/unit/*.test.mjs`) |
 | Cross-Target Portability | `cargo check` across targets | `racket scripts/check_racks.rkt <module>` |
-| Frontend Bundle Smoke | Frontend build + asset manifest checks | `mise run build-browser` + `mise run smoke-browser` + `smoke_v2_worlds.mjs` + `test-stage-smoke.mjs` |
+| Frontend Bundle & E2E Smoke | Frontend build + asset manifest checks | `mise run build-browser` + `mise run smoke-browser` + `mise run test-gherkin` + `smoke_v2_worlds.mjs` + `test-stage-smoke.mjs` |
 | Auth / Edge Tests | Test client auth assertions | `mise run test-edge` (`node scripts/test_edge_worker.mjs` with `node:sqlite` D1 shim) |
 | Hygiene, Assets, Docs | CI lint and format checks | `check_repo_hygiene.py`, `check_assets.py`, `check_tutorial_snippets.py` |
 
@@ -38,13 +38,15 @@ To confirm a module compiles cleanly to ES6 JavaScript without non-portable Rack
 
 `check_racks.rkt` invokes `racks -t plain -n -d js-build <module>` using `setup/dirs` to locate `racks`.
 
-## Browser, Stage, and Multi-World Smoke Tests
+## Browser, Unit, Gherkin, and Stage Smoke Tests
 
-After building `dist/` via `mise run build-browser` (which checks all 11 `entry.rkt` exports and verifies zero root-absolute `/...` asset paths), three Node 24 scripts verify runtime behavior without a browser daemon:
+After building `dist/` via `mise run build-browser` (which verifies `entry.rkt` exports and zero root-absolute `/...` asset paths), Node 24 suites verify runtime behavior without a browser daemon:
 
-- `mise run smoke-browser` (`node scripts/smoke_browser_bundle.mjs`): exercises `dist/js-entry.js` round-trips (`initWorld`, `runCommand`, `runAction`, `exportState`, `importState`, `searchWorld`).
-- `node scripts/smoke_v2_worlds.mjs`: verifies switching across `leftys-bar`, `blog-wiki`, and `tiny-linkedin`, `getSitemap`, `travel`, search, and CRUD edits.
-- `node tests/test-stage-smoke.mjs`: verifies `adapters/browser/web/stage.js` and `assets/manifest.json` plate loading, foreground occlusion order, hotspot synchronization, and `prefers-reduced-motion` static fallback.
+- `mise run test-unit`: runs Node unit tests (`tests/unit/{markdown,verbs,reader-modal,security-injection}.test.mjs`).
+- `mise run smoke-browser` (`node scripts/smoke_browser_bundle.mjs`): exercises `dist/js-entry.js` round-trips (`initWorld`, `runCommand`, `runAction`, `exportState`, `importState`, `searchWorld`) and verifies WebAuthn, tracker, and stylesheet invariants.
+- `mise run test-gherkin` (`node tests/gherkin/runner.mjs`): executes `.feature` E2E scenarios in `tests/features/*.feature` (`wiki-authoring`, `adventure-app-bridge`, `oregon-trail`, `where-is-larry`, etc.).
+- `node scripts/smoke_v2_worlds.mjs`: verifies switching across showcase worlds, `getSitemap`, `travel`, search, and CRUD edits.
+- `node tests/test-stage-smoke.mjs`: verifies `adapters/browser/web/stage.js` (`stage/*`) and `assets/manifest.json` plate loading, foreground occlusion order, hotspot synchronization, and `prefers-reduced-motion` static fallback.
 
 ## Offline Edge Passkey and D1 Tests
 

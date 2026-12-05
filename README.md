@@ -21,9 +21,9 @@ That remark suggested mapping Laravel's web primitives (schemas, relations, rout
 - **GitHub Pages Static Sandbox (Browser IndexedDB):** <https://e12e.github.io/leisure-suit-laravel/>
 - **Edge Deployment Target Source:** `adapters/edge/cloudflare/` (`.github/workflows/deploy-edge.yml`)
 
-The static GitHub Pages bundle compiles `core/` and all three showcase `#lang lsl` worlds via RacketScript into ES6 JavaScript (`dist/`), persisting state per world in browser `IndexedDB` (`lsl-leftys-db`) with `#world=` / `?world=` deep-linking and optional Web Speech push-to-talk / read-aloud controls. On GitHub Pages, `adapters/browser/web/auth.js` displays a notice explaining that passkey accounts require the Cloudflare Workers Edge deployment.
+The static GitHub Pages bundle compiles `core/` and all five showcase `#lang lsl` worlds via RacketScript into ES6 JavaScript (`dist/`), persisting state per world in browser `IndexedDB` (`lsl-leftys-db`) with `#world=` / `?world=` and `?site=@handle/slug&mode=browse|adventure` deep-linking plus optional Web Speech push-to-talk / read-aloud controls. On GitHub Pages, `adapters/browser/web/auth.js` displays a notice explaining that passkey accounts require the Cloudflare Workers Edge deployment.
 
-When deployed via `adapters/edge/cloudflare/` (`wrangler.toml`, `schema.sql`, `src/worker.js`), the Cloudflare Worker serves the same `dist/` static assets alongside same-origin `@simplewebauthn/server` WebAuthn passkey registration/login (`/api/auth/*`), `HttpOnly; Secure; SameSite=Lax` D1 sessions, multi-tenant site persistence (`/api/sites/*`), and public published views (`/u/:handle/:slug`).
+When deployed via `adapters/edge/cloudflare/` (`wrangler.toml`, `schema.sql`, `src/worker.js`, `src/edge/*`, `src/mcp/*`), the Cloudflare Worker serves the same `dist/` static assets alongside same-origin `@simplewebauthn/server` WebAuthn passkey registration/login (`/api/auth/*`), `HttpOnly; Secure; SameSite=Lax` D1 sessions, multi-tenant site persistence with normalized `site_records`/`site_relations`/`site_revisions` and optimistic `version` `409` checks (`/api/sites/*`, `/api/sites/public/:handle/:slug`), and interactive published pages (`/u/:handle/:slug`, `/u/:handle/:slug/p/:record-slug`).
 
 When running locally via `mise run serve` (`adapters/server/main.rkt`), the browser UI connects to the native Racket HTTP + SQLite FTS5 server (`GET /api/search`, `GET /api/sitemap`, `--world <file.lsl>`) and supports bridging voice input to Ollama (`/api/intent`, `/api/voice`).
 
@@ -35,9 +35,9 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
   - [`examples/tiny-linkedin.lsl`](examples/tiny-linkedin.lsl) — Networking directory (`/lobby`, `/rolodex`, `/cv`), `Contact`/`WebPage`/`Experience` models, `Connection`/`Endorsement` relations, and `The Yellow Pages`.
   - [`examples/oregon-trail.lsl`](examples/oregon-trail.lsl) — *The Oregon Trail (1848)*: 6-stop east-to-west historical route (`/independence` -> `/kansas-river` -> `/chimney-rock` -> `/fort-laramie` -> `/south-pass` -> `/willamette-valley`), `Supply`/`Traveler`/`JournalEntry` models, `WagonCargo` relation, and `The Trail Map`.
   - [`examples/where-in-the-world-is-larry.lsl`](examples/where-in-the-world-is-larry.lsl) — *Where in the World Is Larry?*: 5-city geography chase (`/hq` -> `/paris` -> `/tokyo` -> `/cairo` -> `/oslo`), `Clue`/`Sighting`/`CaseNote` models, `CaseDossier` relation, and `The World Atlas`.
-- **Triple Interface Mode (`adapters/browser/web/modes.js`):** Launches by default in **Adventure** mode (`#mode-adventure-btn`, `aria-pressed="true"`), and switches live between **Adventure** (Canvas 2D SCI/VGA stage, SCUMM verb bar, Zork parser), **Browse Site** (multi-page reader, live search, Sitemap/TOC sidebar), and **Wizard / Build Site** (record CRUD forms, live `#lang lsl` studio/compiler, AI/MCP token manager, and Edge publishing slot).
-- **Canvas 2D SCI/VGA, Procedural Clipart & 90s LA Street-Noir Stage (`adapters/browser/web/stage.js`, `visuals.js`):** Renders `1280x720` SCI/VGA room plates (`*-plate.webp`/`*-plate.png`) or deterministic procedural Canvas 2D rooms and clipart props for custom/unplated worlds (`visuals.js`), alongside a toggleable **90s LA Street-Noir (Terminator / Blade Runner)** mode (`*-noir-plate.webp`, `larry-noir-sheet.png`, sodium-vapor streetlight halo, wet-asphalt reflection streaks, grate steam wisps, 35mm film grain, and anamorphic haze/bloom), ambient atmosphere particles, depth-scaled walk cycles, synchronized `<button>` hotspots, and `prefers-reduced-motion: reduce` fallback (ADR 0006, ADR 0009, ADR 0010).
-- **Portable Runtime `#lang lsl` Compiler & Validated Field Types (`core/lsl-compiler.rkt`, `core/rulebooks.rkt`):** Compiles user-authored `.lsl` specifications directly in the browser Wizard and runs them live on Cloudflare Workers + D1 (`site_specs`), supporting 8 validated field types (`text`, `number`, `boolean`, `email`, `url`, `slug`, `date`, `markdown`) plus `required` (`422`) and `owner` (`403`) mutation guards (ADR 0010).
+- **Unified `#lang lsl` Compiler, Prose Formatter & Content Wiki Semantics (`lang/reader.rkt`, `core/lsl-compiler.rkt`, `core/validation.rkt`, `core/effects.rkt`, `core/format.rkt`):** Both ahead-of-time `#lang lsl` modules and the browser Live Spec Studio compile through the single recursive-descent `core/lsl-compiler.rkt` (without `brag`), supporting `kind of content`, `unique` properties (`409` on conflict), entity-field conditions, `set <prop>` / `relate` / `record revision`, clean prose formatting (no raw `[...]`/`{...}` command sigils), and injection guards across SQL/SQLite, FTS5, LSL source bounds, Markdown/HTML/SVG, and JSON (ADR 0010, ADR 0012).
+- **Triple Interface Mode (`adapters/browser/web/modes.js`, `modes/*`):** Launches by default in **Adventure** mode (`#mode-adventure-btn`, `aria-pressed="true"`), switches to **Browse Site** when opening published reader links (`?site=@handle/slug&mode=browse`), and switches live between **Adventure** (Canvas 2D SCI/VGA stage, world-driven SCUMM verb bar via `verbs.js`, Archive Shelf hotspot clustering, accessible `<dialog id="reader-dialog">` via `reader-modal.js`, Zork parser), **Browse Site** (multi-page reader, safe Markdown + `[[wikilinks]]` + redlinks + backlinks + revision history + fixture separation), and **Wizard / Build Site** (record CRUD forms, live `#lang lsl` studio/compiler, AI/MCP token manager, and Edge publishing slot).
+- **Canvas 2D SCI/VGA, Procedural Clipart & 90s LA Street-Noir Stage (`adapters/browser/web/stage.js`, `stage/*`, `visuals.js`, `styles/*`):** Renders `1280x720` SCI/VGA room plates (`*-plate.webp`/`*-plate.png`) or deterministic procedural Canvas 2D rooms and clipart props for custom/unplated worlds (`visuals.js`), alongside a toggleable **90s LA Street-Noir (Terminator / Blade Runner)** mode (`*-noir-plate.webp`, `larry-noir-sheet.png`, sodium-vapor streetlight halo, wet-asphalt reflection streaks, grate steam wisps, 35mm film grain, and anamorphic haze/bloom), ambient atmosphere particles, depth-scaled walk cycles, synchronized `<button>` hotspots, and `prefers-reduced-motion: reduce` fallback (ADR 0006, ADR 0009, ADR 0010, ADR 0014).
 - **Hand-Drawn Map & Quick Travel (`adapters/browser/web/map.js`):** Renders a world-themed SVG route graph (`Bar Map`, `Table of Contents`, `Yellow Pages`) backed by `build-sitemap-data` and `travel` rulebook execution (enforcing `401` auth guards).
 - **Search & Multi-World CLI/Server:** Portable `core/search.rkt` compiles identically to Racket and ES6 JS; native persistence syncs SQLite FTS5 (`lsl_search_fts`); `adapters/cli/artisan.rkt` and `adapters/server/main.rkt` accept `--world <file.lsl>`.
 - **80s/90s Chiptune Tracker & Vintage `.MOD` Player (`core/tracker.rkt`, `adapters/browser/web/tracker.js`):** Portable 4-channel ProTracker synthesizer and Web Audio scheduler with 6 original compositions (including `la-midnight-rain`), selectable `MT-32 / 90s LA` (dual-detuned filter sweep + stereo feedback delay) and `Amiga 8-bit` engines, BGM speech ducking, bundled `assets/leftys-theme.mod` export, and drag-and-drop playback of vintage `M.K.` / `4CHN` / `6CHN` / `8CHN` / 15-sample `.mod` files (ADR 0008).
@@ -48,16 +48,16 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
 - [`docs/tutorial/README.md`](docs/tutorial/README.md) — 7-chapter tutorial (`01-installation.md` through `07-testing.md`) mirroring `laravel/rust-framework/docs/` with a concept crosswalk and Tiny LinkedIn build-along
-- [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, and v3 (Waves A–E)
+- [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, v3 (Waves A–E), and v4 (Waves 1–6)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0011)
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0014)
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Licensing and copyright status disclosure
 
 ## Quickstart & Local Toolchain
 
 - **Racket:** `/Applications/Racket v9.3/bin/racket` and `/Applications/Racket v9.3/bin/raco` (v9.3 CS)
-- **Installed Racket packages:** `anaphoric` (from `https://github.com/SuzanneSoy/anaphoric.git`), `brag`, `ollama`, `racketscript-compiler`
+- **Installed Racket packages:** `anaphoric` (from `https://github.com/SuzanneSoy/anaphoric.git`), `ollama`, `racketscript-compiler`
 - **Node.js & Python:** `Node 24` and `Python 3` managed via `mise`
 - **Optional local voice/LLM tools:** `whisper-cli` (`/opt/homebrew/bin/whisper-cli`, `whisper.cpp` 1.9.6), `ffmpeg` (`/opt/homebrew/bin/ffmpeg`), and `ollama` (`/opt/homebrew/bin/ollama`)
 
@@ -71,7 +71,9 @@ mise run artisan -- route:list
 mise run artisan -- --world examples/tiny-linkedin.lsl route:list
 mise run serve
 mise run build-browser
+mise run test-unit
 mise run smoke-browser
+mise run test-gherkin
 node scripts/smoke_v2_worlds.mjs
 node tests/test-stage-smoke.mjs
 npm --prefix adapters/edge/cloudflare ci

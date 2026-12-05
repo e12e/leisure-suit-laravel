@@ -725,3 +725,16 @@ All v2 priorities (P0–P6) and Waves 7–12 (PRs 17–28) are implemented:
 - **Typed Schema & Ownership Guards (`core/rulebooks.rkt`, `core/world.rkt`, `adapters/edge/cloudflare/`):** Validates `email`, `url`, `slug`, `date`, `markdown`, and `required` fields with HTTP `422` errors, enforces `owner` ownership checks with `403`, and persists user-created `.lsl` sources in Cloudflare D1 `site_specs` alongside synchronized Passkey sessions.
 - **MCP & Accessible Audio I/O (`src/mcp.js`, `scripts/mcp_stdio_server.mjs`, `adapters/browser/web/{speech,voice,earcons}.js`, ADR 0011):** Provides `2024-11-05` JSON-RPC 2.0 MCP tools/resources for both showcase worlds and user-published sites, paired with keyboard-first speech synthesis, scene description, audio earcons, `MediaRecorder` transcription fallback, and non-overlapping ARIA alerts.
 - **MT-32 Synth & 90s LA Street-Noir Polish (`core/tracker.rkt`, `adapters/browser/web/{tracker,stage,style}.js`):** Pairs the `la-midnight-rain` soundtrack and selectable `MT-32 / 90s LA` synthesis (dual-detuned oscillators + stereo feedback delay) with wet-asphalt reflections, sodium-vapor streetlight halation, steam wisps, and 35mm film grain.
+
+---
+
+## v4 Implementation Status (Waves 1–6, Complete)
+
+| Wave | Status | Summary of Delivered Artifacts |
+| --- | --- | --- |
+| 1 | Complete (`f79c898`) | Clean entity prose formatting (`core/format.rkt`, `core/strings.rkt`), noir hover & mobile wrap CSS polish, initial Gherkin E2E harness (`tests/gherkin/runner.mjs`), ADR & tutorial hygiene foundation. |
+| 2 | Complete (`23eb0c1`) | Single unified `#lang lsl` compiler (`lang/reader.rkt` -> `core/lsl-compiler.rkt`), retired `brag` grammar/lexer/expander, added `core/validation.rkt` & `core/effects.rkt`, v4 semantics (`kind of content`, `unique`, entity-field conditions, `set prop`/`relate`/`record revision`), NUL/injection guards (`adapters/server/db.rkt`), ADR 0012. |
+| 3 | Complete (`cca5df2`) | Modular `adapters/browser/web/modes/{markdown,helpers,browse,wizard}.js`, upgraded `examples/blog-wiki.lsl` (wiki articles, `[[wikilinks]]`, redlinks, backlinks, revisions, fixtures separation), `tests/unit/markdown.test.mjs`, `tests/features/wiki-authoring.feature`. |
+| 4 | Complete (`3283340`) | World-driven SCUMM verbs (`adapters/browser/web/verbs.js`), accessible `<dialog id="reader-dialog">` (`adapters/browser/web/reader-modal.js`), Archive Shelf hotspot clustering, `tests/unit/{verbs,reader-modal}.test.mjs`, Gherkin scenarios (`adventure-app-bridge`, `oregon-trail`, `where-is-larry`). |
+| 5 | Complete (`e37d832`) | Normalized D1 tables (`site_records`, `site_relations`, `site_revisions`) with optimistic `version` `409` concurrency, modular Edge `src/edge/*` & `src/mcp/*`, interactive SSR routes `/u/:handle/:slug` + `/u/:handle/:slug/p/:record-slug`, strict CSP external `/pub-audio.js`, `?site=@handle/slug&mode=browse|adventure` client hydration, `tests/unit/security-injection.test.mjs`, ADR 0013. |
+| 6 | Complete | Modular `adapters/browser/web/stage/*`, `auth/*`, and `styles/*` splits preserving public barrels; synced tutorials, `PLAN.md`, `README.md`, `AGENTS.md`, `docs/provenance/TRANSCRIPT.md`, and ADR 0014. |

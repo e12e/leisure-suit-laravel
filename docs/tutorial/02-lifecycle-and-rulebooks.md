@@ -6,7 +6,7 @@ This chapter mirrors `laravel/rust-framework/docs/lifecycle.md` and `handlers.md
 
 | Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| App Bootstrap | `Application::configure().with_routing(...).run()` | `lang/expander.rkt` emits `world-spec` + `(make-world-state)` |
+| App Bootstrap | `Application::configure().with_routing(...).run()` | `lang/reader.rkt` -> `core/lsl-compiler.rkt` emits `world-spec` + `(make-world-state)` |
 | Request Container | Axum `Request`, `Params<T>`, `#[laravel::input]` | `(struct action (verb direct indirect payload))` |
 | Handler Response | JSON, MiniJinja view, or redirect | `(struct action-result (ok? status state messages diffs scene))` |
 | Execution Pipeline | Global -> route match -> group middleware -> handler -> response | `Before` -> `Check` -> `Instead` -> `Carry out` -> `Report` |
@@ -16,9 +16,9 @@ This chapter mirrors `laravel/rust-framework/docs/lifecycle.md` and `handlers.md
 
 When Racket loads a `#lang lsl` module:
 
-1. `lang/reader.rkt` tokenizes the file with `lang/lexer.rkt` and parses statements with `lang/grammar.rkt` (`brag`).
-2. `lang/expander.rkt` resolves kinds, properties, relations, rooms, opposite exits, things, hotspots, player flags, and rules at compile time, emitting a `world-spec` struct and a zero-argument `(make-world-state)` constructor (aliased from `make-initial-state`).
-3. At Phase 0 (runtime), `lang/expander.rkt` imports only `racket/base` and `core/world.rkt` so the compiled world module also compiles to ES6 JavaScript via `racks`.
+1. `lang/reader.rkt` reads the raw source text (up to 256 KB, NUL-rejected) and delegates to `compile-lsl-source` in `core/lsl-compiler.rkt`.
+2. `core/lsl-compiler.rkt` resolves kinds, unique properties, relations, rooms, opposite exits, things, hotspots, player flags, and rules, emitting a `world-spec` struct and a zero-argument `(make-world-state)` constructor.
+3. At runtime, compiled worlds depend only on `racket/base` and `core/world.rkt` so both AOT modules and live Wizard edits compile identically on native Racket and ES6 JavaScript via `racks`.
 
 ## Request and Command Dispatch
 
@@ -63,13 +63,16 @@ Supported condition atoms in `when` (joined by `and`):
 - `[the] player is [not] <flag>` (for example, `when the player is not authenticated`)
 - `[the] player is [not] carrying <RefName>`
 - `[the] player is [not] in <RefName>`
+- Entity-field conditions (`the <Noun|target>'s <prop> is [not] <value>`)
 
-Supported effects in `<EffectList>` (joined by `and`):
+Supported effects in `<EffectList>` (joined by `and`, implemented in `core/effects.rkt`):
 
 - `refuse [<status>] with "..."` (status defaults to `403` when omitted)
 - `say "..."`
-- `set <flag> to <literal>` (for example, `set authenticated to true`)
+- `set <flag> to <literal>` / `set <Noun|target>'s <prop> to <literal>`
 - `create a/an <Kind> [on <Relation>]`
+- `relate <Entity> to <Entity> via <Relation>`
+- `record revision of <Entity|target>`
 - `delete target`
 
 Note on `update`: `core/actions.rkt` implements `carry-out-update` (`PUT`/`PATCH` and Wizard edits) with built-in type validation (`422` on type mismatch or unknown property, `404` on missing target), and `#lang lsl` supports `Before`/`Check`/`Instead`/`Carry out`/`Report updating <Kind>` rules around it.

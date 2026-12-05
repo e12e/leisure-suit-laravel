@@ -8,13 +8,13 @@ This chapter mirrors `laravel/rust-framework/docs/inertia.md`, `views.md`, and `
 | --- | --- | --- |
 | Backend-to-SPA Bridge | `inertia::render("Page", props!)` | `adapters/browser/entry.rkt` (`#lang racketscript/base`, 11 ES6 exports) |
 | Asset Bundle Manifest | Vite manifest + `typegen` | `scripts/build_browser.py` (`dist/js-entry.js`) + `assets/manifest.json` |
-| Page Views and Templates | MiniJinja templates + React/Vue/Svelte SPA | `modes.js` (`Adventure` / `Browse Site` / `Wizard / Build Site`) + `map.js` |
+| Page Views and Templates | MiniJinja templates + React/Vue/Svelte SPA | `modes.js` + `modes/` (`Adventure` / `Browse Site` / `Wizard / Build Site`), `verbs.js`, `reader-modal.js`, `map.js` |
 | Static Asset Discipline | Asset URL helpers (`asset!`) | Strictly relative `./...` paths enforced by `build_browser.py` and `check_assets.py` |
-| Visual Stage | DOM/CSS components | `stage.js` 5-layer 1280x720 Canvas 2D SCI renderer + `<button>` hotspots |
+| Visual Stage | DOM/CSS components | `stage.js` (`stage/{assets,sprite,particles,renderer}.js`) 5-layer 1280x720 Canvas 2D SCI renderer + `<button>` hotspots |
 
 ## Portable Core to ES6 JS via RacketScript
 
-`adapters/browser/entry.rkt` (`#lang racketscript/base`) embeds `examples/leftys-crud-bar.lsl`, `examples/blog-wiki.lsl`, and `examples/tiny-linkedin.lsl` at compile time (`include-lsl-source`) and exports 11 JavaScript functions:
+`adapters/browser/entry.rkt` (`#lang racketscript/base`) embeds the 5 showcase worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`) via `include-lsl-source` alongside runtime `compileLsl`/`initCustomWorld` and exports the JS bridge API (including `listWorlds`, `initWorld`, `compileLsl`, `initCustomWorld`, `getScene`, `getVocabulary`, `getSitemap`, `searchWorld`, `runCommand`, `runAction`, `getBlueprint`, `listSoundtracks`, `getSoundtrack`, `soundtrackForRoom`, `exportState`, `importState`, and `setSessionContext`).
 
 - `listWorlds()`
 - `initWorld(worldId)`
@@ -37,11 +37,11 @@ In the browser, `adapters/browser/web/transport.js` probes `./api/scene` with an
 
 ## Triple Interface Modes
 
-`adapters/browser/web/modes.js` (`createModesController`) switches among three views backed by the same transport and live state:
+`adapters/browser/web/modes.js` (`modes/{markdown,helpers,browse,wizard}.js`) switches among three views backed by the same transport and live state (defaulting to **Adventure** on root `/` and honoring `?site=@handle/slug&mode=browse` when opening reader links):
 
-1. **`Adventure` (`#adventure-view`):** Sierra/SCI stage viewport, turn transcript, SCUMM verb grid, inventory and exits chips, command parser, and optional speech controls.
-2. **`Browse Site` (`#browse-view`):** Multi-page reader displaying records for the current room route or all rooms, full-text search input (`transport.search()`), kind filter, safe `http(s):` / `mailto:` link rendering, and the `#browse-sitemap-sidebar`.
-3. **`Wizard / Build Site` (`#wizard-view`):** Starter template switcher, auth item unlock button, `#wizard-publish-slot` container, dynamic Create/Edit/Delete record forms, schema/route/rule/relation blueprint inspector (`getBlueprint`), and copy/download `.lsl` export.
+1. **`Adventure` (`#adventure-view`):** Sierra/SCI stage viewport, turn transcript, world-driven SCUMM verb grid (`verbs.js`), Archive Shelf clustering, accessible `<dialog id="reader-dialog">` (`reader-modal.js`), inventory and exits chips, command parser, and optional speech controls.
+2. **`Browse Site` (`#browse-view`):** Multi-page reader rendering `content` articles separately from fixture chips, safe Markdown + `[[wikilinks]]` + redlinks + backlinks + revision history (`modes/markdown.js`), full-text search input (`transport.search()`), kind filter, safe `http(s):` / `mailto:` link rendering, and `#browse-sitemap-sidebar`.
+3. **`Wizard / Build Site` (`#wizard-view`):** Starter template switcher, auth item unlock button, `#wizard-publish-slot` container (`auth/publish.js`), scoped MCP token manager (`auth/mcp-tokens.js`), Live Spec Studio (`compileLsl`), dynamic Create/Edit/Delete record forms, schema/route/rule/relation blueprint inspector (`getBlueprint`), and copy/download `.lsl` export.
 
 ## Hand-Drawn Sitemap and Quick Travel UI
 

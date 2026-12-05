@@ -13,22 +13,25 @@ This chapter mirrors `laravel/rust-framework/docs/models.md`, `model-relationshi
 
 ## Defining Kinds and Typed Properties
 
-`lang/expander.rkt` registers three built-in root kinds automatically:
+`core/lsl-compiler.rkt` registers four built-in root kinds automatically:
 
 - `thing` (root kind; instances are portable by default)
 - `person` (subkind of `thing`; non-portable by default)
 - `scenery` (subkind of `thing`; non-portable by default)
+- `content` (subkind of `thing`; non-portable authoring records rendered prominently in Browse/Reader views and separated from fixture items)
 
-Custom kinds extend any declared kind and declare typed properties with `has`:
+Custom kinds extend any declared kind and declare typed properties with `has` (or `has unique` to enforce uniqueness across records with HTTP `409`):
 
 ```text
 A Contact is a kind of person.
 A Contact has a text called name and a text called headline.
+A WikiArticle is a kind of content.
+A WikiArticle has unique a slug called slug and a markdown called body.
 An Experience is a kind of thing.
 An Experience has a text called role and a number called years.
 ```
 
-Valid property types in `lang/lexer.rkt` are `text`, `number`, and `boolean`. Property identifiers in `called <word>` must not collide with reserved lexer keywords (`description`, `backdrop`, `target`, `in`, `on`, `at`, `to`, `by`, `with`, `and`, `is`, `the`, `a`, `an`). Both `lang/expander.rkt` (compile time) and `core/actions.rkt` (`carry-out-update`, runtime) enforce declared property names and types, returning HTTP `422` on invalid updates.
+Valid property types in `core/lsl-compiler.rkt` and `core/validation.rkt` are `text`, `number`, `boolean`, `email`, `url`, `slug`, `date`, and `markdown` (plus `required` modifiers). Both `core/lsl-compiler.rkt` (compile time) and `core/validation.rkt` (runtime create/update) enforce declared property names, formats, and uniqueness, returning HTTP `422` on validation failures and `409` on unique constraint conflicts.
 
 ## Relations and Explicit Cardinality
 
@@ -39,7 +42,7 @@ Connection relates various Contacts to various Contacts.
 Endorsement relates one Contact to various Experiences.
 ```
 
-`lang/expander.rkt` singularizes plural kind tokens automatically and records `one-to-one`, `one-to-many`, `many-to-one`, or `many-to-many` in `world-spec-relations`. In `core/world.rkt`, `(world-relate state rel-name from-id to-id)` enforces cardinality at runtime, replacing prior links on `one` sides and deduplicating links on `various` sides.
+`core/lsl-compiler.rkt` singularizes plural kind tokens automatically and records `one-to-one`, `one-to-many`, `many-to-one`, or `many-to-many` in `world-spec-relations`. In `core/world.rkt`, `(world-relate state rel-name from-id to-id)` enforces cardinality at runtime, replacing prior links on `one` sides and deduplicating links on `various` sides.
 
 ## SQLite Schema Migrations
 

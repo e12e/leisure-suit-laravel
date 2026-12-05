@@ -2855,4 +2855,10 @@ Running `mise run test` and `mise run build-browser` for Wave 5 verification bef
 
 _Tools invoked: `update_focus` x5, `run_command` x22, `read_file` x28, `enter_plan_mode`, `exit_plan_mode`, `write_file` x14, `edit_file` x18_
 
-_Tools invoked: `manage_task` x3, `run_command` x16, `update_focus` x2, `enter_plan_mode`, `read_file` x6, `exit_plan_mode`_
+#### Assistant (2026-12-05 03:58 UTC)
+
+Running tutorial snippet verification across `docs/tutorial/` under `#lang lsl` and RacketScript (`task-3968`). Waiting for completion before refreshing the provenance transcript and landing Wave 6.
+
+_Tools invoked: `manage_task` x6, `run_command` x36, `update_focus` x5, `enter_plan_mode` x2, `read_file` x32, `exit_plan_mode` x2, `write_file` x15, `edit_file` x30_
+
+_Tools invoked: `update_focus`, `run_command`_

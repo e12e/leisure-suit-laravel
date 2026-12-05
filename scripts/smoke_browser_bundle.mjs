@@ -716,7 +716,16 @@ appBridge.getBlueprint = origGetBlueprint;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, "../dist");
 const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
-const styleCss = fs.readFileSync(path.join(distDir, "style.css"), "utf8");
+const styleEntryCss = fs.readFileSync(path.join(distDir, "style.css"), "utf8");
+for (const subCss of ["tokens.css", "stage.css", "modes.css", "audio-tracker.css"]) {
+  assert.ok(fs.existsSync(path.join(distDir, "styles", subCss)), `dist/styles/${subCss} must be bundled`);
+}
+const styleCss = [
+  styleEntryCss,
+  ...Array.from(styleEntryCss.matchAll(/@import\s+url\(\s*["'](\.\/styles\/[^"']+)["']\s*\)\s*;/g)).map((m) =>
+    fs.readFileSync(path.join(distDir, m[1].replace(/^\.\//, "")), "utf8"),
+  ),
+].join("\n");
 
 assert.equal((indexHtml.match(/<h1\b/g) || []).length, 1, "dist/index.html must contain exactly one <h1>");
 assert.ok(indexHtml.includes('<meta name="lsl-edge-url" content="https://leisure-suit-laravel-edge.incus.workers.dev">'));

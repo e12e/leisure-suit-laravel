@@ -23,7 +23,7 @@ This crosswalk mirrors the structure of `laravel/rust-framework/docs/documentati
 | Concept | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
 | Runtime and Compiler | Tokio async runtime + `rustc` native binary | Racket v9.3 CS + RacketScript (`racks`) to ES6 JS |
-| Application Bootstrap | `Application::configure().with_routing(...).run()` in `src/app.rs` | `#lang lsl` (`lang/expander.rkt`) -> `world-spec` + `(make-world-state)` |
+| Application Bootstrap | `Application::configure().with_routing(...).run()` in `src/app.rs` | `#lang lsl` (`lang/reader.rkt` -> `core/lsl-compiler.rkt`) -> `world-spec` + `(make-world-state)` |
 | Project CLI | `laravel new --rust`, `laravel migrate` | `mise run artisan -- [--world file.lsl] <route:list\|migrate\|tinker\|serve>` |
 | Directory Layout | `crates/`, `src/routes/{web,api}.rs`, `database/migrations/`, `resources/views/` | `lang/`, `core/`, `examples/`, `adapters/{cli,server,browser,ai,edge}/`, `scripts/`, `tests/` |
 | HTTP Routing | `src/routes/web.rs` and `src/routes/api.rs` (Axum) | `is a room at "/..."` + `(dispatch-http-intent state method path payload)` |
@@ -31,14 +31,14 @@ This crosswalk mirrors the structure of `laravel/rust-framework/docs/documentati
 | Route Inspection and URLs | `route!` macro, route registration | `artisan route:list`, `(build-sitemap-data state)`, `GET /api/sitemap`, `travel` verb |
 | Request and Handler Dispatch | Async Axum handlers, `Inject<T>`, `#[laravel::input]` | Canonical `(action verb direct indirect payload)` shared across parser, HTTP, SCUMM, and AI/voice |
 | Middleware and Guards | Global + `web`/`api` groups, `Authenticate`, `Authorize` | `Before` and `Check` rules (`when ...: refuse 401 with "..."`) |
-| Domain Models | `#[model] pub struct` with SQLx-checked fields | `A <Kind> is a kind of <Parent>.` + `has a <text\|number\|boolean> called <prop>` |
+| Domain Models | `#[model] pub struct` with SQLx-checked fields | `A <Kind> is a kind of <Parent\|content>.` + `has [unique] a <text\|number\|boolean\|email\|url\|slug\|date\|markdown> called <prop>` |
 | Relationships | `#[belongs_to]`, `#[has_many]`, explicit `.with()` eager loading | `<Rel> relates <one\|various> <Kind1> to <one\|various> <Kind2>.` |
 | Schema Migrations | Forward-only `laravel::db::migrations!(...)` compiled into binary | `(migrate-world-db! conn spec)` creating `lsl_meta`, `lsl_entities`, `lsl_relations`, per-kind tables, `lsl_search_fts` |
 | Full-Text Search | `laravel::db` scoped queries and `db::query!` macro | Portable `core/search.rkt` (`search-world`) merged with SQLite FTS5 `bm25(...)` on `GET /api/search` |
-| Frontend and Views | Inertia.js (`inertia::render`, `share`) + MiniJinja + Vite | `adapters/browser/entry.rkt` -> `dist/js-entry.js`, `modes.js` (`Adventure` / `Browse Site` / `Wizard`), `map.js`, `stage.js` |
-| Authentication and AuthZ | Session `User` model + Policy traits / `Authorize` gates | In-world `authenticated` flag + Cloudflare Workers `@simplewebauthn/server` Passkeys + D1 `sites` ownership |
+| Frontend and Views | Inertia.js (`inertia::render`, `share`) + MiniJinja + Vite | `adapters/browser/entry.rkt` -> `dist/js-entry.js`, `modes/` (`Adventure` / `Browse Site` / `Wizard`), `verbs.js`, `reader-modal.js`, `map.js`, `stage/` |
+| Authentication and AuthZ | Session `User` model + Policy traits / `Authorize` gates | In-world `authenticated` flag + Cloudflare Workers `@simplewebauthn/server` Passkeys + D1 `sites` / `site_records` / `site_relations` / `site_revisions` |
 | Deployment | `cargo build --release` single binary / Laravel Cloud | Static GitHub Pages (`dist/` + `IndexedDB`) or Cloudflare Workers + D1 (`adapters/edge/cloudflare/wrangler.toml`) |
-| Automated Testing | `#[laravel::test]` with in-memory `Application` client | `raco test tests/`, `check_racks.rkt`, Node 24 smoke + `test_edge_worker.mjs`, Python hygiene/asset/snippet checks |
+| Automated Testing | `#[laravel::test]` with in-memory `Application` client | `raco test tests/`, `check_racks.rkt`, `mise run test-unit`, `mise run test-gherkin`, Node 24 smoke + `test_edge_worker.mjs`, Python hygiene/asset/snippet checks |
 
 ## Build-Along Application: Tiny LinkedIn
 

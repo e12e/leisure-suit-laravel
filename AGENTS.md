@@ -10,7 +10,6 @@ Do not install duplicate Homebrew Racket binaries unless explicitly requested; u
 - **Raco binary:** `"/Applications/Racket v9.3/bin/raco"`
 - **Installed Racket user packages (`raco pkg show --user`):**
   - `racketscript-compiler`
-  - `brag`
   - `ollama` (`Bogdanp/racket-ollama`)
 - **Speech-to-text:** `/opt/homebrew/bin/whisper-cli` (`whisper.cpp` 1.9.6 via Homebrew; note `ggml` 1.1.1 and `llama.cpp` 1.1.0 are also installed). GGML `.bin` model files must be downloaded into a git-ignored `models/` directory before running inference.
 - **Audio preprocessing:** `/opt/homebrew/bin/ffmpeg`

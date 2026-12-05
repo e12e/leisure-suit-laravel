@@ -20,7 +20,7 @@ Each room maps to a top-level URL path:
 <RoomName> is a room at "/<slug>".
 ```
 
-When `at "/..."` is omitted, `lang/expander.rkt` defaults the route to `"/"` plus the normalized room ID.
+When `at "/..."` is omitted, `core/lsl-compiler.rkt` defaults the route to `"/"` plus the normalized room ID.
 
 `(dispatch-http-intent state method path [payload])` in `core/rulebooks.rkt` translates HTTP requests into action sequences:
 
@@ -37,13 +37,13 @@ Unknown rooms or unknown kinds return `404`; unsupported HTTP methods on a valid
 
 ## Cardinal Exits and Quick Travel
 
-Exits between rooms are declared with the four cardinal keywords recognized by `lang/lexer.rkt`: `north`, `south`, `east`, and `west`.
+Exits between rooms are declared with the four cardinal keywords recognized by `core/lsl-compiler.rkt`: `north`, `south`, `east`, and `west`.
 
 ```text
 Contact Rolodex is east of Networking Lobby.
 ```
 
-`lang/expander.rkt` automatically wires the opposite exit (`east` <-> `west`, `north` <-> `south`).
+`core/lsl-compiler.rkt` automatically wires the opposite exit (`east` <-> `west`, `north` <-> `south`).
 
 Two canonical verbs navigate rooms:
 

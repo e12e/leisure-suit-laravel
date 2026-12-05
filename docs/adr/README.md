@@ -15,3 +15,4 @@
 | [0011](0011-mcp-access-and-accessible-audio-io.md) | MCP Access (Main + Generated Sites) and Accessible Audio I/O | Accepted |
 | [0012](0012-unified-lsl-compiler-and-v4-semantics.md) | Unified `#lang lsl` Compiler, v4 Domain Semantics, and Injection Guards | Accepted |
 | [0013](0013-normalized-edge-storage-and-interactive-sites.md) | Normalized Edge Storage, Interactive Published Sites, and Security Hardening | Accepted |
+| [0014](0014-modular-browser-and-gherkin-tdd-architecture.md) | Modular Browser Architecture and Gherkin TDD Gates | Accepted |

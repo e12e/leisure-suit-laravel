@@ -28,23 +28,25 @@ For multi-user hosting, `adapters/edge/cloudflare/` implements the Worker and D1
 
 ### D1 Database Schema (`adapters/edge/cloudflare/schema.sql`)
 
-Five SQLite/D1 tables store passkeys, challenges, sessions, and published sites:
+Eight core SQLite/D1 tables store passkeys, challenges, sessions, published sites, normalized content records/revisions, and scoped MCP tokens:
 
 - `users`: `id`, `handle` (unique), `display_name`, `passkey_user_id` (unique).
 - `passkey_credentials`: `id`, `user_id`, `passkey_user_id`, `credential_public_key` (`BLOB`), `credential_device_type`, `credential_backed_up`, `aaguid`, `transports`, `counter`, `registered_at`, `last_used_at`.
 - `auth_challenges`: single-use 5-minute TTL challenges (`challenge`, `ceremony`, `expected_uv`, `expires_at`, `consumed_at`).
 - `sessions`: `token_hash` (SHA-256 of the 32-byte cookie token) and `expires_at`.
-- `sites`: multi-tenant worlds (`owner_user_id`, `slug`, `title`, `world_template`, `state_json`, `published`).
+- `sites`: multi-tenant worlds (`owner_user_id`, `slug`, `title`, `world_template`, `state_json`, `version`, `published`).
+- `site_records`, `site_relations`, `site_revisions`: normalized entity rows, relation edges, and immutable Markdown revision history synced alongside `sites.state_json` with optimistic `version` `409` concurrency checks (ADR 0013).
+- `mcp_tokens`: SHA-256 hashed scoped Bearer tokens (`read` / `read-write`) for MCP clients.
 
-### Worker Routes (`adapters/edge/cloudflare/src/worker.js`)
+### Worker Routes (`adapters/edge/cloudflare/src/worker.js`, `src/edge/*`, `src/mcp/*`)
 
 Using `@simplewebauthn/server` (`^14.1.0`) with pinned `[COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256]`:
 
 - `POST /api/auth/register/options` and `POST /api/auth/register/verify`: issues discoverable passkey registration options (`residentKey: "required"`, `userVerification: "preferred"`), derives `rpId` from `env.WEBAUTHN_RP_ID || url.hostname`, verifies attestation (`requireUserPresence: true`), consumes the challenge atomically (`UPDATE auth_challenges SET consumed_at = ? WHERE ... AND consumed_at IS NULL AND expires_at > ? RETURNING *`), and sets `lsl_session=<token>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`.
 - `POST /api/auth/login/options` and `POST /api/auth/login/verify`: emits `allowCredentials: []` for Conditional UI, verifies monotonic signature counters, and returns HTTP `404` (`UNKNOWN_CREDENTIAL`) when a credential ID is not registered.
 - `POST /api/auth/logout` and `GET /api/auth/me`: clears or inspects the current session user.
-- `GET|POST /api/sites`, `GET /api/sites/:slug`, `PUT /api/sites/:slug/action`: authenticates session cookies (`401` if missing) and enforces `owner_user_id` (`403` on cross-user access), persisting Wizard mutations or `exportState` snapshots into `sites.state_json`.
-- `GET /u/:handle/:slug`: serves HTML-escaped snapshots or JSON (`?format=json` / `Accept: application/json`) for `published = 1` sites (`404` if missing or unpublished).
+- `GET|POST /api/sites`, `GET /api/sites/:slug`, `PUT /api/sites/:slug/action`, `GET /api/sites/public/:handle/:slug`: authenticates session cookies (`401` if missing) and enforces `owner_user_id` (`403` on cross-user access) plus optimistic `version` checks (`409` on conflict), persisting Wizard mutations into `sites.state_json` and normalized `site_records`/`site_relations`/`site_revisions`.
+- `GET /u/:handle/:slug`, `GET /u/:handle/:slug/p/:record-slug`: serves HTML-escaped interactive Markdown/wikilink/backlink reader views (strict CSP `script-src 'self'` with `/pub-audio.js`) or JSON (`?format=json` / `Accept: application/json`) for `published = 1` sites (`404` if missing or unpublished), with links back to `/?site=@handle/slug&mode=browse` and `/?site=@handle/slug&mode=adventure`.
 - Static fallback: delegates all non-`/api/*` and non-`/u/*` paths to `env.ASSETS.fetch(request)`.
 
 ### Browser WebAuthn Integration Points
@@ -55,7 +57,7 @@ In the current codebase (`8a9fb34`), `adapters/browser/web/index.html` exposes `
 
 `.github/workflows/pages.yml` builds and publishes the static `dist/` directory:
 
-1. Checks out the repo, installs Racket v9.3 CS (`Bogdanp/setup-racket` pinned by 40-char SHA), installs `anaphoric`, `brag`, `ollama`, and `racketscript-compiler`, links the local package, and sets up Node 24.
+1. Checks out the repo, installs Racket v9.3 CS (`Bogdanp/setup-racket` pinned by 40-char SHA), installs `anaphoric`, `ollama`, and `racketscript-compiler`, links the local package, and sets up Node 24.
 2. Runs `raco test tests/`, `python3 scripts/build_browser.py`, and `node scripts/smoke_browser_bundle.mjs`.
 3. Uploads `dist/` via `actions/upload-pages-artifact` and deploys via `actions/deploy-pages`.
 

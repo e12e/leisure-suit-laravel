@@ -17,7 +17,7 @@ This chapter mirrors `laravel/rust-framework/docs/installation.md`, `development
 Required runtimes:
 
 - **Racket v9.3 CS** (`racket` and `raco`).
-- **Racket packages:** `anaphoric` (installed from `https://github.com/SuzanneSoy/anaphoric.git`), `brag`, `ollama`, and `racketscript-compiler`.
+- **Racket packages:** `anaphoric` (installed from `https://github.com/SuzanneSoy/anaphoric.git`), `ollama`, and `racketscript-compiler`.
 - **Node.js 24** and **Python 3** (configured via `mise.toml`).
 - **Optional local voice/AI tools:** `whisper-cli`, `ffmpeg`, `ollama`, and macOS `say` (only needed for voice/AI smoke tasks in `adapters/ai/`).
 
@@ -25,7 +25,7 @@ Install Racket user packages and link the repository as the `lsl` collection:
 
 ```text
 "/Applications/Racket v9.3/bin/raco" pkg install --auto --batch --name anaphoric https://github.com/SuzanneSoy/anaphoric.git
-"/Applications/Racket v9.3/bin/raco" pkg install --auto --batch brag ollama racketscript-compiler
+"/Applications/Racket v9.3/bin/raco" pkg install --auto --batch ollama racketscript-compiler
 mise run setup-pkg
 ```
 
@@ -37,18 +37,18 @@ The codebase enforces a strict boundary between portable domain logic (`core/`, 
 
 | Path | Responsibility | Compilation Target |
 | --- | --- | --- |
-| `info.rkt` | Declares collection `"lsl"` and dependencies (`base`, `brag`, `ollama`, `db-lib`, `web-server-lib`) | Racket package metadata |
-| `lang/` | `reader.rkt`, `lexer.rkt`, `grammar.rkt`, `expander.rkt` compiling `#lang lsl` to `world-spec` | Phase 1 `brag`; Phase 0 `#lang racket/base` |
-| `core/` | Pure `#lang racket/base` IR and engine (`world.rkt`, `actions.rkt`, `rulebooks.rkt`, `parser.rkt`, `search.rkt`) | Racket v9.3 CS + RacketScript ES6 JS |
-| `examples/` | Complete `#lang lsl` worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`) | Both Racket and RacketScript |
+| `info.rkt` | Declares collection `"lsl"` and dependencies (`base`, `ollama`, `db-lib`, `web-server-lib`) | Racket package metadata |
+| `lang/` | `reader.rkt` delegating `#lang lsl` reading to `core/lsl-compiler.rkt` | Macro-time & `#lang racket/base` |
+| `core/` | Pure `#lang racket/base` compiler, IR, and engine (`lsl-compiler.rkt`, `world.rkt`, `actions.rkt`, `rulebooks.rkt`, `validation.rkt`, `effects.rkt`, `format.rkt`, `strings.rkt`, `parser.rkt`, `search.rkt`, `tracker.rkt`) | Racket v9.3 CS + RacketScript ES6 JS |
+| `examples/` | Complete `#lang lsl` worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`) | Both Racket and RacketScript |
 | `adapters/cli/artisan.rkt` | CLI commands: `route:list`, `migrate`, `tinker`, `serve` with `--world <file.lsl>` | Native Racket |
 | `adapters/server/` | SQLite persistence + FTS5 (`db.rkt`), HTTP API (`http.rkt`), server entrypoint (`main.rkt`) | Native Racket |
-| `adapters/browser/` | `entry.rkt` (`#lang racketscript/base`) and static web UI under `adapters/browser/web/` | RacketScript ES6 JS + Browser |
-| `adapters/edge/cloudflare/` | Cloudflare Worker + D1 passkey auth and multi-tenant site API (`schema.sql`, `src/worker.js`) | Cloudflare Workers + Node 24 |
+| `adapters/browser/` | `entry.rkt` (`#lang racketscript/base`) and modular web UI (`web/{stage,auth,modes,styles}/`) | RacketScript ES6 JS + Browser |
+| `adapters/edge/cloudflare/` | Cloudflare Worker + D1 passkey auth, normalized site records/revisions, and MCP endpoints (`schema.sql`, `src/edge/*`, `src/mcp/*`, `src/worker.js`) | Cloudflare Workers + Node 24 |
 | `adapters/ai/` | Optional `whisper.cpp`, `ollama`, and `say` translator pipeline | Native Racket |
 | `scripts/` | Build, smoke, hygiene, asset budget, and tutorial snippet verification scripts | Python 3, Racket, Node 24 |
-| `tests/` | `rackunit` test suites (`test-*.rkt`) and Canvas stage smoke test (`test-stage-smoke.mjs`) | Racket + Node 24 |
-| `docs/adr/` | Architecture Decision Records (`0001` through `0007`) | Markdown |
+| `tests/` | `rackunit` suites (`test-*.rkt`), Node unit specs (`tests/unit/*.test.mjs`), Gherkin E2E specs (`tests/features/*.feature`), and stage smoke (`test-stage-smoke.mjs`) | Racket + Node 24 |
+| `docs/adr/` | Architecture Decision Records (`0001` through `0014`) | Markdown |
 
 Rule from `AGENTS.md`: `core/` and `lang/` Phase 0 runtime code must stay strictly `#lang racket/base` portable. Never import `ffi/unsafe`, threads, `db`, or `racket/web-server` into `core/`.
 
@@ -74,7 +74,7 @@ mise run artisan -- --world examples/tiny-linkedin.lsl serve --port 8080 --db ls
 
 ## Step 1 (Build-Along): Minimal Tiny LinkedIn World
 
-Every `#lang lsl` file begins with `#lang lsl`, ends each declaration with a period (`.`), uses `#` for comments, and exports `world-spec` and `(make-world-state)` via `lang/expander.rkt`.
+Every `#lang lsl` file begins with `#lang lsl`, ends each declaration with a period (`.`), uses `#` for comments, and exports `world-spec`, `make-world-state`, and `lsl-source-code` via `lang/reader.rkt` and `core/lsl-compiler.rkt`.
 
 Create a minimal world with a title, intro, one room, and the player's starting location:
 
@@ -90,10 +90,10 @@ The description of Networking Lobby is "A bright atrium with a directory board."
 The player starts in Networking Lobby.
 ```
 
-Notes on lexer constraints in `lang/lexer.rkt`:
+Notes on parser constraints in `core/lsl-compiler.rkt`:
 
 - Multi-word identifiers work when none of the words are reserved keywords (`of`, `at`, `in`, `to`, `on`, `with`, `and`, `is`, `the`, `a`, `an`). If a name contains a reserved word, hyphenate it (for example, `The Table-of-Contents`).
-- If a room declaration omits `at "/..."`, `lang/expander.rkt` derives `"/<room-id>"` automatically.
+- If a room declaration omits `at "/..."`, `core/lsl-compiler.rkt` derives `"/<room-id>"` automatically.
 
 Verify compilation under both native Racket and RacketScript, or inspect derived routes:
 
