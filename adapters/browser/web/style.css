@@ -1694,6 +1694,18 @@
   border-radius: 0.35rem;
 }
 
+.reader-dialog {
+  width: min(760px, 94vw);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.reader-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
 @media (forced-colors: active) {
   .panel,
   .top-header,

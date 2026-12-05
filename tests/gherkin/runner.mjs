@@ -215,6 +215,15 @@ async function runScenario(featureFile, scenario) {
       ctx.lastRes = engine.runCommand(ctx.state, cmd);
       if (ctx.lastRes.state) ctx.state = ctx.lastRes.state;
       ctx.lastText = (ctx.lastRes.messages || []).join("\n");
+    } else if ((m = t.match(/^the player creates a Supply item "([^"]+)"$/))) {
+      ctx.lastRes = engine.runAction(ctx.state, "create", "supply", null, {
+        item: m[1],
+        category: "Food",
+        quantity: 50,
+        cost: 12,
+      });
+      if (ctx.lastRes.state) ctx.state = ctx.lastRes.state;
+      ctx.lastText = (ctx.lastRes.messages || []).join("\n");
     } else if ((m = t.match(/^I update "([^"]+)" with slug "([^"]+)" and body "((?:[^"\\]|\\.)*)"$/))) {
       ctx.lastRes = engine.runAction(ctx.state, "update", m[1], null, {
         slug: m[2],

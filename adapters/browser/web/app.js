@@ -23,6 +23,8 @@ import { createModesController } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import { initAuthControls } from "./auth.js";
 import { initTrackerControls } from "./tracker.js";
+import { computeWorldVerbs, groupRoomHotspots } from "./verbs.js";
+import { createReaderModalController } from "./reader-modal.js";
 
 const SCUMM_VERBS = [
   { id: "look", label: "LOOK" },
@@ -96,6 +98,7 @@ const appState = {
   authController: null,
   speechController: null,
   trackerController: null,
+  readerModal: null,
   worlds: [],
   scene: null,
   vocabulary: null,
@@ -169,6 +172,10 @@ const dom = {
   mapDialogStatus: document.getElementById("map-dialog-status"),
   mapCloseBtn: document.getElementById("map-close-btn"),
   authDialog: document.getElementById("auth-dialog"),
+  readerDialog: document.getElementById("reader-dialog"),
+  readerDialogTitle: document.getElementById("reader-dialog-title"),
+  readerDialogBody: document.getElementById("reader-dialog-body"),
+  readerCloseBtn: document.getElementById("reader-close-btn"),
   musicSlot: document.getElementById("music-controls-slot"),
   speechSlot: document.getElementById("speech-controls-slot"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
@@ -330,8 +337,12 @@ function updateSentenceBar() {
   }
 }
 
-function renderVerbButtons() {
-  const buttons = SCUMM_VERBS.map((verb) => {
+function renderVerbButtons(scene = appState.scene, blueprint = appState.blueprint) {
+  const verbs = scene ? computeWorldVerbs(scene, blueprint) : SCUMM_VERBS;
+  if (!verbs.some((v) => v.id === appState.activeVerb)) {
+    appState.activeVerb = "examine";
+  }
+  const buttons = verbs.map((verb) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "verb-btn";
@@ -347,6 +358,10 @@ function renderVerbButtons() {
       updateSentenceBar();
       if (verb.id === "order" && !dom.orderPanel.hidden) {
         dom.orderDrinkName.focus();
+      } else if (verb.id === "create") {
+        appState.modesController?.setMode?.("wizard");
+      } else if (verb.id === "search") {
+        appState.modesController?.setMode?.("browse");
       }
     });
     return btn;
@@ -436,10 +451,11 @@ function renderHotspots(scene) {
   const room = scene?.room || {};
   const roomHotspots = room.hotspots || {};
   const roomThings = Array.isArray(scene?.things) ? scene.things : [];
+  const { direct, shelf } = groupRoomHotspots(roomThings, 6);
   const buttons = [];
 
   let fallbackIndex = 0;
-  for (const thing of roomThings) {
+  for (const thing of direct) {
     const hasStatic = Boolean(roomHotspots[thing.id]);
     const rect = computeHotspotOverlayRect(thing, roomHotspots, fallbackIndex);
     if (!hasStatic) {
@@ -500,6 +516,25 @@ function renderHotspots(scene) {
 
     buttons.push(btn);
   });
+
+  if (shelf) {
+    const shelfBtn = document.createElement("button");
+    shelfBtn.type = "button";
+    shelfBtn.className = "hotspot-btn shelf-hotspot";
+    shelfBtn.style.setProperty("--hx", "78%");
+    shelfBtn.style.setProperty("--hy", "22%");
+    shelfBtn.style.setProperty("--hw", "18%");
+    shelfBtn.style.setProperty("--hh", "16%");
+    shelfBtn.setAttribute("aria-label", shelf.label);
+    const shelfTag = document.createElement("span");
+    shelfTag.className = "hotspot-tag";
+    shelfTag.textContent = shelf.label;
+    shelfBtn.append(shelfTag);
+    shelfBtn.addEventListener("click", () => {
+      appState.readerModal?.openArchiveShelf?.(shelf.items, scene);
+    });
+    buttons.push(shelfBtn);
+  }
 
   dom.hotspotLayer.replaceChildren(...buttons);
 }
@@ -691,6 +726,7 @@ function renderScene(response) {
 
   updateHeaderTheme(worldId, scene);
   renderStatusStrip(scene, response);
+  renderVerbButtons(scene, appState.blueprint);
   renderHotspots(scene);
   renderRoomObjects(scene);
   renderInventory(scene);
@@ -905,6 +941,24 @@ async function handleThingClick(thing, opts = {}) {
     );
   }
 
+  if (verb === "read" || (verb === "edit" && thing.isContent)) {
+    const res = await executeStructuredAction(
+      "examine",
+      thing.id,
+      null,
+      {},
+      `EXAMINE ${thing.name}`,
+    );
+    appState.readerModal?.openThing?.(thing, res?.scene || appState.scene, {
+      editMode: verb === "edit",
+    });
+    return res;
+  }
+
+  if (verb === "edit") {
+    return appState.modesController?.setMode?.("wizard");
+  }
+
   if (verb === "go") {
     return executeStructuredAction("examine", thing.id, null, {}, `EXAMINE ${thing.name}`);
   }
@@ -916,6 +970,9 @@ async function handleThingClick(thing, opts = {}) {
     {},
     `${verb.toUpperCase()} ${thing.name}`,
   );
+  if (verb === "examine" && thing.isContent && res?.ok) {
+    appState.readerModal?.openThing?.(thing, res?.scene || appState.scene);
+  }
   if (MAP_ITEM_IDS.has(thing.id) && verb === "use" && res?.ok) {
     await openMapModal();
   }
@@ -1199,6 +1256,15 @@ async function initApp() {
     onAnnounce: announce,
   });
 
+  appState.readerModal = createReaderModalController({
+    dialogEl: dom.readerDialog,
+    titleEl: dom.readerDialogTitle,
+    bodyEl: dom.readerDialogBody,
+    closeBtnEl: dom.readerCloseBtn,
+    app: window.lslApp,
+    onAnnounce: announce,
+  });
+
   appState.modesController = createModesController({
     adventureView: dom.adventureView,
     browseView: dom.browseView,
@@ -1270,6 +1336,7 @@ window.lslApp = {
   setMode: (mode) => appState.modesController?.setMode?.(mode),
   getMode: () => appState.modesController?.getMode?.() || "adventure",
   openMap: openMapModal,
+  openReader: (thing, opts) => appState.readerModal?.openThing?.(thing, appState.scene, opts),
   getWorldId: () => appState.transport?.getWorldId?.() || "leftys-bar",
   getWorlds: () => appState.worlds,
   getScene: () => appState.scene,
