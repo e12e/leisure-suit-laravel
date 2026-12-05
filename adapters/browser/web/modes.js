@@ -1805,12 +1805,77 @@ export function createModesController(options = {}) {
     bpPanel.append(sourceWrap);
     blocks.push(bpPanel);
 
+    // 4. AI / MCP Access Panel (Main + Published Site Endpoints & Token Slot)
+    const mcpPanel = doc.createElement("section");
+    mcpPanel.id = "wizard-mcp-panel";
+    mcpPanel.className = "panel wizard-mcp-panel";
+    mcpPanel.setAttribute("aria-labelledby", "wizard-mcp-heading");
+
+    const mcpBar = doc.createElement("div");
+    mcpBar.className = "section-bar";
+    const mcpH3 = doc.createElement("h3");
+    mcpH3.id = "wizard-mcp-heading";
+    mcpH3.textContent = "AI / MCP Access (JSON-RPC 2.0 & Stdio)";
+    const mcpPill = doc.createElement("span");
+    mcpPill.className = "route-pill";
+    mcpPill.textContent = "MCP 2024-11-05";
+    mcpBar.append(mcpH3, mcpPill);
+
+    const mcpDesc = doc.createElement("p");
+    mcpDesc.className = "hint-text";
+    mcpDesc.textContent =
+      "Connect AI assistants over HTTP/JSON-RPC 2.0 (/api/mcp and /u/<handle>/<slug>/mcp) or local stdio (mise run mcp-stdio).";
+
+    const originUrl =
+      typeof globalThis.location?.origin === "string" &&
+      globalThis.location.origin.startsWith("http")
+        ? globalThis.location.origin
+        : "https://leisure-suit-laravel-edge.incus.workers.dev";
+    const mainMcpUrl = `${originUrl}/api/mcp`;
+    const authState = app?.getAuthController?.()?.getState?.();
+    const activeHandle = authState?.user?.handle || "<handle>";
+    const activeSlug = authState?.publish?.slug || "<slug>";
+    const siteMcpUrl = `${originUrl}/u/${encodeURIComponent(activeHandle)}/${encodeURIComponent(activeSlug)}/mcp`;
+
+    const mcpConfigSample = JSON.stringify(
+      {
+        mcpServers: {
+          "leisure-suit-laravel": {
+            command: "node",
+            args: ["scripts/mcp_stdio_server.mjs", "--url", mainMcpUrl],
+            env: { LSL_MCP_TOKEN: "<paste-lsl_mcp_token>" },
+          },
+          "my-generated-site": {
+            command: "node",
+            args: ["scripts/mcp_stdio_server.mjs", "--url", siteMcpUrl],
+            env: { LSL_MCP_TOKEN: "<paste-lsl_mcp_token>" },
+          },
+        },
+      },
+      null,
+      2,
+    );
+
+    const mcpCode = doc.createElement("pre");
+    mcpCode.id = "wizard-mcp-config";
+    mcpCode.className = "lsl-source-preview";
+    const mcpCodeInner = doc.createElement("code");
+    mcpCodeInner.textContent = mcpConfigSample;
+    mcpCode.append(mcpCodeInner);
+
+    const mcpSlot = doc.createElement("div");
+    mcpSlot.id = "wizard-mcp-tokens-slot";
+    mcpSlot.className = "mcp-tokens-slot";
+
+    mcpPanel.append(mcpBar, mcpDesc, mcpCode, mcpSlot);
+    blocks.push(mcpPanel);
+
     wizardView.replaceChildren(...blocks);
 
     const wizardRenderHook =
       typeof onWizardRender === "function" ? onWizardRender : app?.onWizardRender;
     if (typeof wizardRenderHook === "function") {
-      wizardRenderHook(publishSlot, { worldId, scene, blueprint });
+      wizardRenderHook(publishSlot, { worldId, scene, blueprint, mcpSlot });
     }
   }
 

@@ -61,3 +61,7 @@ run = '"/Applications/Racket v9.3/bin/racket"'
 [tasks.export-transcript]
 description = "Export sanitized provenance transcript with merged PR links (pass -- --transcript <path>)"
 run = 'python3 scripts/export_transcript.py --fetch-prs --out docs/provenance/TRANSCRIPT.md'
+
+[tasks.mcp-stdio]
+description = "Run stdio MCP JSON-RPC 2.0 server (pass -- --url <endpoint> for remote Edge/site MCP)"
+run = 'node scripts/mcp_stdio_server.mjs'

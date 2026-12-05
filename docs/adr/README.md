@@ -12,3 +12,4 @@
 | [0008](0008-portable-80s-tracker-and-protracker-mod-audio.md) | Portable 80s Chiptune Tracker and Vintage ProTracker `.mod` Audio Engine | Accepted |
 | [0009](0009-photorealistic-noir-graphics-mode.md) | Photorealistic Film-Noir Graphics Mode | Accepted |
 | [0010](0010-portable-runtime-lsl-compiler-and-procedural-visuals.md) | Portable Runtime `#lang lsl` Compiler and Procedural Room Visuals | Accepted |
+| [0011](0011-mcp-access-and-accessible-audio-io.md) | MCP Access (Main + Generated Sites) and Accessible Audio I/O | Accepted |

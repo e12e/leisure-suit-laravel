@@ -567,3 +567,68 @@
     (lambda ()
       (custodian-shutdown-all cust)
       (sync/timeout 2 srv-thread))))
+
+(test-case "Native Racket server exposes GET/POST /api/mcp JSON-RPC 2.0"
+  (define conn (open-world-db ":memory:" world-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler (make-lsl-handler world-spec conn))
+
+      ;; GET /api/mcp discovery
+      (define r-disc (handler (make-test-request "GET" "/api/mcp")))
+      (check-equal? (response-code r-disc) 200)
+      (define j-disc (response-json r-disc))
+      (check-true (hash-ref j-disc 'ok))
+      (check-equal? (hash-ref j-disc 'protocol) "mcp")
+      (check-equal? (hash-ref j-disc 'protocolVersion) "2024-11-05")
+
+      ;; POST /api/mcp initialize
+      (define r-init
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 1 'method "initialize"
+                                            'params (hasheq 'protocolVersion "2024-11-05")))))
+      (check-equal? (response-code r-init) 200)
+      (define j-init (response-json r-init))
+      (check-equal? (hash-ref (hash-ref j-init 'result) 'protocolVersion) "2024-11-05")
+
+      ;; POST /api/mcp tools/list
+      (define r-list
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 2 'method "tools/list"))))
+      (define tools (hash-ref (hash-ref (response-json r-list) 'result) 'tools))
+      (check-true (and (memf (lambda (t) (equal? (hash-ref t 'name) "compile_lsl_spec")) tools) #t))
+
+      ;; POST /api/mcp tools/call get_world_scene + compile_lsl_spec + run_world_command
+      (define r-scene
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 3 'method "tools/call"
+                                            'params (hasheq 'name "get_world_scene"
+                                                            'arguments (hasheq))))))
+      (define j-scene (hash-ref (hash-ref (response-json r-scene) 'result) 'structuredContent))
+      (check-equal? (hash-ref (hash-ref (hash-ref j-scene 'scene) 'room) 'id) "back-alley")
+
+      (define r-comp
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 4 'method "tools/call"
+                                            'params (hasheq 'name "compile_lsl_spec"
+                                                            'arguments (hasheq 'lslSource "Title is \"Native MCP\".\nR is a room.\n"))))))
+      (define j-comp (hash-ref (hash-ref (response-json r-comp) 'result) 'structuredContent))
+      (check-true (hash-ref j-comp 'ok))
+      (check-equal? (hash-ref j-comp 'title) "Native MCP")
+
+      (define r-cmd
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 5 'method "tools/call"
+                                            'params (hasheq 'name "run_world_command"
+                                                            'arguments (hasheq 'command "look"))))))
+      (check-true (hash-ref (hash-ref (hash-ref (response-json r-cmd) 'result) 'structuredContent) 'ok))
+
+      ;; POST /api/mcp resources/read
+      (define r-res
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 6 'method "resources/read"
+                                            'params (hasheq 'uri "lsl://server/scene")))))
+      (check-equal? (length (hash-ref (hash-ref (response-json r-res) 'result) 'contents)) 1))
+    (lambda ()
+      (disconnect conn))))

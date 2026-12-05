@@ -86,6 +86,8 @@ const appState = {
   modesController: null,
   mapController: null,
   authController: null,
+  speechController: null,
+  trackerController: null,
   worlds: [],
   scene: null,
   vocabulary: null,
@@ -123,6 +125,7 @@ const dom = {
   browseSidebar: document.getElementById("browse-sitemap-sidebar"),
   wizardView: document.getElementById("wizard-view"),
   srAnnouncer: document.getElementById("sr-announcer"),
+  srAlert: document.getElementById("sr-alert"),
   stageHeading: document.getElementById("stage-heading"),
   stageDescription: document.getElementById("stage-description"),
   roomRouteCaption: document.getElementById("room-route-caption"),
@@ -137,6 +140,7 @@ const dom = {
   orderDrinkName: document.getElementById("order-drink-name"),
   orderSubmitBtn: document.getElementById("order-submit-btn"),
   verbGrid: document.getElementById("verb-grid"),
+  roomObjectsList: document.getElementById("room-objects-list"),
   inventoryList: document.getElementById("inventory-list"),
   exitsList: document.getElementById("exits-list"),
   parserForm: document.getElementById("parser-form"),
@@ -175,6 +179,19 @@ function announce(text) {
   queueMicrotask(() => {
     if (dom.srAnnouncer) {
       dom.srAnnouncer.textContent = clean;
+    }
+  });
+}
+
+function announceAlert(text) {
+  const clean = typeof text === "string" ? text.trim() : "";
+  if (!clean || !dom.srAlert) {
+    return;
+  }
+  dom.srAlert.textContent = "";
+  queueMicrotask(() => {
+    if (dom.srAlert) {
+      dom.srAlert.textContent = clean;
     }
   });
 }
@@ -388,7 +405,11 @@ function appendTranscriptEntry(commandLabel, response) {
   dom.transcript.scrollTop = dom.transcript.scrollHeight;
 
   if (messages.length > 0 && !String(commandLabel).startsWith("[INIT")) {
-    announce(messages.join(" "));
+    if (!ok || status >= 400) {
+      announceAlert(messages.join(" "));
+    } else {
+      announce(messages.join(" "));
+    }
   }
 
   window.dispatchEvent(
@@ -468,6 +489,34 @@ function renderHotspots(scene) {
   });
 
   dom.hotspotLayer.replaceChildren(...buttons);
+}
+
+function renderRoomObjects(scene) {
+  if (!dom.roomObjectsList) {
+    return;
+  }
+  const things = Array.isArray(scene?.things) ? scene.things : [];
+  if (things.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty-note";
+    li.textContent = "Nothing visible here";
+    dom.roomObjectsList.replaceChildren(li);
+    return;
+  }
+  const items = things.map((thing) => {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chip-btn";
+    btn.textContent = thing.name;
+    btn.setAttribute("aria-label", `${appState.activeVerb.toUpperCase()} ${thing.name}`);
+    btn.addEventListener("click", async () => {
+      await handleThingClick(thing);
+    });
+    li.append(btn);
+    return li;
+  });
+  dom.roomObjectsList.replaceChildren(...items);
 }
 
 function renderInventory(scene) {
@@ -620,6 +669,7 @@ function renderScene(response) {
   updateHeaderTheme(worldId, scene);
   renderStatusStrip(scene, response);
   renderHotspots(scene);
+  renderRoomObjects(scene);
   renderInventory(scene);
   renderExits(appState.vocabulary, scene);
   updateSentenceBar();
@@ -1108,8 +1158,8 @@ async function initApp() {
   renderVerbButtons();
   updateSentenceBar();
   setupEventListeners();
-  initSpeechControls(window.lslApp);
-  initTrackerControls(window.lslApp);
+  appState.speechController = initSpeechControls(window.lslApp);
+  appState.trackerController = initTrackerControls(window.lslApp);
   appState.authController = initAuthControls(window.lslApp, {
     dialogEl: dom.authDialog,
   });
@@ -1209,8 +1259,11 @@ window.lslApp = {
   getMusicSlot: () => dom.musicSlot,
   getAuthSlot: () => dom.authSlot,
   getAuthController: () => appState.authController,
+  getSpeechController: () => appState.speechController,
+  getTrackerController: () => appState.trackerController,
   importPublishedState,
   announce,
+  announceAlert,
   appendTranscriptEntry,
   renderScene,
 };

@@ -14,6 +14,7 @@
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
          "../../core/search.rkt"
+         "../../core/lsl-compiler.rkt"
          "db.rkt")
 
 (provide
@@ -453,6 +454,202 @@
                        headers)])]))
 
 ;; ---------------------------------------------------------------------------
+;; Native Racket MCP JSON-RPC 2.0 Endpoint (/api/mcp)
+;; ---------------------------------------------------------------------------
+
+(define mcp-protocol-version "2024-11-05")
+
+(define (mcp-rpc-ok id result headers)
+  (json-response 200
+                 (hasheq 'jsonrpc "2.0"
+                         'id (if (eq? id 'missing) 'null id)
+                         'result result)
+                 headers))
+
+(define (mcp-rpc-err id code message headers)
+  (json-response 200
+                 (hasheq 'jsonrpc "2.0"
+                         'id (if (eq? id 'missing) 'null id)
+                         'error (hasheq 'code code 'message message))
+                 headers))
+
+(define (mcp-tool-content payload #:error? [err? #f])
+  (define text-json (bytes->string/utf-8 (jsexpr->bytes (->jsexpr payload))))
+  (define base
+    (hasheq 'content (list (hasheq 'type "text" 'text text-json))
+            'structuredContent payload))
+  (if err? (hash-set base 'isError #t) base))
+
+(define native-mcp-tools
+  (list
+   (hasheq 'name "get_world_scene"
+           'description "Get current room scene, things, kinds schema, and vocabulary from SQLite world state."
+           'inputSchema (hasheq 'type "object" 'properties (hasheq) 'additionalProperties #f))
+   (hasheq 'name "get_sitemap"
+           'description "Get room routes, exits, and guard lock status."
+           'inputSchema (hasheq 'type "object" 'properties (hasheq) 'additionalProperties #f))
+   (hasheq 'name "search_world"
+           'description "Search records and entities in the live SQLite FTS world."
+           'inputSchema (hasheq 'type "object"
+                                'required (list "query")
+                                'properties (hasheq 'query (hasheq 'type "string")
+                                                    'kind (hasheq 'type "string"))
+                                'additionalProperties #f))
+   (hasheq 'name "run_world_command"
+           'description "Run a text parser command through core/ rulebooks and persist valid state transitions."
+           'inputSchema (hasheq 'type "object"
+                                'required (list "command")
+                                'properties (hasheq 'command (hasheq 'type "string"))
+                                'additionalProperties #f))
+   (hasheq 'name "run_world_action"
+           'description "Run a structured (verb, direct, indirect, payload) action through core/ rulebooks."
+           'inputSchema (hasheq 'type "object"
+                                'required (list "verb")
+                                'properties (hasheq 'verb (hasheq 'type "string")
+                                                    'direct (hasheq 'type "string")
+                                                    'indirect (hasheq 'type "string")
+                                                    'payload (hasheq 'type "object"))
+                                'additionalProperties #f))
+   (hasheq 'name "compile_lsl_spec"
+           'description "Compile and validate #lang lsl source text."
+           'inputSchema (hasheq 'type "object"
+                                'required (list "lslSource")
+                                'properties (hasheq 'lslSource (hasheq 'type "string"))
+                                'additionalProperties #f))))
+
+(define (handle-api-mcp conn spec req headers)
+  (define method-str (request-method-string req))
+  (cond
+    [(string=? method-str "GET")
+     (json-response 200
+                    (hasheq 'ok #t
+                            'protocol "mcp"
+                            'protocolVersion mcp-protocol-version
+                            'endpoint "/api/mcp"
+                            'scope "native-server"
+                            'title (world-spec-title spec)
+                            'tools (map (lambda (t) (hash-ref t 'name)) native-mcp-tools))
+                    headers)]
+    [(string=? method-str "POST")
+     (define-values (body err) (read-json-body req))
+     (cond
+       [err (mcp-rpc-err 'null -32700 err headers)]
+       [(not (equal? (hash-ref body 'jsonrpc #f) "2.0"))
+        (mcp-rpc-err (hash-ref body 'id 'null) -32600 "Invalid JSON-RPC 2.0 request." headers)]
+       [else
+        (define rpc-method (hash-ref body 'method #f))
+        (define rpc-id (hash-ref body 'id 'missing))
+        (define params (json-payload->hasheq (hash-ref body 'params (hasheq))))
+        (cond
+          [(or (equal? rpc-method "notifications/initialized") (equal? rpc-method "initialized"))
+           (if (eq? rpc-id 'missing)
+               (empty-response 202 headers)
+               (mcp-rpc-ok rpc-id (hasheq) headers))]
+          [(equal? rpc-method "ping")
+           (mcp-rpc-ok rpc-id (hasheq) headers)]
+          [(equal? rpc-method "initialize")
+           (mcp-rpc-ok rpc-id
+                       (hasheq 'protocolVersion mcp-protocol-version
+                               'capabilities (hasheq 'tools (hasheq) 'resources (hasheq))
+                               'serverInfo (hasheq 'name "leisure-suit-laravel-native-mcp"
+                                                   'version "3.0.0"
+                                                   'worldTitle (world-spec-title spec)))
+                       headers)]
+          [(equal? rpc-method "tools/list")
+           (mcp-rpc-ok rpc-id (hasheq 'tools native-mcp-tools) headers)]
+          [(equal? rpc-method "resources/list")
+           (mcp-rpc-ok rpc-id
+                       (hasheq 'resources
+                               (list (hasheq 'uri "lsl://server/scene"
+                                             'name (string-append (world-spec-title spec) " Scene")
+                                             'mimeType "application/json")
+                                     (hasheq 'uri "lsl://server/sitemap"
+                                             'name (string-append (world-spec-title spec) " Sitemap")
+                                             'mimeType "application/json")))
+                       headers)]
+          [(equal? rpc-method "resources/read")
+           (define uri (hash-ref params 'uri ""))
+           (define st (load-world-state conn spec))
+           (cond
+             [(equal? uri "lsl://server/scene")
+              (define txt (bytes->string/utf-8 (jsexpr->bytes (->jsexpr (build-scene-data st)))))
+              (mcp-rpc-ok rpc-id (hasheq 'contents (list (hasheq 'uri uri 'mimeType "application/json" 'text txt))) headers)]
+             [(equal? uri "lsl://server/sitemap")
+              (define txt (bytes->string/utf-8 (jsexpr->bytes (->jsexpr (build-sitemap-data st)))))
+              (mcp-rpc-ok rpc-id (hasheq 'contents (list (hasheq 'uri uri 'mimeType "application/json" 'text txt))) headers)]
+             [else
+              (mcp-rpc-err rpc-id -32004 (format "Unknown resource URI: ~a" uri) headers)])]
+          [(equal? rpc-method "tools/call")
+           (define tool-name (hash-ref params 'name ""))
+           (define args (json-payload->hasheq (hash-ref params 'arguments (hasheq))))
+           (define state (load-world-state conn spec))
+           (cond
+             [(equal? tool-name "get_world_scene")
+              (mcp-rpc-ok rpc-id
+                          (mcp-tool-content (hasheq 'scene (->jsexpr (build-scene-data state))
+                                                    'vocabulary (->jsexpr (valid-vocabulary state))))
+                          headers)]
+             [(equal? tool-name "get_sitemap")
+              (mcp-rpc-ok rpc-id
+                          (mcp-tool-content (->jsexpr (build-sitemap-data state)))
+                          headers)]
+             [(equal? tool-name "search_world")
+              (define q (str-trim (format "~a" (hash-ref args 'query ""))))
+              (define kind-raw (hash-ref args 'kind #f))
+              (define kind-sym (and kind-raw (string? kind-raw) (not (string=? (str-trim kind-raw) "")) (normalize-id kind-raw)))
+              (define db-hits (if (string=? q "") '() (search-world-db conn state q kind-sym)))
+              (define core-hits (if (string=? q "") '() (search-world state q kind-sym)))
+              (define hits-json (map search-hit->jsexpr (merge-search-hits db-hits core-hits)))
+              (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'query q 'count (length hits-json) 'hits hits-json)) headers)]
+             [(equal? tool-name "run_world_command")
+              (define cmd (format "~a" (hash-ref args 'command "")))
+              (define parsed (parse-command state cmd))
+              (cond
+                [(parse-ok? parsed)
+                 (define res (execute-action state (parse-ok-action parsed)))
+                 (when (action-result-ok? res) (save-world-state! conn (action-result-state res)))
+                 (mcp-rpc-ok rpc-id (mcp-tool-content (action-result->payload res) #:error? (not (action-result-ok? res))) headers)]
+                [(parse-ambiguous? parsed)
+                 (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'ok #f 'status 400 'messages (list (parse-ambiguous-prompt parsed))) #:error? #t) headers)]
+                [else
+                 (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'ok #f 'status 400 'messages (list "Unable to parse command.")) #:error? #t) headers)])]
+             [(equal? tool-name "run_world_action")
+              (define verb-sym (as-sym (hash-ref args 'verb #f)))
+              (if (not verb-sym)
+                  (mcp-rpc-err rpc-id -32602 "Missing 'verb'." headers)
+                  (let* ([direct (non-empty-token (hash-ref args 'direct #f))]
+                         [indirect (non-empty-token (hash-ref args 'indirect #f))]
+                         [payload (json-payload->hasheq (hash-ref args 'payload (hasheq)))]
+                         [res (execute-action state (action verb-sym direct indirect payload))])
+                    (when (action-result-ok? res) (save-world-state! conn (action-result-state res)))
+                    (mcp-rpc-ok rpc-id (mcp-tool-content (action-result->payload res) #:error? (not (action-result-ok? res))) headers)))]
+             [(equal? tool-name "compile_lsl_spec")
+              (define src (hash-ref args 'lslSource ""))
+              (define cres (compile-lsl-source (if (string? src) src "")))
+              (define ok? (lsl-compile-result-ok? cres))
+              (define out
+                (if ok?
+                    (let ([cspec (lsl-compile-result-spec cres)])
+                      (hasheq 'ok #t
+                              'title (world-spec-title cspec)
+                              'intro (world-spec-intro cspec)
+                              'roomCount (length (world-rooms-list cspec))
+                              'kindCount (length (world-kinds-list cspec))))
+                    (hasheq 'ok #f
+                            'errors (map (lambda (e)
+                                           (hasheq 'line (lsl-compile-error-line e)
+                                                   'column (lsl-compile-error-column e)
+                                                   'message (lsl-compile-error-message e)))
+                                         (lsl-compile-result-errors cres)))))
+              (mcp-rpc-ok rpc-id (mcp-tool-content out #:error? (not ok?)) headers)]
+             [else
+              (mcp-rpc-err rpc-id -32601 (format "Unknown MCP tool: ~a" tool-name) headers)])]
+          [else
+           (mcp-rpc-err rpc-id -32601 (format "Unsupported MCP method: ~a" rpc-method) headers)])])]
+    [else
+     (json-response 405 (hasheq 'ok #f 'status 405 'messages (list "Method not allowed for /api/mcp.")) headers)]))
+
+;; ---------------------------------------------------------------------------
 ;; Handler Factory & Servlet Entry Point
 ;; ---------------------------------------------------------------------------
 
@@ -519,6 +716,9 @@
                               'scene (->jsexpr (build-scene-data state))
                               'vocabulary (->jsexpr (valid-vocabulary state)))
                       resp-headers)]
+
+      [(string=? path-str "/api/mcp")
+       (handle-api-mcp conn spec req resp-headers)]
 
       [is-api?
        (define state (load-world-state conn spec))

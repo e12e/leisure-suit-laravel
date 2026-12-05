@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   listWorlds,
@@ -2672,6 +2673,102 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   assert.ok(wizEl.querySelector("#wizard-compile-lsl-btn"), "Compile button exists");
   assert.ok(wizEl.querySelector("#wizard-diner-starter-btn"), "Diner starter button exists");
   assert.ok(wizEl.querySelector("#wizard-compile-errors"), "Diagnostics list exists");
+  assert.ok(wizEl.querySelector("#wizard-mcp-panel"), "AI / MCP Access panel exists");
+  assert.ok(wizEl.querySelector("#wizard-mcp-config"), "MCP client config block exists");
+  assert.ok(wizEl.querySelector("#wizard-mcp-tokens-slot"), "MCP token slot exists");
+
+// ---------------------------------------------------------------------------
+// 16. Wave D: Accessible Audio I/O & Stdio MCP Bridge
+// ---------------------------------------------------------------------------
+  const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
+  const indexHtml = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
+  assert.ok(indexHtml.includes('class="accessible-audio-bar"'), "Top accessible audio bar present");
+  assert.ok(indexHtml.includes('id="sr-alert"'), "Assertive ARIA live region #sr-alert present");
+  assert.ok(indexHtml.includes('id="room-objects-list"'), "Keyboard-navigable #room-objects-list present");
+  assert.equal((indexHtml.match(/aria-live="polite"/g) || []).length, 1, "Strictly one polite live region");
+
+  const duckHistory = [];
+  const spokenTexts = [];
+  const audioSlot = mockDoc.createElement("div");
+  const windowListeners = new Map();
+  const fakeWindow = {
+    isSecureContext: true,
+    SpeechSynthesisUtterance: function FakeUtt(t) {
+      this.text = t;
+      spokenTexts.push(t);
+    },
+    speechSynthesis: {
+      cancel() {},
+      speak(u) {
+        u.onend?.();
+      },
+    },
+    addEventListener(ev, fn) {
+      if (!windowListeners.has(ev)) windowListeners.set(ev, []);
+      windowListeners.get(ev).push(fn);
+    },
+  };
+  const speechApp = {
+    getScene: () => ({
+      room: { id: "back-alley", name: "The Back Alley", route: "/alley", description: "Neon alley.", exits: { west: "leftys-bar" } },
+      things: [{ id: "id-card", name: "ID Card" }],
+      inventory: [],
+      flags: { authenticated: false },
+    }),
+    getTrackerController: () => ({
+      setDucking(active) {
+        duckHistory.push(Boolean(active));
+      },
+    }),
+    announce(msg) {
+      speechApp._lastAnnounced = msg;
+    },
+  };
+
+  const spCtrl = initSpeechControls(speechApp, {
+    doc: mockDoc,
+    slotEl: audioSlot,
+    windowObj: fakeWindow,
+    navigatorObj: { userAgent: "" },
+    RecognitionCtor: null,
+  });
+
+  assert.ok(audioSlot.querySelector("#voice-describe-btn"), "Describe Scene button rendered");
+  assert.ok(audioSlot.querySelector("#voice-stop-btn"), "Stop Speech button rendered");
+  assert.ok(audioSlot.querySelector("#voice-rate-select"), "Speech Rate selector rendered");
+  assert.ok(audioSlot.querySelector("#voice-earcons-btn"), "Audio Cues button rendered");
+
+  const desc = spCtrl.describeScene();
+  assert.ok(desc.includes("The Back Alley") && desc.includes("ID Card"));
+  assert.ok(spokenTexts.some((t) => t.includes("The Back Alley")));
+  assert.deepEqual(duckHistory.slice(0, 2), [true, false], "TTS speaks with tracker ducking on then off");
+
+  // Spawn scripts/mcp_stdio_server.mjs in local mode and run initialize + tools/list + tools/call
+  const stdioScript = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "mcp_stdio_server.mjs");
+  const rpcInput = [
+    JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } }),
+    JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_worlds", arguments: {} } }),
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "compile_lsl_spec", arguments: { lslSource: 'Title is "Stdio Test".\nLobby is a room.\n' } },
+    }),
+  ].join("\n") + "\n";
+
+  const stdout = execFileSync(process.execPath, [stdioScript], {
+    input: rpcInput,
+    encoding: "utf8",
+  });
+  const lines = stdout.trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(lines.length, 4, "Notification returns no line; 4 requests return 4 JSON-RPC lines");
+  assert.equal(lines[0].result.protocolVersion, "2024-11-05");
+  assert.ok(lines[1].result.tools.some((t) => t.name === "run_world_command"));
+  assert.equal(lines[2].result.structuredContent.worlds.length, 3);
+  assert.equal(lines[3].result.structuredContent.ok, true);
+  assert.equal(lines[3].result.structuredContent.blueprint.title, "Stdio Test");
 }
 
 console.log("smoke_browser_bundle.mjs: all assertions passed");

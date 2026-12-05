@@ -6,10 +6,12 @@ import {
 } from "@simplewebauthn/server";
 import { COSEALG, isoBase64URL } from "@simplewebauthn/server/helpers";
 import {
+  listWorlds,
   compileLsl,
   initCustomWorld,
   initWorld,
   getScene,
+  getVocabulary,
   getSitemap,
   searchWorld,
   runCommand,
@@ -19,6 +21,7 @@ import {
   importState,
   setSessionContext,
 } from "../../../../dist/js-entry.js";
+import { handleMainMcpRequest, handleSiteMcpRequest } from "./mcp.js";
 
 const RP_NAME = "Leisure Suit Laravel";
 const SUPPORTED_ALGORITHMS = [COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256];
@@ -642,9 +645,10 @@ function renderPublicSiteHtml({
   const rootPrefix = hasTrailingSlash ? "../../../" : "../../";
   const playHref = `${rootPrefix}?world=${encodeURIComponent(worldTemplate)}#world=${encodeURIComponent(worldTemplate)}`;
   const jsonHref = `?format=json`;
+  const mcpHref = `/u/${encodeURIComponent(handle)}/${encodeURIComponent(slug)}/mcp`;
   const introText = blueprint?.intro ? `<p class="meta">${escapeHtml(blueprint.intro)}</p>` : "";
   const roomsHtml = rooms.length
-    ? `<section><h2>Routes &amp; Rooms (${rooms.length})</h2><ul>${rooms
+    ? `<section aria-labelledby="site-rooms-heading"><h2 id="site-rooms-heading">Routes &amp; Rooms (${rooms.length})</h2><ul>${rooms
         .map(
           (rm) =>
             `<li><code>${escapeHtml(rm.route || "/")}</code> — <strong>${escapeHtml(
@@ -681,7 +685,7 @@ function renderPublicSiteHtml({
     : `<p class="empty">No records published in this site yet.</p>`;
 
   const logHtml = log.length
-    ? `<section><h2>Activity Log</h2><ul>${log
+    ? `<section aria-labelledby="site-log-heading"><h2 id="site-log-heading">Activity Log</h2><ul>${log
         .slice(-10)
         .map((entry) => `<li>${escapeHtml(entry)}</li>`)
         .join("")}</ul></section>`
@@ -693,42 +697,136 @@ function renderPublicSiteHtml({
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(title)} — @${escapeHtml(handle)}</title>
+  <link rel="mcp" href="${escapeHtml(mcpHref)}" />
   <style>
     :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; padding: 2rem 1rem; background: #121018; color: #f2ece4; line-height: 1.5; }
-    main { max-width: 56rem; margin: 0 auto; }
+    body { margin: 0; padding: 1.5rem 1rem 3rem; background: #121018; color: #f2ece4; line-height: 1.5; }
+    main, header, footer { max-width: 56rem; margin: 0 auto; }
     header { border-bottom: 1px solid #3c3148; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    footer { border-top: 1px solid #3c3148; margin-top: 2rem; padding-top: 1rem; color: #cbbba8; font-size: 0.88rem; }
     .meta { color: #cbbba8; font-size: 0.92rem; }
-    .actions { display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 0.75rem; }
+    .actions, .audio-bar { display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
+    .audio-bar { background: #1a1622; border: 1px solid #3c3148; border-radius: 0.45rem; padding: 0.55rem 0.75rem; margin-bottom: 1rem; }
+    .audio-bar button, .audio-bar select { background: #262033; color: #f2ece4; border: 1px solid #594b69; border-radius: 0.35rem; padding: 0.45rem 0.7rem; font: inherit; min-height: 44px; cursor: pointer; }
+    .audio-bar button:focus-visible, .audio-bar select:focus-visible, a:focus-visible { outline: 2px solid #f6b24d; outline-offset: 2px; }
     a { color: #f6b24d; }
     .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
     .card { background: #1c1824; border: 1px solid #3c3148; border-radius: 0.5rem; padding: 1rem; }
     code { background: #262033; padding: 0.1rem 0.35rem; border-radius: 0.25rem; }
+    .skip-link { position: absolute; left: -9999px; }
+    .skip-link:focus { position: static; display: inline-block; margin-bottom: 0.75rem; background: #f6b24d; color: #121018; padding: 0.35rem 0.7rem; border-radius: 0.3rem; font-weight: 700; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   </style>
 </head>
 <body>
-  <main>
-    <header>
-      <p class="meta">@${escapeHtml(handle)} (${escapeHtml(displayName)}) &middot; /u/${escapeHtml(handle)}/${escapeHtml(slug)}</p>
-      <h1>${escapeHtml(title)}</h1>
-      ${introText}
-      <p class="meta">Template: <code>${escapeHtml(worldTemplate)}</code> &middot; Current Room: <code>${escapeHtml(
-        state?.currentRoom || "",
-      )}</code> &middot; Updated: ${escapeHtml(updatedAt)}</p>
-      <nav class="actions">
-        <a href="${escapeHtml(playHref)}">Open World in Adventure Sandbox</a>
-        <a href="${escapeHtml(jsonHref)}">View JSON Snapshot</a>
-      </nav>
-    </header>
+  <a href="#site-main" class="skip-link">Skip to main content</a>
+  <div class="audio-bar" role="region" aria-label="Accessible audio and voice navigation">
+    <button type="button" id="pub-read-btn" accesskey="r">Read Page Aloud (Alt+R)</button>
+    <button type="button" id="pub-stop-btn">Stop</button>
+    <button type="button" id="pub-describe-btn" accesskey="d">Describe Page (Alt+D)</button>
+    <label for="pub-rate-select">Rate</label>
+    <select id="pub-rate-select" aria-label="Speech speed">
+      <option value="0.85">0.85x</option>
+      <option value="1" selected>1.0x</option>
+      <option value="1.25">1.25x</option>
+      <option value="1.5">1.5x</option>
+    </select>
+    <button type="button" id="pub-voice-btn" accesskey="v">Voice Command (Alt+V)</button>
+    <span id="pub-audio-status" class="meta" role="status" aria-live="polite">Audio ready</span>
+  </div>
+  <header>
+    <p class="meta">@${escapeHtml(handle)} (${escapeHtml(displayName)}) &middot; /u/${escapeHtml(handle)}/${escapeHtml(slug)}</p>
+    <h1>${escapeHtml(title)}</h1>
+    ${introText}
+    <p class="meta">Template: <code>${escapeHtml(worldTemplate)}</code> &middot; Current Room: <code>${escapeHtml(
+      state?.currentRoom || "",
+    )}</code> &middot; Updated: ${escapeHtml(updatedAt)}</p>
+    <nav class="actions" aria-label="Site actions and machine endpoints">
+      <a href="${escapeHtml(playHref)}">Open World in Adventure Sandbox</a>
+      <a href="${escapeHtml(jsonHref)}">View JSON Snapshot</a>
+      <a href="${escapeHtml(mcpHref)}">MCP Endpoint</a>
+    </nav>
+  </header>
+  <main id="site-main" tabindex="-1">
     ${roomsHtml}
-    <section>
-      <h2>Published Records (${things.length})</h2>
-      <div class="grid">
+    <section aria-labelledby="site-records-heading">
+      <h2 id="site-records-heading">Published Records (${things.length})</h2>
+      <div class="grid" id="pub-records-grid">
         ${cardsHtml}
       </div>
     </section>
     ${logHtml}
   </main>
+  <footer>
+    <p>Published via Leisure Suit Laravel Edge &middot; MCP JSON-RPC 2.0: <code>${escapeHtml(mcpHref)}</code></p>
+  </footer>
+  <script>
+  (() => {
+    const statusEl = document.getElementById("pub-audio-status");
+    const rateEl = document.getElementById("pub-rate-select");
+    const readBtn = document.getElementById("pub-read-btn");
+    const stopBtn = document.getElementById("pub-stop-btn");
+    const describeBtn = document.getElementById("pub-describe-btn");
+    const voiceBtn = document.getElementById("pub-voice-btn");
+    const synth = typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null;
+    const Rec = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+    const savedRate = typeof localStorage !== "undefined" ? localStorage.getItem("lsl_speech_rate") : null;
+    if (savedRate && rateEl) rateEl.value = savedRate;
+    rateEl?.addEventListener("change", () => {
+      try { localStorage.setItem("lsl_speech_rate", rateEl.value); } catch {}
+    });
+    function speak(text) {
+      if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
+        if (statusEl) statusEl.textContent = text;
+        return;
+      }
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = Number(rateEl?.value || 1) || 1;
+      if (statusEl) statusEl.textContent = "Speaking...";
+      u.onend = () => { if (statusEl) statusEl.textContent = "Audio ready"; };
+      synth.speak(u);
+    }
+    function buildSummary() {
+      const h1 = document.querySelector("h1")?.textContent || "Published site";
+      const cards = Array.from(document.querySelectorAll("#pub-records-grid article.card h3")).map((el) => el.textContent);
+      return h1 + ". " + cards.length + " published records" + (cards.length ? ": " + cards.join(", ") : ".");
+    }
+    readBtn?.addEventListener("click", () => {
+      const mainText = document.getElementById("site-main")?.innerText || buildSummary();
+      speak(mainText.slice(0, 4000));
+    });
+    stopBtn?.addEventListener("click", () => {
+      synth?.cancel();
+      if (statusEl) statusEl.textContent = "Speech stopped";
+    });
+    describeBtn?.addEventListener("click", () => speak(buildSummary()));
+    voiceBtn?.addEventListener("click", () => {
+      if (!Rec) {
+        if (statusEl) statusEl.textContent = "Web Speech recognition is not available in this browser.";
+        return;
+      }
+      const r = new Rec();
+      r.lang = "en-US";
+      if (statusEl) statusEl.textContent = "Listening...";
+      r.onresult = (ev) => {
+        const cmd = String(ev.results?.[0]?.[0]?.transcript || "").trim().toLowerCase();
+        if (cmd.includes("stop")) { synth?.cancel(); return; }
+        if (cmd.includes("describe") || cmd.includes("summary")) { speak(buildSummary()); return; }
+        if (cmd.includes("read")) { speak(document.getElementById("site-main")?.innerText || buildSummary()); return; }
+        const matches = Array.from(document.querySelectorAll("#pub-records-grid article.card")).filter((c) => c.innerText.toLowerCase().includes(cmd));
+        speak(matches.length ? "Found " + matches.length + " matching records: " + matches.map((m) => m.querySelector("h3")?.textContent).join(", ") : "No records matching " + cmd);
+      };
+      r.onerror = (ev) => { if (statusEl) statusEl.textContent = "Voice error: " + (ev?.error || "unknown"); };
+      try { r.start(); } catch { if (statusEl) statusEl.textContent = "Could not start voice input."; }
+    });
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") { synth?.cancel(); return; }
+      if (ev.altKey && ev.key.toLowerCase() === "d") { ev.preventDefault(); describeBtn?.click(); }
+      if (ev.altKey && ev.key.toLowerCase() === "r") { ev.preventDefault(); readBtn?.click(); }
+    });
+  })();
+  </script>
 </body>
 </html>`;
 }
@@ -1621,11 +1719,206 @@ async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
   );
 }
 
+async function resolveMcpAuth(request, env) {
+  const authHeader = request.headers.get("authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (match && match[1]) {
+    const rawToken = match[1].trim();
+    if (rawToken.startsWith("lsl_mcp_")) {
+      const tokenHash = await sha256Hex(rawToken);
+      const row = await env.DB.prepare(
+        "SELECT t.id AS token_id, t.site_slug, t.scope, u.id, u.handle, u.display_name, u.passkey_user_id FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked_at IS NULL",
+      )
+        .bind(tokenHash)
+        .first();
+      if (row) {
+        await env.DB.prepare("UPDATE mcp_tokens SET last_used_at = datetime('now') WHERE id = ?")
+          .bind(row.token_id)
+          .run();
+        return {
+          via: "token",
+          tokenId: row.token_id,
+          siteSlug: row.site_slug || null,
+          scope: row.scope || "read-write",
+          user: {
+            id: row.id,
+            handle: row.handle,
+            display_name: row.display_name,
+            passkey_user_id: row.passkey_user_id,
+          },
+        };
+      }
+      return { via: "invalid-token", user: null, scope: null, siteSlug: null };
+    }
+  }
+  const sessionUser = await getSessionUser(request, env);
+  if (sessionUser) {
+    return {
+      via: "session",
+      tokenId: null,
+      siteSlug: null,
+      scope: "read-write",
+      user: sessionUser,
+    };
+  }
+  return { via: "anonymous", tokenId: null, siteSlug: null, scope: null, user: null };
+}
+
+async function handleListMcpTokens(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const rows = await env.DB.prepare(
+    "SELECT id, site_slug, label, scope, revoked_at, created_at, last_used_at FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC",
+  )
+    .bind(user.id)
+    .all();
+  const tokens = (rows?.results || []).map((r) => ({
+    id: r.id,
+    siteSlug: r.site_slug || null,
+    label: r.label,
+    scope: r.scope,
+    revoked: Boolean(r.revoked_at),
+    revokedAt: r.revoked_at || null,
+    createdAt: r.created_at,
+    lastUsedAt: r.last_used_at || null,
+  }));
+  return jsonResponse({ ok: true, status: 200, tokens });
+}
+
+async function handleCreateMcpToken(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const body = await readJsonBody(request, { optional: true });
+  if (body === null) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+  const label =
+    typeof body.label === "string" && body.label.trim()
+      ? body.label.trim().slice(0, 64)
+      : "MCP Client Token";
+  const scope = body.scope === "read" ? "read" : "read-write";
+  let siteSlug = null;
+  if (typeof body.site_slug === "string" && body.site_slug.trim()) {
+    siteSlug = body.site_slug.trim().toLowerCase();
+  } else if (typeof body.siteSlug === "string" && body.siteSlug.trim()) {
+    siteSlug = body.siteSlug.trim().toLowerCase();
+  }
+  if (siteSlug && !SLUG_RE.test(siteSlug)) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid site_slug." }, 400);
+  }
+
+  const randBytes = crypto.getRandomValues(new Uint8Array(24));
+  const rawHex = Array.from(randBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const plaintextToken = `lsl_mcp_${rawHex}`;
+  const tokenHash = await sha256Hex(plaintextToken);
+  const id = crypto.randomUUID();
+
+  await env.DB.prepare(
+    "INSERT INTO mcp_tokens (id, user_id, site_slug, label, token_hash, scope) VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(id, user.id, siteSlug, label, tokenHash, scope)
+    .run();
+
+  return jsonResponse(
+    {
+      ok: true,
+      status: 201,
+      token: plaintextToken,
+      tokenMeta: {
+        id,
+        siteSlug,
+        label,
+        scope,
+        revoked: false,
+      },
+    },
+    201,
+  );
+}
+
+async function handleRevokeMcpToken(request, env, tokenId) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const existing = await env.DB.prepare("SELECT id, user_id FROM mcp_tokens WHERE id = ?")
+    .bind(tokenId)
+    .first();
+  if (!existing) {
+    return jsonResponse({ ok: false, status: 404, error: "MCP token not found." }, 404);
+  }
+  if (existing.user_id !== user.id) {
+    return jsonResponse({ ok: false, status: 403, error: "Forbidden: token belongs to another user." }, 403);
+  }
+  await env.DB.prepare("UPDATE mcp_tokens SET revoked_at = ? WHERE id = ? AND user_id = ?")
+    .bind(Math.floor(Date.now() / 1000), tokenId, user.id)
+    .run();
+  return jsonResponse({ ok: true, status: 200, revoked: true, id: tokenId });
+}
+
+const MCP_ENGINE_CTX = {
+  listWorlds,
+  compileLsl,
+  initCustomWorld,
+  initWorld,
+  getScene,
+  getVocabulary,
+  getSitemap,
+  searchWorld,
+  runCommand,
+  runAction,
+  getBlueprint,
+  exportState,
+  importState,
+  setSessionContext,
+  hydrateSiteState,
+  upsertSiteSpecSource,
+  getSiteSpecSource,
+  parseStatePayload,
+  defaultStateForWorld,
+  stripTransientSessionFlags,
+  normalizeWorldTemplate,
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
     const method = request.method.toUpperCase();
+
+    if (pathname === "/api/mcp") {
+      const authCtx = method === "OPTIONS" ? null : await resolveMcpAuth(request, env);
+      return handleMainMcpRequest(request, env, authCtx, MCP_ENGINE_CTX);
+    }
+    if (pathname === "/api/mcp/tokens" && method === "GET") {
+      return handleListMcpTokens(request, env);
+    }
+    if (pathname === "/api/mcp/tokens" && method === "POST") {
+      return handleCreateMcpToken(request, env);
+    }
+    const mcpTokenMatch = pathname.match(/^\/api\/mcp\/tokens\/([^/]+)$/);
+    if (mcpTokenMatch && method === "DELETE") {
+      const decodedId = safeDecodeURIComponent(mcpTokenMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleRevokeMcpToken(request, env, decodedId.trim());
+    }
+
+    const siteMcpMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/mcp\/?$/);
+    if (siteMcpMatch) {
+      const decHandle = safeDecodeURIComponent(siteMcpMatch[1]);
+      const decSlug = safeDecodeURIComponent(siteMcpMatch[2]);
+      if (decHandle === null || decSlug === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      const authCtx = method === "OPTIONS" ? null : await resolveMcpAuth(request, env);
+      return handleSiteMcpRequest(request, env, decHandle, decSlug, authCtx, MCP_ENGINE_CTX);
+    }
 
     if (pathname === "/api/auth/register/options" && method === "POST") {
       return handleRegisterOptions(request, env);

@@ -1141,7 +1141,136 @@ async function main() {
   assert.ok(customPubHtml.text.includes("/counter"));
   assert.ok(customPubHtml.text.includes("Blue Plate Special"));
 
-  console.log("[ok] edge worker WebAuthn, D1 shim, multi-tenant sites, custom #lang lsl, /u/<handle>/<slug>, and ASSETS tests passed");
+  // 12. Wave D: MCP JSON-RPC 2.0 (main + per-site), scoped tokens, & accessible public audio bar
+  assert.ok(customPubHtml.text.includes('id="pub-read-btn"'));
+  assert.ok(customPubHtml.text.includes('id="pub-describe-btn"'));
+  assert.ok(customPubHtml.text.includes('id="pub-voice-btn"'));
+  assert.ok(customPubHtml.text.includes('aria-live="polite"'));
+  assert.ok(customPubHtml.text.includes('rel="mcp"'));
+
+  // Main /api/mcp discovery + initialize + public read tools
+  const mcpDisc = await callJson(env, ORIGIN, "/api/mcp");
+  assert.equal(mcpDisc.status, 200);
+  assert.equal(mcpDisc.json.protocol, "mcp");
+  assert.ok(mcpDisc.json.tools.includes("compile_lsl_spec"));
+
+  const mcpInit = await callJson(env, ORIGIN, "/api/mcp", {
+    method: "POST",
+    body: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } },
+  });
+  assert.equal(mcpInit.status, 200);
+  assert.equal(mcpInit.json.result.protocolVersion, "2024-11-05");
+
+  const mcpWorlds = await callJson(env, ORIGIN, "/api/mcp", {
+    method: "POST",
+    body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_worlds", arguments: {} } },
+  });
+  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 3);
+
+  const mcpAnonWrite = await callJson(env, ORIGIN, "/api/mcp", {
+    method: "POST",
+    body: {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "save_site_spec", arguments: { slug: "unauth-site" } },
+    },
+  });
+  assert.equal(mcpAnonWrite.json.error?.code, -32001);
+
+  // Token lifecycle: unauth 401 -> create -> list -> revoke
+  assert.equal((await callJson(env, ORIGIN, "/api/mcp/tokens")).status, 401);
+  const createNightOwlToken = await callJson(env, ORIGIN, "/api/mcp/tokens", {
+    method: "POST",
+    cookie: adaCookie,
+    body: { label: "Agent Night Owl", scope: "read-write", site_slug: "night-owl" },
+  });
+  assert.equal(createNightOwlToken.status, 201);
+  assert.ok(createNightOwlToken.json.token.startsWith("lsl_mcp_"));
+  const adaToken = createNightOwlToken.json.token;
+  const adaTokenId = createNightOwlToken.json.tokenMeta.id;
+
+  const listTokens = await callJson(env, ORIGIN, "/api/mcp/tokens", { cookie: adaCookie });
+  assert.equal(listTokens.status, 200);
+  assert.ok(listTokens.json.tokens.some((t) => t.id === adaTokenId && t.siteSlug === "night-owl"));
+
+  // Scoped Bearer token allowed on /u/ada_lovelace/night-owl/mcp, rejected on /u/ada_lovelace/ada-wiki/mcp
+  const siteMcpDisc = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl/mcp");
+  assert.equal(siteMcpDisc.status, 200);
+  assert.equal(siteMcpDisc.json.scope, "site");
+
+  const siteReadRecords = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl/mcp", {
+    method: "POST",
+    body: { jsonrpc: "2.0", id: 10, method: "tools/call", params: { name: "list_records", arguments: {} } },
+  });
+  assert.equal(siteReadRecords.json.result.structuredContent.count, 1);
+
+  const siteBadEmailCreate = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${adaToken}` },
+    body: {
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: {
+        name: "create_record",
+        arguments: { kind: "review", payload: { name: "Bad Email", "author-email": "bad" } },
+      },
+    },
+  });
+  assert.equal(siteBadEmailCreate.json.result.isError, true);
+  assert.equal(siteBadEmailCreate.json.result.structuredContent.status, 422);
+
+  const siteGoodCreate = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${adaToken}` },
+    body: {
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: {
+        name: "create_record",
+        arguments: {
+          kind: "review",
+          payload: { id: "review-mcp-1", name: "MCP Late Pie", "author-email": "mcp@example.org" },
+        },
+      },
+    },
+  });
+  assert.equal(siteGoodCreate.json.result.isError, undefined);
+  assert.equal(siteGoodCreate.json.result.structuredContent.status, 201);
+
+  const wrongScopeWiki = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-wiki/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${adaToken}` },
+    body: {
+      jsonrpc: "2.0",
+      id: 13,
+      method: "tools/call",
+      params: { name: "delete_record", arguments: { id: "post-hello" } },
+    },
+  });
+  assert.equal(wrongScopeWiki.json.error?.code, -32003);
+
+  // Revoke token -> subsequent Bearer call rejected
+  const revokeRes = await callJson(env, ORIGIN, `/api/mcp/tokens/${adaTokenId}`, {
+    method: "DELETE",
+    cookie: adaCookie,
+  });
+  assert.equal(revokeRes.status, 200);
+  const revokedUse = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${adaToken}` },
+    body: {
+      jsonrpc: "2.0",
+      id: 14,
+      method: "tools/call",
+      params: { name: "delete_record", arguments: { id: "review-mcp-1" } },
+    },
+  });
+  assert.equal(revokedUse.json.error?.code, -32001);
+
+  console.log("[ok] edge worker WebAuthn, D1 shim, multi-tenant sites, custom #lang lsl, MCP servers, /u/<handle>/<slug>, and ASSETS tests passed");
 }
 
 main().catch((err) => {

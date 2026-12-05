@@ -76,6 +76,14 @@ export function initTrackerControls(app) {
   let currentBpm = 108;
   let currentSpeed = 6;
   let volumeLevel = 0.38;
+  let ducked = false;
+
+  function applyEffectiveVolume() {
+    if (masterGain && audioCtx) {
+      const targetGain = ducked ? Math.max(0.02, volumeLevel * 0.18) : volumeLevel;
+      masterGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.04);
+    }
+  }
 
   // Per-channel tracker state for .MOD effect continuity
   const modChannels = [];
@@ -765,9 +773,7 @@ export function initTrackerControls(app) {
 
   volRange.addEventListener("input", () => {
     volumeLevel = Math.max(0, Math.min(1, Number(volRange.value) / 100));
-    if (masterGain && audioCtx) {
-      masterGain.gain.setTargetAtTime(volumeLevel, audioCtx.currentTime, 0.02);
-    }
+    applyEffectiveVolume();
   });
 
   loadModBtn.addEventListener("click", () => {
@@ -822,6 +828,11 @@ export function initTrackerControls(app) {
 
   return {
     isPlaying: () => isPlaying,
+    isDucked: () => ducked,
+    setDucking: (active) => {
+      ducked = Boolean(active);
+      applyEffectiveVolume();
+    },
     start: startPlayback,
     stop: stopPlayback,
     loadModBuffer: (buf, name = "uploaded.mod") => {

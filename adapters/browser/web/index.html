@@ -11,6 +11,9 @@
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div class="accessible-audio-bar" role="region" aria-label="Accessible audio and voice controls">
+    <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
+  </div>
 
   <header class="top-header">
     <div class="header-top-row">
@@ -148,6 +151,10 @@
 
           <div class="lists-column">
             <div class="sub-panel">
+              <h3>Visible Objects</h3>
+              <ul id="room-objects-list" class="chip-list"></ul>
+            </div>
+            <div class="sub-panel">
               <h3>Inventory</h3>
               <ul id="inventory-list" class="chip-list"></ul>
             </div>
@@ -186,6 +193,7 @@
     <div id="wizard-view" class="wizard-layout" hidden></div>
 
     <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <div id="sr-alert" class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true"></div>
   </main>
 
   <footer class="bottom-footer">
@@ -195,7 +203,6 @@
       <button type="button" id="import-btn" class="action-btn">Import JSON</button>
     </div>
     <div id="music-controls-slot" class="music-slot" data-slot="music" aria-label="80s chiptune and MOD tracker controls"></div>
-    <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
   </footer>
 
   <dialog id="import-dialog" aria-labelledby="import-dialog-title">
