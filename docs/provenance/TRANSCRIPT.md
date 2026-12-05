@@ -2142,4 +2142,227 @@ _Tools invoked: `read_file` x2, `run_command` x3, `edit_file`, `manage_task`_
 
 _Tools invoked: `run_command`_
 
-_Tools invoked: `run_command` x6, `update_steps`_
+#### Assistant (2026-12-05 00:10 UTC)
+
+Wave E (`b245a8e`) is merged onto `main`, pushed to `origin`, and verified locally across all test, smoke, edge, and hygiene suites. GitHub Actions runs (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages`) are currently running; waiting for deployment completion before running live production endpoint checks.
+
+_Tools invoked: `run_command` x15, `update_steps` x3, `schedule`_
+
+#### Assistant (2026-12-05 00:10 UTC)
+
+Scheduled a check for `CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages` completion.
+
+#### Assistant (2026-12-05 00:12 UTC)
+
+GitHub Actions workflows are at 1m42s elapsed. Scheduling another check before verifying live endpoints.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-05 00:12 UTC)
+
+Waiting for GitHub Actions runs (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages`) to finish.
+
+#### Assistant (2026-12-05 00:14 UTC)
+
+Completed Wave E and landed all v3 waves (A–E) on `main` (HEAD `b245a8e`). Adventure remains the default landing mode (`#mode-adventure-btn` with `aria-pressed="true"`).
+
+### Delivered in Wave E (`b245a8e`)
+
+- **MT-32 / 90s LA Tracker Synth & Composition:**
+  - Added `la-midnight-rain` (6th soundtrack, selected automatically for rooms matching `noir`, `diner`, `street`, `rain`, or `midnight`) in [`core/tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tracker.rkt#L301-L319), importing `str-downcase` and `str-contains?` from [`core/world.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt#L15-L20).
+  - Updated [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js) with the `MT-32 / 90s LA` and `Amiga 8-bit` engine selector (`#tracker-engine-select`), dual-detuned oscillator synthesis, and stereo feedback delay while preserving `.mod` playback and speech ducking.
+  - Updated soundtrack counts (`6`) and `la-midnight-rain` assertions in [`tests/test-tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-tracker.rkt) and [`tests/test-tracker-mod.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-tracker-mod.mjs).
+
+- **90s LA Street-Noir Visual Polish:**
+  - Updated graphics label to `90s LA Street-Noir (Terminator / Blade Runner)` in [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L38-L41), [`adapters/browser/web/assets/manifest.json`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json#L16-L22), and [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L259-L263).
+  - Added `document.body.dataset.graphicsStyle` synchronization in [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L230-L241) and `body[data-graphics-style="noir"]` radial glow / border styling in [`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css#L77-L90).
+  - Extended `renderNoirCinematicGrade` in [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js#L1513-L1580) with an upper-left sodium-vapor streetlight halo, wet-asphalt reflection band, rising street-grate steam wisps (`reducedMotion`-aware), and deterministic 35mm film grain.
+
+- **Documentation & Provenance:**
+  - Updated [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) with v3 capabilities, MCP endpoints/CLI task (`mise run mcp-stdio`), accessible audio controls, procedural visuals/clipart, live `#lang lsl` compiler, MT-32 tracker, and ADRs `0001–0011`.
+  - Appended `v3 Implementation Status (Waves A–E, Complete)` and `v3 Component Contracts` to [`PLAN.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md#L712-L727).
+  - Regenerated [`docs/provenance/TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`2145 lines, 34 PRs, 0 verification findings`).
+
+### Verification Results
+
+All checks ran against the final Wave E commit (`b245a8e`):
+
+- `/opt/homebrew/bin/mise run test` -> exit 0 (`107 tests passed`)
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py` -> exit 0 (`manifest.json valid (14 rooms, 10 effects)`)
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_tutorial_snippets.py` -> exit 0 (`Verified 7 #lang lsl snippet(s) across 8 tutorial file(s)`)
+- `/opt/homebrew/bin/mise run build-browser` -> exit 0 (`Built browser bundle into .../dist`)
+- `/opt/homebrew/bin/mise run smoke-browser` -> exit 0 (`smoke_browser_bundle.mjs: all assertions passed`)
+- `/opt/homebrew/bin/mise x -- node scripts/smoke_v2_worlds.mjs` -> exit 0 (`smoke_v2_worlds.mjs: all assertions passed`)
+- `/opt/homebrew/bin/mise x -- node tests/test-stage-smoke.mjs` -> exit 0 (`test-stage-smoke.mjs: all assertions passed`)
+- `/opt/homebrew/bin/mise x -- node tests/test-tracker-mod.mjs` -> exit 0 (`test-tracker-mod.mjs: all assertions passed`)
+- `/opt/homebrew/bin/mise run test-edge` -> exit 0 (`[ok] edge worker WebAuthn, D1 shim, multi-tenant sites, custom #lang lsl, MCP servers, /u/<handle>/<slug>, and ASSETS tests passed`)
+- `/opt/homebrew/bin/mise run check-hygiene` -> exit 0 (`0 secret patterns across 135 tracked files`, `0 forbidden artifacts`, `0 host-specific user paths`)
+- GitHub Actions (`gh run list --limit 6`) -> `CI` (`2m52s`), `Deploy Cloudflare Edge Worker` (`2m38s`), and `Deploy GitHub Pages` (`2m6s`) all passed (`✓`).
+- Live production verification:
+  - `GET https://leisure-suit-laravel-edge.incus.workers.dev/` -> HTTP `200`, containing `class="accessible-audio-bar"`, `<option value="noir">90s LA Street-Noir (Terminator / Blade Runner)</option>`, and `<button type="button" id="mode-adventure-btn" ... aria-pressed="true">Adventure</button>`.
+  - `POST https://leisure-suit-laravel-edge.incus.workers.dev/api/mcp` (`initialize`) -> JSON-RPC 2.0 `protocolVersion: "2024-11-05"` (`serverInfo.name: "leisure-suit-laravel-mcp"`, `version: "3.0.0"`).
+  - `HEAD https://e12e.github.io/leisure-suit-laravel/` -> `HTTP/2 200`.
+
+_Tools invoked: `run_command` x5, `update_steps`_
+
+### Turn 44 — User (2026-12-04 23:26 UTC)
+
+/teamwork get it done . Btw did we add mcp both to generated sites and main system?
+
+#### Assistant (2026-12-05 00:14 UTC)
+
+All v3 waves (A–E) finished, merged onto `main` (`b245a8e`), deployed green (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages`), and passed live endpoint checks while your message was queued, so no additional `/teamwork` team was spawned. If you have a new task for a `/teamwork` run, specify what you want built or audited next.
+
+Yes — MCP (JSON-RPC 2.0, `protocolVersion: "2024-11-05"`) is implemented for both the main system and every generated site (see [`docs/adr/0011-mcp-access-and-accessible-audio-io.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0011-mcp-access-and-accessible-audio-io.md)):
+
+- **Main system MCP (`/api/mcp` and stdio):**
+  - Cloudflare Edge endpoint at `/api/mcp` ([`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L1893-L1896), [`adapters/edge/cloudflare/src/mcp.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp.js#L64-L120)), verified live at `https://leisure-suit-laravel-edge.incus.workers.dev/api/mcp`. Exposes `list_worlds`, `get_world_scene`, `inspect_lsl_spec`, `compile_lsl_spec`, `search_world`, and authenticated site-management tools.
+  - Native Racket HTTP server endpoint at `/api/mcp` ([`adapters/server/http.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt#L457-L722)).
+  - Local stdio bridge (`mise run mcp-stdio`) in [`scripts/mcp_stdio_server.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/mcp_stdio_server.mjs), supporting both offline `dist/` execution and `--url` HTTP proxying with `LSL_MCP_TOKEN`.
+
+- **Generated sites MCP (`/u/:handle/:slug/mcp`):**
+  - Routed per published site in [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L1912-L1915) and linked in rendered site HTML ([`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L648)).
+  - Implemented in [`adapters/edge/cloudflare/src/mcp.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp.js#L211-L310) with public read tools (`list_records`, `search_site`, `get_lsl_spec`) and owner-authenticated mutation tools (`run_action`, `create_record`, `update_record`, `delete_record`, `update_lsl_spec`) routed strictly through compiled `core/` rulebooks, `422` field validation, and `403` ownership checks.
+
+- **Scoped tokens & Wizard setup UI:**
+  - Revocable SHA-256 Bearer tokens are managed via `/api/mcp/tokens` and `/api/mcp/tokens/:id` ([`adapters/browser/web/auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js#L1048-L1128)) and enforced per site slug.
+  - The Wizard AI/MCP panel in [`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L1825-L1855) displays copyable client configurations for both `/api/mcp` and `/u/<handle>/<slug>/mcp`.
+  - Both main and scoped per-site MCP paths (including wrong-scope rejection, `422` validation, and token revocation) are covered in [`scripts/test_edge_worker.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs#L1151-L1265) and [`scripts/smoke_browser_bundle.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs#L2746).
+
+_Tools invoked: `enter_plan_mode`, `read_file` x2, `run_command`_
+
+### Turn 45 — User (2026-12-05 02:25 UTC)
+
+Do a deep review of the current published system and demo sites. I still think it's difficult to write real systems like a wiki in our system and that the game part doesn't connect well. Sum up your findings as markdown.
+
+#### Assistant (2026-12-05 02:26 UTC)
+
+Codebase audit of `#lang lsl` compiler, rulebooks, Browse/Wizard UI, Adventure stage/verbs, and Edge worker is complete. Waiting for the live browser audit of `leisure-suit-laravel-edge.incus.workers.dev` and GitHub Pages before compiling the full markdown review.
+
+_Tools invoked: `update_focus`, `invoke_subagent`, `read_file` x21_
+
+#### Assistant (2026-12-05 02:29 UTC)
+
+# Deep Review: Published System, Demo Sites, Wiki Authoring, and Game Integration
+
+*Scope note: Live browser automation (`chrome_devtools` MCP) timed out waiting for Chrome remote-debugging approval, so this review combines verified HTTP responses from `https://leisure-suit-laravel-edge.incus.workers.dev/` and `https://e12e.github.io/leisure-suit-laravel/` with a direct code audit of the deployed language compiler, core runtime, browser UI, Edge Worker, D1 schema, and all three showcase `.lsl` specifications.*
+
+## Executive Summary
+
+Both concerns are structurally accurate in the current v3 codebase (`b245a8e`):
+
+1. **Building a real system (such as a wiki) is difficult** because `#lang lsl`, the browser UI, and Cloudflare Edge still behave as a flat room-and-object engine with a generic CRUD sidebar. There is no markdown rendering, no per-page URL routing, no `[[wikilink]]`/backlink model, no uniqueness or revision history, no field-level rule conditions or property mutations in `.lsl`, and published sites (`/u/:handle/:slug`) render a single static, read-only card dump from one serialized `state_json` blob.
+2. **The game layer does not connect well to non-bar applications** because Adventure mode is hardcoded around `Lefty's CRUD Bar` (fixed SCUMM verbs including `ORDER`, a single `larry` sprite, hardcoded exit coordinates, and transcript-only inspection). In `LSL Blog & Wiki` and `Tiny LinkedIn`, domain work (writing, editing, linking, organizing) cannot be done naturally in Adventure mode, while game props (`The Author Badge`, `Ada`, `The Table-of-Contents`) leak directly into site content views.
+
+---
+
+## 1. Why Real Systems (Like a Wiki) Are Difficult to Build
+
+### 1.1 `#lang lsl` Cannot Express Real Application Logic
+
+The portable compiler ([`core/lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt)) supports only a narrow adventure-game subset of conditions and effects:
+
+- **Player-only conditions ([`core/lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt#L584-L602)):** `when` clauses can only test `player is [not] carrying <thing>`, `player is [not] in <room>`, or `player is [not] <flag>`. You cannot write guards over entity data (e.g., `when target's published is false`, `when target's locked is true`, `when slug already exists`, or role/group checks).
+- **No property or relation mutation effects ([`core/lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt#L615-L654)):** Rules can only `refuse`, `say` a static string, `set <flag>` on player flags, `create a <Kind> [on <Rel>]`, or `delete target`. You cannot update a field on `target`, link/unlink two records in a relation, interpolate record values into messages, or trigger secondary effects (such as creating a `Revision` record whenever a `WikiPage` is updated).
+- **Declared relations are mostly inert:** `Connection` and `Endorsement` in [`examples/tiny-linkedin.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/tiny-linkedin.lsl#L17-L18) have no verbs, UI controls, or rule effects to add or remove links. Only `Tab` in [`examples/leftys-crud-bar.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L14) is wired via `create a Drink on Tab` and a hardcoded `if (thing.kind === "guest")` branch in [`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L399-L411).
+- **Missing schema primitives for wikis/CMS apps:** Even after adding `email`, `url`, `slug`, `date`, `markdown`, and `required`, there are no `unique` indexes (duplicate slugs are allowed), no `list`/`tags` types, no foreign-key references (`parent_page`, `author`), and no system timestamps (`created_at`, `updated_at`). [`examples/blog-wiki.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl#L7-L11) still declares `slug` and `body` as plain `text` rather than `slug` / `markdown` / `required`.
+
+### 1.2 No Real Wiki Reading, Linking, or Editing Experience
+
+- **Markdown is never rendered:** In Browse Site, [`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L353-L358) assigns `bodyP.textContent = String(props.body || props.summary)`. On published Edge sites, [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L664-L682) escapes all properties into flat `<li><strong>body:</strong> ...</li>` bullets. Formatting, headings, code blocks, `[[Page Name]]` wikilinks, redlinks, and backlinks do not exist.
+- **Rooms are coarse buckets, not per-page URLs:** In [`examples/blog-wiki.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl#L18-L21), all `WikiPage` items sit inside one `/wiki` room. Neither Browse Site nor the Edge Worker provides dedicated article routes (e.g., `/u/:handle/:slug/wiki/:page-slug`).
+- **Editing is split from reading and leaks game internals:**
+  - Browse Site is read-only; editing forces a jump to `Wizard / Build Site` ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L436-L442)).
+  - The Wizard edit form exposes adventure-game fields (`Route / Room`, `Portable` checkbox) alongside a 4-row `<textarea>` for markdown ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L827-L832), [`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L1512-L1523)).
+  - Record creation always drops new records into the player's *current room* ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L1357)). Creating a `WikiPage` while standing in `/site` puts it in `Editorial Desk` instead of `Wiki Archive`.
+  - In [`examples/blog-wiki.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl#L66-L70), `create` and `delete` check `authenticated`, but `update` has no `Before updating` guard, so an unauthenticated guest can overwrite existing wiki pages.
+
+### 1.3 Published Sites Are Static Card Dumps Backed by a Single JSON Blob
+
+- **Single GET route only ([`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L1966-L1969)):** `/u/:handle/:slug` serves one static HTML page generated by `renderPublicSiteHtml` ([`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L630-L762)). Visitors cannot search, filter by route, open an individual wiki page, or edit/comment even if signed in.
+- **Broken custom-site launch link ([`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L646)):** `Open World in Adventure Sandbox` links to `?world=${worldTemplate}#world=${worldTemplate}`. For any custom `.lsl` site (`worldTemplate = "custom"`), that link opens the default sandbox without loading the site's `site_specs.lsl_source` or live D1 state.
+- **Single-blob D1 storage ([`adapters/edge/cloudflare/schema.sql`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql#L47-L64)):** Every record, room state, and log line is serialized into one `sites.state_json` column. There are no normalized record/revision tables, no pagination, no partial queries, no concurrency control (concurrent MCP + browser writes overwrite each other), and no collaborator roles beyond single-owner `owner_user_id`.
+
+---
+
+## 2. Why the Game Part Does Not Connect Well
+
+### 2.1 Adventure Controls Are Hardcoded to Lefty's Bar
+
+- **Bar-specific SCUMM verb grid ([`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L27-L36)):** The verb bar is fixed to `LOOK`, `EXAMINE`, `TAKE`, `USE`, `TALK`, `GO`, `ORDER`, `DELETE`.
+  - `ORDER` is special-cased to `worldId === "leftys-bar"` and drinks ([`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L310-L312), [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L874-L888), [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L914-L924)).
+  - `CREATE` and `UPDATE`/`EDIT` are not in the verb bar at all. In Adventure mode, there is no clickable way to draft or edit a wiki article, add a contact, or link two records; users must leave the game for `Wizard / Build Site`.
+- **Single-line transcript inspection ([`core/actions.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt#L284-L305)):** Clicking a `WikiPage` or `Post` hotspot with `EXAMINE` prints one flattened string into the transcript (`Rulebook Reference (wikipage): ... [body: ..., published: true, slug: ..., title: ...]`). Reading long-form content through a retro command log breaks both usability and immersion.
+
+### 2.2 Demo Worlds Lack a Coherent Game-to-App Loop
+
+| Demo World | What Connects Today | Where the Connection Breaks |
+| --- | --- | --- |
+| [`leftys-crud-bar.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl) | Spatial auth gag works (`ID Card` in `/alley` -> unlock `/bar` tab & `/vip`). | Only works because `ORDER` and `Tab` are hardcoded in `app.js` and `modes.js`. |
+| [`blog-wiki.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl) | `/site`, `/wiki`, `/drafts` map to 3 rooms; `Author Badge` unlocks `/drafts`. | Badge sits in the start room (no real gameplay); articles are tiny hotspots on a static backdrop; cannot read formatted text or edit pages in Adventure mode; game props (`Ada`, `The Author Badge`, `The Table-of-Contents`) appear as content cards in Browse Site and published HTML. |
+| [`tiny-linkedin.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/tiny-linkedin.lsl) | 3 rooms (`/lobby`, `/rolodex`, `/cv`) and typed records. | Player starts authenticated ([`tiny-linkedin.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/tiny-linkedin.lsl#L74)); zero auth/puzzle progression; `Connection` and `Endorsement` cannot be created or traversed in Adventure mode. |
+
+### 2.3 Spatial & Visual Coupling Breaks Down as Data Grows
+
+- **Content vs. game props share one flat entity pool:** `allThings` mixes domain data (`WikiPage`, `Post`, `Contact`) with game mechanics (`The Author Badge`, `The Table-of-Contents`, `Ada`, `The Dumpster`). As a result:
+  - `Browse Site` and published `/u/:handle/:slug` pages display game props as records ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L762-L787), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L661-L685)).
+  - Adding 10+ wiki pages piles fallback hotspots across the Canvas stage ([`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L433-L439)), making the room visually noisy rather than navigable.
+- **Hardcoded stage geometry and avatar:** `EXIT_HOTSPOTS` is hardcoded for the 9 demo rooms ([`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L38-L69)), and every world—including wikis, LinkedIn directories, and custom specs—walks the same `larry` / `larry-noir` sprite ([`adapters/browser/web/assets/manifest.json`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json#L10-L23)).
+- **Three disconnected shells:** `Adventure`, `Browse Site`, and `Wizard / Build Site` toggle `hidden` sections rather than sharing an integrated workflow, and published `/u/:handle/:slug` sites omit Adventure mode altogether.
+
+---
+
+## 3. Architectural Changes Needed to Fix Both Problems
+
+### Track A — Make Real Systems (Starting With a Wiki) First-Class
+
+1. **Separate content models from stage props:** Mark game-only entities (`scenery`, `npc`, `item`) separately from published content `Kinds` (`WikiPage`, `Post`) so Browse and published HTML render only real site content.
+2. **Real markdown, wikilinks, backlinks, and per-page routes:**
+   - Render `markdown` fields through a safe HTML renderer supporting headings, code blocks, lists, and `[[Page Title]]` wikilinks (plus redlinks that open a pre-filled create form).
+   - Compute backlinks automatically and serve real per-page URLs (`/u/:handle/:slug/p/:record-slug` or `/u/:handle/:slug/:route/:record-slug`) with in-place read/edit/history views for authenticated owners/collaborators.
+3. **Upgrade `#lang lsl` rules and data model:**
+   - Add property conditions (`when target's <prop> is <val>`), property/relation effects (`set <prop> of target to <val>`, `relate <a> to <b> via <Rel>`, `unrelate`), `unique` constraints (for slugs), and automatic `created_at` / `updated_at` / revision snapshots.
+   - Normalize Edge D1 storage into `site_records`, `site_relations`, and `site_revisions` tables (with optimistic version checks) instead of rewriting one monolithic `state_json` blob.
+4. **Fix published site sandbox loading:** Pass `?site=@handle/slug` (or serve the compiled runtime directly under `/u/:handle/:slug`) so opening a published custom `.lsl` site loads its actual compiled spec and live D1 data.
+
+### Track B — Make the Game Actually Drive the Application
+
+1. **World-driven contextual verbs:** Generate the Adventure verb bar from the active `.lsl` world's kinds and rules instead of hardcoding `ORDER`. A wiki world should surface `READ`, `NEW PAGE`, `EDIT`, `LINK`, `SEARCH`, `TALK`, `GO`.
+2. **In-world document reader/editor overlay:** Clicking a `WikiPage`, `Post`, or `Contact` hotspot in Adventure mode should open a stylized in-world document/terminal modal (formatted markdown, clickable `[[wikilinks]]`, and an inline `Edit` button that commits through the same rulebook), rather than dumping one line into the transcript.
+3. **Give rooms and NPCs real functional roles:**
+   - Map wiki spaces/namespaces (or categories) to rooms, drafts/review queues to guarded rooms, and `[[wikilinks]]` to navigable cross-room jumps.
+   - Keep the stage clean by rendering physical room fixtures (Index Desk, Archive Shelf, Revision Cabinet, Search Terminal, AI/MCP Clerk NPC) instead of one floating hotspot per database row; clicking the Archive Shelf opens the room's paginated/searchable index.
+   - Represent connected MCP/AI assistants as visible NPCs in the world whose tool calls appear in the live room log and stage activity.
+4. **Unified runtime on published sites:** Serve `/u/:handle/:slug` as a usable Browse/Wiki web app by default with a one-click toggle into the live Adventure stage for that exact published `.lsl` world, instead of a static dead-end card page.
+
+_Tools invoked: `read_file` x3_
+
+### Turn 46 — User (2026-12-05 02:29 UTC)
+
+Could you implement a faxmile of the classic "Oregon Trail" educational game in lsl? And do a where in the world is Larry?
+
+#### Assistant (2026-12-05 02:37 UTC)
+
+Implemented [`examples/oregon-trail.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/oregon-trail.lsl) and [`examples/where-in-the-world-is-larry.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/where-in-the-world-is-larry.lsl), generalized core relation/pluralization handling, and wired both worlds across the browser bundle, procedural visuals, maps, tracker, Cloudflare Edge Worker, MCP, and test suites. `scripts/check_assets.py` passed; waiting for `mise run test` and `scripts/check_tutorial_snippets.py` to complete.
+
+_Tools invoked: `update_focus`, `read_file` x25, `run_command` x13, `exit_plan_mode` x2, `update_steps` x4, `enter_plan_mode`, `edit_file` x30, `write_file` x3_
+
+#### Assistant (2026-12-05 02:38 UTC)
+
+Renamed `Arrest Report` to `Arrest Memo` in [`examples/where-in-the-world-is-larry.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/where-in-the-world-is-larry.lsl) because capitalized `Report` is a reserved rulebook keyword in `lang/lexer.rkt`. `scripts/check_tutorial_snippets.py` passed; waiting for `mise run test` to finish.
+
+_Tools invoked: `edit_file`, `manage_task`, `run_command`_
+
+#### Assistant (2026-12-05 02:39 UTC)
+
+Updated `CaseDossier` assertion in [`tests/test-oregon-and-larry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-oregon-and-larry.rkt) (`raco test tests/test-oregon-and-larry.rkt`: `3 tests passed`). Waiting for full `mise run test` to finish.
+
+_Tools invoked: `edit_file`, `run_command` x2_
+
+#### Assistant (2026-12-05 02:40 UTC)
+
+Full Racket suite passed (`110 tests passed`). Building browser ES6 bundle (`dist/`) with `oregon-trail` and `where-is-larry`.
+
+_Tools invoked: `run_command`_
+
+_Tools invoked: `run_command` x7, `read_file`, `edit_file`_

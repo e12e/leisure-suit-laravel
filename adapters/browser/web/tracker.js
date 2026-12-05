@@ -36,6 +36,12 @@ function getRoomTrackFallback(worldId, roomId) {
   if (worldId === "tiny-linkedin") {
     return "rolodex-synth";
   }
+  if (worldId === "oregon-trail") {
+    return "space-editorial";
+  }
+  if (worldId === "where-is-larry") {
+    return "la-midnight-rain";
+  }
   return "leftys-lounge";
 }
 

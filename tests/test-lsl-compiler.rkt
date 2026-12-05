@@ -10,7 +10,9 @@
          "../core/lsl-compiler.rkt"
          (prefix-in bar: "../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../examples/blog-wiki.lsl")
-         (prefix-in linkedin: "../examples/tiny-linkedin.lsl"))
+         (prefix-in linkedin: "../examples/tiny-linkedin.lsl")
+         (prefix-in oregon: "../examples/oregon-trail.lsl")
+         (prefix-in larryhunt: "../examples/where-in-the-world-is-larry.lsl"))
 
 (define-runtime-path examples-dir "../examples")
 
@@ -26,10 +28,12 @@
         (world-spec-initial-room s)
         (world-spec-initial-flags s)))
 
-(test-case "Runtime compiler matches compile-time expander on all 3 examples/*.lsl"
+(test-case "Runtime compiler matches compile-time expander on all 5 examples/*.lsl"
   (for ([pair (list (cons "leftys-crud-bar.lsl" bar:world-spec)
                     (cons "blog-wiki.lsl" blog:world-spec)
-                    (cons "tiny-linkedin.lsl" linkedin:world-spec))])
+                    (cons "tiny-linkedin.lsl" linkedin:world-spec)
+                    (cons "oregon-trail.lsl" oregon:world-spec)
+                    (cons "where-in-the-world-is-larry.lsl" larryhunt:world-spec))])
     (define src (file->string (build-path examples-dir (car pair))))
     (define res (compile-lsl-source src))
     (check-true (lsl-compile-result-ok? res) (format "Compile failed for ~a: ~a" (car pair) (lsl-compile-result-errors res)))

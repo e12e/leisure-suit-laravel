@@ -72,10 +72,18 @@ const WORLD_SUBTITLES = {
   "leftys-bar": "Sierra AGI/SCI + RESTful CRUD Adventure",
   "blog-wiki": "LSL Blog & Wiki — Multi-Page Routes & Editorial Guards",
   "tiny-linkedin": "Tiny LinkedIn — Contacts, WebPages & CV Directory",
+  "oregon-trail": "The Oregon Trail (1848) — Wagon Supplies, River Crossings & Historical Journal",
+  "where-is-larry": "Where in the World Is Larry? — Global Geography Clues & Interpol Pursuit",
 };
 
 const EXISTING_SVG_BACKDROPS = new Set(["alley.svg", "bar.svg", "vip.svg"]);
-const MAP_ITEM_IDS = new Set(["bar-map", "table-of-contents", "yellow-pages"]);
+const MAP_ITEM_IDS = new Set([
+  "bar-map",
+  "table-of-contents",
+  "yellow-pages",
+  "trail-map",
+  "world-atlas",
+]);
 const GRAPHICS_STORAGE_KEY = "lsl:graphics-style";
 
 const appState = {
@@ -596,6 +604,16 @@ function formatLedgerSummary(worldId, scene) {
     const expCount = allThings.filter((t) => t.kind === "experience").length;
     return `Contacts: ${contactCount} | CV: ${expCount}`;
   }
+  if (worldId === "oregon-trail") {
+    const supplyCount = allThings.filter((t) => t.kind === "supply").length;
+    const journalCount = allThings.filter((t) => t.kind === "journalentry").length;
+    return `Supplies: ${supplyCount} | Journal: ${journalCount}`;
+  }
+  if (worldId === "where-is-larry") {
+    const clueCount = allThings.filter((t) => t.kind === "clue").length;
+    const sightingCount = allThings.filter((t) => t.kind === "sighting").length;
+    return `Clues: ${clueCount} | Sightings: ${sightingCount}`;
+  }
   const kindCount = Object.keys(scene?.kinds || {}).length;
   return `Records: ${allThings.length} | Kinds: ${kindCount}`;
 }
@@ -726,7 +744,7 @@ function isMapCommandText(cmdText) {
   if (clean === "map" || clean === "sitemap") {
     return true;
   }
-  return /^(use|examine|open|read)\s+(the\s+)?(bar[\s-]map|table[\s-]of[\s-]contents|yellow[\s-]pages)$/.test(
+  return /^(use|examine|open|read)\s+(the\s+)?(bar[\s-]map|table[\s-]of[\s-]contents|yellow[\s-]pages|trail[\s-]map|world[\s-]atlas)$/.test(
     clean,
   );
 }

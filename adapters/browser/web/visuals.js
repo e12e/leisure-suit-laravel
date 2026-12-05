@@ -18,6 +18,17 @@ export const ROOM_MOTIFS = Object.freeze([
   "shop",
   "lobby",
   "clinic",
+  "frontier",
+  "river",
+  "prairie",
+  "fort",
+  "mountain",
+  "valley",
+  "detective",
+  "paris",
+  "tokyo",
+  "cairo",
+  "oslo",
   "generic",
 ]);
 
@@ -57,6 +68,17 @@ const MOTIF_ALIASES = Object.freeze({
   shop: ["shop", "store", "market", "boutique", "pawn", "bodega", "kiosk", "pharmacy"],
   lobby: ["lobby", "atrium", "foyer", "reception", "station", "terminal", "hall"],
   clinic: ["clinic", "hospital", "medbay", "ward", "infirmary", "dental"],
+  frontier: ["frontier", "independence", "outpost", "wagon", "missouri", "trail"],
+  river: ["river", "kansas", "ferry", "ford", "crossing", "creek"],
+  prairie: ["prairie", "chimney", "plains", "platte", "buffalo"],
+  fort: ["fort", "laramie", "palisade", "stockade", "barracks"],
+  mountain: ["mountain", "pass", "divide", "rockies", "cairn", "summit"],
+  valley: ["valley", "willamette", "oregon", "homestead", "meadow"],
+  detective: ["detective", "hq", "gumshoe", "bureau", "acme", "precinct"],
+  paris: ["paris", "seine", "eiffel", "bistro", "montmartre"],
+  tokyo: ["tokyo", "shinjuku", "shinkansen", "ramen", "fuji"],
+  cairo: ["cairo", "nile", "giza", "pyramid", "bazaar", "sphinx"],
+  oslo: ["oslo", "fjord", "oslofjord", "viking", "opera", "norway"],
 });
 
 const ICON_KEYWORDS = Object.freeze([
@@ -289,6 +311,105 @@ function resolveMotifPalette(motif, graphicsStyle) {
       neon: noir ? "#78e08f" : "#6ee7b7",
       glow: noir ? "#f8c291" : "#7dd3fc",
     },
+    frontier: {
+      skyTop: noir ? "#110d09" : "#2e1f1c",
+      skyBot: noir ? "#2c1d13" : "#7b4931",
+      wall: noir ? "#241912" : "#5a3c29",
+      floor: noir ? "#17110c" : "#3b2819",
+      trim: noir ? "#9a6c3a" : "#c89b62",
+      neon: noir ? "#ffb142" : "#ffd479",
+      glow: noir ? "#f8c291" : "#ffeaa7",
+    },
+    river: {
+      skyTop: noir ? "#080f14" : "#16304d",
+      skyBot: noir ? "#16252f" : "#2d5d7b",
+      wall: noir ? "#1a282e" : "#2e5246",
+      floor: noir ? "#0c1e29" : "#1d4e6b",
+      trim: noir ? "#4b7b8f" : "#7dd3fc",
+      neon: noir ? "#72defc" : "#7dd3fc",
+      glow: noir ? "#ffbe5e" : "#e0f2fe",
+    },
+    prairie: {
+      skyTop: noir ? "#120d0a" : "#243b55",
+      skyBot: noir ? "#2d2015" : "#c77d46",
+      wall: noir ? "#261d14" : "#805a36",
+      floor: noir ? "#16120c" : "#5e5028",
+      trim: noir ? "#8b7346" : "#d9b36c",
+      neon: noir ? "#ffbe5e" : "#ffe082",
+      glow: noir ? "#f8c291" : "#fff3cd",
+    },
+    fort: {
+      skyTop: noir ? "#0d0c10" : "#1f2a44",
+      skyBot: noir ? "#231e19" : "#6b4f3a",
+      wall: noir ? "#292018" : "#523a28",
+      floor: noir ? "#14100c" : "#33261a",
+      trim: noir ? "#8a6845" : "#b88a58",
+      neon: noir ? "#ffb142" : "#fcd34d",
+      glow: noir ? "#72defc" : "#fde68a",
+    },
+    mountain: {
+      skyTop: noir ? "#070b12" : "#10203a",
+      skyBot: noir ? "#1b2638" : "#3a5b82",
+      wall: noir ? "#1e2733" : "#3b4c63",
+      floor: noir ? "#10141c" : "#24303e",
+      trim: noir ? "#7a90a8" : "#cbd5e1",
+      neon: noir ? "#72defc" : "#e2e8f0",
+      glow: noir ? "#ffbe5e" : "#bae6fd",
+    },
+    valley: {
+      skyTop: noir ? "#0a1014" : "#1d4e6b",
+      skyBot: noir ? "#18261f" : "#599878",
+      wall: noir ? "#19291d" : "#2e5e3d",
+      floor: noir ? "#111c14" : "#285032",
+      trim: noir ? "#5b8c64" : "#86efac",
+      neon: noir ? "#78e08f" : "#bef264",
+      glow: noir ? "#ffbe5e" : "#fef08a",
+    },
+    detective: {
+      skyTop: noir ? "#06090e" : "#111726",
+      skyBot: noir ? "#161f29" : "#222d42",
+      wall: noir ? "#1c2229" : "#2b354a",
+      floor: noir ? "#0c1015" : "#161c28",
+      trim: noir ? "#5c7080" : "#64748b",
+      neon: noir ? "#ffbe5e" : "#fcd34d",
+      glow: noir ? "#72defc" : "#7dd3fc",
+    },
+    paris: {
+      skyTop: noir ? "#090b12" : "#161e3d",
+      skyBot: noir ? "#221d2b" : "#4b3869",
+      wall: noir ? "#1f1d26" : "#312c47",
+      floor: noir ? "#0e1016" : "#1b1d2e",
+      trim: noir ? "#8c7258" : "#c4a484",
+      neon: noir ? "#ffbe5e" : "#fda4af",
+      glow: noir ? "#72defc" : "#fde68a",
+    },
+    tokyo: {
+      skyTop: noir ? "#05070d" : "#0b1026",
+      skyBot: noir ? "#18142b" : "#26184a",
+      wall: noir ? "#121520" : "#1a1c36",
+      floor: noir ? "#080a12" : "#101224",
+      trim: noir ? "#3b5875" : "#38bdf8",
+      neon: noir ? "#ff7675" : "#f472b6",
+      glow: noir ? "#72defc" : "#22d3ee",
+    },
+    cairo: {
+      skyTop: noir ? "#0b0912" : "#1d1838",
+      skyBot: noir ? "#291c12" : "#a1582c",
+      wall: noir ? "#261b12" : "#6b4728",
+      floor: noir ? "#17110b" : "#47321d",
+      trim: noir ? "#997344" : "#d9a05b",
+      neon: noir ? "#ffbe5e" : "#fde047",
+      glow: noir ? "#f8c291" : "#fef08a",
+    },
+    oslo: {
+      skyTop: noir ? "#050a12" : "#0c1f36",
+      skyBot: noir ? "#132233" : "#234a6e",
+      wall: noir ? "#172430" : "#26445c",
+      floor: noir ? "#081420" : "#12324d",
+      trim: noir ? "#6ea6c4" : "#93c5fd",
+      neon: noir ? "#72defc" : "#e0f2fe",
+      glow: noir ? "#ffbe5e" : "#bae6fd",
+    },
   };
   return presets[motif] || presets.street;
 }
@@ -328,6 +449,17 @@ export function buildProceduralRoomConfig(roomOrScene, manifest = null, explicit
     studio: "network-pulse",
     lobby: "network-pulse",
     clinic: "paper-motes",
+    frontier: "paper-motes",
+    river: "rain",
+    prairie: "paper-motes",
+    fort: "paper-motes",
+    mountain: "paper-motes",
+    valley: "paper-motes",
+    detective: "paper-motes",
+    paris: "neon-bar",
+    tokyo: "rain",
+    cairo: "vip-shimmer",
+    oslo: "network-pulse",
     generic: "paper-motes",
   };
   const noirEffectMap = {
@@ -342,6 +474,17 @@ export function buildProceduralRoomConfig(roomOrScene, manifest = null, explicit
     studio: "noir-atrium",
     lobby: "noir-atrium",
     clinic: "noir-editorial",
+    frontier: "noir-editorial",
+    river: "noir-rain",
+    prairie: "noir-editorial",
+    fort: "noir-editorial",
+    mountain: "noir-penthouse",
+    valley: "noir-penthouse",
+    detective: "noir-editorial",
+    paris: "noir-lounge",
+    tokyo: "noir-rain",
+    cairo: "noir-penthouse",
+    oslo: "noir-atrium",
     generic: "noir-rain",
   };
 
@@ -494,6 +637,9 @@ export function renderProceduralBackdrop(
     callCtxMethod(ctx, "fillRect", safeW * 0.34, horizonY + 12, safeW * 0.32, safeH * 0.24);
   }
 
+  // Destination & educational room silhouettes (Oregon Trail & World Chase)
+  renderProceduralLandmark(ctx, motif, safeW, horizonY, pal);
+
   // Label text on sign
   const signText = String(room?.name || room?.route || motif).slice(0, 30).toUpperCase();
   setCtxProp(ctx, "fillStyle", pal.neon);
@@ -503,6 +649,119 @@ export function renderProceduralBackdrop(
   callCtxMethod(ctx, "fillText", signText, safeW * 0.5, signY + signH * 0.5);
 
   callCtxMethod(ctx, "restore");
+}
+
+function renderProceduralLandmark(ctx, motif, safeW, horizonY, pal) {
+  if (motif === "frontier") {
+    // Timber storehouse & prairie schooner wagon cover silhouette
+    setCtxProp(ctx, "fillStyle", "#2c1c12");
+    callCtxMethod(ctx, "fillRect", safeW * 0.08, horizonY - 120, 150, 120);
+    setCtxProp(ctx, "fillStyle", "#ece4d0");
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "arc", safeW * 0.78, horizonY - 46, 52, Math.PI, 0);
+    callCtxMethod(ctx, "fill");
+    setCtxProp(ctx, "fillStyle", "#5c3a21");
+    callCtxMethod(ctx, "fillRect", safeW * 0.78 - 56, horizonY - 48, 112, 24);
+    setCtxProp(ctx, "strokeStyle", pal.trim);
+    setCtxProp(ctx, "lineWidth", 3);
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "arc", safeW * 0.78 - 34, horizonY - 14, 16, 0, Math.PI * 2);
+    callCtxMethod(ctx, "arc", safeW * 0.78 + 34, horizonY - 14, 16, 0, Math.PI * 2);
+    callCtxMethod(ctx, "stroke");
+  } else if (motif === "river") {
+    setCtxProp(ctx, "fillStyle", "rgba(56, 189, 248, 0.24)");
+    callCtxMethod(ctx, "fillRect", 0, horizonY + 14, safeW, 56);
+    setCtxProp(ctx, "fillStyle", pal.trim);
+    callCtxMethod(ctx, "fillRect", safeW * 0.42, horizonY + 26, 140, 18);
+  } else if (motif === "prairie") {
+    // Chimney Rock spire silhouette
+    setCtxProp(ctx, "fillStyle", pal.wall);
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "moveTo", safeW * 0.7, horizonY);
+    callCtxMethod(ctx, "lineTo", safeW * 0.76, horizonY - 68);
+    callCtxMethod(ctx, "lineTo", safeW * 0.78, horizonY - 178);
+    callCtxMethod(ctx, "lineTo", safeW * 0.805, horizonY - 178);
+    callCtxMethod(ctx, "lineTo", safeW * 0.83, horizonY - 68);
+    callCtxMethod(ctx, "lineTo", safeW * 0.89, horizonY);
+    callCtxMethod(ctx, "closePath");
+    callCtxMethod(ctx, "fill");
+  } else if (motif === "fort") {
+    // Timber palisade posts
+    setCtxProp(ctx, "fillStyle", "#3d291a");
+    for (let x = 80; x < safeW - 80; x += 42) {
+      callCtxMethod(ctx, "fillRect", x, horizonY - 96, 18, 96);
+    }
+  } else if (motif === "mountain") {
+    // Rocky Mountain peaks with snow caps
+    setCtxProp(ctx, "fillStyle", pal.wall);
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "moveTo", safeW * 0.08, horizonY);
+    callCtxMethod(ctx, "lineTo", safeW * 0.26, horizonY - 180);
+    callCtxMethod(ctx, "lineTo", safeW * 0.44, horizonY - 40);
+    callCtxMethod(ctx, "lineTo", safeW * 0.68, horizonY - 210);
+    callCtxMethod(ctx, "lineTo", safeW * 0.92, horizonY);
+    callCtxMethod(ctx, "closePath");
+    callCtxMethod(ctx, "fill");
+    setCtxProp(ctx, "fillStyle", "rgba(241, 245, 249, 0.5)");
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "moveTo", safeW * 0.63, horizonY - 155);
+    callCtxMethod(ctx, "lineTo", safeW * 0.68, horizonY - 210);
+    callCtxMethod(ctx, "lineTo", safeW * 0.74, horizonY - 155);
+    callCtxMethod(ctx, "closePath");
+    callCtxMethod(ctx, "fill");
+  } else if (motif === "valley") {
+    setCtxProp(ctx, "fillStyle", "rgba(134, 239, 172, 0.2)");
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "arc", safeW * 0.25, horizonY + 20, 220, Math.PI, 0);
+    callCtxMethod(ctx, "arc", safeW * 0.74, horizonY + 20, 240, Math.PI, 0);
+    callCtxMethod(ctx, "fill");
+  } else if (motif === "paris") {
+    // Eiffel Tower lattice silhouette
+    setCtxProp(ctx, "strokeStyle", pal.neon);
+    setCtxProp(ctx, "lineWidth", 3);
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "moveTo", safeW * 0.74, horizonY);
+    callCtxMethod(ctx, "lineTo", safeW * 0.8, horizonY - 220);
+    callCtxMethod(ctx, "lineTo", safeW * 0.86, horizonY);
+    callCtxMethod(ctx, "moveTo", safeW * 0.76, horizonY - 76);
+    callCtxMethod(ctx, "lineTo", safeW * 0.84, horizonY - 76);
+    callCtxMethod(ctx, "stroke");
+  } else if (motif === "tokyo") {
+    // Vertical glowing neon signs
+    for (let i = 0; i < 4; i += 1) {
+      setCtxProp(ctx, "fillStyle", i % 2 === 0 ? pal.neon : pal.glow);
+      callCtxMethod(ctx, "fillRect", safeW * (0.12 + i * 0.24), horizonY - 170, 22, 110);
+    }
+  } else if (motif === "cairo") {
+    // Great Pyramids of Giza + crescent moon
+    setCtxProp(ctx, "fillStyle", "rgba(217, 160, 91, 0.55)");
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "moveTo", safeW * 0.58, horizonY);
+    callCtxMethod(ctx, "lineTo", safeW * 0.72, horizonY - 165);
+    callCtxMethod(ctx, "lineTo", safeW * 0.86, horizonY);
+    callCtxMethod(ctx, "closePath");
+    callCtxMethod(ctx, "fill");
+    setCtxProp(ctx, "fillStyle", pal.neon);
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "arc", safeW * 0.18, horizonY - 190, 18, 0, Math.PI * 2);
+    callCtxMethod(ctx, "fill");
+  } else if (motif === "oslo") {
+    // Sloping white marble Oslo Opera House beside Oslofjord water
+    setCtxProp(ctx, "fillStyle", "rgba(224, 242, 254, 0.42)");
+    callCtxMethod(ctx, "beginPath");
+    callCtxMethod(ctx, "moveTo", safeW * 0.58, horizonY);
+    callCtxMethod(ctx, "lineTo", safeW * 0.72, horizonY - 82);
+    callCtxMethod(ctx, "lineTo", safeW * 0.9, horizonY - 82);
+    callCtxMethod(ctx, "lineTo", safeW * 0.94, horizonY);
+    callCtxMethod(ctx, "closePath");
+    callCtxMethod(ctx, "fill");
+    setCtxProp(ctx, "fillStyle", "rgba(114, 222, 252, 0.16)");
+    callCtxMethod(ctx, "fillRect", 0, horizonY + 8, safeW, 44);
+  } else if (motif === "detective") {
+    // Gumshoe evidence board
+    setCtxProp(ctx, "fillStyle", "rgba(180, 130, 80, 0.45)");
+    callCtxMethod(ctx, "fillRect", safeW * 0.7, horizonY - 145, 160, 92);
+  }
 }
 
 export function renderPropClipart(

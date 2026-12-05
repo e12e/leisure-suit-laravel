@@ -317,6 +317,8 @@
     [(equal? rid "vip-lounge") "vip-velvet"]
     [(equal? wid "blog-wiki") "space-editorial"]
     [(equal? wid "tiny-linkedin") "rolodex-synth"]
+    [(equal? wid "oregon-trail") "space-editorial"]
+    [(equal? wid "where-is-larry") "la-midnight-rain"]
     [(room-noir-motif? wid rid) "la-midnight-rain"]
     [else "leftys-lounge"]))
 

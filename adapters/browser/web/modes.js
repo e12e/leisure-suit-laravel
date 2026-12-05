@@ -900,6 +900,8 @@ export function createModesController(options = {}) {
       { id: "leftys-bar", title: "Lefty's CRUD Bar" },
       { id: "blog-wiki", title: "LSL Blog & Wiki" },
       { id: "tiny-linkedin", title: "Tiny LinkedIn" },
+      { id: "oregon-trail", title: "The Oregon Trail (1848)" },
+      { id: "where-is-larry", title: "Where in the World Is Larry?" },
     ];
     const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
     const authenticated = Boolean(scene?.flags?.authenticated);
@@ -943,6 +945,8 @@ export function createModesController(options = {}) {
           { id: "leftys-bar", title: "Lefty's CRUD Bar" },
           { id: "blog-wiki", title: "LSL Blog & Wiki" },
           { id: "tiny-linkedin", title: "Tiny LinkedIn" },
+          { id: "oregon-trail", title: "The Oregon Trail (1848)" },
+          { id: "where-is-larry", title: "Where in the World Is Larry?" },
         ]
       : worlds;
     for (const w of starterList) {

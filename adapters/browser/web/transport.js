@@ -89,6 +89,12 @@ export function writeWorldIdToLocation(worldId) {
 
 function inferWorldIdFromTitle(title) {
   const clean = typeof title === "string" ? title.trim().toLowerCase() : "";
+  if (clean.includes("oregon")) {
+    return "oregon-trail";
+  }
+  if (clean.includes("where in the world") || clean.includes("where is larry")) {
+    return "where-is-larry";
+  }
   if (clean.includes("blog") || clean.includes("wiki")) {
     return "blog-wiki";
   }

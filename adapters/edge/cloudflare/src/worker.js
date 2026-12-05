@@ -44,6 +44,14 @@ const WORLD_DEFAULTS = {
     title: "Tiny LinkedIn",
     currentRoom: "networking-lobby",
   },
+  "oregon-trail": {
+    title: "The Oregon Trail (1848)",
+    currentRoom: "independence-outpost",
+  },
+  "where-is-larry": {
+    title: "Where in the World Is Larry?",
+    currentRoom: "detective-hq",
+  },
   custom: {
     title: "Custom #lang lsl World",
     currentRoom: "lobby",
@@ -1306,7 +1314,8 @@ async function handleCreateSite(request, env) {
       {
         ok: false,
         status: 400,
-        error: "Unsupported world_template. Expected 'leftys-bar', 'blog-wiki', 'tiny-linkedin', or 'custom'.",
+        error:
+          "Unsupported world_template. Expected 'leftys-bar', 'blog-wiki', 'tiny-linkedin', 'oregon-trail', 'where-is-larry', or 'custom'.",
       },
       400,
     );

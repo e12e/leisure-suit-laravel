@@ -264,22 +264,31 @@
                    [(eq? (cdar ps) dir-sym) (cdar ps)]
                    [else (loop (cdr ps))])))))]))
 
+(define (find-first-thing-of-kind state kind-sym)
+  (define spec (world-state-spec state))
+  (define (first-matching ts)
+    (let loop ([xs (sort-things-by-id ts)])
+      (cond
+        [(null? xs) #f]
+        [(world-kind-is-a? spec (thing-inst-kind (car xs)) kind-sym) (car xs)]
+        [else (loop (cdr xs))])))
+  (or (first-matching (world-room-things state (world-state-current-room state)))
+      (first-matching (world-things-list state))))
+
 (define (find-active-guest state)
   (define spec (world-state-spec state))
   (define flagged-id (world-flag state 'active-guest #f))
   (define flagged (and flagged-id (world-get-thing state flagged-id)))
-  (cond
-    [(and flagged (world-kind-is-a? spec (thing-inst-kind flagged) 'guest))
-     flagged]
-    [else
-     (define (first-guest ts)
-       (let loop ([xs (sort-things-by-id ts)])
-         (cond
-           [(null? xs) #f]
-           [(world-kind-is-a? spec (thing-inst-kind (car xs)) 'guest) (car xs)]
-           [else (loop (cdr xs))])))
-     (or (first-guest (world-room-things state (world-state-current-room state)))
-         (first-guest (world-things-list state)))]))
+  (if (and flagged (world-kind-is-a? spec (thing-inst-kind flagged) 'guest))
+      flagged
+      (find-first-thing-of-kind state 'guest)))
+
+(define (find-relation-source state rel-sym)
+  (define rdef (world-relation-def (world-state-spec state) rel-sym))
+  (define from-kind (and rdef (relation-def-from-kind rdef)))
+  (if (and from-kind (not (eq? from-kind 'guest)))
+      (find-first-thing-of-kind state from-kind)
+      (find-active-guest state)))
 
 (define (format-thing-details t [state #f])
   (define props (thing-inst-properties t))
@@ -617,19 +626,23 @@
                  (values #t 201 created-state
                          (append messages (list create-msg))
                          (append diffs (list create-diff)))
-                 (let ([guest (find-active-guest created-state)])
-                   (if (not guest)
+                 (let* ([rdef (world-relation-def (world-state-spec created-state) rel-sym)]
+                        [from-kind (and rdef (relation-def-from-kind rdef))]
+                        [source-inst (find-relation-source created-state rel-sym)])
+                   (if (not source-inst)
                        (values #f 422 cur-state
-                               (list "No active guest found for relation.")
+                               (list (if (or (not from-kind) (eq? from-kind 'guest))
+                                         "No active guest found for relation."
+                                         "No active source entity found for relation."))
                                '())
                        (let-values ([(rel-state rel-err)
-                                     (world-relate created-state rel-sym (thing-inst-id guest) new-id)])
+                                     (world-relate created-state rel-sym (thing-inst-id source-inst) new-id)])
                          (if (not rel-state)
                              (values #f 422 cur-state (list rel-err) '())
                              (let ([rel-diff
                                     (hash "type" "relate"
                                           "relation" (symbol->string rel-sym)
-                                          "from" (symbol->string (thing-inst-id guest))
+                                          "from" (symbol->string (thing-inst-id source-inst))
                                           "to" (symbol->string new-id))])
                                (values #t 201 rel-state
                                        (append messages (list create-msg))

@@ -30,6 +30,18 @@ const MAP_THEMES = {
     buttonLabel: "Yellow Pages",
     subtitle: "Professional directory routes (/lobby, /rolodex, /cv).",
   },
+  "oregon-trail": {
+    worldId: "oregon-trail",
+    title: "Oregon Trail Map",
+    buttonLabel: "Trail Map",
+    subtitle: "1848 emigrant route from Independence, MO (/independence) west to Willamette Valley (/willamette-valley).",
+  },
+  "where-is-larry": {
+    worldId: "where-is-larry",
+    title: "World Atlas",
+    buttonLabel: "World Atlas",
+    subtitle: "Global flight clue network (/hq -> /paris -> /tokyo -> /cairo -> /oslo).",
+  },
 };
 
 export function getMapThemeForWorld(worldId, scene = null) {

@@ -61,15 +61,15 @@ function assertPlainJsValue(val, path = "root") {
 // A1. listWorlds & default/invalid world handling
 const worlds = listWorlds();
 assertPlainJsValue(worlds, "worlds");
-assert.equal(worlds.length, 3);
+assert.equal(worlds.length, 5);
 assert.deepEqual(
   worlds.map((w) => w.id),
-  ["leftys-bar", "blog-wiki", "tiny-linkedin"]
+  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]
 );
 for (const w of worlds) {
   assert.equal(typeof w.title, "string");
   assert.equal(typeof w.intro, "string");
-  assert.equal(w.routeCount, 3);
+  assert.ok(w.routeCount >= 3);
   assert.ok(Array.isArray(w.kinds) && w.kinds.length >= 3);
 }
 
@@ -81,15 +81,15 @@ for (const arg of [undefined, null, "", "   "]) {
 assert.throws(() => initWorld("unknown-world"), /Unknown worldId/i);
 assert.throws(() => getBlueprint("unknown-world"), /Unknown worldId/i);
 
-// A2. getBlueprint across all 3 worlds
-for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin"]) {
+// A2. getBlueprint across all 5 worlds
+for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]) {
   const bp = getBlueprint(wid);
   assertPlainJsValue(bp, `blueprint.${wid}`);
   assert.equal(bp.worldId, wid);
   assert.equal(typeof bp.title, "string");
   assert.equal(typeof bp.intro, "string");
   assert.equal(typeof bp.initialRoom, "string");
-  assert.equal(bp.routes.length, 3);
+  assert.ok(bp.routes.length >= 3);
   assert.ok(Array.isArray(bp.models) && bp.models.length >= 3);
   assert.ok(Array.isArray(bp.relations));
   assert.ok(Array.isArray(bp.rules) && bp.rules.length >= 8);
@@ -514,7 +514,7 @@ assert.equal(writeWorldIdToLocation("blog-wiki"), false);
     assert.equal(transport.getWorldId(), "tiny-linkedin");
 
     const available = await transport.listWorlds();
-    assert.equal(available.length, 3);
+    assert.equal(available.length, 5);
 
     const smLi = await transport.getSitemap();
     assert.equal(smLi.currentRoom, "networking-lobby");

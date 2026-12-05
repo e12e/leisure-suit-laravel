@@ -193,19 +193,29 @@
   (define slug (slug-chars->hyphenated (string->list (str-trim raw))))
   (if (string=? slug "") 'item (string->symbol slug)))
 
+(define (english-vowel? c)
+  (memq c '(#\a #\e #\i #\o #\u)))
+
 (define (pluralize-kind-token sym)
   (define s (symbol->string sym))
   (define len (string-length s))
-  (if (and (> len 0) (char=? (string-ref s (- len 1)) #\s))
-      s
-      (string-append s "s")))
+  (cond
+    [(and (> len 0) (char=? (string-ref s (- len 1)) #\s)) s]
+    [(and (> len 1)
+          (char=? (string-ref s (- len 1)) #\y)
+          (not (english-vowel? (string-ref s (- len 2)))))
+     (string-append (substring s 0 (- len 1)) "ies")]
+    [else (string-append s "s")]))
 
 (define (singularize-kind-token sym)
   (define s (symbol->string (normalize-id sym)))
   (define len (string-length s))
-  (if (and (> len 1) (char=? (string-ref s (- len 1)) #\s))
-      (string->symbol (substring s 0 (- len 1)))
-      (string->symbol s)))
+  (cond
+    [(and (> len 3) (string=? (substring s (- len 3)) "ies"))
+     (string->symbol (string-append (substring s 0 (- len 3)) "y"))]
+    [(and (> len 1) (char=? (string-ref s (- len 1)) #\s))
+     (string->symbol (substring s 0 (- len 1)))]
+    [else (string->symbol s)]))
 
 (define (alist->hasheq pairs)
   (let loop ([ps pairs] [h (hasheq)])

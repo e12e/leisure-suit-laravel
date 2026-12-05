@@ -74,7 +74,10 @@ function mainToolDefinitions() {
       inputSchema: {
         type: "object",
         properties: {
-          worldId: { type: "string", description: "World ID (leftys-bar, blog-wiki, tiny-linkedin)." },
+          worldId: {
+            type: "string",
+            description: "World ID (leftys-bar, blog-wiki, tiny-linkedin, oregon-trail, where-is-larry).",
+          },
         },
         additionalProperties: false,
       },

@@ -196,10 +196,10 @@ assert.ok(afterRestore.scene.things.some((t) => t.name === "VIP Fizz"));
 // 10. PR 22 multi-world / sitemap / search / blueprint exports
 const worlds = listWorlds();
 assertPlainJsValue(worlds, "worlds");
-assert.equal(worlds.length, 3);
+assert.equal(worlds.length, 5);
 assert.deepEqual(
   worlds.map((w) => w.id),
-  ["leftys-bar", "blog-wiki", "tiny-linkedin"]
+  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]
 );
 
 const sitemap = getSitemap(restored);
@@ -2766,9 +2766,30 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   assert.equal(lines.length, 4, "Notification returns no line; 4 requests return 4 JSON-RPC lines");
   assert.equal(lines[0].result.protocolVersion, "2024-11-05");
   assert.ok(lines[1].result.tools.some((t) => t.name === "run_world_command"));
-  assert.equal(lines[2].result.structuredContent.worlds.length, 3);
+  assert.equal(lines[2].result.structuredContent.worlds.length, 5);
   assert.equal(lines[3].result.structuredContent.ok, true);
   assert.equal(lines[3].result.structuredContent.blueprint.title, "Stdio Test");
+
+  // Oregon Trail & Where in the World Is Larry? bundle + map themes + rulebooks
+  assert.equal(getMapThemeForWorld("oregon-trail").buttonLabel, "Trail Map");
+  assert.equal(getMapThemeForWorld("where-is-larry").buttonLabel, "World Atlas");
+
+  let oregonState = initWorld("oregon-trail");
+  assert.equal(getScene(oregonState).room.id, "independence-outpost");
+  assert.equal(runCommand(oregonState, "west").status, 401);
+  oregonState = runCommand(oregonState, "use Oxen Yoke").state;
+  const riverRes = runCommand(oregonState, "west");
+  assert.equal(riverRes.ok, true);
+  assert.equal(getScene(riverRes.state).room.id, "kansas-river-crossing");
+
+  let huntState = initWorld("where-is-larry");
+  assert.equal(getScene(huntState).room.id, "detective-hq");
+  const parisRes = runCommand(huntState, "east");
+  assert.equal(parisRes.ok, true);
+  assert.equal(getScene(parisRes.state).room.id, "paris-cafe");
+  assert.equal(runCommand(parisRes.state, "east").status, 401);
+  huntState = runCommand(parisRes.state, "use Bistro Receipt").state;
+  assert.equal(getScene(runCommand(huntState, "east").state).room.id, "tokyo-neon-alley");
 }
 
 console.log("smoke_browser_bundle.mjs: all assertions passed");
