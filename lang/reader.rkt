@@ -1,22 +1,125 @@
 #lang racket/base
 
-(require syntax/strip-context
-         "lexer.rkt"
-         "grammar.rkt")
+;; Unified #lang lsl reader.
+;; Compiles #lang lsl source directly via core/lsl-compiler.rkt into pure
+;; literal constructor forms (zero runtime macro or brag dependency).
+
+(require racket/port
+         syntax/strip-context
+         "../core/world.rkt"
+         "../core/lsl-compiler.rkt")
 
 (provide (rename-out [lsl-read read]
                      [lsl-read-syntax read-syntax]))
+
+(define (value->ctor-datum v)
+  (cond
+    [(or (boolean? v) (number? v) (string? v)) v]
+    [(null? v) '(quote ())]
+    [(symbol? v) `(quote ,v)]
+    [(prop-def? v)
+     `(prop-def ,(value->ctor-datum (prop-def-name v))
+                ,(value->ctor-datum (prop-def-type v))
+                ,(value->ctor-datum (prop-def-default v)))]
+    [(kind-def? v)
+     `(kind-def ,(value->ctor-datum (kind-def-name v))
+                ,(value->ctor-datum (kind-def-parent v))
+                ,(value->ctor-datum (kind-def-properties v)))]
+    [(relation-def? v)
+     `(relation-def ,(value->ctor-datum (relation-def-name v))
+                    ,(value->ctor-datum (relation-def-from-kind v))
+                    ,(value->ctor-datum (relation-def-to-kind v))
+                    ,(value->ctor-datum (relation-def-cardinality v)))]
+    [(hotspot-def? v)
+     `(hotspot-def ,(value->ctor-datum (hotspot-def-x v))
+                   ,(value->ctor-datum (hotspot-def-y v))
+                   ,(value->ctor-datum (hotspot-def-w v))
+                   ,(value->ctor-datum (hotspot-def-h v)))]
+    [(room-def? v)
+     `(room-def ,(value->ctor-datum (room-def-id v))
+                ,(value->ctor-datum (room-def-name v))
+                ,(value->ctor-datum (room-def-route v))
+                ,(value->ctor-datum (room-def-description v))
+                ,(value->ctor-datum (room-def-backdrop v))
+                ,(value->ctor-datum (room-def-exits v))
+                ,(value->ctor-datum (room-def-hotspots v)))]
+    [(thing-inst? v)
+     `(thing-inst ,(value->ctor-datum (thing-inst-id v))
+                  ,(value->ctor-datum (thing-inst-kind v))
+                  ,(value->ctor-datum (thing-inst-name v))
+                  ,(value->ctor-datum (thing-inst-room-id v))
+                  ,(value->ctor-datum (thing-inst-owner-id v))
+                  ,(value->ctor-datum (thing-inst-properties v))
+                  ,(value->ctor-datum (thing-inst-description v))
+                  ,(value->ctor-datum (thing-inst-portable? v)))]
+    [(rule-def? v)
+     `(rule-def ,(value->ctor-datum (rule-def-id v))
+                ,(value->ctor-datum (rule-def-phase v))
+                ,(value->ctor-datum (rule-def-verb v))
+                ,(value->ctor-datum (rule-def-target-spec v))
+                ,(value->ctor-datum (rule-def-condition v))
+                ,(value->ctor-datum (rule-def-effect v))
+                ,(value->ctor-datum (rule-def-priority v)))]
+    [(world-spec? v)
+     `(make-world-spec ,(value->ctor-datum (world-spec-title v))
+                  ,(value->ctor-datum (world-spec-intro v))
+                  ,(value->ctor-datum (world-spec-kinds v))
+                  ,(value->ctor-datum (world-spec-relations v))
+                  ,(value->ctor-datum (world-spec-rooms v))
+                  ,(value->ctor-datum (world-spec-initial-things v))
+                  ,(value->ctor-datum (world-spec-rules v))
+                  ,(value->ctor-datum (world-spec-initial-room v))
+                  ,(value->ctor-datum (world-spec-initial-flags v)))]
+    [(hash? v)
+     (define pairs
+       (sort (hash->list v)
+             (lambda (a b)
+               (string<? (format "~a" (car a)) (format "~a" (car b))))))
+     (define flat-args
+       (let loop ([ps pairs] [acc '()])
+         (if (null? ps)
+             (reverse acc)
+             (let ([kv (car ps)])
+               (loop (cdr ps)
+                     (cons (value->ctor-datum (cdr kv))
+                           (cons (value->ctor-datum (car kv)) acc)))))))
+     `(hasheq ,@flat-args)]
+    [(list? v)
+     `(list ,@(map value->ctor-datum v))]
+    [(pair? v)
+     `(cons ,(value->ctor-datum (car v))
+            ,(value->ctor-datum (cdr v)))]
+    [else
+     (error 'lsl-reader "Unsupported value in compiled world-spec: ~e" v)]))
 
 (define (lsl-read [in (current-input-port)])
   (syntax->datum (lsl-read-syntax #f in)))
 
 (define (lsl-read-syntax [src #f] [in (current-input-port)])
   (port-count-lines! in)
-  (define (next-token) (lsl-lexer in))
-  (define parse-tree
-    (if src
-        (parse src next-token)
-        (parse next-token)))
+  (define-values (start-line start-col _pos) (port-next-location in))
+  (define src-str (port->string in))
+  (define res (compile-lsl-source src-str))
+  (unless (lsl-compile-result-ok? res)
+    (define err (car (lsl-compile-result-errors res)))
+    (define err-line (+ (or start-line 1) (- (lsl-compile-error-line err) 1)))
+    (define err-col (lsl-compile-error-column err))
+    (define loc-stx
+      (datum->syntax #f src (list src err-line err-col #f #f)))
+    (raise-syntax-error
+     'lsl
+     (format "Line ~a, col ~a: ~a"
+             (lsl-compile-error-line err)
+             err-col
+             (lsl-compile-error-message err))
+     loc-stx))
+  (define spec (lsl-compile-result-spec res))
+  (define spec-datum (value->ctor-datum spec))
   (strip-context
-   #`(module lsl-world lsl/lang/expander
-       #,parse-tree)))
+   #`(module lsl-world racket/base
+       (require (rename-in lsl/core/world [world-spec make-world-spec]))
+       (provide world-spec
+                make-world-state)
+       (define world-spec #,(datum->syntax #f spec-datum))
+       (define (make-world-state)
+         (make-initial-state world-spec)))))

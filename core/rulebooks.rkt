@@ -1,11 +1,11 @@
 #lang racket/base
 
 (require "world.rkt"
-         "actions.rkt")
+         "actions.rkt"
+         "effects.rkt")
 
 (provide
- eval-condition
- rule-matches-action?
+ (all-from-out "effects.rkt")
  execute-action
  dispatch-http-intent)
 
@@ -51,14 +51,38 @@
                       [(not co-ok?)
                        (refuse-unchanged state co-status co-msgs)]
                       [co-matched?
-                       ;; Phase 5: Report (after custom carry-out)
-                       (let-values ([(r-ok? r-status r-state r-msgs r-diffs _r-matched?)
-                                     (run-matching-rules (phase-rules spec 'report) co-state act co-status co-msgs co-diffs)])
-                         (if (not r-ok?)
-                             (refuse-unchanged state r-status r-msgs)
-                             (finalize-ok state r-state r-status r-msgs r-diffs)))]
+                       (define has-update-diff?
+                         (let loop ([ds co-diffs])
+                           (cond
+                             [(null? ds) #f]
+                             [(equal? (hash-ref (car ds) "type" #f) "update") #t]
+                             [else (loop (cdr ds))])))
+                       (define-values (eff-ok? eff-status eff-state eff-msgs eff-diffs)
+                         (if (and (eq? (action-verb act) 'update) (not has-update-diff?))
+                             (let ([upd-res (default-carry-out co-state act room-lock-status)])
+                               (if (action-result-ok? upd-res)
+                                   (values #t
+                                           (action-result-status upd-res)
+                                           (action-result-state upd-res)
+                                           (append (action-result-messages upd-res) co-msgs)
+                                           (append co-diffs (action-result-diffs upd-res)))
+                                   (values #f
+                                           (action-result-status upd-res)
+                                           co-state
+                                           (action-result-messages upd-res)
+                                           '())))
+                             (values #t co-status co-state co-msgs co-diffs)))
+                       (if (not eff-ok?)
+                           (refuse-unchanged state eff-status eff-msgs)
+                           ;; Phase 5: Report (after custom carry-out)
+                           (let-values ([(r-ok? r-status r-state r-msgs r-diffs _r-matched?)
+                                         (run-matching-rules (phase-rules spec 'report)
+                                                             eff-state act eff-status eff-msgs eff-diffs)])
+                             (if (not r-ok?)
+                                 (refuse-unchanged state r-status r-msgs)
+                                 (finalize-ok state r-state r-status r-msgs r-diffs))))]
                       [else
-                       (let ([def-res (default-carry-out c-state act)])
+                       (let ([def-res (default-carry-out c-state act room-lock-status)])
                          (if (not (action-result-ok? def-res))
                              (refuse-unchanged state
                                                (action-result-status def-res)

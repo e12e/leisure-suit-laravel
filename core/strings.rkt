@@ -13,6 +13,7 @@
  str-prefix?
  sort-strings-asc
  normalize-id
+ normalized-user-sym
  pluralize-kind-token
  singularize-kind-token
  alist->hasheq
@@ -170,3 +171,11 @@
 
 (define (hasheq->alist h)
   (hash-map h cons))
+
+(define (normalized-user-sym v)
+  (cond
+    [(not v) #f]
+    [(symbol? v) (normalize-id v)]
+    [(string? v)
+     (if (string=? (str-trim v) "") #f (normalize-id v))]
+    [else #f]))

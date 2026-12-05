@@ -553,7 +553,7 @@
   (check-true (action-result-ok? lefty-upd))
   (check-equal? (thing-inst-name (world-get-thing (action-result-state lefty-upd) 'lefty)) "Lefty Sr."))
 
-(test-case "lang/expander compiles editing, searching, and traveling gerunds into working rulebooks"
+(test-case "unified reader compiles editing, searching, and traveling gerunds into working rulebooks"
   (define src
     (string-append
      "#lang lsl\n"

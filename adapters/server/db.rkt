@@ -617,7 +617,11 @@
           (symbol->string (kind-def-name kd))))))
 
 (define (escape-fts5-token tok)
-  (define escaped (string-replace tok "\"" "\"\""))
+  (define no-nul
+    (list->string
+     (for/list ([c (in-string tok)] #:unless (char=? c #\nul))
+       c)))
+  (define escaped (string-replace no-nul "\"" "\"\""))
   (string-append "\"" escaped "\"*"))
 
 (define (escape-like-pattern term-lower)

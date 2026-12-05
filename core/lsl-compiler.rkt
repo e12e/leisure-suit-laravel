@@ -129,6 +129,18 @@
     [(string=? w "on") (tok 'ON w line col)]
     [(string=? w "target") (tok 'TARGET w line col)]
     [(string=? w "required") (tok 'REQUIRED w line col)]
+    [(string=? w "unique") (tok 'UNIQUE w line col)]
+    [(string=? w "target's") (tok 'TARGET_POS w line col)]
+    [(string=? w "greater") (tok 'GREATER w line col)]
+    [(string=? w "less") (tok 'LESS w line col)]
+    [(string=? w "than") (tok 'THAN w line col)]
+    [(string=? w "owned") (tok 'OWNED w line col)]
+    [(string=? w "relate") (tok 'RELATE w line col)]
+    [(string=? w "unrelate") (tok 'UNRELATE w line col)]
+    [(string=? w "via") (tok 'VIA w line col)]
+    [(string=? w "from") (tok 'FROM w line col)]
+    [(string=? w "record") (tok 'RECORD w line col)]
+    [(string=? w "revision") (tok 'REVISION w line col)]
     [(or (string=? w "text") (string=? w "number") (string=? w "boolean")
          (string=? w "email") (string=? w "url") (string=? w "slug")
          (string=? w "date") (string=? w "markdown"))
@@ -383,16 +395,24 @@
 
   (define (parse-prop-spec!)
     (and (consume-indef!)
-         (let ([req? (if (peek-is? 'REQUIRED) (begin (consume!) #t) #f)]
-               [ttok (expect! 'TYPE "Expected property type (text, number, boolean, email, url, slug, date, markdown).")])
-           (and ttok
-                (expect! 'CALLED "Expected 'called' after property type.")
-                (let ([ntok (peek)])
-                  (if (token-prop-name? ntok)
-                      (begin
-                        (consume!)
-                        (list 'prop-spec (tok-val ttok) (prop-name-str ntok) req? ntok))
-                      (fail-at ntok "Expected property name after 'called'.")))))))
+         (let loop-mods ([req? #f] [uniq? #f])
+           (cond
+             [(peek-is? 'REQUIRED)
+              (consume!)
+              (loop-mods #t uniq?)]
+             [(peek-is? 'UNIQUE)
+              (consume!)
+              (loop-mods req? #t)]
+             [else
+              (let ([ttok (expect! 'TYPE "Expected property type (text, number, boolean, email, url, slug, date, markdown).")])
+                (and ttok
+                     (expect! 'CALLED "Expected 'called' after property type.")
+                     (let ([ntok (peek)])
+                       (if (token-prop-name? ntok)
+                           (begin
+                             (consume!)
+                             (list 'prop-spec (tok-val ttok) (prop-name-str ntok) req? uniq? ntok))
+                           (fail-at ntok "Expected property name after 'called'.")))))]))))
 
   (define (parse-a-decl!)
     (define st-tok (consume!))
@@ -582,24 +602,62 @@
                                     inits)))))))))
 
   (define (parse-cond-atom!)
-    (when (peek-is? 'THE) (consume!))
-    (and (expect! 'PLAYER "Expected 'player' in 'when' condition.")
-         (expect! 'IS "Expected 'is' after 'player' in condition.")
-         (let ([neg? (if (peek-is? 'NOT) (begin (consume!) #t) #f)])
-           (cond
-             [(peek-is? 'CARRYING)
-              (consume!)
-              (let ([tw (parse-ref-name!)])
-                (and tw (list 'cond-carrying neg? tw)))]
-             [(peek-is? 'IN)
-              (consume!)
-              (let ([rw (parse-ref-name!)])
-                (and rw (list 'cond-in neg? rw)))]
-             [(peek-is? 'WORD)
-              (let ([ftok (consume!)])
-                (list 'cond-flag neg? (tok-val ftok)))]
-             [else
-              (fail-at (peek) "Expected condition after 'player is'.")]))))
+    (cond
+      [(peek-is? 'TARGET_POS)
+       (consume!)
+       (let ([ftok (peek)])
+         (if (not (token-prop-name? ftok))
+             (fail-at ftok "Expected property name after target's.")
+             (begin
+               (consume!)
+               (and (expect! 'IS "Expected 'is' after target's property.")
+                    (let ([neg? (if (peek-is? 'NOT) (begin (consume!) #t) #f)]
+                          [pname (prop-name-str ftok)])
+                      (cond
+                        [(and (peek-is? 'GREATER) (peek-is? 'THAN 1))
+                         (consume!)
+                         (consume!)
+                         (let ([n (expect! 'NUMBER "Expected number after 'greater than'.")])
+                           (and n
+                                (let ([node (list 'cond-prop-gt pname (tok-val n))])
+                                  (if neg? (list 'cond-not node) node))))]
+                        [(and (peek-is? 'LESS) (peek-is? 'THAN 1))
+                         (consume!)
+                         (consume!)
+                         (let ([n (expect! 'NUMBER "Expected number after 'less than'.")])
+                           (and n
+                                (let ([node (list 'cond-prop-lt pname (tok-val n))])
+                                  (if neg? (list 'cond-not node) node))))]
+                        [else
+                         (let-values ([(val ok?) (parse-literal!)])
+                           (and ok?
+                                (let ([node (list 'cond-prop-is pname val)])
+                                  (if neg? (list 'cond-not node) node))))]))))))]
+      [(peek-is? 'TARGET)
+       (consume!)
+       (and (expect! 'IS "Expected 'is' after 'target'.")
+            (let ([neg? (if (peek-is? 'NOT) (begin (consume!) #t) #f)])
+              (and (expect! 'OWNED "Expected 'owned' after 'target is [not]'.")
+                   (list 'cond-target-owned neg?))))]
+      [else
+       (when (peek-is? 'THE) (consume!))
+       (and (expect! 'PLAYER "Expected 'player' or 'target' in 'when' condition.")
+            (expect! 'IS "Expected 'is' after 'player' in condition.")
+            (let ([neg? (if (peek-is? 'NOT) (begin (consume!) #t) #f)])
+              (cond
+                [(peek-is? 'CARRYING)
+                 (consume!)
+                 (let ([tw (parse-ref-name!)])
+                   (and tw (list 'cond-carrying neg? tw)))]
+                [(peek-is? 'IN)
+                 (consume!)
+                 (let ([rw (parse-ref-name!)])
+                   (and rw (list 'cond-in neg? rw)))]
+                [(peek-is? 'WORD)
+                 (let ([ftok (consume!)])
+                   (list 'cond-flag neg? (tok-val ftok)))]
+                [else
+                 (fail-at (peek) "Expected condition after 'player is'.")])))]))
 
   (define (parse-cond-expr!)
     (define a0 (parse-cond-atom!))
@@ -632,10 +690,39 @@
          (if (token-prop-name? ftok)
              (begin
                (consume!)
-               (and (expect! 'TO "Expected 'to' in set effect.")
-                    (let-values ([(val ok?) (parse-literal!)])
-                      (and ok? (list 'eff-set (prop-name-str ftok) val t)))))
+               (if (and (peek-is? 'OF) (peek-is? 'TARGET 1))
+                   (begin
+                     (consume!)
+                     (consume!)
+                     (and (expect! 'TO "Expected 'to' in 'set <prop> of target to ...'.")
+                          (let-values ([(val ok?) (parse-literal!)])
+                            (and ok? (list 'eff-set-prop (prop-name-str ftok) val t)))))
+                   (and (expect! 'TO "Expected 'to' in set effect.")
+                        (let-values ([(val ok?) (parse-literal!)])
+                          (and ok? (list 'eff-set (prop-name-str ftok) val t))))))
              (fail-at ftok "Expected field or flag name after 'set'.")))]
+      [(eq? (tok-type t) 'RELATE)
+       (consume!)
+       (and (expect! 'TARGET "Expected 'target' after 'relate'.")
+            (expect! 'TO "Expected 'to' after 'relate target'.")
+            (let ([other-words (parse-ref-name!)])
+              (and other-words
+                   (expect! 'VIA "Expected 'via' in relate effect.")
+                   (let ([rel-words (parse-ref-name!)])
+                     (and rel-words (list 'eff-relate other-words rel-words t))))))]
+      [(eq? (tok-type t) 'UNRELATE)
+       (consume!)
+       (and (expect! 'TARGET "Expected 'target' after 'unrelate'.")
+            (expect! 'FROM "Expected 'from' after 'unrelate target'.")
+            (let ([other-words (parse-ref-name!)])
+              (and other-words
+                   (expect! 'VIA "Expected 'via' in unrelate effect.")
+                   (let ([rel-words (parse-ref-name!)])
+                     (and rel-words (list 'eff-unrelate other-words rel-words t))))))]
+      [(eq? (tok-type t) 'RECORD)
+       (consume!)
+       (and (expect! 'REVISION "Expected 'revision' after 'record'.")
+            (list 'eff-record-revision t))]
       [(eq? (tok-type t) 'CREATE)
        (consume!)
        (and (consume-indef!)
@@ -650,7 +737,7 @@
        (and (expect! 'TARGET "Expected 'target' after 'delete'.")
             (list 'eff-delete t))]
       [else
-       (fail-at t "Expected rule effect (refuse, say, set, create, delete).")]))
+       (fail-at t "Expected rule effect (refuse, say, set, relate, unrelate, record revision, create, delete).")]))
 
   (define (parse-effect-list!)
     (define e0 (parse-single-effect!))
@@ -809,8 +896,9 @@
       (set! kind-order (append kind-order (list kname))))
     (set! kinds-hash (hash-set kinds-hash kname (cons parent st-tok))))
 
-  ;; Built-in root kinds matching lang/expander.rkt
+  ;; Built-in root kinds
   (reg-kind! 'thing #f #f)
+  (reg-kind! 'content 'thing #f)
   (reg-kind! 'person 'thing #f)
   (reg-kind! 'scenery 'thing #f)
 
@@ -841,8 +929,8 @@
                      (define base-type (list-ref ps 1))
                      (define pname (normalize-id (list-ref ps 2)))
                      (define req? (and (> (length ps) 3) (list-ref ps 3)))
-                     (define stored-type
-                       (if req? (make-required-prop-type base-type) base-type))
+                     (define uniq? (and (> (length ps) 4) (list-ref ps 4)))
+                     (define stored-type (make-prop-type base-type req? uniq?))
                      (prop-def pname stored-type (default-for-prop-type base-type)))
                    (list-ref stmt 3)))
             (set! kind-props-hash
@@ -1182,20 +1270,42 @@
                (let ([atoms
                       (map (lambda (ca)
                              (define tag (car ca))
-                             (define neg? (cadr ca))
-                             (define base
-                               (cond
-                                 [(eq? tag 'cond-carrying)
-                                  (list 'carrying (words->id (caddr ca)))]
-                                 [(eq? tag 'cond-in)
-                                  (list 'in-room (words->id (caddr ca)))]
-                                 [else
-                                  (if neg?
-                                      (list 'flag-not (normalize-id (caddr ca)))
-                                      (list 'flag-is (normalize-id (caddr ca)) #t))]))
-                             (if (and neg? (not (eq? (car base) 'flag-not)))
-                                 (list 'not base)
-                                 base))
+                             (cond
+                               [(eq? tag 'cond-not)
+                                (define inner (cadr ca))
+                                (define inner-tag (car inner))
+                                (list 'not
+                                      (cond
+                                        [(eq? inner-tag 'cond-prop-is)
+                                         (list 'prop-is (normalize-id (cadr inner)) (caddr inner))]
+                                        [(eq? inner-tag 'cond-prop-gt)
+                                         (list 'prop-gt (normalize-id (cadr inner)) (caddr inner))]
+                                        [(eq? inner-tag 'cond-prop-lt)
+                                         (list 'prop-lt (normalize-id (cadr inner)) (caddr inner))]
+                                        [else #t]))]
+                               [(eq? tag 'cond-prop-is)
+                                (list 'prop-is (normalize-id (cadr ca)) (caddr ca))]
+                               [(eq? tag 'cond-prop-gt)
+                                (list 'prop-gt (normalize-id (cadr ca)) (caddr ca))]
+                               [(eq? tag 'cond-prop-lt)
+                                (list 'prop-lt (normalize-id (cadr ca)) (caddr ca))]
+                               [(eq? tag 'cond-target-owned)
+                                (if (cadr ca) '(not (target-owned)) '(target-owned))]
+                               [else
+                                (define neg? (cadr ca))
+                                (define base
+                                  (cond
+                                    [(eq? tag 'cond-carrying)
+                                     (list 'carrying (words->id (caddr ca)))]
+                                    [(eq? tag 'cond-in)
+                                     (list 'in-room (words->id (caddr ca)))]
+                                    [else
+                                     (if neg?
+                                         (list 'flag-not (normalize-id (caddr ca)))
+                                         (list 'flag-is (normalize-id (caddr ca)) #t))]))
+                                (if (and neg? (not (eq? (car base) 'flag-not)))
+                                    (list 'not base)
+                                    base)]))
                            raw-conds)])
                  (if (null? (cdr atoms))
                      (car atoms)
@@ -1216,6 +1326,20 @@
                    (loop-e (cdr es) (cons (list 'say (list-ref e 1)) eacc))]
                   [(eq? etag 'eff-set)
                    (loop-e (cdr es) (cons (list 'set-flag (normalize-id (list-ref e 1)) (list-ref e 2)) eacc))]
+                  [(eq? etag 'eff-set-prop)
+                   (loop-e (cdr es) (cons (list 'set-prop (normalize-id (list-ref e 1)) (list-ref e 2)) eacc))]
+                  [(eq? etag 'eff-relate)
+                   (loop-e (cdr es) (cons (list 'relate-target
+                                                (words->id (list-ref e 2))
+                                                (words->id (list-ref e 1)))
+                                          eacc))]
+                  [(eq? etag 'eff-unrelate)
+                   (loop-e (cdr es) (cons (list 'unrelate-target
+                                                (words->id (list-ref e 2))
+                                                (words->id (list-ref e 1)))
+                                          eacc))]
+                  [(eq? etag 'eff-record-revision)
+                   (loop-e (cdr es) (cons (list 'record-revision) eacc))]
                   [(eq? etag 'eff-create)
                    (define ksym (resolve-kind (list-ref e 1) (list-ref e 3)))
                    (define rsym (and (list-ref e 2) (words->id (list-ref e 2))))
@@ -1284,10 +1408,24 @@
 ;; Public Compiler Entry Point
 ;; ---------------------------------------------------------------------------
 
+(define MAX-LSL-SOURCE-BYTES 262144)
+
+(define (string-has-nul? s)
+  (define len (string-length s))
+  (let loop ([i 0])
+    (cond
+      [(>= i len) #f]
+      [(char=? (string-ref s i) #\nul) #t]
+      [else (loop (+ i 1))])))
+
 (define (compile-lsl-source raw-src)
   (cond
     [(not (string? raw-src))
      (lsl-compile-result #f #f (list (lsl-compile-error 1 1 "Source must be a string.")))]
+    [(> (string-length raw-src) MAX-LSL-SOURCE-BYTES)
+     (lsl-compile-result #f #f (list (lsl-compile-error 1 1 "Source exceeds maximum size limit (256 KB).")))]
+    [(string-has-nul? raw-src)
+     (lsl-compile-result #f #f (list (lsl-compile-error 1 1 "Source contains disallowed NUL byte.")))]
     [else
      (define err-box (box '()))
      (define (add-err! line col msg)

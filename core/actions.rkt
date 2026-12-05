@@ -11,27 +11,24 @@
  canonical-verbs
  thing->scene-hash
  build-scene-data
- build-sitemap-data
+ build-sitemap-data/locks
  resolve-exit-target
  resolve-room-token
  find-active-guest
+ find-relation-source
  format-thing-details
  default-carry-out
+ carry-out-update
+ carry-out-delete
  normalize-payload
  as-sym
+ json-safe-val
+ pairs-from-hash-or-alist
+ sort-things-by-id
  resolve-thing-by-token
  create-thing-from-payload
- ;; Pure rulebook evaluation / matching helpers (re-exported by rulebooks.rkt)
  resolve-action-thing
- resolve-go-target
- stable-sort-rules-desc
- phase-rules
- eval-condition
- target-spec-matches?
- rule-matches-action?
- apply-effect
- run-matching-rules
- find-first-matching-rule)
+ resolve-go-target)
 
 ;; ---------------------------------------------------------------------------
 ;; Action & Result Structs
@@ -110,7 +107,7 @@
 ;; Scene Serialization
 ;; ---------------------------------------------------------------------------
 
-(define (thing->scene-hash t)
+(define (thing->scene-hash t [spec #f])
   (hash "id" (symbol->string (thing-inst-id t))
         "kind" (symbol->string (thing-inst-kind t))
         "name" (thing-inst-name t)
@@ -118,7 +115,8 @@
         "ownerId" (if (thing-inst-owner-id t) (symbol->string (thing-inst-owner-id t)) #f)
         "properties" (sym-hash->str-hash (thing-inst-properties t))
         "description" (thing-inst-description t)
-        "portable" (if (thing-inst-portable? t) #t #f)))
+        "portable" (if (thing-inst-portable? t) #t #f)
+        "isContent" (if (and spec (world-kind-is-content? spec (thing-inst-kind t))) #t #f)))
 
 (define (exits->scene-hash exits)
   (let loop ([ps (pairs-from-hash-or-alist exits)] [acc (hash)])
@@ -163,6 +161,7 @@
                        (hash "name" (symbol->string (prop-def-name pd))
                              "type" (symbol->string (prop-base-type (prop-def-type pd)))
                              "required" (if (prop-type-required? (prop-def-type pd)) #t #f)
+                             "unique" (if (prop-type-unique? (prop-def-type pd)) #t #f)
                              "default" (json-safe-val (prop-def-default pd))))
                      (world-kind-properties spec kname))]
                [entry (hash "name" (symbol->string kname)
@@ -206,15 +205,22 @@
   (define room-things (sort-things-by-id (world-room-things state cur-room-id)))
   (define inv-things (sort-things-by-id (world-inventory state)))
   (define all-things (sort-things-by-id (world-things-list state)))
+  (define revisions-hash
+    (let loop ([rs (hasheq->alist (world-all-revisions state))] [acc (hash)])
+      (if (null? rs)
+          acc
+          (loop (cdr rs)
+                (hash-set acc (symbol->string (caar rs)) (cdar rs))))))
   (hash "title" (world-spec-title spec)
         "intro" (world-spec-intro spec)
         "room" room-hash
-        "things" (map thing->scene-hash room-things)
-        "inventory" (map thing->scene-hash inv-things)
-        "allThings" (map thing->scene-hash all-things)
+        "things" (map (lambda (t) (thing->scene-hash t spec)) room-things)
+        "inventory" (map (lambda (t) (thing->scene-hash t spec)) inv-things)
+        "allThings" (map (lambda (t) (thing->scene-hash t spec)) all-things)
         "kinds" (kinds->scene-hash spec)
         "relations" (relations->scene-hash state)
-        "flags" (sym-hash->str-hash (world-state-flags state))
+        "flags" (sym-hash->str-hash (hash-remove (world-state-flags state) '__revisions))
+        "revisions" revisions-hash
         "log" (world-state-log state)))
 
 ;; ---------------------------------------------------------------------------
@@ -338,341 +344,7 @@
        (or (and dir-sym (resolve-exit-target state dir-sym))
            (resolve-room-token spec direct))))
 
-(define (stable-sort-rules-desc rules)
-  (define (insert r sorted)
-    (cond
-      [(null? sorted) (list r)]
-      [(> (rule-def-priority r) (rule-def-priority (car sorted)))
-       (cons r sorted)]
-      [else
-       (cons (car sorted) (insert r (cdr sorted)))]))
-  (let loop ([rs rules] [acc '()])
-    (if (null? rs)
-        acc
-        (loop (cdr rs) (insert (car rs) acc)))))
-
-(define (phase-rules spec phase)
-  (define filtered
-    (let loop ([rs (world-spec-rules spec)] [acc '()])
-      (cond
-        [(null? rs) (reverse acc)]
-        [(eq? (rule-def-phase (car rs)) phase)
-         (loop (cdr rs) (cons (car rs) acc))]
-        [else (loop (cdr rs) acc)])))
-  (stable-sort-rules-desc filtered))
-
-;; ---------------------------------------------------------------------------
-;; Pure Condition Evaluation & Rule Matching
-;; ---------------------------------------------------------------------------
-
-(define (normalized-user-sym v)
-  (cond
-    [(not v) #f]
-    [(symbol? v) (normalize-id v)]
-    [(string? v)
-     (if (string=? (str-trim v) "") #f (normalize-id v))]
-    [else #f]))
-
-(define (player-is-owner? state act)
-  (define t (resolve-action-thing state act))
-  (define session-uid (normalized-user-sym (world-flag state 'session-user-id #f)))
-  (define session-handle (normalized-user-sym (world-flag state 'session-handle #f)))
-  (define target-owner (and t (thing-inst-owner-id t) (normalized-user-sym (thing-inst-owner-id t))))
-  (cond
-    [(and target-owner (not (eq? target-owner 'player)))
-     (or (and session-uid (eq? target-owner session-uid))
-         (and session-handle (eq? target-owner session-handle)))]
-    [(and t (eq? (thing-inst-owner-id t) 'player))
-     #t]
-    [else
-     (if (world-flag state 'owner #f) #t #f)]))
-
-(define (eval-condition state act cond-expr)
-  (define spec (world-state-spec state))
-  (define payload (normalize-payload (action-payload act)))
-  (cond
-    [(eq? cond-expr #t) #t]
-    [(eq? cond-expr #f) #f]
-    [(procedure? cond-expr) (if (cond-expr state act) #t #f)]
-    [(not (pair? cond-expr)) (if cond-expr #t #f)]
-    [else
-     (define head (car cond-expr))
-     (cond
-       [(eq? head 'flag-is)
-        (let ([k (as-sym (cadr cond-expr))]
-              [v (caddr cond-expr)])
-          (if (and (eq? k 'owner) (eq? v #t))
-              (player-is-owner? state act)
-              (equal? (world-flag state k #f) v)))]
-       [(eq? head 'flag-not)
-        (let ([k (as-sym (cadr cond-expr))])
-          (if (eq? k 'owner)
-              (not (player-is-owner? state act))
-              (not (world-flag state k #f))))]
-       [(eq? head 'in-room)
-        (eq? (world-state-current-room state) (as-sym (cadr cond-expr)))]
-       [(eq? head 'carrying)
-        (let ([target (as-sym (cadr cond-expr))])
-          (let loop ([inv (world-inventory state)])
-            (cond
-              [(null? inv) #f]
-              [(or (eq? (thing-inst-id (car inv)) target)
-                   (world-kind-is-a? spec (thing-inst-kind (car inv)) target))
-               #t]
-              [else (loop (cdr inv))])))]
-       [(eq? head 'target-is)
-        (let* ([wanted (as-sym (cadr cond-expr))]
-               [direct-sym (as-sym (action-direct act))]
-               [t (resolve-action-thing state act)])
-          (cond
-            [(or (eq? (action-verb act) 'go)
-                 (eq? (action-verb act) 'travel))
-             (let ([go-target (resolve-go-target state (action-direct act))])
-               (or (eq? go-target wanted) (eq? direct-sym wanted)))]
-            [else
-             (or (eq? direct-sym wanted)
-                 (and t (eq? (thing-inst-id t) wanted)))]))]
-       [(eq? head 'target-is-kind)
-        (let* ([wanted-kind (as-sym (cadr cond-expr))]
-               [direct-sym (as-sym (action-direct act))]
-               [exp-kind (or (as-sym (hash-ref payload 'expected-kind #f))
-                             (as-sym (hash-ref payload 'kind #f)))]
-               [t (resolve-action-thing state act)])
-          (or (and direct-sym
-                   (world-kind-def spec direct-sym)
-                   (world-kind-is-a? spec direct-sym wanted-kind))
-              (and t (world-kind-is-a? spec (thing-inst-kind t) wanted-kind))
-              (and exp-kind (world-kind-is-a? spec exp-kind wanted-kind))))]
-       [(eq? head 'and)
-        (let loop ([xs (cdr cond-expr)])
-          (cond
-            [(null? xs) #t]
-            [(eval-condition state act (car xs)) (loop (cdr xs))]
-            [else #f]))]
-       [(eq? head 'or)
-        (let loop ([xs (cdr cond-expr)])
-          (cond
-            [(null? xs) #f]
-            [(eval-condition state act (car xs)) #t]
-            [else (loop (cdr xs))]))]
-       [(eq? head 'not)
-        (not (eval-condition state act (cadr cond-expr)))]
-       [else #f])]))
-
-(define (target-spec-matches? state rule act)
-  (define spec (world-state-spec state))
-  (define tspec (rule-def-target-spec rule))
-  (define direct (action-direct act))
-  (define direct-sym (as-sym direct))
-  (define payload (normalize-payload (action-payload act)))
-  (cond
-    [(or (not tspec) (eq? tspec 'any) (eq? tspec '*)) #t]
-    [(symbol? tspec)
-     (let ([t (resolve-action-thing state act)])
-       (or (eq? direct-sym tspec)
-           (and (or (eq? (action-verb act) 'go)
-                    (eq? (action-verb act) 'travel))
-                (eq? (resolve-go-target state direct) tspec))
-           (and t (eq? (thing-inst-id t) tspec))
-           (and (world-kind-def spec tspec)
-                (or (and direct-sym
-                         (world-kind-def spec direct-sym)
-                         (world-kind-is-a? spec direct-sym tspec))
-                    (and t (world-kind-is-a? spec (thing-inst-kind t) tspec))))))]
-    [(pair? tspec)
-     (define tag (car tspec))
-     (cond
-       [(eq? tag 'id)
-        (define wanted (as-sym (cadr tspec)))
-        (if (or (eq? (rule-def-verb rule) 'go)
-                (eq? (action-verb act) 'go)
-                (eq? (rule-def-verb rule) 'travel)
-                (eq? (action-verb act) 'travel))
-            (let ([go-target (resolve-go-target state direct)])
-              (or (eq? go-target wanted)
-                  (eq? direct-sym wanted)))
-            (let ([t (resolve-action-thing state act)])
-              (or (eq? direct-sym wanted)
-                  (and t (eq? (thing-inst-id t) wanted)))))]
-       [(eq? tag 'kind)
-        (define wanted-kind (as-sym (cadr tspec)))
-        (define exp-kind
-          (or (as-sym (hash-ref payload 'expected-kind #f))
-              (as-sym (hash-ref payload 'kind #f))))
-        (define t (resolve-action-thing state act))
-        (or (and direct-sym
-                 (world-kind-def spec direct-sym)
-                 (world-kind-is-a? spec direct-sym wanted-kind))
-            (and t (world-kind-is-a? spec (thing-inst-kind t) wanted-kind))
-            (and exp-kind (world-kind-is-a? spec exp-kind wanted-kind)))]
-       [(eq? tag 'room)
-        (eq? (world-state-current-room state) (as-sym (cadr tspec)))]
-       [else #f])]
-    [else #f]))
-
-(define (rule-matches-action? state rule act)
-  (define rverb (rule-def-verb rule))
-  (define averb (action-verb act))
-  (define verb-ok?
-    (or (eq? rverb '*)
-        (eq? rverb 'any)
-        (eq? rverb averb)
-        (and (eq? averb 'travel)
-             (action-direct act)
-             (eq? rverb 'go))))
-  (and verb-ok?
-       (target-spec-matches? state rule act)
-       (eval-condition state act (rule-def-condition rule))))
-
-;; ---------------------------------------------------------------------------
-;; Rule Effect Execution & Matching Runners
-;; ---------------------------------------------------------------------------
-
-(define (apply-effect cur-state act eff status messages diffs)
-  (define spec (world-state-spec cur-state))
-  (define payload (normalize-payload (action-payload act)))
-  (cond
-    [(not eff)
-     (values #t status cur-state messages diffs)]
-    [(procedure? eff)
-     (eff cur-state act status messages diffs)]
-    [(not (pair? eff))
-     (values #t status cur-state messages diffs)]
-    [else
-     (define head (car eff))
-     (cond
-       [(eq? head 'refuse)
-        (let* ([code (cadr eff)]
-               [raw-msg (caddr eff)]
-               [tinst (resolve-action-thing cur-state act)]
-               [msg (interpolate-template raw-msg cur-state act tinst)])
-          (values #f code cur-state (list msg) '()))]
-       [(eq? head 'say)
-        (let* ([tinst (resolve-action-thing cur-state act)]
-               [msg (interpolate-template (cadr eff) cur-state act tinst)])
-          (values #t status cur-state (append messages (list msg)) diffs))]
-       [(eq? head 'set-flag)
-        (let* ([k (as-sym (cadr eff))]
-               [v (caddr eff)]
-               [next-state (world-set-flag cur-state k v)]
-               [diff (hash "type" "flag"
-                           "key" (symbol->string k)
-                           "value" (json-safe-val v))])
-          (values #t status next-state messages (append diffs (list diff))))]
-       [(eq? head 'create-entity)
-        (let* ([kind-sym (as-sym (cadr eff))]
-               [rel-sym (and (pair? (cddr eff)) (caddr eff) (as-sym (caddr eff)))])
-          (define-values (created-state inst-or-err)
-            (create-thing-from-payload cur-state kind-sym (action-direct act) payload))
-          (cond
-            [(not created-state)
-             (values #f 422 cur-state (list inst-or-err) '())]
-            [else
-             (define new-id (thing-inst-id inst-or-err))
-             (define create-diff
-               (hash "type" "create"
-                     "id" (symbol->string new-id)
-                     "kind" (symbol->string kind-sym)))
-             (define create-msg
-               (string-append "Created " (thing-inst-name inst-or-err)
-                              " (" (symbol->string new-id) ")."))
-             (if (not rel-sym)
-                 (values #t 201 created-state
-                         (append messages (list create-msg))
-                         (append diffs (list create-diff)))
-                 (let* ([rdef (world-relation-def (world-state-spec created-state) rel-sym)]
-                        [from-kind (and rdef (relation-def-from-kind rdef))]
-                        [source-inst (find-relation-source created-state rel-sym)])
-                   (if (not source-inst)
-                       (values #f 422 cur-state
-                               (list (if (or (not from-kind) (eq? from-kind 'guest))
-                                         "No active guest found for relation."
-                                         "No active source entity found for relation."))
-                               '())
-                       (let-values ([(rel-state rel-err)
-                                     (world-relate created-state rel-sym (thing-inst-id source-inst) new-id)])
-                         (if (not rel-state)
-                             (values #f 422 cur-state (list rel-err) '())
-                             (let ([rel-diff
-                                    (hash "type" "relate"
-                                          "relation" (symbol->string rel-sym)
-                                          "from" (symbol->string (thing-inst-id source-inst))
-                                          "to" (symbol->string new-id))])
-                               (values #t 201 rel-state
-                                       (append messages (list create-msg))
-                                       (append diffs (list create-diff rel-diff)))))))))]))]
-       [(eq? head 'update-target)
-        (let ([res (carry-out-update cur-state (action-direct act) payload)])
-          (if (not (action-result-ok? res))
-              (values #f (action-result-status res) cur-state (action-result-messages res) '())
-              (values #t (action-result-status res)
-                      (action-result-state res)
-                      (append messages (action-result-messages res))
-                      (append diffs (action-result-diffs res)))))]
-       [(eq? head 'delete-target)
-        (let ([t (or (resolve-thing-by-token cur-state (action-direct act) (world-visible-things cur-state))
-                     (resolve-action-thing cur-state act))])
-          (if (not t)
-              (values #f 404 cur-state (list "Entity not found.") '())
-              (let-values ([(next-state del-or-err)
-                            (world-delete-thing cur-state (thing-inst-id t))])
-                (if (not next-state)
-                    (values #f 404 cur-state (list del-or-err) '())
-                    (values #t status next-state
-                            (append messages (list (string-append "Deleted " (thing-inst-name del-or-err) ".")))
-                            (append diffs (list (hash "type" "delete"
-                                                      "id" (symbol->string (thing-inst-id del-or-err))))))))))]
-       [(eq? head 'move-player)
-        (let* ([room-id (as-sym (cadr eff))]
-               [rdef (world-room spec room-id)])
-          (if (not rdef)
-              (values #f 404 cur-state (list "Unknown room.") '())
-              (let ([next-state (world-set-current-room cur-state room-id)])
-                (values #t status next-state
-                        (append messages (list (string-append "Moved to " (room-def-name rdef) ".")))
-                        (append diffs (list (hash "type" "enter"
-                                                  "room" (symbol->string room-id))))))))]
-       [(eq? head 'seq)
-        (let loop ([es (cdr eff)]
-                   [st cur-state]
-                   [code status]
-                   [msgs messages]
-                   [ds diffs])
-          (if (null? es)
-              (values #t code st msgs ds)
-              (let-values ([(ok? next-code next-st next-msgs next-ds)
-                            (apply-effect st act (car es) code msgs ds)])
-                (if (not ok?)
-                    (values #f next-code next-st next-msgs next-ds)
-                    (loop (cdr es) next-st next-code next-msgs next-ds)))))]
-       [else
-        (values #t status cur-state messages diffs)])]))
-
-(define (run-matching-rules rules cur-state act status messages diffs)
-  (let loop ([rs rules]
-             [st cur-state]
-             [code status]
-             [msgs messages]
-             [ds diffs]
-             [matched? #f])
-    (cond
-      [(null? rs)
-       (values #t code st msgs ds matched?)]
-      [(rule-matches-action? st (car rs) act)
-       (define-values (ok? next-code next-st next-msgs next-ds)
-         (apply-effect st act (rule-def-effect (car rs)) code msgs ds))
-       (if (not ok?)
-           (values #f next-code next-st next-msgs next-ds #t)
-           (loop (cdr rs) next-st next-code next-msgs next-ds #t))]
-      [else
-       (loop (cdr rs) st code msgs ds matched?)])))
-
-(define (find-first-matching-rule rules state act)
-  (let loop ([rs rules])
-    (cond
-      [(null? rs) #f]
-      [(rule-matches-action? state (car rs) act) (car rs)]
-      [else (loop (cdr rs))])))
+;; Pure rulebook condition/effect evaluators live in core/effects.rkt.
 
 ;; ---------------------------------------------------------------------------
 ;; Sitemap Projection (Pure 2D Layout + Guard Inspection)
@@ -801,25 +473,12 @@
                      (bfs-from (list rid) (hash-set coords rid seed-xy) (cons seed-xy occ)))
                    (cover-all (cdr rs) next-coords next-occ))))))]))
 
-(define (room-lock-status state room-id)
-  (define spec (world-state-spec state))
-  (define probe-act (action 'travel room-id #f (hasheq 'http-route? #t)))
-  (define-values (b-ok? _bs b-state b-msgs _bd _bm)
-    (run-matching-rules (phase-rules spec 'before) state probe-act 200 '() '()))
-  (if (not b-ok?)
-      (values #t (if (pair? b-msgs) (car b-msgs) "Locked."))
-      (let-values ([(c-ok? _cs _c-state c-msgs _cd _cm)
-                    (run-matching-rules (phase-rules spec 'check) b-state probe-act 200 '() '())])
-        (if (not c-ok?)
-            (values #t (if (pair? c-msgs) (car c-msgs) "Locked."))
-            (values #f #f)))))
-
 (define (normalize-grid-coord val min-v span)
   (if (= span 0)
       50
       (+ 20 (quotient (+ (* 60 (- val min-v)) (quotient span 2)) span))))
 
-(define (build-sitemap-data state)
+(define (build-sitemap-data/locks state [lock-fn #f])
   (define spec (world-state-spec state))
   (define cur-room (world-state-current-room state))
   (define raw-rooms (world-rooms-list spec))
@@ -847,7 +506,10 @@
     (map (lambda (rdef)
            (define rid (room-def-id rdef))
            (define xy (hash-ref grid-coords rid (cons 0 0)))
-           (define-values (locked? lock-reason) (room-lock-status state rid))
+           (define-values (locked? lock-reason)
+             (if lock-fn
+                 (lock-fn state rid)
+                 (values #f #f)))
            (hash "id" (symbol->string rid)
                  "name" (room-def-name rdef)
                  "route" (room-def-route rdef)
@@ -1301,11 +963,11 @@
       (string-append "Current room: " cur-id ".")
       (string-append "Map: " (str-join parts "; ") ".")))
 
-(define (carry-out-travel state direct payload)
+(define (carry-out-travel state direct payload [lock-fn #f])
   (define spec (world-state-spec state))
   (cond
     [(not direct)
-     (define sitemap (build-sitemap-data state))
+     (define sitemap (build-sitemap-data/locks state lock-fn))
      (make-ok 200 state (list (format-sitemap-summary sitemap)) '())]
     [else
      (define resolved
@@ -1382,7 +1044,7 @@
                        (string-append " Exits: " (str-join exit-keys ", ") "."))))
   (make-ok 200 state (list msg) '()))
 
-(define (default-carry-out state act)
+(define (default-carry-out state act [lock-fn #f])
   (define verb (action-verb act))
   (define direct (action-direct act))
   (define indirect (action-indirect act))
@@ -1391,7 +1053,7 @@
     [(eq? verb 'look) (carry-out-look state direct payload)]
     [(eq? verb 'examine) (carry-out-examine state direct payload)]
     [(eq? verb 'go) (carry-out-go state direct payload)]
-    [(eq? verb 'travel) (carry-out-travel state direct payload)]
+    [(eq? verb 'travel) (carry-out-travel state direct payload lock-fn)]
     [(eq? verb 'take) (carry-out-take state direct)]
     [(eq? verb 'drop) (carry-out-drop state direct)]
     [(eq? verb 'inventory) (carry-out-inventory state)]

@@ -151,7 +151,12 @@ function getPreferredCreateKinds(scene, blueprint) {
     ? blueprint.models
     : Object.values(scene?.kinds || {});
   const concrete = models.filter(
-    (m) => m?.name && m.name !== "thing" && m.name !== "person" && m.name !== "scenery",
+    (m) =>
+      m?.name &&
+      m.name !== "thing" &&
+      m.name !== "person" &&
+      m.name !== "scenery" &&
+      m.name !== "content",
   );
   return concrete.length > 0 ? concrete : models.filter((m) => m?.name);
 }

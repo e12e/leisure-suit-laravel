@@ -19,19 +19,19 @@
            r
            (loop (cdr rs)))])))
 
-(test-case "reader produces lsl/lang/expander module form"
+(test-case "reader produces standalone racket/base module requiring lsl/core/world"
   (define src-text
     "#lang lsl\nTitle is \"Mini\".\nThe Hall is a room at \"/hall\".\n")
   (define stx (read-syntax 'mini (open-input-string src-text)))
   (define d (syntax->datum stx))
   (check-equal? (car d) 'module)
   (check-equal? (cadr d) 'lsl-world)
-  (check-equal? (caddr d) 'lsl/lang/expander)
-  (check-equal? (car (cadddr d)) 'program)
+  (check-equal? (caddr d) 'racket/base)
+  (check-equal? (cadddr d) '(require (rename-in lsl/core/world (world-spec make-world-spec))))
 
   (define d2 (read (open-input-string src-text)))
   (check-equal? (car d2) 'module)
-  (check-equal? (caddr d2) 'lsl/lang/expander))
+  (check-equal? (caddr d2) 'racket/base))
 
 (test-case "leftys-crud-bar world-spec metadata, kinds, and relations"
   (check-true (world-spec? world-spec))

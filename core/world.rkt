@@ -2,11 +2,12 @@
 
 ;; Portable core world IR, immutable state container, and validation.
 
-(require "strings.rkt")
+(require "strings.rkt"
+         "validation.rkt")
 
 (provide
  (all-from-out "strings.rkt")
- (struct-out prop-def)
+ (all-from-out "validation.rkt")
  (struct-out kind-def)
  (struct-out relation-def)
  (struct-out hotspot-def)
@@ -29,16 +30,9 @@
  world-kind-def
  world-kinds-list
  world-kind-is-a?
+ world-kind-is-content?
  world-kind-properties
  validate-props-for-kind
- valid-base-prop-type?
- make-required-prop-type
- prop-type-required?
- prop-base-type
- valid-email-string?
- valid-url-string?
- valid-slug-string?
- valid-date-string?
  default-portable-for-kind?
 
  ;; Pure state transitions
@@ -54,6 +48,9 @@
  world-related-from
  world-flag
  world-set-flag
+ world-entity-revisions
+ world-all-revisions
+ world-append-revision
  world-append-log
 
  ;; Serialization
@@ -64,7 +61,6 @@
 ;; Core IR & State Structs
 ;; ---------------------------------------------------------------------------
 
-(struct prop-def (name type default) #:transparent)
 (struct kind-def (name parent properties) #:transparent)
 (struct relation-def (name from-kind to-kind cardinality) #:transparent)
 (struct hotspot-def (x y w h) #:transparent)
@@ -190,234 +186,20 @@
                               '())])
         (append parent-props (kind-def-properties kd)))))
 
-(define (valid-base-prop-type? t)
-  (cond
-    [(eq? t 'text) #t]
-    [(eq? t 'number) #t]
-    [(eq? t 'boolean) #t]
-    [(eq? t 'email) #t]
-    [(eq? t 'url) #t]
-    [(eq? t 'slug) #t]
-    [(eq? t 'date) #t]
-    [(eq? t 'markdown) #t]
-    [else #f]))
-
-(define (make-required-prop-type base-type)
-  (cond
-    [(eq? base-type 'text) 'required-text]
-    [(eq? base-type 'number) 'required-number]
-    [(eq? base-type 'boolean) 'required-boolean]
-    [(eq? base-type 'email) 'required-email]
-    [(eq? base-type 'url) 'required-url]
-    [(eq? base-type 'slug) 'required-slug]
-    [(eq? base-type 'date) 'required-date]
-    [(eq? base-type 'markdown) 'required-markdown]
-    [else (string->symbol (string-append "required-" (symbol->string base-type)))]))
-
-(define (prop-type-required? ptype)
-  (and (symbol? ptype)
-       (str-prefix? (symbol->string ptype) "required-")))
-
-(define (prop-base-type ptype)
-  (cond
-    [(prop-type-required? ptype)
-     (string->symbol (substring (symbol->string ptype) 9))]
-    [(symbol? ptype) ptype]
-    [else 'text]))
-
-(define (ascii-digit-char? c)
-  (define code (char->integer c))
-  (and (>= code 48) (<= code 57)))
-
-(define (ascii-lower-char? c)
-  (define code (char->integer c))
-  (and (>= code 97) (<= code 122)))
-
-(define (str-has-whitespace? s)
-  (define len (string-length s))
-  (let loop ([i 0])
-    (cond
-      [(>= i len) #f]
-      [(char-whitespace? (string-ref s i)) #t]
-      [else (loop (+ i 1))])))
-
-(define (valid-email-string? s)
-  (cond
-    [(not (string? s)) #f]
-    [else
-     (define trimmed (str-trim s))
-     (cond
-       [(or (= (string-length trimmed) 0) (str-has-whitespace? trimmed)) #f]
-       [else
-        (define parts (str-split-char trimmed #\@))
-        (cond
-          [(not (= (length parts) 2)) #f]
-          [else
-           (define local-part (car parts))
-           (define domain-part (cadr parts))
-           (define domain-labels (str-split-char domain-part #\.))
-           (and (> (string-length local-part) 0)
-                (> (string-length domain-part) 2)
-                (>= (length domain-labels) 2)
-                (let check-labels ([ls domain-labels])
-                  (cond
-                    [(null? ls) #t]
-                    [(= (string-length (car ls)) 0) #f]
-                    [else (check-labels (cdr ls))])))])])]))
-
-(define (valid-url-string? s)
-  (cond
-    [(not (string? s)) #f]
-    [else
-     (define trimmed (str-trim s))
-     (cond
-       [(or (= (string-length trimmed) 0) (str-has-whitespace? trimmed)) #f]
-       [(or (str-prefix? trimmed "https://")
-            (str-prefix? trimmed "http://"))
-        (define prefix-len (if (str-prefix? trimmed "https://") 8 7))
-        (define rest (substring trimmed prefix-len))
-        (define host-part (car (str-split-char (car (str-split-char rest #\/)) #\?)))
-        (> (string-length host-part) 0)]
-       [else #f])]))
-
-(define (valid-slug-string? s)
-  (cond
-    [(not (string? s)) #f]
-    [else
-     (define len (string-length s))
-     (cond
-       [(= len 0) #f]
-       [(or (char=? (string-ref s 0) #\-)
-            (char=? (string-ref s (- len 1)) #\-))
-        #f]
-       [else
-        (let loop ([i 0])
-          (cond
-            [(>= i len) #t]
-            [else
-             (define c (string-ref s i))
-             (if (or (ascii-lower-char? c) (ascii-digit-char? c) (char=? c #\-))
-                 (loop (+ i 1))
-                 #f)]))])]))
-
-(define (parse-2digit s idx)
-  (+ (* 10 (- (char->integer (string-ref s idx)) 48))
-     (- (char->integer (string-ref s (+ idx 1))) 48)))
-
-(define (valid-date-string? s)
-  (cond
-    [(not (string? s)) #f]
-    [(not (= (string-length s) 10)) #f]
-    [(not (and (char=? (string-ref s 4) #\-)
-               (char=? (string-ref s 7) #\-)))
-     #f]
-    [else
-     (define digit-indices '(0 1 2 3 5 6 8 9))
-     (define digits-ok?
-       (let loop ([idxs digit-indices])
-         (cond
-           [(null? idxs) #t]
-           [(ascii-digit-char? (string-ref s (car idxs))) (loop (cdr idxs))]
-           [else #f])))
-     (and digits-ok?
-          (let ([month (parse-2digit s 5)]
-                [day (parse-2digit s 8)])
-            (and (>= month 1) (<= month 12)
-                 (>= day 1) (<= day 31))))]))
-
-(define (prop-value-valid? ptype val)
-  (define base (prop-base-type ptype))
-  (cond
-    [(or (eq? base 'text) (eq? base 'markdown)) (string? val)]
-    [(eq? base 'number) (number? val)]
-    [(eq? base 'boolean) (boolean? val)]
-    [(eq? base 'email)
-     (and (string? val)
-          (or (string=? (str-trim val) "")
-              (valid-email-string? val)))]
-    [(eq? base 'url)
-     (and (string? val)
-          (or (string=? (str-trim val) "")
-              (valid-url-string? val)))]
-    [(eq? base 'slug)
-     (and (string? val)
-          (or (string=? val "")
-              (valid-slug-string? val)))]
-    [(eq? base 'date)
-     (and (string? val)
-          (or (string=? (str-trim val) "")
-              (valid-date-string? (str-trim val))))]
-    [else #t]))
-
-(define (required-value-present? ptype val)
-  (define base (prop-base-type ptype))
-  (cond
-    [(eq? base 'boolean) (boolean? val)]
-    [(eq? base 'number) (number? val)]
-    [(string? val) (> (string-length (str-trim val)) 0)]
-    [else #f]))
-
-(define (prop-validation-error-message prop-name ptype)
-  (define base (prop-base-type ptype))
-  (cond
-    [(eq? base 'email)
-     (string-append "Field '" (symbol->string prop-name) "' must be a valid email.")]
-    [(eq? base 'url)
-     (string-append "Field '" (symbol->string prop-name) "' must be a valid url.")]
-    [(eq? base 'slug)
-     (string-append "Field '" (symbol->string prop-name) "' must be a valid slug.")]
-    [(eq? base 'date)
-     (string-append "Field '" (symbol->string prop-name) "' must be a valid date (YYYY-MM-DD).")]
-    [else
-     (string-append "Property '" (symbol->string prop-name) "' expects " (symbol->string base) ".")]))
-
-(define (find-prop-def defs prop-name)
-  (let loop ([ds defs])
-    (cond
-      [(null? ds) #f]
-      [(eq? (prop-def-name (car ds)) prop-name) (car ds)]
-      [else (loop (cdr ds))])))
+(define (world-kind-is-content? spec kind-name)
+  (world-kind-is-a? spec kind-name 'content))
 
 (define (validate-props-for-kind spec kind-name given-props)
-  (define defs (world-kind-properties spec kind-name))
-  (define given-hash
-    (if (hash? given-props)
-        given-props
-        (alist->hasheq given-props)))
-  (define given-pairs (hasheq->alist given-hash))
-  (let check-given ([ps given-pairs])
+  (validate-props-against-defs (world-kind-properties spec kind-name) given-props))
+
+(define (sibling-prop-entries state kind-name)
+  (define spec (world-state-spec state))
+  (let loop ([ts (world-things-list state)] [acc '()])
     (cond
-      [(null? ps)
-       (define merged-hash
-         (let fill-defaults ([ds defs] [acc given-hash])
-           (cond
-             [(null? ds) acc]
-             [else
-              (define pd (car ds))
-              (define pname (prop-def-name pd))
-              (if (hash-has-key? acc pname)
-                  (fill-defaults (cdr ds) acc)
-                  (fill-defaults (cdr ds) (hash-set acc pname (prop-def-default pd))))])))
-       (let check-required ([ds defs])
-         (cond
-           [(null? ds) (values merged-hash #f)]
-           [else
-            (define pd (car ds))
-            (define ptype (prop-def-type pd))
-            (define pname (prop-def-name pd))
-            (cond
-              [(and (prop-type-required? ptype)
-                    (not (required-value-present? ptype (hash-ref merged-hash pname #f))))
-               (values #f (string-append "Field '" (symbol->string pname) "' is required."))]
-              [else (check-required (cdr ds))])]))]
-      [else
-       (define k (caar ps))
-       (define v (cdar ps))
-       (define pd (find-prop-def defs k))
-       (cond
-         [(and pd (not (prop-value-valid? (prop-def-type pd) v)))
-          (values #f (prop-validation-error-message k (prop-def-type pd)))]
-         [else (check-given (cdr ps))])])))
+      [(null? ts) acc]
+      [(world-kind-is-a? spec (thing-inst-kind (car ts)) kind-name)
+       (loop (cdr ts) (cons (cons (thing-inst-id (car ts)) (thing-inst-properties (car ts))) acc))]
+      [else (loop (cdr ts) acc)])))
 
 (define (default-portable-for-kind? spec kind-name)
   (not (or (world-kind-is-a? spec kind-name 'person)
@@ -445,8 +227,15 @@
     [else
      (define-values (validated-props err)
        (validate-props-for-kind spec kind (or props (hasheq))))
+     (define unique-err
+       (and (not err)
+            (validate-unique-against-pool (world-kind-properties spec kind)
+                                          validated-props
+                                          (sibling-prop-entries state kind)
+                                          id)))
      (cond
        [err (values #f err)]
+       [unique-err (values #f unique-err)]
        [else
         (define nid (world-state-next-id state))
         (define final-id
@@ -500,8 +289,15 @@
              (loop (cdr ps) (hash-set acc (caar ps) (cdar ps))))))
      (define-values (validated err)
        (validate-props-for-kind spec (thing-inst-kind existing) merged-raw))
+     (define unique-err
+       (and (not err)
+            (validate-unique-against-pool (world-kind-properties spec (thing-inst-kind existing))
+                                          validated
+                                          (sibling-prop-entries state (thing-inst-kind existing))
+                                          id)))
      (cond
        [err (values #f err)]
+       [unique-err (values #f unique-err)]
        [else
         (define updated
           (thing-inst (thing-inst-id existing)
@@ -688,6 +484,28 @@
                (world-state-next-id state)
                (world-state-log state)))
 
+(define (world-all-revisions state)
+  (define raw (hash-ref (world-state-flags state) '__revisions #f))
+  (if (hash? raw) raw (hasheq)))
+
+(define (world-entity-revisions state id)
+  (hash-ref (world-all-revisions state) id '()))
+
+(define (world-append-revision state id)
+  (define t (world-get-thing state id))
+  (if (not t)
+      state
+      (let* ([revs (world-all-revisions state)]
+             [prev (hash-ref revs id '())]
+             [ver (+ (length prev) 1)]
+             [snap (hash "version" ver
+                         "name" (thing-inst-name t)
+                         "description" (thing-inst-description t)
+                         "properties" (props->string-hash (thing-inst-properties t)))]
+             [trimmed (if (>= (length prev) 20) (cdr prev) prev)]
+             [next-revs (hash-set revs id (append trimmed (list snap)))])
+        (world-set-flag state '__revisions next-revs))))
+
 (define (world-append-log state entry)
   (define current-log (world-state-log state))
   (define next-log (append current-log (list entry)))
@@ -762,11 +580,19 @@
                                     (symbol->string (cdr p))))
                             (cdar rs))])
             (loop (cdr rs) (hash-set acc rname pairs))))))
-  (define flags-data (props->string-hash (world-state-flags state)))
+  (define clean-flags (hash-remove (world-state-flags state) '__revisions))
+  (define flags-data (props->string-hash clean-flags))
+  (define revs-data
+    (let loop ([rs (hasheq->alist (world-all-revisions state))] [acc (hash)])
+      (if (null? rs)
+          acc
+          (loop (cdr rs)
+                (hash-set acc (symbol->string (caar rs)) (cdar rs))))))
   (hash "currentRoom" (symbol->string (world-state-current-room state))
         "things" things-data
         "relations" rels-data
         "flags" flags-data
+        "revisions" revs-data
         "nextId" (world-state-next-id state)
         "log" (world-state-log state)))
 
@@ -790,7 +616,20 @@
                                     (string->symbol (cadr pair-list))))
                             (cdar rs))])
             (loop (cdr rs) (hash-set acc rname pairs))))))
-  (define flags-hash (string-hash->props (hash-ref data "flags" (hash))))
+  (define base-flags (string-hash->props (hash-ref data "flags" (hash))))
+  (define raw-revs (hash-ref data "revisions" #f))
+  (define revs-hash
+    (if (hash? raw-revs)
+        (let loop ([rs (hash-map raw-revs cons)] [acc (hasheq)])
+          (if (null? rs)
+              acc
+              (let ([k (if (symbol? (caar rs)) (caar rs) (string->symbol (caar rs)))])
+                (loop (cdr rs) (hash-set acc k (cdar rs))))))
+        #f))
+  (define flags-hash
+    (if (and revs-hash (> (hash-count revs-hash) 0))
+        (hash-set base-flags '__revisions revs-hash)
+        base-flags))
   (define next-id (hash-ref data "nextId" 1))
   (define log (hash-ref data "log" '()))
   (world-state spec current-room things-hash rels-hash flags-hash next-id log))
