@@ -5,6 +5,87 @@
  */
 
 export const AMIGA_PAL_CLOCK = 7093789.2;
+export const MAX_MOD_BYTES = 4 * 1024 * 1024;
+export const MAX_DECOMPRESSED_MOD_BYTES = 8 * 1024 * 1024;
+
+function normalizeBytesInput(input) {
+  if (input instanceof Uint8Array) {
+    return input;
+  }
+  if (input instanceof ArrayBuffer) {
+    return new Uint8Array(input);
+  }
+  if (ArrayBuffer.isView(input)) {
+    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  }
+  return null;
+}
+
+/**
+ * Check whether a buffer begins with the RFC 1952 GZIP magic header (0x1f 0x8b).
+ */
+export function isGzipBuffer(input) {
+  const bytes = normalizeBytesInput(input);
+  return Boolean(bytes && bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b);
+}
+
+/**
+ * Decode either a raw .mod buffer or a gzipped .mod.gz buffer while enforcing a byte cap.
+ */
+export async function decodeMaybeGzipModBuffer(input, options = {}) {
+  const maxBytes =
+    Number.isFinite(options.maxBytes) && options.maxBytes > 0
+      ? options.maxBytes
+      : MAX_DECOMPRESSED_MOD_BYTES;
+  const bytes = normalizeBytesInput(input);
+  if (!bytes) {
+    throw new Error("Invalid .mod buffer: expected binary array.");
+  }
+  if (!isGzipBuffer(bytes)) {
+    if (bytes.length > maxBytes) {
+      throw new Error(`MOD file size (${bytes.length} bytes) exceeds ${maxBytes} byte limit.`);
+    }
+    return bytes;
+  }
+
+  const DecompCtor = options.DecompressionStreamCtor || globalThis.DecompressionStream;
+  if (typeof DecompCtor !== "function") {
+    throw new Error("GZIP decompression (.mod.gz) requires a browser supporting DecompressionStream.");
+  }
+
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompCtor("gzip"));
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value || value.byteLength === 0) {
+        continue;
+      }
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Exceeded decompressed MOD size limit").catch(() => null);
+        throw new Error(`Decompressed MOD exceeds ${maxBytes} byte limit.`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
 
 const NOTE_PERIODS = [
   ["C-1", 856], ["C#1", 808], ["D-1", 762], ["D#1", 720],

@@ -114,4 +114,78 @@
     color: var(--text-muted);
     padding-inline: 0.25rem;
   }
+
+  .mod-browser-dialog {
+    width: min(760px, 94vw);
+    max-height: 86vh;
+    overflow-y: auto;
+  }
+
+  .mod-browser-body {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .mod-browser-amp-note {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    border-radius: 5px;
+    padding: 0.5rem 0.65rem;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+
+  .mod-browser-amp-note a {
+    color: var(--accent-cyan);
+    font-weight: 700;
+  }
+
+  .mod-browser-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .mod-browser-toolbar input {
+    flex: 1 1 220px;
+  }
+
+  .mod-browser-alpha {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .mod-browser-alpha .chip-btn {
+    min-inline-size: 40px;
+    min-block-size: 44px;
+    padding-block: 0.25rem;
+    padding-inline: 0.5rem;
+    font-size: 0.78rem;
+  }
+
+  .mod-browser-list-wrap {
+    max-block-size: 46vh;
+    overflow-y: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: 4px;
+    padding: 0.45rem;
+    background: var(--bg-inset);
+  }
+
+  .mod-browser-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 0.4rem;
+  }
+
+  .mod-browser-item .action-btn {
+    inline-size: 100%;
+    text-align: start;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

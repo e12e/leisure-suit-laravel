@@ -2861,4 +2861,116 @@ Running tutorial snippet verification across `docs/tutorial/` under `#lang lsl` 
 
 _Tools invoked: `manage_task` x6, `run_command` x36, `update_focus` x5, `enter_plan_mode` x2, `read_file` x32, `exit_plan_mode` x2, `write_file` x15, `edit_file` x30_
 
+#### Assistant (2026-12-05 04:00 UTC)
+
+Wave 5 (`e37d832`) and Wave 6 (`b859ea1`) are pushed to `main`, and local verification gates passed (`120` Racket tests, `12/12` Node unit tests, `8/8` Gherkin scenarios, `7/7` tutorial snippets, Edge D1/WebAuthn suite, asset checks, and repo hygiene). Waiting for the `CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages` runs on `b859ea1` to finish before verifying the live endpoints.
+
+_Tools invoked: `update_focus` x2, `run_command` x9, `schedule`_
+
+#### Assistant (2026-12-05 04:04 UTC)
+
+Checking GitHub Actions workflow status for `b859ea1` (`task-3996`).
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-05 04:04 UTC)
+
+GitHub Actions workflows for `b859ea1` are still running (3m elapsed). Re-checking in 60 seconds.
+
+_Tools invoked: `schedule`_
+
+#### Assistant (2026-12-05 04:05 UTC)
+
+All six waves of the Leisure Suit Laravel v4 plan are implemented, merged onto `main`, pushed to `origin`, deployed, and verified.
+
+### Summary of Landed Waves (`main`)
+
+1. **Wave 1 (`f79c898`) — Prose Formatting, CSS Fixes & Gherkin Runner:** Added clean entity prose formatting ([core/format.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/format.rkt), [core/strings.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/strings.rkt)) removing raw `[...]`/`{...}` sigils from rendered responses, applied noir hover/mobile wrapping CSS fixes, and introduced [tests/gherkin/runner.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/gherkin/runner.mjs).
+2. **Wave 2 (`23eb0c1`) — Unified `#lang lsl` Compiler & v4 Semantics:** Routed [lang/reader.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/reader.rkt) directly through [core/lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt), retired `lang/{lexer,grammar,expander}.rkt` and `brag`, added [core/validation.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/validation.rkt) and [core/effects.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/effects.rkt) (`kind of content`, `unique`, entity-field conditions, `set <prop>`, `relate`, `record revision`), added 256 KB / NUL injection guards, and recorded ADR 0012.
+3. **Wave 3 (`cca5df2`) — Real Wiki Authoring & Modular Modes:** Split mode controllers into `adapters/browser/web/modes/{markdown,helpers,browse,wizard}.js` behind `modes.js`, upgraded `examples/blog-wiki.lsl`, added safe Markdown + `[[wikilinks]]` + redlinks + backlinks + revisions + fixture separation, and added `tests/unit/markdown.test.mjs` and `tests/features/wiki-authoring.feature`.
+4. **Wave 4 (`3283340`) — Adventure–App Bridge & Showcase Worlds Coverage:** Added domain-tailored SCUMM verbs (`adapters/browser/web/verbs.js`), accessible `<dialog id="reader-dialog">` Markdown reader/editor (`adapters/browser/web/reader-modal.js`, single `aria-live="polite"` region in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html)), Archive Shelf clustering, `tests/unit/{verbs,reader-modal}.test.mjs`, and Gherkin scenarios for `adventure-app-bridge`, `oregon-trail`, and `where-is-larry`.
+5. **Wave 5 (`e37d832`) — Normalized D1 Storage, Interactive Published Sites & Edge Security:** Added `site_records`, `site_relations`, `site_revisions`, and `version` optimistic concurrency (`409`) to [schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql), modularized [src/edge/](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js) and [src/mcp/](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp/site-tools.js), added interactive `/u/:handle/:slug` and `/u/:handle/:slug/p/:record-slug` rendering with strict CSP external [pub-audio.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pub-audio.js), added `?site=@handle/slug&mode=browse|adventure` hydration in [transport.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js) and [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), added `tests/unit/security-injection.test.mjs`, and wrote [ADR 0013](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0013-normalized-edge-storage-and-interactive-sites.md).
+6. **Wave 6 (`b859ea1`) — Modular Frontend Split, Docs Sync & Release:**
+   - Split [stage.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js) into [assets.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage/assets.js), [sprite.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage/sprite.js), [particles.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage/particles.js), and [renderer.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage/renderer.js).
+   - Split [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js) into [webauthn.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/webauthn.js), [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js), and [mcp-tokens.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/mcp-tokens.js).
+   - Split [style.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css) into [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css), [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css), [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css), and [audio-tracker.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/audio-tracker.css) loaded via relative `@import url("./styles/...")`, updating [smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs#L719-L728) to resolve imported stylesheets.
+   - Updated [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md), [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md), [AGENTS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/AGENTS.md), [docs/tutorial/](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md), [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md), and added [ADR 0014](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0014-modular-browser-and-gherkin-tdd-architecture.md).
+
+### Verification Results (`b859ea1`)
+
+- `/opt/homebrew/bin/mise run test`: `120 tests passed` (exit `0`).
+- `/opt/homebrew/bin/mise run build-browser`: exit `0`.
+- `/opt/homebrew/bin/mise x -- node tests/test-stage-smoke.mjs`: `all assertions passed` (exit `0`).
+- `/opt/homebrew/bin/mise run test-unit`: `12` passed, `0` failed (exit `0`).
+- `/opt/homebrew/bin/mise run smoke-browser`: `all assertions passed` (exit `0`).
+- `/opt/homebrew/bin/mise run test-gherkin`: `8 scenario(s) passed` (exit `0`).
+- `/opt/homebrew/bin/mise x -- node scripts/smoke_v2_worlds.mjs`: `all assertions passed` (exit `0`).
+- `/opt/homebrew/bin/mise run test-edge`: passed (exit `0`).
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py`: exit `0` (`manifest.json` 14 rooms, 10 effects).
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_tutorial_snippets.py`: `7` `#lang lsl` + `racks` snippets `[ok]` (exit `0`).
+- `/opt/homebrew/bin/mise run check-hygiene`: `0` issues across `171` tracked files (exit `0`).
+- GitHub Actions on `b859ea1`: `CI` (`4m53s`), `Deploy Cloudflare Edge Worker` (`3m29s`), and `Deploy GitHub Pages` (`3m31s`) all succeeded.
+- Live endpoints:
+  - `https://leisure-suit-laravel-edge.incus.workers.dev/`: HTTP `200`.
+  - `https://e12e.github.io/leisure-suit-laravel/`: HTTP `200`.
+  - `POST https://leisure-suit-laravel-edge.incus.workers.dev/api/mcp` (`initialize`): JSON-RPC result returning `serverInfo.version` `"4.0.0"`.
+  - `POST https://leisure-suit-laravel-edge.incus.workers.dev/api/mcp` (`list_worlds`): returned `leftys-bar`, `blog-wiki`, `tiny-linkedin`, `oregon-trail`, and `where-is-larry`.
+
+_Tools invoked: `run_command` x5_
+
+### Turn 49 — User (2026-12-05 03:08 UTC)
+
+Use appropriate sub agents with suitable models and effort
+
+#### Assistant (2026-12-05 04:06 UTC)
+
+Noted. For follow-up work, tasks will be delegated to scoped subagents matched to the work (`browser` for live UI/mobile inspection, `research` with `flash` for read-only codebase lookups, and `self` with `pro`/`inherit` for deeper implementation or security/architecture audits).
+
+The v4 plan (Waves 1–6) had already completed, merged to `main` (`b859ea1`), passed GitHub Actions (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages`), and verified live before this message arrived:
+
+- **Edge Worker:** `https://leisure-suit-laravel-edge.incus.workers.dev/` (HTTP `200`; `POST /api/mcp` `initialize` returns version `4.0.0` and `list_worlds` returns all 5 showcase worlds)
+- **GitHub Pages:** `https://e12e.github.io/leisure-suit-laravel/` (HTTP `200`)
+
+If you want a post-release live UI/accessibility check in Chrome (`browser` subagent) or an adversarial security/code review of the v4 changes (`research` / `aar` subagents), specify which pass to run next.
+
+_Tools invoked: `enter_plan_mode`_
+
+### Turn 50 — User (2026-12-05 04:01 UTC)
+
+Maybe allow browsing for mod files directly from https://amp.dascene.net/modules ?
+
+#### Assistant (2026-12-05 04:07 UTC)
+
+Inspecting `https://amp.dascene.net/modules` (`browser` subagent) and the local tracker, `.mod` parser, and Cloudflare Edge security configuration (`research` subagent) to evaluate feasibility and plan the integration.
+
+_Tools invoked: `update_focus`, `invoke_subagent` x2, `run_command` x5, `search_web` x4_
+
+#### Assistant (2026-12-05 04:07 UTC)
+
+Codebase inspection from the `research` subagent is complete. Waiting for the `browser` subagent's report on `https://amp.dascene.net/modules`.
+
+#### Assistant (2026-12-05 04:11 UTC)
+
+Checking the structure of a ProTracker composer folder on Modland (`task-4047`).
+
+_Tools invoked: `search_web` x2, `run_command` x4_
+
+_Tools invoked: `ask_question`_
+
+### Turn 51 — User (2026-12-05 08:08 UTC)
+
+Resume
+
+#### Assistant (2026-12-05 08:12 UTC)
+
+Building the browser bundle (`task-4113`). Waiting for completion before running `smoke-browser` and the remaining checks.
+
+_Tools invoked: `read_file` x11, `exit_plan_mode`, `update_steps` x4, `update_focus` x4, `run_command` x6, `write_file` x2, `edit_file` x13_
+
+#### Assistant (2026-12-05 08:13 UTC)
+
+Running the Racket test suite (`task-4125`). Waiting for completion before exporting the transcript and running hygiene checks.
+
+_Tools invoked: `run_command` x5_
+
 _Tools invoked: `update_focus`, `run_command`_

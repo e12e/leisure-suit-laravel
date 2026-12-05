@@ -45,6 +45,7 @@ REQUIRED_WEB_FILES = (
     "auth.js",
     "visuals.js",
     "mod-parser.js",
+    "mod-browser.js",
     "tracker.js",
     "assets/leftys-theme.mod",
     "assets/manifest.json",

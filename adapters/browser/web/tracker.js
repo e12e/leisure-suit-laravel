@@ -4,7 +4,8 @@
  * ProTracker .MOD sample modules via ./mod-parser.js.
  */
 
-import { parseModBuffer, periodToFrequency } from "./mod-parser.js";
+import { parseModBuffer, periodToFrequency, decodeMaybeGzipModBuffer } from "./mod-parser.js";
+import { createModBrowserController } from "./mod-browser.js";
 
 const BUILTIN_MOD_URL = "./assets/leftys-theme.mod";
 const SAMPLE_RATE_AMIGA = 8287;
@@ -163,10 +164,16 @@ export function initTrackerControls(app) {
   loadModBtn.className = "action-btn tracker-btn";
   loadModBtn.textContent = "Load .MOD";
 
+  const browseModBtn = document.createElement("button");
+  browseModBtn.type = "button";
+  browseModBtn.id = "tracker-browse-mod-btn";
+  browseModBtn.className = "action-btn tracker-btn";
+  browseModBtn.textContent = "Browse .MODs";
+
   const modFileInput = document.createElement("input");
   modFileInput.type = "file";
   modFileInput.id = "tracker-mod-file";
-  modFileInput.accept = ".mod,.MOD";
+  modFileInput.accept = ".mod,.MOD,.gz";
   modFileInput.className = "visually-hidden";
   modFileInput.tabIndex = -1;
 
@@ -181,6 +188,7 @@ export function initTrackerControls(app) {
     engineWrap,
     volWrap,
     loadModBtn,
+    browseModBtn,
     modFileInput,
     statusSpan,
   );
@@ -817,29 +825,51 @@ export function initTrackerControls(app) {
     trackSelect.value = selectionMode;
   }
 
+  async function loadModArrayBuffer(buf, name = "uploaded.mod", opts = {}) {
+    const decoded = await decodeMaybeGzipModBuffer(buf);
+    const parsed = parseModBuffer(decoded);
+    customModModule = parsed;
+    customModName = name;
+    selectionMode = "custom-mod";
+    await populateTrackSelector();
+    if (typeof app?.announce === "function") {
+      app.announce(`Loaded ProTracker module ${parsed.title} (${parsed.channels} channels).`);
+    }
+    if (opts.autoplay || isPlaying) {
+      await startPlayback();
+    } else {
+      updateStatusReadout(parsed.title, parsed.channels, 0, 0);
+    }
+    return parsed;
+  }
+
   async function loadUserModFile(file) {
     if (!file) {
       return;
     }
     try {
       const buf = await file.arrayBuffer();
-      const parsed = parseModBuffer(buf);
-      customModModule = parsed;
-      customModName = file.name;
-      selectionMode = "custom-mod";
-      await populateTrackSelector();
-      if (typeof app?.announce === "function") {
-        app.announce(`Loaded ProTracker module ${parsed.title} (${parsed.channels} channels).`);
-      }
-      if (isPlaying) {
-        await startPlayback();
-      } else {
-        updateStatusReadout(parsed.title, parsed.channels, 0, 0);
-      }
+      await loadModArrayBuffer(buf, file.name, { autoplay: isPlaying });
     } catch (err) {
       statusSpan.textContent = `MOD error: ${err?.message || "Invalid file"}`;
     }
   }
+
+  const modBrowserDialog =
+    typeof document !== "undefined" ? document.getElementById("mod-browser-dialog") : null;
+  const modBrowser = modBrowserDialog
+    ? createModBrowserController({
+        dialogEl: modBrowserDialog,
+        tracker: { loadModArrayBuffer },
+        app,
+      })
+    : null;
+
+  browseModBtn.addEventListener("click", () => {
+    if (modBrowser) {
+      void modBrowser.open();
+    }
+  });
 
   playBtn.addEventListener("click", () => {
     if (isPlaying) {
@@ -941,6 +971,8 @@ export function initTrackerControls(app) {
     },
     start: startPlayback,
     stop: stopPlayback,
+    loadModArrayBuffer,
+    openModBrowser: () => modBrowser?.open?.(),
     loadModBuffer: (buf, name = "uploaded.mod") => {
       customModModule = parseModBuffer(buf);
       customModName = name;
