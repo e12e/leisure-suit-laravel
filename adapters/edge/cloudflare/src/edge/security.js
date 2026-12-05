@@ -11,7 +11,7 @@ export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
 export const FORBIDDEN_PROP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export const CSP_HEADER =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 export function escapeHtml(value) {
   return String(value ?? "")

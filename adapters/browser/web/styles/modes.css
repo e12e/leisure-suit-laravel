@@ -100,6 +100,11 @@
     gap: 0.65rem;
   }
 
+  .record-link,
+  #wizard-mcp-secret-preview {
+    overflow-wrap: anywhere;
+  }
+
   .record-link {
     color: var(--accent-cyan);
     font-family: var(--font-mono);
@@ -197,6 +202,14 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
     align-items: start;
+  }
+
+  .wizard-editor-grid > *,
+  .wizard-studio-panel > *,
+  .live-spec-grid > *,
+  .studio-editor-col,
+  .studio-preview-col {
+    min-inline-size: 0;
   }
 
   .wizard-studio-panel {
@@ -418,13 +431,13 @@
 .markdown-prose h1,
 .markdown-prose h2,
 .markdown-prose h3 {
-  color: var(--accent);
+  color: var(--accent-amber);
   margin: 1rem 0 0.45rem;
 }
 
 .markdown-prose pre {
   background: rgba(0, 0, 0, 0.35);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.4rem;
   padding: 0.65rem 0.85rem;
   overflow-x: auto;
@@ -436,14 +449,14 @@
 }
 
 .markdown-prose blockquote {
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--accent-amber);
   margin: 0.6rem 0;
   padding-left: 0.85rem;
-  color: var(--muted);
+  color: var(--text-muted);
 }
 
 .wikilink {
-  color: var(--accent);
+  color: var(--accent-amber);
   text-decoration: underline;
   font-weight: 600;
 }
@@ -454,7 +467,7 @@
 }
 
 .article-subsection {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-subtle);
   margin-top: 0.9rem;
   padding-top: 0.75rem;
 }
@@ -475,11 +488,12 @@
 
 .revision-list li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
   padding: 0.35rem 0.55rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.35rem;
 }
 
@@ -499,6 +513,18 @@
     grid-row: auto;
   }
 
+  .stage-panel {
+    order: 1;
+  }
+
+  .controls-panel {
+    order: 2;
+  }
+
+  .transcript-panel {
+    order: 3;
+  }
+
   .transcript-list {
     max-block-size: 300px;
   }
@@ -509,13 +535,15 @@
 }
 
 @media (max-width: 640px) {
-  /* Hide crowded floating labels over small phone plates; accessible chips below stage stay readable */
+  /* Hide crowded floating labels over small phone plates; reveal readable label on focus/hover/active */
   .hotspot-btn:not(.exit-hotspot) .hotspot-tag {
     display: none;
   }
 
-  .hotspot-btn:focus-visible .hotspot-tag {
+  .hotspot-btn:is(:hover, :focus-visible, :active) .hotspot-tag {
     display: inline-flex;
+    position: relative;
+    z-index: 8;
   }
 
   .exit-hotspot .hotspot-tag {
@@ -525,6 +553,10 @@
 }
 
 @media (max-width: 600px) {
+  .sitemap-mini-graph {
+    display: none;
+  }
+
   .map-canvas-wrap {
     aspect-ratio: auto;
     min-block-size: auto;

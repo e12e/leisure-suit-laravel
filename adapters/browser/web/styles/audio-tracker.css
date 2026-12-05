@@ -66,6 +66,8 @@
 
   .tracker-select {
     min-block-size: 44px;
+    max-inline-size: 100%;
+    min-inline-size: 0;
     padding-block: 0.25rem;
     padding-inline: 0.5rem;
     border-radius: 4px;
@@ -79,7 +81,7 @@
   .tracker-volume {
     inline-size: 84px;
     accent-color: var(--accent-amber);
-    min-block-size: 28px;
+    min-block-size: 44px;
   }
 
   .tracker-btn[aria-pressed="true"] {
@@ -116,8 +118,8 @@
   }
 
   .mod-browser-dialog {
-    width: min(760px, 94vw);
-    max-height: 86vh;
+    width: min(760px, calc(100dvw - 1.5rem));
+    max-block-size: 88dvh;
     overflow-y: auto;
   }
 
@@ -159,7 +161,7 @@
   }
 
   .mod-browser-alpha .chip-btn {
-    min-inline-size: 40px;
+    min-inline-size: 44px;
     min-block-size: 44px;
     padding-block: 0.25rem;
     padding-inline: 0.5rem;

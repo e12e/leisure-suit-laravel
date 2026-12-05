@@ -2,16 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0d111a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="lsl-transport" content="auto">
   <meta name="lsl-edge-url" content="https://leisure-suit-laravel-edge.incus.workers.dev">
   <title>Lefty's CRUD Bar | Leisure Suit Laravel</title>
+  <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./assets/bar.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/pwa-icon-192.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div class="accessible-audio-bar" role="region" aria-label="Accessible audio and voice controls">
+    <button type="button" id="mobile-audio-toggle" class="action-btn mobile-only-toggle" aria-expanded="false" aria-controls="speech-controls-slot">Audio &amp; Voice</button>
     <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
   </div>
 
@@ -51,9 +56,12 @@
 
         <button type="button" id="open-map-btn" class="action-btn">Bar Map</button>
         <div id="auth-slot" class="auth-slot" data-slot="auth"></div>
+        <div id="pwa-status-slot" class="pwa-slot" data-slot="pwa"></div>
+        <button type="button" id="mobile-header-toggle" class="action-btn mobile-only-toggle" aria-expanded="false" aria-controls="header-secondary-drawer">Details</button>
       </div>
     </div>
 
+    <div id="header-secondary-drawer" class="header-secondary-drawer">
     <div class="header-discovery-row" aria-label="Project documentation and deployment links">
       <span class="discovery-note">Switching modes preserves your active world state.</span>
       <nav class="discovery-links" aria-label="External project links">
@@ -86,6 +94,7 @@
         <dd id="status-mode" class="status-badge">PROBING...</dd>
       </div>
     </dl>
+    </div>
   </header>
 
   <main id="main-content" tabindex="-1">
@@ -260,7 +269,6 @@
           autocapitalize="none"
           autocorrect="off"
           spellcheck="false"
-          autofocus
         >
       </div>
       <div class="dialog-field">
@@ -275,7 +283,7 @@
         >
       </div>
       <div class="dialog-actions">
-        <button type="button" id="auth-signin-btn" class="action-btn primary-btn">Sign In with Passkey</button>
+        <button type="button" id="auth-signin-btn" class="action-btn primary-btn" autofocus>Sign In with Passkey</button>
         <button type="submit" id="auth-register-btn" class="action-btn">Register Passkey</button>
       </div>
     </form>
@@ -296,6 +304,14 @@
       <button type="button" id="mod-browser-close-btn" class="action-btn dialog-close-btn" aria-label="Close MOD browser" autofocus>Close</button>
     </div>
     <div id="mod-browser-body" class="mod-browser-body"></div>
+  </dialog>
+
+  <dialog id="conflict-dialog" class="conflict-dialog" aria-labelledby="conflict-dialog-title">
+    <div class="dialog-header">
+      <h2 id="conflict-dialog-title">Offline Sync Conflict</h2>
+      <button type="button" id="conflict-close-btn" class="action-btn dialog-close-btn" aria-label="Close sync conflict dialog" autofocus>Close</button>
+    </div>
+    <div id="conflict-dialog-body" class="conflict-dialog-body"></div>
   </dialog>
 
   <script type="module" src="./app.js"></script>

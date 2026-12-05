@@ -226,6 +226,7 @@
 
   .sentence-bar {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 0.5rem;
@@ -484,8 +485,8 @@
 
   dialog {
     margin: auto;
-    max-inline-size: min(560px, calc(100vw - 2rem));
-    max-block-size: min(90dvh, 720px);
+    max-inline-size: min(760px, calc(100dvw - 1.5rem));
+    max-block-size: 88dvh;
     overflow-y: auto;
     inline-size: 100%;
     background: var(--bg-panel);
@@ -543,8 +544,8 @@
   }
 
   .reader-dialog {
-    width: min(760px, 94vw);
-    max-height: 86vh;
+    width: min(760px, calc(100dvw - 1.5rem));
+    max-block-size: 88dvh;
     overflow-y: auto;
   }
 

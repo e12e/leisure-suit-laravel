@@ -500,17 +500,19 @@ export function createAuthController(options = {}) {
   }
 
   async function syncSessionToApp() {
-    if (typeof app?.syncSessionFlags !== "function") {
-      return;
+    if (typeof app?.syncSessionFlags === "function") {
+      try {
+        await app.syncSessionFlags({
+          authenticated: Boolean(authenticated),
+          userId: user?.id || null,
+          handle: user?.handle || null,
+        });
+      } catch {
+        // Non-fatal if transport is not initialized yet.
+      }
     }
-    try {
-      await app.syncSessionFlags({
-        authenticated: Boolean(authenticated),
-        userId: user?.id || null,
-        handle: user?.handle || null,
-      });
-    } catch {
-      // Non-fatal if transport is not initialized yet.
+    if (authenticated && typeof app?.getSyncController === "function") {
+      void app.getSyncController()?.flushOutbox?.();
     }
   }
 

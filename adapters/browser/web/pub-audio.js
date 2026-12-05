@@ -113,4 +113,29 @@
       readBtn?.click();
     }
   });
+
+  if (typeof navigator !== "undefined" && navigator.serviceWorker?.register && window.location?.protocol !== "file:") {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
+  }
+
+  const installBtn = document.getElementById("pub-install-btn");
+  let deferredPrompt = null;
+  window.addEventListener("beforeinstallprompt", (ev) => {
+    ev.preventDefault();
+    deferredPrompt = ev;
+    if (installBtn) {
+      installBtn.hidden = false;
+    }
+  });
+  installBtn?.addEventListener("click", async () => {
+    if (!deferredPrompt) return;
+    try {
+      await deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+    } catch {
+      // Ignore prompt cancellation
+    }
+    deferredPrompt = null;
+    installBtn.hidden = true;
+  });
 })();

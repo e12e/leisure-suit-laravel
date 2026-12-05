@@ -16,3 +16,4 @@
 | [0012](0012-unified-lsl-compiler-and-v4-semantics.md) | Unified `#lang lsl` Compiler, v4 Domain Semantics, and Injection Guards | Accepted |
 | [0013](0013-normalized-edge-storage-and-interactive-sites.md) | Normalized Edge Storage, Interactive Published Sites, and Security Hardening | Accepted |
 | [0014](0014-modular-browser-and-gherkin-tdd-architecture.md) | Modular Browser Architecture and Gherkin TDD Gates | Accepted |
+| [0015](0015-mobile-ux-pwa-and-offline-conflict-sync.md) | Mobile UX Adaptation, PWA Installability, and Offline Conflict Sync | Accepted |

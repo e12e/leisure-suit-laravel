@@ -7,6 +7,7 @@ import {
   buildFallbackNoticeChildren,
   buildPublicSiteRelativeUrl,
 } from "./webauthn.js";
+import { loadSiteSyncMeta, saveSiteSyncMeta } from "../storage.js";
 
 export function renderWizardPublishSlotView(ctx) {
   const {
@@ -262,13 +263,46 @@ export async function publishSiteAction(ctx) {
     };
 
     const slugExists = publishState.sites.some((s) => s.slug === slug);
+    const syncMeta = await loadSiteSyncMeta(slug);
+    const syncCtrl = app?.getSyncController?.();
     let res;
-    if (slugExists) {
+    if (syncCtrl && typeof syncCtrl.syncSiteSave === "function") {
+      const syncRes = await syncCtrl.syncSiteSave({
+        slug,
+        title,
+        worldTemplate,
+        stateJson,
+        lslSource,
+        published: isPublished,
+        expectedVersion: syncMeta?.baseVersion,
+        baseState: syncMeta?.baseState || null,
+        isExisting: slugExists,
+      });
+      if (syncRes?.queued) {
+        publishState.statusOk = true;
+        publishState.statusText = `Offline: queued "${slug}" for sync when online.`;
+        return syncRes;
+      }
+      if (syncRes?.conflict) {
+        publishState.statusOk = false;
+        publishState.statusText = `Sync conflict on "${slug}": choose Local or Server.`;
+        return syncRes;
+      }
+      res = {
+        ok: Boolean(syncRes?.ok),
+        status: syncRes?.status || (syncRes?.ok ? 200 : 400),
+        json: syncRes?.ok ? { ok: true, site: syncRes.site } : { ok: false, error: syncRes?.message },
+      };
+    } else if (slugExists) {
+      const putPayload =
+        syncMeta?.baseVersion !== undefined
+          ? { ...sitePayload, expectedVersion: syncMeta.baseVersion }
+          : sitePayload;
       res = await fetchSameOriginJson(
         `./api/sites/${encodeURIComponent(slug)}/action`,
         {
           method: "PUT",
-          body: sitePayload,
+          body: putPayload,
           fetchImpl,
         },
       );
@@ -306,11 +340,15 @@ export async function publishSiteAction(ctx) {
         return { ok: false, status: 401, error: "Signed out while publishing." };
       }
       if (!res.ok && res.status === 409) {
+        const retryPayload =
+          syncMeta?.baseVersion !== undefined
+            ? { ...sitePayload, expectedVersion: syncMeta.baseVersion }
+            : sitePayload;
         res = await fetchSameOriginJson(
           `./api/sites/${encodeURIComponent(slug)}/action`,
           {
             method: "PUT",
-            body: sitePayload,
+            body: retryPayload,
             fetchImpl,
           },
         );
@@ -337,6 +375,11 @@ export async function publishSiteAction(ctx) {
       worldTemplate,
       published: isPublished,
     };
+    await saveSiteSyncMeta(savedSite.slug || slug, {
+      slug: savedSite.slug || slug,
+      baseVersion: Number(savedSite.version ?? (syncMeta?.baseVersion ? syncMeta.baseVersion + 1 : 1)),
+      baseState: structuredClone(savedSite.state || stateJson),
+    });
     const otherSites = publishState.sites.filter((s) => s.slug !== savedSite.slug);
     publishState.sites = [savedSite, ...otherSites];
     if (!publishState.lastWorldId) {
@@ -440,6 +483,12 @@ export async function loadPublishedSiteAction(ctx, slug) {
     renderWizardPublishSlot();
     return { ok: false, status: importRes?.status || 400 };
   }
+
+  await saveSiteSyncMeta(site.slug, {
+    slug: site.slug,
+    baseVersion: Number(site.version ?? 1),
+    baseState: structuredClone(site.state),
+  });
 
   publishState.slug = site.slug;
   publishState.slugDirty = true;

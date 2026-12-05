@@ -1314,6 +1314,21 @@ async function main() {
       body: { verb: "look", expectedVersion: staleVersion },
     });
     assert.equal(conflictRes.status, 409);
+    assert.equal(conflictRes.json.code, "VERSION_CONFLICT");
+    assert.equal(conflictRes.json.version, createManual.json.site.version);
+    assert.ok(conflictRes.json.site && conflictRes.json.site.state);
+
+    const manifestRes = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual/manifest.webmanifest");
+    assert.equal(manifestRes.status, 200);
+    assert.ok((manifestRes.response.headers.get("content-type") || "").includes("application/manifest+json"));
+    assert.equal(manifestRes.json.display, "standalone");
+    const manifestStart = new URL(manifestRes.json.start_url, ORIGIN);
+    assert.equal(manifestStart.searchParams.get("site"), "@ada_lovelace/ada-manual");
+    assert.equal(manifestStart.searchParams.get("mode"), "browse");
+    assert.ok(Array.isArray(manifestRes.json.icons) && manifestRes.json.icons.length >= 2);
+
+    const missingManifest = await callJson(env, ORIGIN, "/u/ada_lovelace/nonexistent-site/manifest.webmanifest");
+    assert.equal(missingManifest.status, 404);
 
     await callJson(env, ORIGIN, "/api/sites/ada-manual/action", {
       method: "PUT",
@@ -1343,7 +1358,13 @@ async function main() {
       headers: { accept: "text/html" },
     });
     assert.equal(pubWikiHtml.status, 200);
-    assert.ok((pubWikiHtml.response.headers.get("content-security-policy") || "").includes("default-src 'self'"));
+    const pubCsp = pubWikiHtml.response.headers.get("content-security-policy") || "";
+    assert.ok(pubCsp.includes("default-src 'self'"));
+    assert.ok(pubCsp.includes("worker-src 'self'"));
+    assert.ok(pubCsp.includes("manifest-src 'self'"));
+    assert.ok(pubWikiHtml.text.includes('href="/u/ada_lovelace/ada-manual/manifest.webmanifest"'));
+    assert.ok(pubWikiHtml.text.includes('name="theme-color"'));
+    assert.ok(pubWikiHtml.text.includes("viewport-fit=cover"));
     const advLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Play in Adventure<\/a>/);
     const readLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Open Interactive Reader App<\/a>/);
     assert.ok(advLinkMatch && readLinkMatch, "Expected Play in Adventure and Open Interactive Reader links");

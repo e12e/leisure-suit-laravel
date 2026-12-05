@@ -2973,4 +2973,85 @@ Running the Racket test suite (`task-4125`). Waiting for completion before expor
 
 _Tools invoked: `run_command` x5_
 
-_Tools invoked: `update_focus`, `run_command`_
+#### Assistant (2026-12-05 08:15 UTC)
+
+Pushed `ccb14e9` to `main` (`CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages` triggered). Scheduled workflow check in 210 seconds before verifying live endpoints.
+
+_Tools invoked: `update_focus` x2, `run_command` x9, `enter_plan_mode`, `exit_plan_mode`, `schedule`_
+
+#### Assistant (2026-12-05 08:19 UTC)
+
+Added an in-app ProTracker `.MOD` archive browser and browser-native `.mod.gz` decompression in commit `ccb14e9` on `main`.
+
+### Direct Access Constraint on `amp.dascene.net`
+
+- `https://amp.dascene.net/modules`, `https://amp.dascene.net/modules/`, `https://amp.dascene.net/modules/A/`, `https://amp.dascene.net/`, and `https://amp.dascene.net/home.php` return `HTTP/2 403` from Caddy with no `Access-Control-Allow-Origin` header, blocking direct cross-origin or automated directory browsing.
+- `https://modland.com/pub/modules/Protracker/` returns `HTTP/1.1 200 OK` with `Access-Control-Allow-Origin: *` and exposes uncompressed ProTracker `.mod` composer directories compatible with [mod-parser.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/mod-parser.js).
+
+### Changes Landed (`ccb14e9`)
+
+- **Browser `.mod.gz` GZIP Decompression ([mod-parser.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/mod-parser.js#L8-L90)):** Added `MAX_MOD_BYTES` (`4 MiB`), `MAX_DECOMPRESSED_MOD_BYTES` (`8 MiB`), `isGzipBuffer`, and `decodeMaybeGzipModBuffer` using `DecompressionStream("gzip")` with a strict inflated-size cap. This allows `.mod.gz` files downloaded manually from `amp.dascene.net` to be dropped onto the tracker bar or selected with `Load .MOD` (`accept=".mod,.MOD,.gz"`).
+- **Modland ProTracker Archive Browser ([mod-browser.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/mod-browser.js)):** Added `normalizeArchiveSubpath`, `buildModlandUrl`, regex-only `parseModlandDirectoryHtml` (no `innerHTML`), and `createModBrowserController` supporting cached composer folder browsing, A–Z / `0-9` / text filtering, pagination (`120` rows per slice), size-capped track fetching, autoplay into the tracker, and an external `amp.dascene.net` link explaining the `HTTP 403` restriction.
+- **UI, Styles, and Build Integration:**
+  - Added `<dialog id="mod-browser-dialog">` to [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L293-L299) (retaining the single `aria-live="polite"` element).
+  - Wired `Browse .MODs` (`#tracker-browse-mod-btn`), `loadModArrayBuffer`, and `openModBrowser` into [tracker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js).
+  - Added `.mod-browser-*` layout and `44px` tap-target rules in [audio-tracker.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/audio-tracker.css#L118-L191).
+  - Registered `mod-browser.js` in [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py#L48) and updated [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L43).
+- **Unit Tests ([mod-browser.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/mod-browser.test.mjs)):** Added 5 unit tests covering `.mod.gz` inflation, inflated-byte cap enforcement, traversal/protocol rejection, fancyindex parsing, and controller navigation/playback.
+
+### Verification
+
+- `/opt/homebrew/bin/mise run test-unit`: `17` passed, `0` failed.
+- `/opt/homebrew/bin/mise run build-browser`: exit `0`.
+- `/opt/homebrew/bin/mise run smoke-browser`: `all assertions passed` (exit `0`).
+- `/opt/homebrew/bin/mise run test-gherkin`: `8 scenario(s) passed` (exit `0`).
+- `/opt/homebrew/bin/mise x -- node tests/test-stage-smoke.mjs`: `all assertions passed` (exit `0`).
+- `/opt/homebrew/bin/mise run test-edge`: passed (exit `0`).
+- `/opt/homebrew/bin/mise run test`: `120 tests passed` (exit `0`).
+- `/opt/homebrew/bin/mise run check-hygiene`: `0` issues across `183` tracked files (exit `0`).
+- GitHub Actions on `ccb14e9`: `Deploy Cloudflare Edge Worker` (`2m02s`), `CI` (`2m35s`), and `Deploy GitHub Pages` (`2m24s`) all succeeded.
+- Live endpoints:
+  - `https://leisure-suit-laravel-edge.incus.workers.dev/`: HTTP `200` (no restrictive CSP `connect-src` blocking `modland.com`) and `https://leisure-suit-laravel-edge.incus.workers.dev/mod-browser.js`: HTTP `200`.
+  - `https://e12e.github.io/leisure-suit-laravel/` and `https://e12e.github.io/leisure-suit-laravel/mod-browser.js`: HTTP `200`.
+
+_Tools invoked: `run_command` x6, `update_steps`_
+
+### Turn 52 — User (2026-12-05 04:05 UTC)
+
+Review and improve mobile UX. Allow lsl and lsl sites to be WPA installable with proper off line support (cache resources, hold edits and try apply with proper conflict resolution when back online).
+
+#### Assistant (2026-12-05 08:20 UTC)
+
+Waiting for the two `research` subagents (Mobile UX audit and Storage/Sync/Edge architecture inspection) to return their codebase findings before finalizing the mobile UX + PWA/offline conflict-resolution plan.
+
+_Tools invoked: `enter_plan_mode`, `update_focus`, `read_file` x3, `invoke_subagent` x2, `run_command` x4_
+
+#### Assistant (2026-12-05 08:21 UTC)
+
+Received storage, sync, Edge Worker, and build-gate findings. Waiting for the Mobile UX Auditor subagent to return before finalizing the implementation plan.
+
+#### Assistant (2026-12-05 08:32 UTC)
+
+Started `/opt/homebrew/bin/mise run build-browser` to compile the browser ES6 bundle and verify all required PWA/static files. Waiting for completion.
+
+_Tools invoked: `exit_plan_mode` x2, `update_steps` x4, `update_focus` x8, `run_command` x11, `read_file` x63, `write_file` x7, `edit_file` x49, `enter_plan_mode`_
+
+#### Assistant (2026-12-05 08:34 UTC)
+
+Started `/opt/homebrew/bin/mise run build-browser` to rebuild `dist/` with the IndexedDB fix. Waiting for completion.
+
+_Tools invoked: `run_command` x8, `read_file` x5, `edit_file` x2, `enter_plan_mode`, `exit_plan_mode`, `update_focus`_
+
+#### Assistant (2026-12-05 08:35 UTC)
+
+Started `/opt/homebrew/bin/mise run test` (`raco test tests/`). Waiting for completion.
+
+_Tools invoked: `run_command` x6_
+
+#### Assistant (2026-12-05 08:36 UTC)
+
+Started `scripts/check_tutorial_snippets.py`. Waiting for completion.
+
+_Tools invoked: `run_command` x2_
+
+_Tools invoked: `run_command`_

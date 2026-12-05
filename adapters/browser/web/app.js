@@ -27,6 +27,9 @@ import { initAuthControls } from "./auth.js";
 import { initTrackerControls } from "./tracker.js";
 import { computeWorldVerbs, groupRoomHotspots } from "./verbs.js";
 import { createReaderModalController } from "./reader-modal.js";
+import { createSyncController } from "./sync.js";
+import { initPwaControls } from "./pwa.js";
+import { saveSiteSyncMeta } from "./storage.js";
 
 const SCUMM_VERBS = [
   { id: "look", label: "LOOK" },
@@ -100,6 +103,7 @@ const appState = {
   authController: null,
   speechController: null,
   trackerController: null,
+  syncController: null,
   readerModal: null,
   worlds: [],
   scene: null,
@@ -180,6 +184,11 @@ const dom = {
   readerCloseBtn: document.getElementById("reader-close-btn"),
   musicSlot: document.getElementById("music-controls-slot"),
   speechSlot: document.getElementById("speech-controls-slot"),
+  pwaStatusSlot: document.getElementById("pwa-status-slot"),
+  conflictDialog: document.getElementById("conflict-dialog"),
+  mobileAudioToggle: document.getElementById("mobile-audio-toggle"),
+  mobileHeaderToggle: document.getElementById("mobile-header-toggle"),
+  headerSecondaryDrawer: document.getElementById("header-secondary-drawer"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
 };
 
@@ -1203,6 +1212,22 @@ function setupEventListeners() {
       announce(dom.importError.textContent);
     }
   });
+
+  if (dom.mobileAudioToggle) {
+    const audioBar = dom.mobileAudioToggle.closest(".accessible-audio-bar");
+    dom.mobileAudioToggle.addEventListener("click", () => {
+      if (!audioBar) return;
+      const expanded = audioBar.classList.toggle("mobile-expanded");
+      dom.mobileAudioToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    });
+  }
+
+  if (dom.mobileHeaderToggle && dom.headerSecondaryDrawer) {
+    dom.mobileHeaderToggle.addEventListener("click", () => {
+      const expanded = dom.headerSecondaryDrawer.classList.toggle("mobile-expanded");
+      dom.mobileHeaderToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    });
+  }
 }
 
 async function importPublishedState(snapshot) {
@@ -1242,6 +1267,13 @@ async function initApp() {
   setupEventListeners();
   appState.speechController = initSpeechControls(window.lslApp);
   appState.trackerController = initTrackerControls(window.lslApp);
+  appState.syncController = createSyncController({
+    statusSlotEl: dom.pwaStatusSlot,
+    dialogEl: dom.conflictDialog,
+    app: window.lslApp,
+  });
+  await appState.syncController.init().catch(() => null);
+  void initPwaControls(appState.syncController);
   appState.authController = initAuthControls(window.lslApp, {
     dialogEl: dom.authDialog,
   });
@@ -1312,6 +1344,11 @@ async function initApp() {
           ...(pubResp.json.site.lslSource ? { lslSource: pubResp.json.site.lslSource } : {}),
         };
         await importPublishedState(snapshot);
+        await saveSiteSyncMeta(pubResp.json.site.slug || pubSite.slug, {
+          slug: pubResp.json.site.slug || pubSite.slug,
+          baseVersion: Number(pubResp.json.site.version ?? 1),
+          baseState: structuredClone(pubResp.json.site.state),
+        }).catch(() => null);
         const requestedMode = readModeFromLocation();
         if (requestedMode !== "adventure") {
           await appState.modesController?.setMode?.(requestedMode, { silent: true });
@@ -1371,6 +1408,7 @@ window.lslApp = {
   getAuthController: () => appState.authController,
   getSpeechController: () => appState.speechController,
   getTrackerController: () => appState.trackerController,
+  getSyncController: () => appState.syncController,
   importPublishedState,
   announce,
   announceAlert,

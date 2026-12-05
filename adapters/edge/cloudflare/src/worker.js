@@ -42,6 +42,7 @@ import {
   handleGetPublicSiteJson,
   handleGetSite,
   handleListSites,
+  handlePublicSiteManifest,
   handlePublicUserArticle,
   handlePublicUserSite,
   handleSiteAction,
@@ -147,6 +148,11 @@ export default {
         return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
       }
       return handleGetSite(request, env, decodedSlug.trim().toLowerCase());
+    }
+
+    const publicManifestMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/manifest\.webmanifest$/);
+    if (publicManifestMatch && method === "GET") {
+      return handlePublicSiteManifest(request, env, publicManifestMatch[1], publicManifestMatch[2]);
     }
 
     const publicArticleMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/p\/([^/]+)\/?$/);

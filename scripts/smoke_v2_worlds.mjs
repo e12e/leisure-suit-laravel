@@ -290,7 +290,7 @@ assert.equal(getBlueprint().worldId, "leftys-bar");
 // ===========================================================================
 
 assert.equal(DB_NAME, "lsl-leftys-db");
-assert.equal(DB_VERSION, 1);
+assert.equal(DB_VERSION, 2);
 assert.equal(STORE_NAME, "saves");
 assert.equal(RECORD_KEY, "current");
 assert.equal(DEFAULT_WORLD_ID, "leftys-bar");

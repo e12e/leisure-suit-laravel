@@ -43,6 +43,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 - **80s/90s Chiptune Tracker & Vintage `.MOD` Player (`core/tracker.rkt`, `adapters/browser/web/tracker.js`, `mod-browser.js`):** Portable 4-channel ProTracker synthesizer and Web Audio scheduler with 6 original compositions (including `la-midnight-rain`), selectable `MT-32 / 90s LA` (dual-detuned filter sweep + stereo feedback delay) and `Amiga 8-bit` engines, BGM speech ducking, bundled `assets/leftys-theme.mod` export, in-app browsing of CORS-enabled Modland ProTracker folders (`Browse .MODs`), browser-native `.mod.gz` gzip decompression (`mod-parser.js`) + link to `amp.dascene.net`, and drag-and-drop playback of vintage `M.K.` / `4CHN` / `6CHN` / `8CHN` / 15-sample `.mod` files (ADR 0008).
 - **MCP Access (`POST /api/mcp`, `POST /u/:handle/:slug/mcp`, `mise run mcp-stdio`):** Exposes JSON-RPC 2.0 MCP tools and resources for both the main showcase worlds and any published custom site (`adapters/edge/cloudflare/src/mcp.js`, `adapters/server/http.rkt`, `scripts/mcp_stdio_server.mjs`), authenticated via revocable SHA-256 tokens (`/api/mcp/tokens`) (ADR 0011).
 - **Blind & Low-Vision Accessible Audio I/O (`adapters/browser/web/voice.js`, `speech.js`, `earcons.js`):** Persistent top accessible audio bar with keyboard shortcuts (`Alt+R` read aloud, `Alt+D` describe scene, `Alt+V` voice push-to-talk, `Alt+C` command focus, `Escape` stop speech), speech rate selector, `MediaRecorder` + Whisper fallback, Web Audio action earcons, BGM ducking, dual ARIA live regions (`#sr-announcer` / `#sr-alert`), screen-reader room objects list (`#room-objects-list`), and accessible audio controls on published `/u/:handle/:slug` pages (ADR 0011).
+- **Mobile UX, PWA Installability & Offline Conflict Sync (`adapters/browser/web/manifest.webmanifest`, `sw.js`, `pwa.js`, `sync.js`, `storage.js`):** Responsive phone layout with collapsible mobile controls, `16px` coarse-pointer input ergonomics, dual-scope PWA installability (main app + per-site `/u/:handle/:slug/manifest.webmanifest`), Service Worker offline resource caching, IndexedDB edit outbox (`DB_VERSION = 2`), and 3-way merge with interactive `409 VERSION_CONFLICT` resolution (ADR 0015).
 
 ## Repository Documents
 
@@ -51,7 +52,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 - [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, v3 (Waves A–E), and v4 (Waves 1–6)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0014)
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0015)
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Licensing and copyright status disclosure
 
 ## Quickstart & Local Toolchain

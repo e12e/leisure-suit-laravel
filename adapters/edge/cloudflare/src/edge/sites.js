@@ -628,8 +628,18 @@ export async function handleSiteAction(request, env, slug) {
   const siteRow = lookup.site;
   const currentVersion = Number(siteRow.version ?? 1);
   if (body.expectedVersion !== undefined && Number(body.expectedVersion) !== currentVersion) {
+    const conflictSite = formatSiteRow(siteRow, true);
+    const conflictSpec = await getSiteSpecSource(env, siteRow.id);
+    if (conflictSpec) conflictSite.lslSource = conflictSpec;
     return jsonResponse(
-      { ok: false, status: 409, error: "Version conflict: site was updated concurrently.", version: currentVersion },
+      {
+        ok: false,
+        status: 409,
+        code: "VERSION_CONFLICT",
+        error: "Version conflict: site was updated concurrently.",
+        version: currentVersion,
+        site: conflictSite,
+      },
       409,
     );
   }
@@ -749,7 +759,21 @@ export async function handleSiteAction(request, env, slug) {
     .bind(nextTitle, nextWorldTemplate, JSON.stringify(nextState), nextPublished, nextVersion, siteRow.id, user.id, currentVersion)
     .run();
   if (Number(updRes?.meta?.changes ?? 1) === 0) {
-    return jsonResponse({ ok: false, status: 409, error: "Version conflict: site modified concurrently." }, 409);
+    const latest = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteRow.id).first();
+    const conflictSite = latest ? formatSiteRow(latest, true) : formatSiteRow(siteRow, true);
+    const conflictSpec = await getSiteSpecSource(env, siteRow.id);
+    if (conflictSpec) conflictSite.lslSource = conflictSpec;
+    return jsonResponse(
+      {
+        ok: false,
+        status: 409,
+        code: "VERSION_CONFLICT",
+        error: "Version conflict: site modified concurrently.",
+        version: Number(conflictSite.version ?? currentVersion),
+        site: conflictSite,
+      },
+      409,
+    );
   }
 
   await syncNormalizedTables(env, siteRow.id, nextState);
@@ -914,6 +938,54 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
       updatedAt: row.updated_at,
     }),
   );
+}
+
+export async function handlePublicSiteManifest(_request, env, rawHandle, rawSlug) {
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const { row } = resolved;
+  const siteParam = `@${row.handle}/${row.slug}`;
+  const siteTitle = String(row.title || row.slug).trim() || row.slug;
+  const shortName = siteTitle.slice(0, 16).trim() || row.slug.slice(0, 16);
+  const manifest = {
+    id: `/u/${encodeURIComponent(row.handle)}/${encodeURIComponent(row.slug)}`,
+    name: `${siteTitle} — @${row.handle}`,
+    short_name: shortName,
+    description: `${siteTitle} compiled with #lang lsl (offline-capable PWA).`,
+    start_url: `/?site=${encodeURIComponent(siteParam)}&mode=browse`,
+    scope: "/",
+    display: "standalone",
+    background_color: "#0b0c15",
+    theme_color: "#0b0c15",
+    icons: [
+      {
+        src: "/assets/pwa-icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any maskable",
+      },
+      {
+        src: "/assets/pwa-icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any maskable",
+      },
+      {
+        src: "/assets/pwa-icon.svg",
+        sizes: "any",
+        type: "image/svg+xml",
+        purpose: "any",
+      },
+    ],
+  };
+  return new Response(JSON.stringify(manifest), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/manifest+json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 export const SITE_ENGINE_HELPERS = {

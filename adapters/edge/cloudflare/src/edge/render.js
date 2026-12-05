@@ -9,31 +9,44 @@ import { escapeHtml } from "./security.js";
 
 const BASE_CSS = `
   :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
-  body { margin: 0; padding: 1.5rem 1rem 3rem; background: #121018; color: #f2ece4; line-height: 1.55; }
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(3rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+    background: #121018;
+    color: #f2ece4;
+    line-height: 1.55;
+    overflow-wrap: break-word;
+  }
   main, header, footer { max-width: 56rem; margin: 0 auto; }
   header { border-bottom: 1px solid #3c3148; padding-bottom: 1rem; margin-bottom: 1.5rem; }
   footer { border-top: 1px solid #3c3148; margin-top: 2rem; padding-top: 1rem; color: #cbbba8; font-size: 0.88rem; }
+  h1, h2, h3 { text-wrap: balance; }
+  p, li { text-wrap: pretty; }
   .meta { color: #cbbba8; font-size: 0.92rem; }
-  .actions, .audio-bar { display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
+  .actions, .audio-bar { display: flex; gap: 0.55rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
+  .actions a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0.35rem 0.65rem; border: 1px solid #594b69; border-radius: 0.35rem; background: #1c1824; text-decoration: none; font-weight: 600; }
   .audio-bar { background: #1a1622; border: 1px solid #3c3148; border-radius: 0.45rem; padding: 0.55rem 0.75rem; margin-bottom: 1rem; }
-  .audio-bar button, .audio-bar select { background: #262033; color: #f2ece4; border: 1px solid #594b69; border-radius: 0.35rem; padding: 0.45rem 0.7rem; font: inherit; min-height: 44px; cursor: pointer; }
+  .audio-bar button, .audio-bar select { background: #262033; color: #f2ece4; border: 1px solid #594b69; border-radius: 0.35rem; padding: 0.45rem 0.7rem; font: inherit; min-height: 44px; min-width: 44px; cursor: pointer; max-width: 100%; }
   .audio-bar button:focus-visible, .audio-bar select:focus-visible, a:focus-visible { outline: 2px solid #f6b24d; outline-offset: 2px; }
-  a { color: #f6b24d; }
-  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
-  .card { background: #1c1824; border: 1px solid #3c3148; border-radius: 0.5rem; padding: 1rem; }
-  .prose pre { background: #191522; padding: 0.75rem; border-radius: 0.35rem; overflow-x: auto; }
+  a { color: #f6b24d; overflow-wrap: anywhere; }
+  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+  .card { background: #1c1824; border: 1px solid #3c3148; border-radius: 0.5rem; padding: 1rem; min-width: 0; }
+  .prose pre { background: #191522; padding: 0.75rem; border-radius: 0.35rem; overflow-x: auto; max-width: 100%; }
   .prose blockquote { border-left: 3px solid #f6b24d; margin: 0.6rem 0; padding-left: 0.85rem; color: #cbbba8; }
-  code { background: #262033; padding: 0.1rem 0.35rem; border-radius: 0.25rem; }
+  code { background: #262033; padding: 0.1rem 0.35rem; border-radius: 0.25rem; overflow-wrap: anywhere; }
   .wikilink-missing { color: #f87171; text-decoration-style: dashed; }
   .skip-link { position: absolute; left: -9999px; }
   .skip-link:focus { position: static; display: inline-block; margin-bottom: 0.75rem; background: #f6b24d; color: #121018; padding: 0.35rem 0.7rem; border-radius: 0.3rem; font-weight: 700; }
+  @media (pointer: coarse) { .audio-bar select { font-size: 1rem; } }
+  @media (max-width: 600px) { .actions a { flex: 1 1 auto; justify-content: center; } .kbd-hint { display: none; } }
 `;
 
 function renderAudioBar() {
   return `<div class="audio-bar" role="region" aria-label="Accessible audio and voice navigation">
-    <button type="button" id="pub-read-btn" accesskey="r">Read Page Aloud (Alt+R)</button>
+    <button type="button" id="pub-read-btn" accesskey="r">Read Aloud <span class="kbd-hint">(Alt+R)</span></button>
     <button type="button" id="pub-stop-btn">Stop</button>
-    <button type="button" id="pub-describe-btn" accesskey="d">Describe Page (Alt+D)</button>
+    <button type="button" id="pub-describe-btn" accesskey="d">Summary <span class="kbd-hint">(Alt+D)</span></button>
     <label for="pub-rate-select">Rate</label>
     <select id="pub-rate-select" aria-label="Speech speed">
       <option value="0.85">0.85x</option>
@@ -41,7 +54,8 @@ function renderAudioBar() {
       <option value="1.25">1.25x</option>
       <option value="1.5">1.5x</option>
     </select>
-    <button type="button" id="pub-voice-btn" accesskey="v">Voice Command (Alt+V)</button>
+    <button type="button" id="pub-voice-btn" accesskey="v">Voice <span class="kbd-hint">(Alt+V)</span></button>
+    <button type="button" id="pub-install-btn" hidden>Install Site App</button>
     <span id="pub-audio-status" class="meta" role="status" aria-live="polite">Audio ready</span>
   </div>`;
 }
@@ -141,8 +155,13 @@ export function renderPublicSiteHtml({
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0c15" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>${escapeHtml(title)} — @${escapeHtml(handle)}</title>
+  <link rel="manifest" href="${escapeHtml(`${baseSitePath}/manifest.webmanifest`)}" />
+  <link rel="icon" href="/assets/pwa-icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/assets/pwa-icon-192.png" />
   <link rel="mcp" href="${escapeHtml(mcpHref)}" />
   <style>${BASE_CSS}</style>
 </head>
@@ -217,8 +236,13 @@ export function renderPublicArticleHtml({
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0c15" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>${escapeHtml(recTitle)} — ${escapeHtml(title)}</title>
+  <link rel="manifest" href="${escapeHtml(`${baseSitePath}/manifest.webmanifest`)}" />
+  <link rel="icon" href="/assets/pwa-icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/assets/pwa-icon-192.png" />
   <link rel="mcp" href="${escapeHtml(`${baseSitePath}/mcp`)}" />
   <style>${BASE_CSS}</style>
 </head>
