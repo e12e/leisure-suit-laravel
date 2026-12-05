@@ -1270,7 +1270,149 @@ async function main() {
   });
   assert.equal(revokedUse.json.error?.code, -32001);
 
-  console.log("[ok] edge worker WebAuthn, D1 shim, multi-tenant sites, custom #lang lsl, MCP servers, /u/<handle>/<slug>, and ASSETS tests passed");
+  // 13. Wave 5: Normalized D1 tables, lazy legacy migration, optimistic version 409,
+  // interactive published routes, /p/:record-slug articles, CSP, MCP revisions/backlinks, XSS/proto hardening
+  {
+    const recRowCount = await env.DB.prepare(
+      "SELECT COUNT(*) AS cnt FROM site_records",
+    ).first();
+    assert.ok(Number(recRowCount?.cnt || 0) >= 1, "Normalized site_records should be populated");
+
+    const wikiLsl = [
+      "#lang lsl",
+      'Title is "Ada Knowledge Base".',
+      "A WikiPage is a kind of content.",
+      "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.",
+      'Archive is a room at "/wiki".',
+      'Badge is a thing in Archive.',
+      'Rulebook Reference is a WikiPage in Archive with title "Rulebook Lifecycle Reference" and slug "rulebook-lifecycle" and body "Initial overview." and published true.',
+      'Routing Guide is a WikiPage in Archive with title "Filesystem Routing Guide" and slug "routing-guide" and body "Routes map rooms to endpoints." and published true.',
+      "The player starts in Archive.",
+      "The player starts not authenticated.",
+      'Before updating a WikiPage when the player is not authenticated: refuse 401 with "Badge required.".',
+      'Instead of using Badge: set authenticated to true and say "Unlocked.".',
+      'Carry out updating a WikiPage: record revision and say "Saved revision.".',
+    ].join("\n");
+
+    const createManual = await callJson(env, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: adaCookie,
+      body: {
+        slug: "ada-manual",
+        world_template: "custom",
+        lsl_source: wikiLsl,
+        published: true,
+      },
+    });
+    assert.equal(createManual.status, 201);
+    assert.equal(typeof createManual.json.site.version, "number");
+
+    const staleVersion = createManual.json.site.version - 1;
+    const conflictRes = await callJson(env, ORIGIN, "/api/sites/ada-manual/action", {
+      method: "PUT",
+      cookie: adaCookie,
+      body: { verb: "look", expectedVersion: staleVersion },
+    });
+    assert.equal(conflictRes.status, 409);
+
+    await callJson(env, ORIGIN, "/api/sites/ada-manual/action", {
+      method: "PUT",
+      cookie: adaCookie,
+      body: { verb: "use", direct: "badge" },
+    });
+    const updWiki = await callJson(env, ORIGIN, "/api/sites/ada-manual/action", {
+      method: "PUT",
+      cookie: adaCookie,
+      body: {
+        verb: "update",
+        direct: "rulebook-reference",
+        payload: { body: "## Updated Wiki\n\nSee [[routing-guide|Filesystem Routing Guide]]." },
+      },
+    });
+    assert.equal(updWiki.status, 200);
+    assert.ok(updWiki.json.site.version > createManual.json.site.version);
+
+    const revCountRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS cnt FROM site_revisions WHERE site_id = ? AND record_id = ?",
+    )
+      .bind(createManual.json.site.id, "rulebook-reference")
+      .first();
+    assert.ok(Number(revCountRow?.cnt || 0) >= 1, "Normalized site_revisions should record update snapshots");
+
+    const pubWikiHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual", {
+      headers: { accept: "text/html" },
+    });
+    assert.equal(pubWikiHtml.status, 200);
+    assert.ok((pubWikiHtml.response.headers.get("content-security-policy") || "").includes("default-src 'self'"));
+    const advLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Play in Adventure<\/a>/);
+    const readLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Open Interactive Reader App<\/a>/);
+    assert.ok(advLinkMatch && readLinkMatch, "Expected Play in Adventure and Open Interactive Reader links");
+    const advUrl = new URL(advLinkMatch[1].replace(/&amp;/g, "&"), ORIGIN);
+    const readUrl = new URL(readLinkMatch[1].replace(/&amp;/g, "&"), ORIGIN);
+    assert.equal(advUrl.searchParams.get("site"), "@ada_lovelace/ada-manual");
+    assert.equal(advUrl.searchParams.get("mode"), "adventure");
+    assert.equal(readUrl.searchParams.get("site"), "@ada_lovelace/ada-manual");
+    assert.equal(readUrl.searchParams.get("mode"), "browse");
+    assert.ok(pubWikiHtml.text.includes("/u/ada_lovelace/ada-manual/p/rulebook-lifecycle"));
+
+    const articleHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual/p/routing-guide", {
+      headers: { accept: "text/html" },
+    });
+    assert.equal(articleHtml.status, 200);
+    assert.ok((articleHtml.response.headers.get("content-security-policy") || "").includes("script-src 'self'"));
+    assert.ok(articleHtml.text.includes("Filesystem Routing Guide"));
+    assert.ok(articleHtml.text.includes("Rulebook Lifecycle Reference"));
+
+    const publicJsonApi = await callJson(env, ORIGIN, "/api/sites/public/ada_lovelace/ada-manual");
+    assert.equal(publicJsonApi.status, 200);
+    assert.equal(publicJsonApi.json.site.slug, "ada-manual");
+
+    const mcpRevs = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual/mcp", {
+      method: "POST",
+      body: {
+        jsonrpc: "2.0",
+        id: 21,
+        method: "tools/call",
+        params: { name: "get_record_revisions", arguments: { id: "rulebook-reference" } },
+      },
+    });
+    assert.ok(mcpRevs.json.result.structuredContent.revisions.length >= 1);
+
+    const mcpBacklinks = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual/mcp", {
+      method: "POST",
+      body: {
+        jsonrpc: "2.0",
+        id: 22,
+        method: "tools/call",
+        params: { name: "list_backlinks", arguments: { id: "routing-guide" } },
+      },
+    });
+    assert.ok(
+      mcpBacklinks.json.result.structuredContent.backlinks.some((b) => b.id === "rulebook-reference"),
+    );
+
+    // Legacy row lazy migration when site_records was never populated
+    const legacyStateJson = JSON.stringify(updWiki.json.site.state);
+    const adaUser = await env.DB.prepare("SELECT id FROM users WHERE handle = ?").bind("ada_lovelace").first();
+    await env.DB.prepare(
+      "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, version) VALUES (?, ?, ?, ?, ?, ?, 1, 1)",
+    )
+      .bind("legacy-site-2", adaUser.id, "legacy-wiki", "<script>alert(1)</script> Legacy", "blog-wiki", legacyStateJson)
+      .run();
+    const legacyRendered = await callJson(env, ORIGIN, "/u/ada_lovelace/legacy-wiki", {
+      headers: { accept: "text/html" },
+    });
+    assert.equal(legacyRendered.status, 200);
+    assert.equal(legacyRendered.text.includes("<script>alert(1)</script>"), false);
+    const migratedRec = await env.DB.prepare(
+      "SELECT COUNT(*) AS cnt FROM site_records WHERE site_id = ?",
+    )
+      .bind("legacy-site-2")
+      .first();
+    assert.ok(Number(migratedRec?.cnt || 0) >= 1, "Legacy site row must lazily populate site_records");
+  }
+
+  console.log("[ok] edge worker WebAuthn, D1 shim, normalized records/revisions, interactive wiki routes, MCP tools, and security tests passed");
 }
 
 main().catch((err) => {

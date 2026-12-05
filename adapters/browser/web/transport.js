@@ -56,6 +56,28 @@ export function readWorldIdFromLocation() {
   return null;
 }
 
+export function readPublishedSiteFromLocation() {
+  const loc = getLocationObject();
+  if (!loc) return null;
+  const searchParams =
+    typeof loc.search === "string" && loc.search.length > 1
+      ? new URLSearchParams(loc.search)
+      : null;
+  const hashParams =
+    typeof loc.hash === "string" && loc.hash.length > 1
+      ? new URLSearchParams(loc.hash.replace(/^#/, ""))
+      : null;
+  const raw = hashParams?.get("site") || searchParams?.get("site") || "";
+  const clean = String(raw).trim().replace(/^@/, "");
+  const parts = clean.split("/");
+  if (parts.length !== 2) return null;
+  const handle = parts[0].trim().toLowerCase();
+  const slug = parts[1].trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]{1,31}$/.test(handle)) return null;
+  if (!/^[a-z0-9][a-z0-9-]{1,48}$/.test(slug)) return null;
+  return { handle, slug };
+}
+
 export function writeWorldIdToLocation(worldId) {
   const loc = getLocationObject();
   if (!loc) {

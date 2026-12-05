@@ -1,0 +1,929 @@
+/**
+ * Multi-Tenant Edge Site Storage, Normalized D1 Sync, Optimistic Locking & Action Handlers.
+ */
+
+import {
+  compileLsl,
+  initCustomWorld,
+  initWorld,
+  getScene,
+  getSitemap,
+  runCommand,
+  runAction,
+  getBlueprint,
+  exportState,
+  importState,
+  setSessionContext,
+} from "../../../../../dist/js-entry.js";
+import { getSessionUser } from "./auth.js";
+import { renderPublicArticleHtml, renderPublicSiteHtml } from "./render.js";
+import {
+  FORBIDDEN_PROP_KEYS,
+  HANDLE_RE,
+  SLUG_RE,
+  copySafeProperties,
+  htmlResponse,
+  jsonResponse,
+  parsePublishedFlag,
+  readJsonBody,
+  safeDecodeURIComponent,
+} from "./security.js";
+
+const WORLD_DEFAULTS = {
+  "leftys-bar": { title: "Lefty's CRUD Bar", currentRoom: "back-alley" },
+  "blog-wiki": { title: "LSL Blog & Wiki", currentRoom: "editorial-desk" },
+  "tiny-linkedin": { title: "Tiny LinkedIn", currentRoom: "networking-lobby" },
+  "oregon-trail": { title: "The Oregon Trail (1848)", currentRoom: "independence-outpost" },
+  "where-is-larry": { title: "Where in the World Is Larry?", currentRoom: "detective-hq" },
+  custom: { title: "Custom #lang lsl World", currentRoom: "lobby" },
+};
+
+const ensuredDbs = new WeakSet();
+
+export async function ensureNormalizedSchema(db) {
+  if (!db || ensuredDbs.has(db)) return;
+  try {
+    await db.prepare("SELECT version FROM sites LIMIT 1").first();
+  } catch {
+    try {
+      await db.prepare("ALTER TABLE sites ADD COLUMN version INTEGER NOT NULL DEFAULT 1").run();
+    } catch {
+      // Column already exists or SQLite pragma skipped
+    }
+  }
+  const ddls = [
+    `CREATE TABLE IF NOT EXISTS site_records (
+      site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      record_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL DEFAULT '',
+      room_id TEXT,
+      owner_id TEXT,
+      description TEXT NOT NULL DEFAULT '',
+      portable INTEGER NOT NULL DEFAULT 0,
+      properties_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (site_id, record_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS site_relations (
+      site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      relation_name TEXT NOT NULL,
+      from_id TEXT NOT NULL,
+      to_id TEXT NOT NULL,
+      PRIMARY KEY (site_id, relation_name, from_id, to_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS site_revisions (
+      id TEXT PRIMARY KEY,
+      site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      record_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      snapshot_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+  ];
+  for (const sql of ddls) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      // Table already exists
+    }
+  }
+  ensuredDbs.add(db);
+}
+
+export async function syncNormalizedTables(env, siteId, stateObj) {
+  if (!env?.DB || !siteId || !stateObj || typeof stateObj !== "object") return;
+  await ensureNormalizedSchema(env.DB);
+  const stmts = [
+    env.DB.prepare("DELETE FROM site_records WHERE site_id = ?").bind(siteId),
+    env.DB.prepare("DELETE FROM site_relations WHERE site_id = ?").bind(siteId),
+  ];
+
+  const things = Array.isArray(stateObj.things) ? stateObj.things : [];
+  for (const t of things) {
+    if (!t || !t.id) continue;
+    const slugVal = String(t.properties?.slug || "").trim().toLowerCase();
+    stmts.push(
+      env.DB.prepare(
+        "INSERT OR REPLACE INTO site_records (site_id, record_id, kind, name, slug, room_id, owner_id, description, portable, properties_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+      ).bind(
+        siteId,
+        String(t.id),
+        String(t.kind || "thing"),
+        String(t.name || t.id),
+        slugVal,
+        t.roomId ? String(t.roomId) : null,
+        t.ownerId ? String(t.ownerId) : null,
+        String(t.description || ""),
+        t.portable ? 1 : 0,
+        JSON.stringify(t.properties && typeof t.properties === "object" ? t.properties : {}),
+      ),
+    );
+  }
+
+  const relations =
+    stateObj.relations && typeof stateObj.relations === "object" ? stateObj.relations : {};
+  for (const [relName, pairs] of Object.entries(relations)) {
+    if (!Array.isArray(pairs)) continue;
+    for (const pair of pairs) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      stmts.push(
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO site_relations (site_id, relation_name, from_id, to_id) VALUES (?, ?, ?, ?)",
+        ).bind(siteId, String(relName), String(pair[0]), String(pair[1])),
+      );
+    }
+  }
+
+  const revMap = stateObj.revisions && typeof stateObj.revisions === "object" ? stateObj.revisions : {};
+  const existingRevRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM site_revisions WHERE site_id = ?",
+  )
+    .bind(siteId)
+    .first()
+    .catch(() => ({ cnt: 0 }));
+  if (Number(existingRevRow?.cnt || 0) === 0) {
+    for (const [recId, list] of Object.entries(revMap)) {
+      if (!Array.isArray(list)) continue;
+      list.forEach((snap, idx) => {
+        stmts.push(
+          env.DB.prepare(
+            "INSERT OR IGNORE INTO site_revisions (id, site_id, record_id, version, snapshot_json) VALUES (?, ?, ?, ?, ?)",
+          ).bind(
+            `${siteId}:${recId}:${snap?.version || idx + 1}`,
+            siteId,
+            String(recId),
+            Number(snap?.version || idx + 1),
+            JSON.stringify(snap),
+          ),
+        );
+      });
+    }
+  }
+
+  if (typeof env.DB.batch === "function") {
+    await env.DB.batch(stmts);
+  } else {
+    for (const s of stmts) {
+      await s.run();
+    }
+  }
+}
+
+export async function recordNormalizedRevision(env, siteId, recordId, snapshot) {
+  if (!env?.DB || !siteId || !recordId || !snapshot) return;
+  await ensureNormalizedSchema(env.DB);
+  const revId = crypto.randomUUID();
+  const ver = Number(snapshot.version || Date.now());
+  await env.DB.prepare(
+    "INSERT INTO site_revisions (id, site_id, record_id, version, snapshot_json) VALUES (?, ?, ?, ?, ?)",
+  )
+    .bind(revId, siteId, String(recordId), ver, JSON.stringify(snapshot))
+    .run();
+}
+
+async function ensureLazyNormalizedBackfill(env, siteRow, stateObj) {
+  if (!env?.DB || !siteRow?.id || !stateObj) return;
+  await ensureNormalizedSchema(env.DB);
+  const row = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM site_records WHERE site_id = ?",
+  )
+    .bind(siteRow.id)
+    .first()
+    .catch(() => null);
+  const things = Array.isArray(stateObj.things) ? stateObj.things : [];
+  if (row && Number(row.cnt) === 0 && things.length > 0) {
+    await syncNormalizedTables(env, siteRow.id, stateObj);
+  }
+}
+
+export function normalizeWorldTemplate(raw) {
+  const value = typeof raw === "string" && raw.trim() ? raw.trim() : "leftys-bar";
+  return Object.hasOwn(WORLD_DEFAULTS, value) ? value : null;
+}
+
+export function defaultStateForWorld(worldTemplate) {
+  const defaults = WORLD_DEFAULTS[worldTemplate] || WORLD_DEFAULTS["leftys-bar"];
+  return {
+    worldId: worldTemplate,
+    currentRoom: defaults.currentRoom,
+    things: [],
+    relations: {},
+    flags: {},
+    revisions: {},
+    nextId: 1,
+    log: [],
+  };
+}
+
+export function parseStatePayload(rawState, worldTemplate) {
+  if (rawState === undefined || rawState === null) {
+    return defaultStateForWorld(worldTemplate);
+  }
+  let parsed = rawState;
+  if (typeof rawState === "string") {
+    try {
+      parsed = JSON.parse(rawState);
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
+  }
+  const defaults = WORLD_DEFAULTS[worldTemplate] || WORLD_DEFAULTS["leftys-bar"];
+  return {
+    worldId: typeof parsed.worldId === "string" && parsed.worldId.trim() ? parsed.worldId.trim() : worldTemplate,
+    currentRoom:
+      typeof parsed.currentRoom === "string" && parsed.currentRoom.trim()
+        ? parsed.currentRoom.trim()
+        : defaults.currentRoom,
+    things: Array.isArray(parsed.things) ? parsed.things : [],
+    relations:
+      parsed.relations && typeof parsed.relations === "object" && !Array.isArray(parsed.relations)
+        ? parsed.relations
+        : {},
+    flags:
+      parsed.flags && typeof parsed.flags === "object" && !Array.isArray(parsed.flags)
+        ? parsed.flags
+        : {},
+    revisions:
+      parsed.revisions && typeof parsed.revisions === "object" && !Array.isArray(parsed.revisions)
+        ? parsed.revisions
+        : {},
+    nextId: Number.isInteger(parsed.nextId) && parsed.nextId > 0 ? parsed.nextId : 1,
+    log: Array.isArray(parsed.log) ? parsed.log : [],
+    ...(typeof parsed.lslSource === "string" && parsed.lslSource.trim()
+      ? { lslSource: parsed.lslSource }
+      : {}),
+  };
+}
+
+export function stripTransientSessionFlags(exported) {
+  if (!exported || typeof exported !== "object") return exported;
+  const cloned = { ...exported };
+  if (cloned.flags && typeof cloned.flags === "object") {
+    const cleanFlags = { ...cloned.flags };
+    delete cleanFlags["session-user-id"];
+    delete cleanFlags["session-handle"];
+    cloned.flags = cleanFlags;
+  }
+  return cloned;
+}
+
+export async function getSiteSpecSource(env, siteId) {
+  try {
+    const specRow = await env.DB.prepare("SELECT lsl_source FROM site_specs WHERE site_id = ?")
+      .bind(siteId)
+      .first();
+    return typeof specRow?.lsl_source === "string" && specRow.lsl_source.trim()
+      ? specRow.lsl_source
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertSiteSpecSource(env, siteId, lslSource) {
+  await env.DB.prepare(
+    "INSERT INTO site_specs (site_id, lsl_source, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(site_id) DO UPDATE SET lsl_source = excluded.lsl_source, updated_at = datetime('now')",
+  )
+    .bind(siteId, lslSource)
+    .run();
+}
+
+export async function hydrateSiteState(env, siteRow, userContext = null, lslOverride = null) {
+  const worldTemplate = siteRow.world_template || "leftys-bar";
+  const parsedState = parseStatePayload(siteRow.state_json, worldTemplate);
+  const specSource =
+    (typeof lslOverride === "string" && lslOverride.trim() ? lslOverride : null) ||
+    (await getSiteSpecSource(env, siteRow.id)) ||
+    (typeof parsedState?.lslSource === "string" && parsedState.lslSource.trim()
+      ? parsedState.lslSource
+      : null);
+
+  if (!specSource && worldTemplate === "custom") {
+    return {
+      isCompiled: false,
+      lslSource: null,
+      state: parsedState || defaultStateForWorld("custom"),
+      scene: null,
+      sitemap: null,
+      blueprint: null,
+      wrapped: null,
+    };
+  }
+
+  let wrapped = null;
+  if (specSource) {
+    const targetWid = worldTemplate === "custom" ? "custom" : worldTemplate;
+    if (parsedState && typeof parsedState.currentRoom === "string" && parsedState.currentRoom) {
+      try {
+        wrapped = importState({ ...parsedState, lslSource: specSource, worldId: targetWid }, targetWid);
+      } catch {
+        wrapped = initCustomWorld(specSource, targetWid);
+      }
+    } else {
+      wrapped = initCustomWorld(specSource, targetWid);
+    }
+  } else {
+    wrapped = initWorld(worldTemplate);
+    if (parsedState && typeof parsedState.currentRoom === "string") {
+      try {
+        wrapped = importState({ ...parsedState, worldId: worldTemplate }, worldTemplate);
+      } catch {
+        // Fallback to initial template state
+      }
+    }
+  }
+
+  if (userContext && userContext.id) {
+    wrapped = setSessionContext(wrapped, String(userContext.id), String(userContext.handle || ""), true);
+  }
+
+  return {
+    isCompiled: Boolean(specSource),
+    lslSource: specSource,
+    wrapped,
+    state: stripTransientSessionFlags(exportState(wrapped)),
+    scene: getScene(wrapped),
+    sitemap: getSitemap(wrapped),
+    blueprint: getBlueprint(wrapped),
+  };
+}
+
+function applyStructuredAction(state, { verb, direct, indirect, payload }) {
+  const cleanVerb = String(verb || "").trim().toLowerCase();
+  const body = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const nextState = structuredClone(state);
+  if (!Array.isArray(nextState.things)) nextState.things = [];
+  if (!Array.isArray(nextState.log)) nextState.log = [];
+  if (!nextState.revisions || typeof nextState.revisions !== "object") nextState.revisions = {};
+  if (!Number.isInteger(nextState.nextId) || nextState.nextId < 1) {
+    nextState.nextId = nextState.things.length + 1;
+  }
+
+  const messages = [];
+  const diffs = [];
+
+  if (cleanVerb === "travel" || cleanVerb === "go") {
+    const dest = String(direct || body.roomId || body.room || "").trim();
+    if (!dest) return { ok: false, status: 400, error: "Destination room is required for travel/go." };
+    nextState.currentRoom = dest;
+    messages.push(`Moved to ${dest}.`);
+    diffs.push({ type: "move", roomId: dest });
+  } else if (cleanVerb === "create") {
+    const rawKind = String(body.kind || direct || "thing").trim() || "thing";
+    const rawName = String(body.name || body.title || direct || `Entry ${nextState.nextId}`).trim();
+    const id =
+      typeof body.id === "string" && body.id.trim()
+        ? body.id.trim()
+        : `${rawKind.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${nextState.nextId}`;
+    nextState.nextId += 1;
+    const reserved = new Set(["id", "kind", "name", "roomId", "ownerId", "description", "portable", "properties"]);
+    const properties = {};
+    for (const [k, v] of Object.entries(body)) {
+      if (!reserved.has(k) && !FORBIDDEN_PROP_KEYS.has(k)) properties[k] = v;
+    }
+    if (body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)) {
+      copySafeProperties(properties, body.properties);
+    }
+    nextState.things.push({
+      id,
+      kind: rawKind,
+      name: rawName,
+      roomId: body.roomId !== undefined ? body.roomId : typeof indirect === "string" && indirect.trim() ? indirect.trim() : nextState.currentRoom,
+      ownerId: body.ownerId !== undefined ? body.ownerId : false,
+      properties,
+      description: typeof body.description === "string" ? body.description : "",
+      portable: typeof body.portable === "boolean" ? body.portable : false,
+    });
+    messages.push(`Created ${rawKind} "${rawName}" (${id}).`);
+    diffs.push({ type: "create", id, kind: rawKind });
+  } else if (cleanVerb === "update") {
+    const targetKey = String(direct || body.id || "").trim();
+    if (!targetKey) return { ok: false, status: 400, error: "Target id or name is required for update." };
+    const idx = nextState.things.findIndex(
+      (item) => item && (item.id === targetKey || (typeof item.name === "string" && item.name.toLowerCase() === targetKey.toLowerCase())),
+    );
+    if (idx === -1) return { ok: false, status: 404, error: `Target '${targetKey}' not found in site state.` };
+    const current = nextState.things[idx];
+    const existingList = Array.isArray(nextState.revisions[current.id]) ? nextState.revisions[current.id] : [];
+    nextState.revisions[current.id] = [
+      { version: existingList.length + 1, name: current.name, properties: copySafeProperties({}, current.properties) },
+      ...existingList,
+    ].slice(0, 20);
+
+    const updated = { ...current, properties: copySafeProperties({}, current.properties) };
+    if (typeof body.name === "string" && body.name.trim()) updated.name = body.name.trim();
+    if (typeof body.description === "string") updated.description = body.description;
+    if (body.roomId !== undefined) updated.roomId = body.roomId;
+    if (body.ownerId !== undefined) updated.ownerId = body.ownerId;
+    if (typeof body.portable === "boolean") updated.portable = body.portable;
+    if (body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)) {
+      copySafeProperties(updated.properties, body.properties);
+    }
+    const reserved = new Set(["id", "kind", "name", "roomId", "ownerId", "description", "portable", "properties"]);
+    for (const [k, v] of Object.entries(body)) {
+      if (!reserved.has(k) && !FORBIDDEN_PROP_KEYS.has(k)) updated.properties[k] = v;
+    }
+    nextState.things[idx] = updated;
+    messages.push(`Updated ${updated.id}.`);
+    diffs.push({ type: "update", id: updated.id });
+  } else if (cleanVerb === "delete") {
+    const targetKey = String(direct || body.id || "").trim();
+    if (!targetKey) return { ok: false, status: 400, error: "Target id or name is required for delete." };
+    const idx = nextState.things.findIndex(
+      (item) => item && (item.id === targetKey || (typeof item.name === "string" && item.name.toLowerCase() === targetKey.toLowerCase())),
+    );
+    if (idx === -1) return { ok: false, status: 404, error: `Target '${targetKey}' not found in site state.` };
+    const [removed] = nextState.things.splice(idx, 1);
+    messages.push(`Deleted ${removed.id}.`);
+    diffs.push({ type: "delete", id: removed.id });
+  } else if (cleanVerb === "take" || cleanVerb === "drop") {
+    const targetKey = String(direct || body.id || "").trim();
+    const item = nextState.things.find(
+      (entry) => entry && (entry.id === targetKey || (typeof entry.name === "string" && entry.name.toLowerCase() === targetKey.toLowerCase())),
+    );
+    if (!item) return { ok: false, status: 404, error: `Target '${targetKey}' not found in site state.` };
+    if (cleanVerb === "take") {
+      item.ownerId = "player";
+      item.roomId = false;
+      messages.push(`Taken ${item.name || item.id}.`);
+    } else {
+      item.ownerId = false;
+      item.roomId = nextState.currentRoom;
+      messages.push(`Dropped ${item.name || item.id}.`);
+    }
+    diffs.push({ type: cleanVerb, id: item.id });
+  } else if (cleanVerb === "look" || cleanVerb === "examine" || !cleanVerb) {
+    messages.push(`Room ${nextState.currentRoom} (${nextState.things.length} records).`);
+  } else {
+    return { ok: false, status: 400, error: `Unsupported site action verb '${cleanVerb}'.` };
+  }
+
+  for (const msg of messages) nextState.log.push(msg);
+  if (nextState.log.length > 50) nextState.log = nextState.log.slice(-50);
+  return { ok: true, state: nextState, messages, diffs };
+}
+
+export function formatSiteRow(row, includeState = false) {
+  const base = {
+    id: row.id,
+    ownerUserId: row.owner_user_id,
+    slug: row.slug,
+    title: row.title,
+    worldTemplate: row.world_template,
+    published: Boolean(row.published),
+    version: Number(row.version ?? 1),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+  if (includeState) {
+    try {
+      base.state = JSON.parse(row.state_json);
+    } catch {
+      base.state = null;
+    }
+  }
+  return base;
+}
+
+export async function handleListSites(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  await ensureNormalizedSchema(env.DB);
+  const result = await env.DB.prepare(
+    "SELECT id, owner_user_id, slug, title, world_template, published, version, created_at, updated_at FROM sites WHERE owner_user_id = ? ORDER BY updated_at DESC, created_at DESC",
+  )
+    .bind(user.id)
+    .all();
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    sites: (result?.results || []).map((row) => formatSiteRow(row, false)),
+  });
+}
+
+export async function handleCreateSite(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  await ensureNormalizedSchema(env.DB);
+
+  const body = await readJsonBody(request);
+  if (!body) return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+
+  const slug = String(body.slug ?? "").trim().toLowerCase();
+  if (!SLUG_RE.test(slug)) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Invalid slug. Use 2-49 lowercase letters, digits, or '-', starting with alphanumeric." },
+      400,
+    );
+  }
+
+  const worldTemplate = normalizeWorldTemplate(body.world_template ?? body.worldTemplate);
+  if (!worldTemplate) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Unsupported world_template. Expected 'leftys-bar', 'blog-wiki', 'tiny-linkedin', 'oregon-trail', 'where-is-larry', or 'custom'." },
+      400,
+    );
+  }
+
+  const rawLslSource = body.lsl_source ?? body.lslSource;
+  const hasLslSource = typeof rawLslSource === "string" && rawLslSource.trim().length > 0;
+  let compiledSpecResult = null;
+  if (rawLslSource !== undefined && typeof rawLslSource !== "string") {
+    return jsonResponse({ ok: false, status: 400, error: "lsl_source must be a string." }, 400);
+  }
+  if (worldTemplate === "custom" && !hasLslSource) {
+    return jsonResponse({ ok: false, status: 400, error: "Custom sites require a non-empty lsl_source." }, 400);
+  }
+  if (hasLslSource) {
+    compiledSpecResult = compileLsl(rawLslSource);
+    if (!compiledSpecResult?.ok) {
+      const errs = Array.isArray(compiledSpecResult?.errors) ? compiledSpecResult.errors : [];
+      const firstMsg = errs[0] ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}` : "Invalid #lang lsl source.";
+      return jsonResponse({ ok: false, status: 422, error: firstMsg, errors: errs }, 422);
+    }
+  }
+
+  let parsedState;
+  const hasExplicitState = body.state_json !== undefined || body.state !== undefined;
+  if (hasExplicitState) {
+    parsedState = parseStatePayload(body.state_json ?? body.state, worldTemplate);
+    if (!parsedState) return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
+    if (hasLslSource && !parsedState.lslSource) parsedState.lslSource = rawLslSource;
+  } else if (hasLslSource) {
+    parsedState = stripTransientSessionFlags(exportState(initCustomWorld(rawLslSource, worldTemplate)));
+  } else {
+    parsedState = defaultStateForWorld(worldTemplate);
+  }
+
+  const defaultTitle = compiledSpecResult?.blueprint?.title || WORLD_DEFAULTS[worldTemplate]?.title || slug;
+  const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 120) : defaultTitle;
+  const parsedPublished = parsePublishedFlag(body.published, 0);
+  if (!parsedPublished.ok) {
+    return jsonResponse({ ok: false, status: 400, error: "published must be a boolean (or 0/1)." }, 400);
+  }
+  const published = parsedPublished.value;
+
+  const existing = await env.DB.prepare("SELECT id FROM sites WHERE owner_user_id = ? AND slug = ?").bind(user.id, slug).first();
+  if (existing) {
+    return jsonResponse({ ok: false, status: 409, error: "Site slug already exists for user." }, 409);
+  }
+
+  const siteId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+  )
+    .bind(siteId, user.id, slug, title, worldTemplate, JSON.stringify(parsedState), published)
+    .run();
+
+  if (hasLslSource) await upsertSiteSpecSource(env, siteId, rawLslSource);
+  await syncNormalizedTables(env, siteId, parsedState);
+
+  const created = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteId).first();
+  const formatted = formatSiteRow(created, true);
+  if (hasLslSource) formatted.lslSource = rawLslSource;
+  return jsonResponse({ ok: true, status: 201, site: formatted }, 201);
+}
+
+async function findOwnedSiteOrError(env, user, slug) {
+  if (!SLUG_RE.test(slug)) {
+    return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Invalid site slug." }, 400) };
+  }
+  const owned = await env.DB.prepare("SELECT * FROM sites WHERE owner_user_id = ? AND slug = ?").bind(user.id, slug).first();
+  if (owned) return { site: owned };
+  const other = await env.DB.prepare("SELECT id FROM sites WHERE slug = ? LIMIT 1").bind(slug).first();
+  if (other) {
+    return { errorResponse: jsonResponse({ ok: false, status: 403, error: "Forbidden: site is owned by another user." }, 403) };
+  }
+  return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Site not found." }, 404) };
+}
+
+export async function handleGetSite(request, env, slug) {
+  const user = await getSessionUser(request, env);
+  if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  await ensureNormalizedSchema(env.DB);
+  const lookup = await findOwnedSiteOrError(env, user, slug);
+  if (lookup.errorResponse) return lookup.errorResponse;
+  const formatted = formatSiteRow(lookup.site, true);
+  await ensureLazyNormalizedBackfill(env, lookup.site, formatted.state);
+  const specSource = await getSiteSpecSource(env, lookup.site.id);
+  if (specSource) formatted.lslSource = specSource;
+  return jsonResponse({ ok: true, status: 200, site: formatted });
+}
+
+export async function handleSiteAction(request, env, slug) {
+  const user = await getSessionUser(request, env);
+  if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  await ensureNormalizedSchema(env.DB);
+  const lookup = await findOwnedSiteOrError(env, user, slug);
+  if (lookup.errorResponse) return lookup.errorResponse;
+
+  const body = await readJsonBody(request);
+  if (!body) return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+
+  const siteRow = lookup.site;
+  const currentVersion = Number(siteRow.version ?? 1);
+  if (body.expectedVersion !== undefined && Number(body.expectedVersion) !== currentVersion) {
+    return jsonResponse(
+      { ok: false, status: 409, error: "Version conflict: site was updated concurrently.", version: currentVersion },
+      409,
+    );
+  }
+
+  let nextWorldTemplate = siteRow.world_template;
+  if (body.world_template !== undefined || body.worldTemplate !== undefined) {
+    const candidate = normalizeWorldTemplate(body.world_template ?? body.worldTemplate);
+    if (!candidate) return jsonResponse({ ok: false, status: 400, error: "Unsupported world_template." }, 400);
+    nextWorldTemplate = candidate;
+  }
+
+  let nextTitle = siteRow.title;
+  if (typeof body.title === "string" && body.title.trim()) nextTitle = body.title.trim().slice(0, 120);
+
+  const parsedPublished = parsePublishedFlag(body.published, Number(siteRow.published) ? 1 : 0);
+  if (!parsedPublished.ok) {
+    return jsonResponse({ ok: false, status: 400, error: "published must be a boolean (or 0/1)." }, 400);
+  }
+  const nextPublished = parsedPublished.value;
+
+  const rawNewLsl = body.lsl_source ?? body.lslSource;
+  let newLslSource = null;
+  if (rawNewLsl !== undefined) {
+    if (typeof rawNewLsl !== "string" || !rawNewLsl.trim()) {
+      return jsonResponse({ ok: false, status: 400, error: "lsl_source must be a non-empty string." }, 400);
+    }
+    const compiled = compileLsl(rawNewLsl);
+    if (!compiled?.ok) {
+      const errs = Array.isArray(compiled?.errors) ? compiled.errors : [];
+      const firstMsg = errs[0] ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}` : "Invalid #lang lsl source.";
+      return jsonResponse({ ok: false, status: 422, error: firstMsg, errors: errs }, 422);
+    }
+    newLslSource = rawNewLsl;
+  }
+
+  const existingSpecSource = newLslSource || (await getSiteSpecSource(env, siteRow.id));
+  let nextState = parseStatePayload(siteRow.state_json, nextWorldTemplate) || defaultStateForWorld(nextWorldTemplate);
+
+  let messages = [];
+  let diffs = [];
+  let engineScene = null;
+  let engineBlueprint = null;
+
+  if (body.state_json !== undefined || body.state !== undefined) {
+    const snapshot = parseStatePayload(body.state_json ?? body.state, nextWorldTemplate);
+    if (!snapshot) return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
+    if (newLslSource && !snapshot.lslSource) snapshot.lslSource = newLslSource;
+    nextState = snapshot;
+    messages = ["Site snapshot saved."];
+    diffs = [{ type: "snapshot", slug }];
+  } else if (newLslSource && body.command === undefined && body.verb === undefined) {
+    const reinit = initCustomWorld(newLslSource, nextWorldTemplate);
+    nextState = stripTransientSessionFlags(exportState(reinit));
+    engineScene = getScene(reinit);
+    engineBlueprint = getBlueprint(reinit);
+    if (body.title === undefined && engineBlueprint?.title) nextTitle = engineBlueprint.title.slice(0, 120);
+    messages = ["Compiled and saved #lang lsl specification."];
+    diffs = [{ type: "spec", slug }];
+  } else if (body.command !== undefined || (body.verb !== undefined && (existingSpecSource || nextState?.lslSource))) {
+    const effectiveRow = { ...siteRow, world_template: nextWorldTemplate, state_json: JSON.stringify(nextState) };
+    const hydrated = await hydrateSiteState(
+      env,
+      effectiveRow,
+      { id: user.id, handle: user.handle },
+      newLslSource || existingSpecSource || null,
+    );
+    if (!hydrated.wrapped) {
+      return jsonResponse({ ok: false, status: 400, error: "Unable to initialize world runtime for site action." }, 400);
+    }
+    const execRes =
+      body.command !== undefined
+        ? runCommand(hydrated.wrapped, String(body.command))
+        : runAction(
+            hydrated.wrapped,
+            String(body.verb ?? ""),
+            body.direct ?? false,
+            body.indirect ?? false,
+            body.payload && typeof body.payload === "object" ? body.payload : {},
+          );
+    if (!execRes?.ok) {
+      const errStatus = Number(execRes?.status || 422);
+      return jsonResponse(
+        { ok: false, status: errStatus, error: execRes?.messages?.[0] || "Action refused.", messages: execRes?.messages || [], diffs: execRes?.diffs || [], scene: execRes?.scene || null },
+        errStatus,
+      );
+    }
+    nextState = stripTransientSessionFlags(exportState(execRes.state));
+    engineScene = execRes.scene || null;
+    engineBlueprint = getBlueprint(execRes.state);
+    messages = Array.isArray(execRes.messages) ? execRes.messages : [];
+    diffs = Array.isArray(execRes.diffs) ? execRes.diffs : [];
+  } else if (body.verb !== undefined) {
+    const applied = applyStructuredAction(nextState, { verb: body.verb, direct: body.direct, indirect: body.indirect, payload: body.payload });
+    if (!applied.ok) return jsonResponse({ ok: false, status: applied.status, error: applied.error }, applied.status);
+    nextState = applied.state;
+    messages = applied.messages;
+    diffs = applied.diffs;
+  } else if (
+    body.title === undefined &&
+    body.published === undefined &&
+    body.world_template === undefined &&
+    body.worldTemplate === undefined &&
+    newLslSource === null
+  ) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Provide state_json/state, lsl_source, command, verb action, or site metadata updates." },
+      400,
+    );
+  }
+
+  if (newLslSource) await upsertSiteSpecSource(env, siteRow.id, newLslSource);
+
+  const nextVersion = currentVersion + 1;
+  const updRes = await env.DB.prepare(
+    "UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = ?, updated_at = datetime('now') WHERE id = ? AND owner_user_id = ? AND version = ?",
+  )
+    .bind(nextTitle, nextWorldTemplate, JSON.stringify(nextState), nextPublished, nextVersion, siteRow.id, user.id, currentVersion)
+    .run();
+  if (Number(updRes?.meta?.changes ?? 1) === 0) {
+    return jsonResponse({ ok: false, status: 409, error: "Version conflict: site modified concurrently." }, 409);
+  }
+
+  await syncNormalizedTables(env, siteRow.id, nextState);
+  for (const d of diffs) {
+    if (d?.type === "update" && d.id) {
+      const revs = nextState.revisions?.[d.id];
+      if (Array.isArray(revs) && revs.length > 0) {
+        await recordNormalizedRevision(env, siteRow.id, d.id, revs[0]);
+      }
+    }
+  }
+
+  const updated = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteRow.id).first();
+  const formattedUpdated = formatSiteRow(updated, true);
+  const persistedSpec = newLslSource || existingSpecSource;
+  if (persistedSpec) formattedUpdated.lslSource = persistedSpec;
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    site: formattedUpdated,
+    state: nextState,
+    ...(engineScene ? { scene: engineScene } : {}),
+    ...(engineBlueprint ? { blueprint: engineBlueprint } : {}),
+    messages,
+    diffs,
+  });
+}
+
+async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
+  const decodedHandle = safeDecodeURIComponent(rawHandle);
+  const decodedSlug = safeDecodeURIComponent(rawSlug);
+  if (decodedHandle === null || decodedSlug === null) {
+    return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400) };
+  }
+  const handle = decodedHandle.trim().toLowerCase();
+  const slug = decodedSlug.trim().toLowerCase();
+  if (!HANDLE_RE.test(handle) || !SLUG_RE.test(slug)) {
+    return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404) };
+  }
+  await ensureNormalizedSchema(env.DB);
+  const row = await env.DB.prepare(
+    "SELECT s.*, u.handle, u.display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE u.handle = ? AND s.slug = ? AND s.published = 1",
+  )
+    .bind(handle, slug)
+    .first();
+  if (!row) {
+    return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404) };
+  }
+  const specSource = await getSiteSpecSource(env, row.id);
+  const rawParsedState = parseStatePayload(row.state_json, row.world_template);
+  let state = rawParsedState || defaultStateForWorld(row.world_template);
+  let sitemap = null;
+  let blueprint = null;
+
+  if (specSource || rawParsedState?.lslSource) {
+    const hydrated = await hydrateSiteState(env, row, null, specSource);
+    if (hydrated?.wrapped) {
+      state = hydrated.state;
+      sitemap = hydrated.sitemap;
+      blueprint = hydrated.blueprint;
+    }
+  }
+  await ensureLazyNormalizedBackfill(env, row, state);
+  return { row, specSource, state, sitemap, blueprint };
+}
+
+export async function handleGetPublicSiteJson(request, env, rawHandle, rawSlug) {
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const { row, specSource, state, sitemap, blueprint } = resolved;
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    site: {
+      handle: row.handle,
+      author: row.display_name,
+      slug: row.slug,
+      title: row.title,
+      worldTemplate: row.world_template,
+      version: Number(row.version ?? 1),
+      state,
+      ...(specSource ? { lslSource: specSource } : {}),
+      ...(sitemap ? { sitemap } : {}),
+      ...(blueprint ? { blueprint } : {}),
+      updatedAt: row.updated_at,
+    },
+  });
+}
+
+export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const { row, specSource, state, sitemap, blueprint } = resolved;
+  const url = new URL(request.url);
+  const accept = (request.headers.get("accept") || "").toLowerCase();
+  const wantsJson =
+    url.searchParams.get("format") === "json" ||
+    (accept.includes("application/json") && !accept.includes("text/html"));
+
+  if (wantsJson) {
+    return jsonResponse({
+      ok: true,
+      status: 200,
+      handle: row.handle,
+      author: row.display_name,
+      slug: row.slug,
+      title: row.title,
+      worldTemplate: row.world_template,
+      state,
+      ...(specSource ? { lslSource: specSource } : {}),
+      ...(sitemap ? { sitemap } : {}),
+      ...(blueprint ? { blueprint } : {}),
+      updatedAt: row.updated_at,
+    });
+  }
+
+  return htmlResponse(
+    renderPublicSiteHtml({
+      handle: row.handle,
+      displayName: row.display_name,
+      slug: row.slug,
+      title: row.title,
+      worldTemplate: row.world_template,
+      state,
+      updatedAt: row.updated_at,
+      hasTrailingSlash: url.pathname.endsWith("/"),
+      sitemap,
+      blueprint,
+    }),
+  );
+}
+
+export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, rawRecordSlug) {
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const decRecSlug = safeDecodeURIComponent(rawRecordSlug);
+  if (decRecSlug === null) {
+    return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+  }
+  const targetKey = decRecSlug.trim().toLowerCase();
+  const { row, state } = resolved;
+  const things = Array.isArray(state?.things) ? state.things : [];
+  const record = things.find(
+    (t) =>
+      t &&
+      (String(t.properties?.slug || "").toLowerCase() === targetKey ||
+        String(t.id || "").toLowerCase() === targetKey),
+  );
+  if (!record) {
+    return jsonResponse({ ok: false, status: 404, error: "Article not found." }, 404);
+  }
+  const revisions = Array.isArray(state?.revisions?.[record.id]) ? state.revisions[record.id] : [];
+  return htmlResponse(
+    renderPublicArticleHtml({
+      handle: row.handle,
+      displayName: row.display_name,
+      slug: row.slug,
+      title: row.title,
+      record,
+      allThings: things,
+      revisions,
+      updatedAt: row.updated_at,
+    }),
+  );
+}
+
+export const SITE_ENGINE_HELPERS = {
+  hydrateSiteState,
+  upsertSiteSpecSource,
+  getSiteSpecSource,
+  parseStatePayload,
+  defaultStateForWorld,
+  stripTransientSessionFlags,
+  normalizeWorldTemplate,
+  syncNormalizedTables,
+  recordNormalizedRevision,
+};

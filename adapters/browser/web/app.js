@@ -4,8 +4,10 @@
 
 import {
   createTransport,
-  isStaticSandboxOrigin,
+  fetchSameOriginJson,
   getConfiguredEdgeUrl,
+  isStaticSandboxOrigin,
+  readPublishedSiteFromLocation,
 } from "./transport.js";
 import { initSpeechControls } from "./speech.js";
 import {
@@ -19,7 +21,7 @@ import {
   hasManifestRoom,
   isSafeBackdropUrl,
 } from "./stage.js";
-import { createModesController } from "./modes.js";
+import { createModesController, readModeFromLocation } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import { initAuthControls } from "./auth.js";
 import { initTrackerControls } from "./tracker.js";
@@ -1299,6 +1301,24 @@ async function initApp() {
     await refreshBlueprint();
     renderScene(initRes);
     appendTranscriptEntry(`[INIT ${transport.modeLabel}]`, initRes);
+
+    const pubSite = readPublishedSiteFromLocation();
+    if (pubSite) {
+      const pubUrl = `./api/sites/public/${encodeURIComponent(pubSite.handle)}/${encodeURIComponent(pubSite.slug)}`;
+      const pubResp = await fetchSameOriginJson(pubUrl).catch(() => null);
+      if (pubResp?.ok && pubResp.json?.site?.state) {
+        const snapshot = {
+          ...pubResp.json.site.state,
+          ...(pubResp.json.site.lslSource ? { lslSource: pubResp.json.site.lslSource } : {}),
+        };
+        await importPublishedState(snapshot);
+        const requestedMode = readModeFromLocation();
+        if (requestedMode !== "adventure") {
+          await appState.modesController?.setMode?.(requestedMode, { silent: true });
+        }
+      }
+    }
+
     await refreshSitemapAndViews();
     await appState.authController?.init?.().catch(() => null);
   } catch (err) {
