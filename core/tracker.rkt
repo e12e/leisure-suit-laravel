@@ -11,7 +11,7 @@
  get-soundtrack
  export-soundtrack->mod-bytes)
 
-(require (only-in "world.rkt" str-downcase str-contains?))
+(require (only-in "strings.rkt" str-downcase str-contains?))
 
 ;; ---------------------------------------------------------------------------
 ;; ProTracker Note-to-Period Table (Amiga PAL Octaves 1..3)

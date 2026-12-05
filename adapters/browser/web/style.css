@@ -430,9 +430,9 @@
     block-size: var(--hh, 12%);
     min-inline-size: 44px;
     min-block-size: 44px;
-    background: rgba(15, 18, 32, 0.24);
-    border: 2px dashed rgba(255, 190, 85, 0.58);
-    border-radius: 4px;
+    background: transparent;
+    border: 1.5px dashed rgba(255, 190, 85, 0.42);
+    border-radius: 6px;
     cursor: pointer;
     padding: 2px;
     display: flex;
@@ -443,19 +443,20 @@
 
   .hotspot-btn:hover,
   .hotspot-btn:focus-visible {
-    background: rgba(255, 190, 85, 0.2);
+    background: rgba(255, 190, 85, 0.16);
     border-color: var(--accent-amber);
     border-style: solid;
+    z-index: 6;
   }
 
   .hotspot-btn.exit-hotspot {
-    border-color: rgba(125, 211, 252, 0.72);
-    background: rgba(16, 30, 48, 0.28);
+    border-color: rgba(125, 211, 252, 0.56);
+    background: rgba(16, 30, 48, 0.14);
   }
 
   .hotspot-btn.exit-hotspot:hover,
   .hotspot-btn.exit-hotspot:focus-visible {
-    background: rgba(125, 211, 252, 0.22);
+    background: rgba(125, 211, 252, 0.2);
     border-color: var(--accent-cyan);
   }
 
@@ -464,15 +465,12 @@
     font-size: 0.72rem;
     font-weight: 700;
     line-height: 1.15;
-    padding-block: 0.12rem;
-    padding-inline: 0.3rem;
+    padding-block: 0.14rem;
+    padding-inline: 0.38rem;
     border-radius: 3px;
-    background: rgba(10, 12, 22, 0.9);
+    background: rgba(10, 12, 22, 0.92);
     color: var(--text-primary);
     border: 1px solid rgba(255, 190, 85, 0.75);
-    max-inline-size: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -482,20 +480,19 @@
   }
 
   :root[data-graphics-style="noir"] .hotspot-btn {
-    background: rgba(7, 16, 28, 0.18);
-    border: 1px solid rgba(114, 222, 252, 0.45);
-    backdrop-filter: blur(4px);
+    background: transparent;
+    border: 1px solid rgba(114, 222, 252, 0.34);
   }
 
   :root[data-graphics-style="noir"] .hotspot-btn:hover,
   :root[data-graphics-style="noir"] .hotspot-btn:focus-visible {
-    background: rgba(114, 222, 252, 0.22);
+    background: rgba(114, 222, 252, 0.16);
     border-color: var(--accent-cyan);
   }
 
   :root[data-graphics-style="noir"] .hotspot-tag {
-    background: rgba(5, 11, 20, 0.86);
-    border-color: rgba(255, 190, 94, 0.65);
+    background: rgba(5, 11, 20, 0.92);
+    border-color: rgba(255, 190, 94, 0.68);
   }
 
   .player-marker {
@@ -1537,6 +1534,22 @@
 
   .scumm-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  /* Hide crowded floating labels over small phone plates; accessible chips below stage stay readable */
+  .hotspot-btn:not(.exit-hotspot) .hotspot-tag {
+    display: none;
+  }
+
+  .hotspot-btn:focus-visible .hotspot-tag {
+    display: inline-flex;
+  }
+
+  .exit-hotspot .hotspot-tag {
+    font-size: 0.64rem;
+    padding-inline: 0.24rem;
   }
 }
 

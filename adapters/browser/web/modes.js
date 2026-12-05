@@ -265,8 +265,12 @@ export function createModesController(options = {}) {
         return travelRes;
       }
     }
+    const resolvedThing = Array.isArray(scene?.allThings)
+      ? scene.allThings.find((t) => t.id === thingId)
+      : null;
+    const label = resolvedThing?.name || thingId;
     if (typeof app?.runAction === "function") {
-      return app.runAction("examine", thingId, null, {}, `EXAMINE ${thingId}`);
+      return app.runAction("examine", thingId, null, {}, `EXAMINE ${label}`);
     }
     return null;
   }

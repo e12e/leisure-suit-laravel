@@ -65,3 +65,7 @@ run = 'python3 scripts/export_transcript.py --fetch-prs --out docs/provenance/TR
 [tasks.mcp-stdio]
 description = "Run stdio MCP JSON-RPC 2.0 server (pass -- --url <endpoint> for remote Edge/site MCP)"
 run = 'node scripts/mcp_stdio_server.mjs'
+
+[tasks.test-gherkin]
+description = "Execute Gherkin E2E feature specifications against the compiled ES6 runtime"
+run = 'node tests/gherkin/runner.mjs'

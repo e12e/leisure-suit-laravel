@@ -2365,4 +2365,434 @@ Full Racket suite passed (`110 tests passed`). Building browser ES6 bundle (`dis
 
 _Tools invoked: `run_command`_
 
-_Tools invoked: `run_command` x7, `read_file`, `edit_file`_
+#### Assistant (2026-12-05 02:41 UTC)
+
+Merged commit `cdc47d1` onto `main`, pushed to `origin`, and verified all local Racket (`110 tests passed`), Node/Edge smoke, and repository hygiene checks. Waiting 150 seconds for `CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages` runs to finish before verifying the live endpoints.
+
+_Tools invoked: `run_command` x16, `read_file`, `edit_file`, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-05 02:41 UTC)
+
+Scheduled check for GitHub Actions workflow completion.
+
+#### Assistant (2026-12-05 02:44 UTC)
+
+`Deploy GitHub Pages` passed (`2m55s`); waiting 35 seconds for `CI` and `Deploy Cloudflare Edge Worker` (`3m12s` elapsed) before running live `curl` checks.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x2, `exit_plan_mode`, `schedule`_
+
+#### Assistant (2026-12-05 02:44 UTC)
+
+Scheduled check for `CI` and `Deploy Cloudflare Edge Worker`.
+
+#### Assistant (2026-12-05 02:45 UTC)
+
+Implemented **The Oregon Trail (1848)** and **Where in the World Is Larry?** in `#lang lsl`, wired both into the runtime, browser bundle, procedural Canvas 2D visuals, maps, tracker, Cloudflare Edge Worker, and MCP endpoints, and merged onto `main` (`cdc47d1`).
+
+### Implemented Worlds & Core Changes
+
+- **The Oregon Trail (1848) ([`examples/oregon-trail.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/oregon-trail.lsl)):**
+  - Models: `Supply` (`item`, `category`, `quantity`, `cost`), `Traveler` (`name`, `role`, `health`, `condition`), and `JournalEntry` (`milestone`, `recorded`, `notes`), linked by `WagonCargo relates one Traveler to various Supplies`.
+  - 6 east-to-west historical stops (`/independence` -> `/kansas-river` -> `/chimney-rock` -> `/fort-laramie` -> `/south-pass` -> `/willamette-valley`) gated by `401` supply and hazard checks (`Oxen Yoke`, `Ferry Ticket`, `Medicine Kit`, `Winter Coats`) and navigable via `The Trail Map`.
+
+- **Where in the World Is Larry? ([`examples/where-in-the-world-is-larry.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/where-in-the-world-is-larry.lsl)):**
+  - Models: `Clue` (`city`, `hint`, `artifact`, `verified`), `Sighting` (`city`, `witness`, `trait`, `recorded`), and `CaseNote` (`title`, `summary`, `closed`), linked by `CaseDossier relates one CaseNote to various Clues`.
+  - 5-city geography chase (`/hq` -> `/paris` -> `/tokyo` -> `/cairo` -> `/oslo`) gated by clue verification (`Bistro Receipt`, `Shinkansen Stub`) and `Interpol Warrant`, culminating with `Leisure Suit Larry` at `Oslo Fjord Lounge`.
+
+- **Portable Core Generalizations:**
+  - Updated [`core/world.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt#L196-L218) (`pluralize-kind-token` and `singularize-kind-token`) to handle English `-ies` <-> consonant+`y` nouns such as `Supply` / `Supplies`.
+  - Generalized `create a <Kind> on <Relation>` in [`core/actions.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt#L267-L287) via `find-relation-source` so `WagonCargo` (`Traveler`) and `CaseDossier` (`CaseNote`) resolve dynamically alongside `Tab` (`Guest`).
+
+- **Browser, Visuals, Map, Tracker & Edge Wiring:**
+  - Registered `oregon-trail` and `where-is-larry` in [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt#L71-L92), [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L28-L35), [`adapters/browser/web/transport.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js#L90-L108), [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L71-L86), [`adapters/browser/web/map.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/map.js#L27-L45), [`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L899-L953), [`core/tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tracker.rkt#L311-L323), [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js#L23-L46), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L34-L59), and [`adapters/edge/cloudflare/src/mcp.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp.js#L77-L82).
+  - Added 11 Canvas 2D room motifs (`frontier`, `river`, `prairie`, `fort`, `mountain`, `valley`, `detective`, `paris`, `tokyo`, `cairo`, `oslo`) and landmark silhouettes in [`adapters/browser/web/visuals.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/visuals.js#L510-L630).
+  - Updated [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L32-L37) and regenerated [`docs/provenance/TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification Results
+
+- `/opt/homebrew/bin/mise run test` -> exit 0 (`110 tests passed`, including [`tests/test-oregon-and-larry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-oregon-and-larry.rkt) and [`tests/test-lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-lsl-compiler.rkt))
+- `/opt/homebrew/bin/mise run build-browser` -> exit 0
+- `/opt/homebrew/bin/mise run smoke-browser` -> exit 0 ([`scripts/smoke_browser_bundle.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs))
+- `/opt/homebrew/bin/mise x -- node scripts/smoke_v2_worlds.mjs` -> exit 0 ([`scripts/smoke_v2_worlds.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_v2_worlds.mjs))
+- `/opt/homebrew/bin/mise x -- node tests/test-stage-smoke.mjs` -> exit 0
+- `/opt/homebrew/bin/mise x -- node tests/test-tracker-mod.mjs` -> exit 0
+- `/opt/homebrew/bin/mise run test-edge` -> exit 0 ([`scripts/test_edge_worker.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs))
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py` -> exit 0
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_tutorial_snippets.py` -> exit 0
+- `/opt/homebrew/bin/mise run check-hygiene` -> exit 0 (`0` secret patterns, `0` forbidden artifacts, `0` host paths)
+- GitHub Actions (`gh run list --limit 6`) -> `Deploy GitHub Pages` (`2m55s`), `Deploy Cloudflare Edge Worker` (`3m36s`), and `CI` (`4m2s`) all passed (`✓`) on `cdc47d1`.
+- Live production checks:
+  - `GET https://leisure-suit-laravel-edge.incus.workers.dev/` -> HTTP `200`, serving `<option value="oregon-trail">The Oregon Trail (1848)</option>` and `<option value="where-is-larry">Where in the World Is Larry?</option>`.
+  - `POST https://leisure-suit-laravel-edge.incus.workers.dev/api/mcp` (`tools/call` `list_worlds`) -> returns all 5 worlds (`leftys-bar`, `blog-wiki`, `tiny-linkedin`, `oregon-trail`, `where-is-larry`).
+  - `HEAD https://e12e.github.io/leisure-suit-laravel/` -> `HTTP/2 200`.
+
+_Tools invoked: `run_command` x6, `update_steps`_
+
+### Turn 47 — User (2026-12-05 02:47 UTC)
+
+Screenshot: bug - templates not interpreted correct - raw command sigils in output:
+
+> House Ale (drink) [name: House Ale, price: 6] {tab <- larry}
+
+/plan based on review and request for new examples - create a detailed, tidy, step by step plan for implementation. Include story boards and gherkin style e2e tests, employ TDD (red test, green tests, refractor code - test stay green) for all features. Employ unit tests as well.
+
+Keep in mind that the project itself and it's history of changes should remain educational and fun to read.
+
+Make a plan to go through everything top to bottom and check if we can make lsl language more powerful. Review entire system for opportunities to refactor, simplify, and perhaps split out modules or libraries.
+
+#### Assistant (2026-12-05 02:49 UTC)
+
+# Implementation Plan — Leisure Suit Laravel v4: Natural Prose Templates, Real Systems, Unified Game-App UX, and Modular Refactor
+
+## 1. Diagnosis From Screenshot & Full-Codebase Audit
+
+The uploaded mobile screenshot exposes two immediate defects alongside the architectural bottlenecks identified in the previous review:
+
+1. **Raw debug sigils in Turn Transcript output (`core/actions.rkt`):**
+   - `format-thing-details` in [`core/actions.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt#L293-L335) hardcodes bracket/brace debug syntax (`[name: House Ale, price: 6] {tab <- larry}`), and clicking/inspecting records displays internal IDs (`EXAMINE drink-1`) instead of human names.
+   - `#lang lsl` has no Inform-7-style string template interpolation (`"[name of target] costs $[price of target]"`).
+2. **Mobile stage frosted-box clutter and label truncation (`style.css`):**
+   - `:root[data-graphics-style="noir"] .hotspot-btn` in [`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css#L484-L488) applies `backdrop-filter: blur(4px)` rectangles across the artwork.
+   - `.hotspot-tag` clips inside 44px-wide mobile boxes (`max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis;`), turning labels into `Lar...`, `Ho...`, `Ve...`, `VIP...`, `Do...`.
+3. **Language, Wiki, and Game-to-App Gaps:**
+   - `#lang lsl` lacks entity-field `when` conditions, property/relation mutation effects, `unique` constraints, revisions, and `content` vs. stage-prop separation.
+   - Markdown is never rendered, `[[wikilinks]]` and backlinks do not exist, published sites (`/u/:handle/:slug`) are static single-blob HTML dumps, and Adventure mode hardcodes Lefty's `ORDER` verb instead of adapting to the active world.
+4. **Codebase Monoliths & Compiler Duplication (35,595 total lines):**
+   - `lang/expander.rkt` (686 lines) duplicates `core/lsl-compiler.rkt` (1,307 lines).
+   - Multi-responsibility files exceed 1,200–2,700 lines (`smoke_browser_bundle.mjs`, `stage.js`, `auth.js`, `worker.js`, `modes.js`, `style.css`, `actions.rkt`, `app.js`, `mcp.js`).
+
+---
+
+## 2. Target Modular Architecture & Library Decomposition
+
+```mermaid
+flowchart LR
+  subgraph "Portable Core (Racket CS + RacketScript ES6)"
+    STR["core/strings.rkt"]
+    VAL["core/validation.rkt"]
+    FMT["core/format.rkt"]
+    WRLD["core/world.rkt"]
+    EFF["core/effects.rkt"]
+    ACT["core/actions.rkt"]
+    RB["core/rulebooks.rkt"]
+    CMP["core/lsl-compiler.rkt"]
+    TRK["core/tracker.rkt"]
+    STR --> WRLD
+    VAL --> WRLD
+    FMT --> EFF
+    FMT --> ACT
+    WRLD --> EFF
+    EFF --> RB
+    ACT --> RB
+    WRLD --> CMP
+    STR --> TRK
+  end
+
+  subgraph "Language Front-End"
+    RDR["lang/reader.rkt"] --> CMP
+  end
+
+  subgraph "Browser Modular ES6 UI"
+    APP["app.js (shell)"]
+    VRB["verbs.js"]
+    RDM["reader-modal.js"]
+    STG["stage/{assets,particles,sprite,renderer}.js"]
+    MOD["modes/{markdown,browse,wizard}.js"]
+    ATH["auth/{webauthn,publish,mcp-tokens}.js"]
+    APP --> VRB
+    APP --> RDM
+    APP --> STG
+    APP --> MOD
+    APP --> ATH
+  end
+
+  subgraph "Cloudflare Edge Worker"
+    WRK["worker.js (router)"]
+    EA["edge/auth.js"]
+    ES["edge/sites.js (normalized D1)"]
+    ER["edge/render.js (wiki + app)"]
+    EM["mcp/{protocol,main-tools,site-tools}.js"]
+    WRK --> EA
+    WRK --> ES
+    WRK --> ER
+    WRK --> EM
+  end
+```
+
+### Refactoring & Extraction Table
+
+| Current File | Lines | Extracted Modules / Libraries | Responsibility |
+| --- | ---: | --- | --- |
+| [`core/world.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt) | 945 | `core/strings.rkt`, `core/validation.rkt`, `core/world.rkt` | Pure string/plural helpers; 8 type + `required` + `unique` + `owner` validators; immutable state |
+| [`core/actions.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt) | 1,452 | `core/format.rkt`, `core/effects.rkt`, `core/actions.rkt` | Template interpolation & natural prose; rule matching & effects; default verb handlers |
+| [`lang/expander.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/expander.rkt) + [`core/lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt) | 1,993 | Unified `core/lsl-compiler.rkt` + thin `lang/reader.rkt` | Single portable parser/compiler shared by Racket CS, browser Studio, and Edge |
+| [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js) | 2,575 | `stage/{assets,particles,sprite,renderer}.js` | Manifest/plates, weather/noir layers, sprite walkpath, frame coordinator |
+| [`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js) | 1,946 | `modes/{markdown,browse,wizard}.js` | Safe Markdown/`[[wikilink]]`/backlinks library, Browse reader/inline edit, Wizard Studio |
+| [`adapters/browser/web/auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js) | 2,214 | `auth/{webauthn,publish,mcp-tokens}.js` | Passkeys, site publish/sync, scoped MCP tokens |
+| [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js) | 1,294 | `verbs.js`, `reader-modal.js`, `app.js` | Contextual SCUMM verb bar, in-world reader/editor modal, thin shell |
+| [`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css) | 1,630 | `styles/{tokens,stage,modes,audio-tracker}.css` | Tokens/themes, clean mobile hotspots, reader/wizard UI, audio/tracker |
+| [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js) & [`mcp.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp.js) | 3,063 | `edge/{auth,sites,render,mcp-tokens}.js`, `mcp/{protocol,main-tools,site-tools}.js` | Thin router, normalized D1 repository, interactive site HTML, split MCP |
+| [`scripts/smoke_browser_bundle.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs) | 2,795 | `tests/unit/*.test.mjs`, `tests/gherkin/runner.mjs`, `tests/features/*.feature` | Per-module unit tests + executable Gherkin E2E suite |
+
+---
+
+## 3. Storyboards
+
+### Storyboard A — Fixing Mobile Stage & Natural Prose (`Lefty's CRUD Bar`)
+
+```text
+BEFORE (Screenshot Bug)                       AFTER (Wave 1)
++-----------------------------------+         +-----------------------------------+
+| Leftys Bar                   /bar |         | Leftys Bar                   /bar |
+| +-------------------------------+ |         | +-------------------------------+ |
+| | [blur]   [blur]  [blur] [blur]| |         | |        (unobstructed          | |
+| | [Lar..][Ho..][Lefty][Ho..][V.]| |         | |         noir bar art)         | |
+| |              o                | |         | |   (o) Lefty    (*) VIP ->     | |
+| +-------------------------------+ |         | |       Larry    (i) House Ale  | |
+|                                   |         | +-------------------------------+ |
+| Turn Transcript                   |         | Room Objects: [Larry] [Lefty]     |
+| EXAMINE drink-1         HTTP 200  |         |   [House Ale] [Velvet Martini]    |
+| House Ale (drink) [name: House    |         |                                   |
+| Ale, price: 6] {tab <- larry}     |         | Turn Transcript                   |
+|                                   |         | EXAMINE House Ale       HTTP 200  |
+|                                   |         | House Ale — a crisp amber pint    |
+|                                   |         | drawn from the brass tap ($6, on  |
+|                                   |         | Larry's tab).                     |
+|                                   |         | [drink] [price: 6] [tab: Larry]   |
++-----------------------------------+         +-----------------------------------+
+```
+
+### Storyboard B — Real Wiki Inside Both Adventure & Browse Modes (`LSL Blog & Wiki`)
+
+```mermaid
+sequenceDiagram
+  actor Author
+  participant Stage as Adventure Stage (/wiki)
+  participant Modal as In-World Reader Modal
+  participant Core as core/rulebooks.rkt + format.rkt
+  participant Edge as Cloudflare Edge (/u/:handle/:slug)
+
+  Author->>Stage: Click "Rulebook Reference" (READ verb)
+  Stage->>Modal: Open formatted Markdown sheet (no raw transcript dump)
+  Modal-->>Author: Headings, code block, clickable [[Routing Guide]], Backlinks
+  Author->>Modal: Click redlink [[Deployment Notes]]
+  Modal->>Core: action('create, 'wikipage, {title, slug, body})
+  Core-->>Modal: HTTP 201 + unique slug check + Revision #1
+  Author->>Modal: Click "Edit" inline -> save markdown change
+  Modal->>Core: action('update, 'deployment-notes, {body})
+  Core-->>Modal: HTTP 200 + Revision #2 + updated backlinks
+  Author->>Edge: Open /u/ada/my-wiki/p/deployment-notes
+  Edge-->>Author: Rendered Markdown page + "Play in Adventure" toggle
+```
+
+### Storyboard C — Educational Trail Flow (`The Oregon Trail (1848)`)
+
+```mermaid
+stateDiagram-v2
+  [*] --> Independence: /independence (Outfit with Oxen Yoke)
+  Independence --> KansasRiver: go west (401 blocked if unsupplied)
+  KansasRiver --> ChimneyRock: use Ferry Ticket -> go west
+  ChimneyRock --> FortLaramie: use Medicine Kit -> go west
+  FortLaramie --> SouthPass: use Winter Coats -> go west
+  SouthPass --> WillametteValley: go west (7,550 ft Continental Divide)
+  WillametteValley --> [*]: Homestead Charter logged in Trail Journal
+```
+
+### Storyboard D — Geography Chase Flow (`Where in the World Is Larry?`)
+
+```mermaid
+flowchart LR
+  HQ["/hq Detective HQ\nEuros + Seine"] -->|east| PAR["/paris Paris Cafe\nUse Bistro Receipt"]
+  PAR -->|east unlocked| TOK["/tokyo Tokyo Neon Alley\nUse Shinkansen Stub"]
+  TOK -->|south unlocked| CAI["/cairo Cairo Bazaar\nStamp Interpol Warrant"]
+  CAI -->|west unlocked| OSL["/oslo Oslo Fjord Lounge\nApprehend Larry"]
+  OSL -.->|World Atlas Quick Travel| HQ
+```
+
+---
+
+## 4. Executable Gherkin E2E Scenarios
+
+We will add a zero-dependency Gherkin `.feature` parser and step runner (`tests/gherkin/runner.mjs`, invoked via `mise run test-gherkin`) executing real feature specs in CI alongside Racket unit tests:
+
+```gherkin
+# tests/features/template-prose.feature
+Feature: Natural prose formatting and template interpolation
+  Scenario: Examining a drink in Lefty's Bar renders clean prose without bracket sigils
+    Given the world "leftys-bar" is loaded
+    And the player unlocks authentication with "use ID Card"
+    And the player moves "west" to "/bar"
+    When the player runs "order Drink \"House Ale\""
+    And the player examines "House Ale"
+    Then the response status is 200
+    And the transcript message contains "House Ale"
+    And the transcript message does not contain "[name:"
+    And the transcript message does not contain "{tab <-"
+    And the structured scene includes relation "tab" linking "larry" to the created drink
+
+  Scenario: Custom #lang lsl rules interpolate entity properties inside say templates
+    Given a compiled world with a rule:
+      """
+      Report examining a Drink: say "[name of target] costs $[price of target] at [room].".
+      """
+    When the player examines "House Ale"
+    Then the transcript message contains "House Ale costs $6 at Leftys Bar."
+```
+
+```gherkin
+# tests/features/wiki-authoring.feature
+Feature: Real Wiki authoring with Markdown, wikilinks, backlinks, and revisions
+  Scenario: Creating and linking wiki pages enforces unique slugs and computes backlinks
+    Given the world "blog-wiki" is loaded
+    And the player authenticates with "use Author Badge"
+    And the player travels to "/wiki"
+    When the author creates a WikiPage titled "Deployment Notes" with slug "deployment-notes" and body "See [[Rulebook Lifecycle Reference]] for phases."
+    Then the response status is 201
+    And rendering "deployment-notes" produces an HTML link to "rulebook-lifecycle"
+    And backlinks for "rulebook-lifecycle" include "deployment-notes"
+
+  Scenario: Duplicate wiki slug is rejected with HTTP 422
+    Given the world "blog-wiki" is loaded
+    And the player authenticates with "use Author Badge"
+    When the author creates a WikiPage with duplicate slug "routing-guide"
+    Then the response status is 422
+    And the error message mentions "unique"
+
+  Scenario: Unauthenticated guest cannot update an existing wiki page
+    Given the world "blog-wiki" is loaded
+    And the player is not authenticated
+    When the guest attempts to update "rulebook-reference" with body "vandalism"
+    Then the response status is 401
+
+  Scenario: Updating a wiki page records an automatic revision snapshot
+    Given the world "blog-wiki" is loaded
+    And the player authenticates with "use Author Badge"
+    When the author updates "routing-guide" with body "# Updated Routing Guide"
+    Then the response status is 200
+    And revision history for "routing-guide" has at least 1 prior snapshot
+```
+
+```gherkin
+# tests/features/adventure-app-bridge.feature
+Feature: Cohesive game-to-application connection
+  Scenario: SCUMM verb bar adapts to the active world
+    Given the world "blog-wiki" is active in Adventure mode
+    Then the verb bar includes "READ", "NEW PAGE", "EDIT", and "SEARCH"
+    And the verb bar does not include "ORDER"
+
+  Scenario: Examining a WikiPage in Adventure mode opens the in-world reader modal
+    Given the world "blog-wiki" is active in Adventure mode at "/wiki"
+    When the user activates "Rulebook Reference"
+    Then the in-world document modal opens with rendered Markdown HTML
+    And game props like "Author Badge" are excluded from Browse Site content cards
+```
+
+Additional feature files (`tests/features/oregon-trail.feature` and `tests/features/where-is-larry.feature`) cover the full 6-stop Oregon Trail journey and 5-city Larry pursuit end-to-end.
+
+---
+
+## 5. Step-by-Step Implementation Waves (Strict Red -> Green -> Refactor TDD)
+
+Each wave follows **RED** (write failing unit + Gherkin tests first) -> **GREEN** (minimal implementation) -> **REFACTOR** (extract modules, keep all tests green, document in ADR/tutorial, regenerate `docs/provenance/TRANSCRIPT.md`, pass `mise run check-hygiene`).
+
+### Wave 1 — Fix Screenshot Bugs, Template Interpolation (`core/format.rkt`), & Gherkin Runner
+- **RED:** Add failing unit tests (`tests/test-format.rkt`, `tests/test-strings.rkt`), failing `tests/features/template-prose.feature`, and CSS/DOM unit checks asserting zero `[name:` / `{tab <-` sigils, human-name command headers, and no `backdrop-filter: blur` on mobile `.hotspot-btn`.
+- **GREEN:**
+  - Extract `core/strings.rkt` from `core/world.rkt`.
+  - Create `core/format.rkt` implementing `interpolate-template` (`[name of target]`, `[<prop> of target]`, `[room]`, `[route]`, escaped `\[`) and natural prose `format-thing-prose`.
+  - Wire `core/actions.rkt` to use `format-thing-prose` and `interpolate-template` on `say` effects.
+  - Fix [`adapters/browser/web/app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js) (`EXAMINE House Ale` header + structured metadata badges) and [`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css) (remove noir blur smudge boxes, clean mobile tap targets + object chip strip).
+  - Build zero-dep `tests/gherkin/runner.mjs` + `mise run test-gherkin`.
+- **REFACTOR:** Update any old exact-string assertions expecting `[name:` to assert natural prose + structured scene JSON; verify full suite green.
+
+### Wave 2 — More Powerful `#lang lsl` & Single-Compiler Unification (ADR 0012)
+- **RED:** Add failing unit tests (`tests/test-validation.rkt`, `tests/test-lsl-v4-semantics.rkt`) for `unique` field errors (`422`), `kind of content`, entity-field `when` conditions (`when target's published is false`, numeric comparisons), `set <prop> of target to <val>`, `relate`/`unrelate`, and `record revision`.
+- **GREEN:**
+  - Extract `core/validation.rkt` (from `core/world.rkt`) and `core/effects.rkt` (from `core/actions.rkt`).
+  - Extend `core/lsl-compiler.rkt` + `core/world.rkt` with `unique`, `content` parent kind, timestamps (`created_at`, `updated_at`), field conditions, property/relation mutation effects, and revision snapshots.
+  - Delegate `lang/reader.rkt` directly to `core/lsl-compiler.rkt` so there is a single authoritative `#lang lsl` compiler.
+- **REFACTOR:** Retire duplicated lowering code in `lang/expander.rkt`; write `docs/adr/0012-unified-lsl-compiler-and-v4-semantics.md`.
+
+### Wave 3 — Real Wiki Authoring: Markdown, `[[Wikilinks]]`, Backlinks, & Revisions
+- **RED:** Add failing unit tests (`tests/unit/markdown.test.mjs`) for safe Markdown rendering, XSS escaping, `[[Page Title]]` links, redlinks, and `computeBacklinks`, plus `tests/features/wiki-authoring.feature`.
+- **GREEN:**
+  - Create standalone zero-dep `adapters/browser/web/modes/markdown.js` (reusable in both Browser and Cloudflare Edge).
+  - Upgrade [`examples/blog-wiki.lsl`](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl) to `kind of content`, `required unique slug`, `markdown`, `Before updating` auth guards, `record revision`, and interconnected `[[...]]` links.
+  - Split `adapters/browser/web/modes.js` into `modes/{markdown,browse,wizard}.js`: filter out stage props in Browse Site, add per-article reader view (`#world=...&mode=browse&page=<slug>`), clickable wikilinks/redlinks, Backlinks list, Revision History drawer, and inline Edit-in-Place.
+- **REFACTOR:** Route new `WikiPage` creation automatically to `/wiki` regardless of current room; verify all tests green.
+
+### Wave 4 — Unified Game-to-App Connection (Contextual Verbs & In-World Reader Modal)
+- **RED:** Add failing unit tests (`tests/unit/verbs.test.mjs`, `tests/unit/reader-modal.test.mjs`) and Gherkin specs (`tests/features/adventure-app-bridge.feature`, `oregon-trail.feature`, `where-is-larry.feature`).
+- **GREEN:**
+  - Create `adapters/browser/web/verbs.js` deriving SCUMM verbs from active world kinds/rules (`READ`/`NEW PAGE`/`EDIT` for wikis, `PROVISION`/`LOG` for Oregon Trail, `INTERVIEW`/`FILE CLUE` for Larry, `ORDER` for Lefty's Bar).
+  - Create `adapters/browser/web/reader-modal.js` opening an accessible in-world document/dossier/journal `<dialog>` on `READ`/`EXAMINE`/`EDIT` of content entities, with inline save and wikilink jumps.
+  - Cluster 6+ room content records into an Archive/Shelf fixture hotspot so rooms never crowd on desktop or mobile.
+- **REFACTOR:** Slim `adapters/browser/web/app.js` down to a thin state/dispatch coordinator.
+
+### Wave 5 — Cloudflare Edge Refactor, Normalized D1 Storage, & Interactive Published Sites (ADR 0013)
+- **RED:** Expand `scripts/test_edge_worker.mjs` with failing tests for normalized `site_records`/`site_relations`/`site_revisions`, optimistic `version` conflict (`409`), per-page `GET /u/:handle/:slug/p/:record-slug` rendered Markdown HTML, `?site=@handle/slug` custom-world hydration, and new MCP tools (`get_record_revisions`, `list_backlinks`).
+- **GREEN:**
+  - Add idempotent normalized tables + automatic `state_json` migration in [`adapters/edge/cloudflare/schema.sql`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql).
+  - Split `worker.js` into `edge/{auth,sites,render,mcp-tokens}.js` + thin router `worker.js`, and split `mcp.js` into `mcp/{protocol,main-tools,site-tools}.js`.
+  - Reuse `markdown.js` in `edge/render.js` for rendered Markdown, wikilinks, backlinks, search, and working `Open in Adventure` (`?site=@handle/slug`) links.
+- **REFACTOR:** Write `docs/adr/0013-normalized-edge-storage-and-interactive-sites.md`; verify `mise run test-edge` passes.
+
+### Wave 6 — Frontend & Test Suite Decomposition, Docs, Tutorial, & Provenance (ADR 0014)
+- **RED -> GREEN -> REFACTOR:**
+  - Split `stage.js` -> `stage/{assets,particles,sprite,renderer}.js`, `auth.js` -> `auth/{webauthn,publish,mcp-tokens}.js`, `style.css` -> `styles/{tokens,stage,modes,audio-tracker}.css`, and `scripts/smoke_browser_bundle.mjs` -> `tests/unit/*.test.mjs` + `tests/gherkin/runner.mjs`.
+  - Update [`docs/tutorial/`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) with v4 `#lang lsl` syntax (verified by `scripts/check_tutorial_snippets.py`), write `docs/adr/0014-modular-browser-and-gherkin-tdd-architecture.md`, update [`PLAN.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md) & [`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md), and regenerate [`docs/provenance/TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+---
+
+## 6. Verification Gate (Run Per Wave)
+
+- `/opt/homebrew/bin/mise run test` (Racket unit + compiler + v4 semantics + 5 worlds)
+- `/opt/homebrew/bin/mise run build-browser` (RacketScript ES6 bundle)
+- `/opt/homebrew/bin/mise run smoke-browser` (modular JS unit tests)
+- `/opt/homebrew/bin/mise run test-gherkin` (executable Gherkin `.feature` E2E specs)
+- `/opt/homebrew/bin/mise x -- node scripts/smoke_v2_worlds.mjs`
+- `/opt/homebrew/bin/mise x -- node tests/test-stage-smoke.mjs`
+- `/opt/homebrew/bin/mise x -- node tests/test-tracker-mod.mjs`
+- `/opt/homebrew/bin/mise run test-edge`
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py`
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_tutorial_snippets.py`
+- `/opt/homebrew/bin/mise run check-hygiene`
+- Live production verification on `https://leisure-suit-laravel-edge.incus.workers.dev/` and `https://e12e.github.io/leisure-suit-laravel/` after CI/deploys pass.
+
+---
+
+## 7. Open Questions Before Execution
+
+Please confirm how you want to proceed on these three items before I begin Wave 1:
+
+1. **Compiler Unification:** Should `lang/reader.rkt` delegate directly to `core/lsl-compiler.rkt` and retire `lang/expander.rkt`, or keep `lang/grammar.rkt` (`brag`) as an educational reference file checked by a standalone grammar test?
+2. **Published Site Default View (`/u/:handle/:slug`):** Should visitors opening a published site (such as a wiki) land in **Browse/Wiki reader** view with a one-click `Play in Adventure` switch, while the main root app (`/`) remains **Adventure** by default?
+3. **Execution Cadence:** Should I execute Waves 1–6 continuously (one tested, readable commit per wave on `main`), or pause after Wave 1 (screenshot bug fixes + Gherkin harness) for your check-in before starting Wave 2?
+
+_Tools invoked: `update_focus` x2, `run_command` x2, `read_file` x2, `write_file`_
+
+### Turn 48 — User (2026-12-05 03:06 UTC)
+
+1 direct to compiler. 2 yes, if linked to reader view show reader view 3 continuously 
+
+Note make sure to check for code injection; SQL, lsl, js etc
+
+#### Assistant (2026-12-05 03:10 UTC)
+
+Extracted [`core/strings.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/strings.rkt) and [`core/format.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/format.rkt), updated [`core/actions.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt) and [`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css), and added `test-gherkin` in [`mise.toml`](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml). Waiting for `mise run test` to complete.
+
+_Tools invoked: `read_file` x8, `run_command` x7, `exit_plan_mode`, `update_steps` x2, `write_file` x6, `edit_file` x12_
+
+#### Assistant (2026-12-05 03:11 UTC)
+
+`mise run test` passed (`115 tests passed`). Compiling Wave 1 ES6 bundle via `mise run build-browser`.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-05 03:11 UTC)
+
+`mise run test-gherkin` (`2 scenarios`), `smoke-browser`, `smoke_v2_worlds.mjs`, `test-stage-smoke.mjs`, `test-tracker-mod.mjs`, `mise run test-edge`, and `scripts/check_assets.py` all passed. Waiting for `scripts/check_tutorial_snippets.py` to finish before Wave 1 REFACTOR and landing on `main`.
+
+_Tools invoked: `run_command` x10, `edit_file`_
+
+_Tools invoked: `update_steps`, `run_command`_

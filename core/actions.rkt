@@ -1,7 +1,9 @@
 #lang racket/base
 
-(require "world.rkt"
-         "search.rkt")
+(require "strings.rkt"
+         "world.rkt"
+         "search.rkt"
+         "format.rkt")
 
 (provide
  (struct-out action)
@@ -83,17 +85,6 @@
              (loop (cdr ps) (hash-set acc ks (cdar ps))))))]
     [(list? p) (alist->hasheq p)]
     [else (hasheq)]))
-
-(define (sort-strings-asc strs)
-  (define (insert s sorted)
-    (cond
-      [(null? sorted) (list s)]
-      [(string<=? s (car sorted)) (cons s sorted)]
-      [else (cons (car sorted) (insert s (cdr sorted)))]))
-  (let loop ([xs strs] [acc '()])
-    (if (null? xs)
-        acc
-        (loop (cdr xs) (insert (car xs) acc)))))
 
 (define (sort-things-by-id ts)
   (define (insert t sorted)
@@ -291,48 +282,7 @@
       (find-active-guest state)))
 
 (define (format-thing-details t [state #f])
-  (define props (thing-inst-properties t))
-  (define prop-keys
-    (sort-strings-asc
-     (hash-map props (lambda (k _v) (symbol->string k)))))
-  (define prop-parts
-    (map (lambda (ks)
-           (define sym (string->symbol ks))
-           (format "~a: ~a" ks (hash-ref props sym "")))
-         prop-keys))
-  (define base
-    (string-append
-     (thing-inst-name t)
-     " (" (symbol->string (thing-inst-kind t)) ")"
-     (if (string=? (thing-inst-description t) "")
-         ""
-         (string-append ": " (thing-inst-description t)))))
-  (define with-props
-    (if (null? prop-parts)
-        base
-        (string-append base " [" (str-join prop-parts ", ") "]")))
-  (if (not state)
-      with-props
-      (let* ([rel-names (hash-map (world-state-relations state) (lambda (k _v) k))]
-             [rel-notes
-              (let loop ([rns rel-names] [acc '()])
-                (if (null? rns)
-                    (reverse acc)
-                    (let* ([rn (car rns)]
-                           [tos (world-related-to state rn (thing-inst-id t))]
-                           [froms (world-related-from state rn (thing-inst-id t))]
-                           [note (cond
-                                   [(pair? tos)
-                                    (string-append (symbol->string rn) " -> "
-                                                   (str-join (map symbol->string tos) ", "))]
-                                   [(pair? froms)
-                                    (string-append (symbol->string rn) " <- "
-                                                   (str-join (map symbol->string froms) ", "))]
-                                   [else #f])])
-                      (loop (cdr rns) (if note (cons note acc) acc)))))])
-        (if (null? rel-notes)
-            with-props
-            (string-append with-props " {" (str-join rel-notes "; ") "}")))))
+  (format-thing-prose t state))
 
 (define (resolve-room-token-exact spec raw-str)
   (let* ([norm-sym (as-sym raw-str)]
@@ -592,11 +542,15 @@
      (define head (car eff))
      (cond
        [(eq? head 'refuse)
-        (let ([code (cadr eff)]
-              [msg (caddr eff)])
+        (let* ([code (cadr eff)]
+               [raw-msg (caddr eff)]
+               [tinst (resolve-action-thing cur-state act)]
+               [msg (interpolate-template raw-msg cur-state act tinst)])
           (values #f code cur-state (list msg) '()))]
        [(eq? head 'say)
-        (values #t status cur-state (append messages (list (cadr eff))) diffs)]
+        (let* ([tinst (resolve-action-thing cur-state act)]
+               [msg (interpolate-template (cadr eff) cur-state act tinst)])
+          (values #t status cur-state (append messages (list msg)) diffs))]
        [(eq? head 'set-flag)
         (let* ([k (as-sym (cadr eff))]
                [v (caddr eff)]
