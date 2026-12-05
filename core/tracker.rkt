@@ -11,6 +11,8 @@
  get-soundtrack
  export-soundtrack->mod-bytes)
 
+(require (only-in "world.rkt" str-downcase str-contains?))
+
 ;; ---------------------------------------------------------------------------
 ;; ProTracker Note-to-Period Table (Amiga PAL Octaves 1..3)
 ;; ---------------------------------------------------------------------------
@@ -198,6 +200,24 @@
    '("K" "H" "H" "H" "S" "H" "K" "H"
      "K" "K" "S" "H" "K" "H" "S" "OH")))
 
+(define (build-la-midnight-rain-rows)
+  ;; F minor 90s LA street-noir synthpad & nocturnal brass lead (88 BPM)
+  (expand-16-to-64
+   '("C-3" "---" "---" "G-3" "F-3" "---" "D#3" "---"
+     "C#3" "---" "C-3" "---" "G#2" "---" "G-2" "---")
+   '("G-3" "---" "F-3" "D#3" "C#3" "---" "C-3" "---"
+     "G#2" "---" "G-2" "F-2" "G-2" "---" "---" "---")
+   '(("F-1" 0 #x47) "---" "C-2" "---" "G#2" "---" "D#2" "---"
+     ("C#1" 0 #x47) "---" "G#1" "---" "C-2" "---" "G-2" "---")
+   '(("A#1" 0 #x37) "---" "F-2" "---" "C#2" "---" "G#2" "---"
+     ("C-1" 0 #x47) "---" "G-1" "---" "E-2" "---" "C-2" "---")
+   '("F-1" "---" "---" "F-1" "D#1" "---" "---" "D#1"
+     "C#1" "---" "---" "C#1" "C-1" "---" "G-1" "---")
+   '("A#1" "---" "---" "A#1" "G#1" "---" "---" "G#1"
+     "C-1" "---" "G-1" "---" "F-1" "---" "C-2" "---")
+   '("K" "---" "H" "---" "S" "---" "H" "K"
+     "K" "---" "H" "---" "S" "---" "OH" "H")))
+
 (define soundtracks-alist
   (list
    (cons "alley-vice"
@@ -249,7 +269,17 @@
                  'channels 4
                  'synthPreset "rolodex"
                  'modAsset "./assets/leftys-theme.mod"
-                 'rows (build-rolodex-synth-rows)))))
+                 'rows (build-rolodex-synth-rows)))
+   (cons "la-midnight-rain"
+         (hasheq 'id "la-midnight-rain"
+                 'title "LA Midnight Rain"
+                 'subtitle "Early-90s MT-32 Street-Noir Synth"
+                 'bpm 88
+                 'speed 6
+                 'channels 4
+                 'synthPreset "noir-mt32"
+                 'modAsset "./assets/leftys-theme.mod"
+                 'rows (build-la-midnight-rain-rows)))))
 
 (define (list-soundtracks)
   (map (lambda (entry)
@@ -270,13 +300,24 @@
       (cdr entry)
       (cdar soundtracks-alist)))
 
+(define (room-noir-motif? wid rid)
+  (define hay (string-append (str-downcase wid) " " (str-downcase rid)))
+  (or (str-contains? hay "noir")
+      (str-contains? hay "diner")
+      (str-contains? hay "street")
+      (str-contains? hay "rain")
+      (str-contains? hay "midnight")))
+
 (define (soundtrack-for-room world-id room-id)
+  (define wid (if (string? world-id) world-id ""))
+  (define rid (if (string? room-id) room-id ""))
   (cond
-    [(equal? room-id "back-alley") "alley-vice"]
-    [(equal? room-id "leftys-bar") "leftys-lounge"]
-    [(equal? room-id "vip-lounge") "vip-velvet"]
-    [(equal? world-id "blog-wiki") "space-editorial"]
-    [(equal? world-id "tiny-linkedin") "rolodex-synth"]
+    [(equal? rid "back-alley") "alley-vice"]
+    [(equal? rid "leftys-bar") "leftys-lounge"]
+    [(equal? rid "vip-lounge") "vip-velvet"]
+    [(equal? wid "blog-wiki") "space-editorial"]
+    [(equal? wid "tiny-linkedin") "rolodex-synth"]
+    [(room-noir-motif? wid rid) "la-midnight-rain"]
     [else "leftys-lounge"]))
 
 ;; ---------------------------------------------------------------------------

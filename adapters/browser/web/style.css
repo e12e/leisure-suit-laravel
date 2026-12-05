@@ -74,6 +74,20 @@
     --focus-ring: #72defc;
   }
 
+  body[data-graphics-style="noir"] {
+    background-image:
+      radial-gradient(circle at 16% 6%, rgba(255, 174, 66, 0.14), transparent 44%),
+      radial-gradient(circle at 86% 18%, rgba(114, 222, 252, 0.09), transparent 48%),
+      linear-gradient(180deg, #04080f 0%, #050a14 60%, #08101c 100%);
+    color: var(--text-primary);
+  }
+
+  body[data-graphics-style="noir"] .panel,
+  body[data-graphics-style="noir"] .top-bar {
+    border-color: var(--border-subtle);
+    box-shadow: inset 0 1px 0 rgba(114, 222, 252, 0.08);
+  }
+
   body {
     min-block-size: 100dvh;
     background: var(--bg-canvas);

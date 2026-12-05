@@ -14,19 +14,21 @@
 
 (test-case "soundtrack catalog and room bindings"
   (define tracks (list-soundtracks))
-  (check-equal? (length tracks) 5)
+  (check-equal? (length tracks) 6)
   (define ids (map (lambda (t) (hash-ref t 'id)) tracks))
   (check-not-false (member "alley-vice" ids))
   (check-not-false (member "leftys-lounge" ids))
   (check-not-false (member "vip-velvet" ids))
   (check-not-false (member "space-editorial" ids))
   (check-not-false (member "rolodex-synth" ids))
+  (check-not-false (member "la-midnight-rain" ids))
 
   (check-equal? (soundtrack-for-room "leftys-bar" "back-alley") "alley-vice")
   (check-equal? (soundtrack-for-room "leftys-bar" "leftys-bar") "leftys-lounge")
   (check-equal? (soundtrack-for-room "leftys-bar" "vip-lounge") "vip-velvet")
   (check-equal? (soundtrack-for-room "blog-wiki" "editorial-desk") "space-editorial")
   (check-equal? (soundtrack-for-room "tiny-linkedin" "networking-lobby") "rolodex-synth")
+  (check-equal? (soundtrack-for-room "custom" "midnight-diner") "la-midnight-rain")
 
   (for-each (lambda (id)
               (define song (get-soundtrack id))

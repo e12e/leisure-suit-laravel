@@ -45,6 +45,7 @@ Sanitized engineering transcript for [`e12e/leisure-suit-laravel`](https://githu
 | [#31](https://github.com/e12e/leisure-suit-laravel/pull/31) | 2026-12-04 19:08 UTC | [`ae904c4fa8`](https://github.com/e12e/leisure-suit-laravel/commit/ae904c4fa88dd3d0db51a47756450466e194c66e137e57b50254c357a12d5a20) | docs: add sanitized provenance transcript and exporter |
 | [#32](https://github.com/e12e/leisure-suit-laravel/pull/32) | 2026-12-04 19:21 UTC | [`b9908a78b4`](https://github.com/e12e/leisure-suit-laravel/commit/b9908a78b43a329adde997b902df0cd4633fea7e8c26680a888919034eaeaf4e) | feat(graphics): add photorealistic film-noir graphics switcher |
 | [#33](https://github.com/e12e/leisure-suit-laravel/pull/33) | 2026-12-04 22:49 UTC | [`a411df6569`](https://github.com/e12e/leisure-suit-laravel/commit/a411df6569234a0e1f9e5749b5740d466906a9f3a336db247b418eafb4659fdf) | fix(mobile): harden WebAuthn passkey and microphone flows |
+| [#34](https://github.com/e12e/leisure-suit-laravel/pull/34) | 2026-12-04 23:20 UTC | [`a18495835f`](https://github.com/e12e/leisure-suit-laravel/commit/a18495835f92c889ada60de5ff7295581db3ea2387f1ee5e77af48294dbd4303) | docs: add transcript parity rule and refresh provenance through PR #33 |
 
 ## Conversation Transcript
 
@@ -1933,7 +1934,7 @@ Today, *Leisure Suit Laravel* proves the core idea locally (`mise run serve -- -
 
 ### Proposed v3 Plan (Waves A–D, PRs #34–#37)
 
-#### Wave A (PR #34) — Bidirectional Links, Prominent Demo Entry & UX Clarity
+#### Wave A ([PR #34](https://github.com/e12e/leisure-suit-laravel/pull/34)) — Bidirectional Links, Prominent Demo Entry & UX Clarity
 - **README ([`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md)):** Place a prominent `Try It Live` block immediately under the title linking both the primary Cloudflare Edge app (`https://leisure-suit-laravel-edge.incus.workers.dev/`) and the GitHub Pages static sandbox (`https://e12e.github.io/leisure-suit-laravel/`).
 - **Demo-to-Source links ([`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):** Add visible `Source on GitHub` and `Build Transcript` links in the rendered static HTML header/footer and in published `/u/:handle/:slug` pages so both visitors and crawlers can move cleanly between demo and repo.
 - **Clarity without clutter:** Replace raw `Mode: PROBING...` initial HTML text with explicit status copy, add concise tooltips/sublabels clarifying that switching `Adventure` / `Live Spec` / `Browse Site` / `Wizard` views the same live state, and expose static HTML fallback labels for voice/music slots.
@@ -1967,7 +1968,7 @@ Today, *Leisure Suit Laravel* proves the core idea locally (`mise run serve -- -
 ### Decisions Needed Before Execution
 
 1. **Default landing view:** Should first-time visitors land in the new side-by-side **Live Spec** mode (so the "write fiction -> get a live CRUD website" thesis is immediate) or stay in **Adventure** mode with `Live Spec` next to it?
-2. **Scope & cadence:** Do you want all four waves (`PR #34`–`#37`) executed sequentially, or should we start with Waves A + B first and review before Waves C + D?
+2. **Scope & cadence:** Do you want all four waves (`[PR #34](https://github.com/e12e/leisure-suit-laravel/pull/34)`–`#37`) executed sequentially, or should we start with Waves A + B first and review before Waves C + D?
 
 _Tools invoked: `update_focus`, `read_file` x9_
 
@@ -1983,7 +1984,7 @@ Updated the v3 plan to incorporate **MCP access for both the main project and ev
 
 ### Updated v3 Plan (Waves A–E, PRs #34–#38)
 
-#### Wave A (PR #34) — Bidirectional Links, Prominent Demo Entry & Concept Clarity
+#### Wave A ([PR #34](https://github.com/e12e/leisure-suit-laravel/pull/34)) — Bidirectional Links, Prominent Demo Entry & Concept Clarity
 - **[`README.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md):** Add a prominent `Try It Live` block immediately under the title linking both the Cloudflare Edge deployment (`https://leisure-suit-laravel-edge.incus.workers.dev/`) and the GitHub Pages static sandbox (`https://e12e.github.io/leisure-suit-laravel/`).
 - **[`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) & [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js):** Add visible `Source on GitHub` and `Build Transcript` links in the rendered static HTML header/footer and in published `/u/:handle/:slug` pages.
 - **Clarity:** Replace `Mode: PROBING...` initial HTML text with explicit status copy, add tooltips/sublabels clarifying that switching modes views the same live state, and include static HTML fallback text inside the audio/voice slots.
@@ -2025,7 +2026,7 @@ Updated the v3 plan to incorporate **MCP access for both the main project and ev
 ### Confirm Before Execution
 
 1. **Default landing view:** Land first-time visitors in the side-by-side **Live Spec** mode (with one-click switch to `Adventure`), or stay on **Adventure** by default?
-2. **Execution order:** Proceed straight through Waves A–E (`PR #34`–`#38`), or pause after Waves A + B for your review?
+2. **Execution order:** Proceed straight through Waves A–E (`[PR #34](https://github.com/e12e/leisure-suit-laravel/pull/34)`–`#38`), or pause after Waves A + B for your review?
 
 _Tools invoked: `run_command`_
 
@@ -2052,3 +2053,93 @@ Before starting implementation on Waves A through E, please confirm two points:
 2. Should execution run through all five waves (`A`–`E`) continuously, or pause for review after Waves `A` and `B`.
 
 _Tools invoked: `update_focus`, `run_command`, `read_file`_
+
+#### Assistant (2026-12-04 23:20 UTC)
+
+Noted. [PR #34](https://github.com/e12e/leisure-suit-laravel/pull/34) landed on `main` at `a184958` with the `AGENTS.md` transcript-parity rule, `export-transcript` task in `mise.toml`, and refreshed `docs/provenance/TRANSCRIPT.md` through [PR #33](https://github.com/e12e/leisure-suit-laravel/pull/33). Consequently, v3 Waves A through E map to PRs #35 through #39 and will include transcript regeneration and `mise run check-hygiene` checks.
+
+Awaiting confirmation on the two open choices from the summary before starting Wave A:
+1. Default landing view: `Live Spec` or `Adventure` mode.
+2. Execution cadence: run Waves `A`–`E` continuously, or pause for review after Waves `A` and `B`.
+
+### Turn 43 — User (2026-12-04 23:25 UTC)
+
+First do we need to add some clipart or some way to generate visuals or is that sort of already part of how things work? That done, push all the way through. Default landing should be in adventure mode.
+
+#### Assistant (2026-12-04 23:27 UTC)
+
+Currently, visuals are pre-rendered only for the five built-in rooms (`alley`, `bar`, `vip`, `blog`, `linkedin`) in SCI/VGA and Film-Noir styles, plus animated protagonist sprites and Canvas 2D atmosphere effects in [stage.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js). Custom rooms authored by users fall back to the Back Alley plate, and custom entities render only as small 4-pixel dots.
+
+To make custom `#lang lsl` worlds self-contained with zero runtime image-API cost, Wave A adds a deterministic Canvas 2D procedural room synthesizer (`visuals.js`) supporting room motifs in both SCI/VGA and early-90s LA Street-Noir styles, a 20+ icon vector clipart prop library inferred from entity kind/name/`icon`, and a sanitized custom `https://` backdrop option.
+
+Starting continuous execution of Waves A through E (PRs #35 through #39) with `Adventure` preserved as the default landing mode.
+
+_Tools invoked: `update_focus`, `run_command` x5, `read_file` x27, `exit_plan_mode`_
+
+#### Assistant (2026-12-04 23:31 UTC)
+
+Running the RacketScript browser bundle build for Wave A; waiting for completion before executing the full test suite.
+
+_Tools invoked: `update_steps`, `update_focus` x3, `run_command` x5, `read_file` x21, `write_file`, `edit_file` x18_
+
+#### Assistant (2026-12-04 23:33 UTC)
+
+`tests/test-stage-smoke.mjs` passed. Waiting for the browser bundle build (`task-2023`) to finish before running the remaining Wave A smoke tests and opening PR #35.
+
+_Tools invoked: `update_focus`, `run_command` x15, `read_file` x2, `edit_file` x6_
+
+#### Assistant (2026-12-04 23:41 UTC)
+
+Building the browser ES6 bundle (`dist/`) with the portable `#lang lsl` runtime compiler (`core/lsl-compiler.rkt`) and new `compileLsl` / `initCustomWorld` exports. Waiting for completion.
+
+_Tools invoked: `update_focus` x6, `run_command` x27, `enter_plan_mode` x2, `exit_plan_mode` x2, `read_file` x20, `update_steps`, `write_file` x3, `edit_file` x11_
+
+#### Assistant (2026-12-04 23:46 UTC)
+
+Wave B browser, stage, multi-world, tracker, edge, and hygiene checks passed. Waiting for `mise run test` (`task-2226`) to complete before committing and merging Wave B onto `main`.
+
+_Tools invoked: `read_file` x10, `run_command` x23, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x4, `edit_file` x22, `write_file`, `manage_task`_
+
+#### Assistant (2026-12-04 23:56 UTC)
+
+Running the Racket test suite (`mise run test`) and building the RacketScript ES6 browser bundle (`mise run build-browser`). Waiting for both background tasks to complete.
+
+_Tools invoked: `update_focus` x7, `run_command` x21, `update_steps` x4, `read_file` x65, `enter_plan_mode` x2, `exit_plan_mode` x2, `edit_file` x39, `write_file`_
+
+#### Assistant (2026-12-04 23:56 UTC)
+
+Browser build, all 5 Node suites (`smoke-browser`, `test-edge`, `smoke_v2_worlds.mjs`, `test-stage-smoke.mjs`, `test-tracker-mod.mjs`), and `check-hygiene` passed. Waiting for the Racket test suite (`task-2436`) to finish.
+
+_Tools invoked: `manage_task` x2, `run_command` x6_
+
+#### Assistant (2026-12-05 00:03 UTC)
+
+Running `mise run test` and `mise run build-browser` for Wave D verification. Waiting for completion.
+
+_Tools invoked: `update_focus` x9, `run_command` x15, `update_steps` x2, `read_file` x28, `edit_file` x35, `write_file` x5, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-05 00:03 UTC)
+
+`build-browser`, `smoke-browser`, `test-edge`, `smoke_v2_worlds.mjs`, `test-stage-smoke.mjs`, `test-tracker-mod.mjs`, and `check-hygiene` passed for Wave D. Waiting for `mise run test` (`task-2586`) to complete.
+
+_Tools invoked: `manage_task`, `run_command` x6_
+
+#### Assistant (2026-12-05 00:08 UTC)
+
+Finished Wave E.2 (`app.js`, `style.css`, `stage.js`, `index.html`, `manifest.json`) and Wave E.3 documentation edits (`README.md`, `PLAN.md`). `scripts/check_assets.py` passed (`manifest.json` valid across 14 rooms and 10 effects). Waiting for `mise run test` and `scripts/check_tutorial_snippets.py` to finish.
+
+_Tools invoked: `update_focus` x4, `run_command` x13, `update_steps` x3, `read_file` x28, `edit_file` x22, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-05 00:08 UTC)
+
+Added `(require (only-in "world.rkt" str-downcase str-contains?))` in `core/tracker.rkt` (fixing the unbound `str-downcase` identifier). `scripts/check_tutorial_snippets.py` passed (`7` `#lang lsl` snippets verified). Waiting for `mise run test` to finish.
+
+_Tools invoked: `read_file` x2, `run_command` x3, `edit_file`, `manage_task`_
+
+#### Assistant (2026-12-05 00:09 UTC)
+
+`mise run test` passed (`107 tests passed`). Waiting for `mise run build-browser` to finish compiling `dist/`.
+
+_Tools invoked: `run_command`_
+
+_Tools invoked: `run_command` x6, `update_steps`_

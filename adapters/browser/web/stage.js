@@ -1510,10 +1510,78 @@ export function renderNoirCinematicGrade(
     callCtxMethod(ctx, "fill");
   }
 
+  // 3b. Warm upper-left sodium-vapor streetlight halo (90s LA Street-Noir)
+  if (typeof createRadialGrad === "function") {
+    const sodiumGrad = createRadialGrad.call(
+      ctx,
+      safeW * 0.14,
+      safeH * 0.14,
+      4,
+      safeW * 0.14,
+      safeH * 0.14,
+      safeW * 0.36,
+    );
+    addGradientStop(sodiumGrad, 0, "rgba(255, 174, 66, 0.14)");
+    addGradientStop(sodiumGrad, 0.55, "rgba(255, 140, 42, 0.05)");
+    addGradientStop(sodiumGrad, 1, "rgba(0, 0, 0, 0)");
+    setCtxProp(ctx, "fillStyle", sodiumGrad);
+    callCtxMethod(ctx, "fillRect", 0, 0, safeW * 0.55, safeH * 0.55);
+  }
+
+  // 3c. Wet-asphalt reflection streaks along lower street band
+  if (typeof createLinearGrad === "function") {
+    const asphaltGrad = createLinearGrad.call(
+      ctx,
+      0,
+      safeH * 0.78,
+      0,
+      safeH * 0.96,
+    );
+    addGradientStop(asphaltGrad, 0, "rgba(114, 222, 252, 0.08)");
+    addGradientStop(asphaltGrad, 0.5, "rgba(255, 174, 66, 0.06)");
+    addGradientStop(asphaltGrad, 1, "rgba(4, 8, 15, 0)");
+    setCtxProp(ctx, "fillStyle", asphaltGrad);
+    callCtxMethod(ctx, "fillRect", 0, safeH * 0.78, safeW, safeH * 0.18);
+  }
+
   if (prevComp !== undefined) {
     setCtxProp(ctx, "globalCompositeOperation", prevComp);
   } else {
     setCtxProp(ctx, "globalCompositeOperation", "source-over");
+  }
+
+  // 3d. Subtle rising street-grate steam wisps
+  const steamBaseY = safeH * 0.79;
+  for (let i = 0; i < 4; i += 1) {
+    const driftX = reducedMotion
+      ? i * 18
+      : Math.sin((Number(nowMs) || 0) / 1400 + i) * 14 + i * 18;
+    const wispX = safeW * (0.22 + i * 0.16) + driftX;
+    const wispY = steamBaseY - i * 14;
+    if (typeof createRadialGrad === "function") {
+      const steamGrad = createRadialGrad.call(
+        ctx,
+        wispX,
+        wispY,
+        2,
+        wispX,
+        wispY,
+        36 + i * 6,
+      );
+      addGradientStop(steamGrad, 0, "rgba(196, 224, 240, 0.06)");
+      addGradientStop(steamGrad, 1, "rgba(196, 224, 240, 0)");
+      setCtxProp(ctx, "fillStyle", steamGrad);
+      callCtxMethod(ctx, "fillRect", wispX - 44, wispY - 44, 88, 88);
+    }
+  }
+
+  // 3e. Deterministic low-alpha 35mm film grain dots
+  setCtxProp(ctx, "fillStyle", "rgba(232, 244, 252, 0.04)");
+  const grainPhase = reducedMotion ? 0 : Math.floor((Number(nowMs) || 0) / 180) % 7;
+  for (let g = 0; g < 18; g += 1) {
+    const gx = ((g * 193 + grainPhase * 53) % Math.max(1, Math.floor(safeW)));
+    const gy = ((g * 137 + grainPhase * 31) % Math.max(1, Math.floor(safeH)));
+    callCtxMethod(ctx, "fillRect", gx, gy, 1.5, 1.5);
   }
 
   // 4. 35mm film-noir edge vignette keeping center stage warm and clear

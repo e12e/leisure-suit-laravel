@@ -59,10 +59,19 @@ export function initTrackerControls(app) {
   let audioCtx = null;
   let masterGain = null;
   let compressor = null;
+  let delaySendGain = null;
   let noiseBuffer = null;
 
   let isPlaying = false;
   let selectionMode = "auto"; // "auto" | "builtin-mod" | "custom-mod" | songId
+  let synthEngine = (() => {
+    try {
+      const saved = globalThis.localStorage?.getItem?.("lsl_synth_engine");
+      return saved === "amiga" ? "amiga" : "mt32";
+    } catch {
+      return "mt32";
+    }
+  })();
   let activeSongData = null;
   let builtinModModule = null;
   let customModModule = null;
@@ -109,6 +118,25 @@ export function initTrackerControls(app) {
 
   trackWrap.append(trackLabel, trackSelect);
 
+  const engineWrap = document.createElement("div");
+  engineWrap.className = "tracker-select-wrap";
+  const engineLabel = document.createElement("label");
+  engineLabel.htmlFor = "tracker-engine-select";
+  engineLabel.textContent = "Synth";
+  const engineSelect = document.createElement("select");
+  engineSelect.id = "tracker-engine-select";
+  engineSelect.name = "synthEngine";
+  engineSelect.className = "tracker-select";
+  const mt32Opt = document.createElement("option");
+  mt32Opt.value = "mt32";
+  mt32Opt.textContent = "MT-32 / 90s LA";
+  const amigaOpt = document.createElement("option");
+  amigaOpt.value = "amiga";
+  amigaOpt.textContent = "Amiga 8-bit";
+  engineSelect.append(mt32Opt, amigaOpt);
+  engineSelect.value = synthEngine;
+  engineWrap.append(engineLabel, engineSelect);
+
   const volWrap = document.createElement("div");
   volWrap.className = "tracker-vol-wrap";
   const volLabel = document.createElement("label");
@@ -144,6 +172,7 @@ export function initTrackerControls(app) {
   slot.replaceChildren(
     playBtn,
     trackWrap,
+    engineWrap,
     volWrap,
     loadModBtn,
     modFileInput,
@@ -173,10 +202,27 @@ export function initTrackerControls(app) {
       compressor.threshold.value = -16;
       compressor.ratio.value = 4;
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = volumeLevel;
+      masterGain.gain.value = ducked ? Math.max(0.02, volumeLevel * 0.18) : volumeLevel;
       compressor.connect(masterGain);
       masterGain.connect(audioCtx.destination);
       noiseBuffer = makeNoiseBuffer(audioCtx, 0.45);
+
+      if (typeof audioCtx.createDelay === "function") {
+        delaySendGain = audioCtx.createGain();
+        delaySendGain.gain.value = 0.22;
+        const delayNode = audioCtx.createDelay(0.6);
+        delayNode.delayTime.value = 0.24;
+        const feedback = audioCtx.createGain();
+        feedback.gain.value = 0.28;
+        const dampFilter = audioCtx.createBiquadFilter();
+        dampFilter.type = "lowpass";
+        dampFilter.frequency.value = 2100;
+        delaySendGain.connect(delayNode);
+        delayNode.connect(dampFilter);
+        dampFilter.connect(feedback);
+        feedback.connect(delayNode);
+        dampFilter.connect(compressor);
+      }
     }
     if (audioCtx.state === "suspended") {
       audioCtx.resume().catch(() => null);
@@ -301,26 +347,59 @@ export function initTrackerControls(app) {
     let peak = 0.16;
 
     if (channelIdx === 0) {
-      osc.type = preset === "lounge" || preset === "velvet" ? "triangle" : "square";
+      osc.type =
+        synthEngine === "mt32"
+          ? preset === "lounge" || preset === "velvet"
+            ? "triangle"
+            : "sawtooth"
+          : preset === "lounge" || preset === "velvet"
+            ? "triangle"
+            : "square";
       filter.type = "lowpass";
-      filter.frequency.value = preset === "velvet" ? 1800 : 2800;
-      dur = rowDuration * 1.85;
-      peak = preset === "velvet" ? 0.2 : 0.14;
+      if (synthEngine === "mt32") {
+        filter.Q.value = 2.6;
+        filter.frequency.setValueAtTime(520, time);
+        filter.frequency.linearRampToValueAtTime(preset === "noir-mt32" ? 2900 : 3400, time + 0.045);
+        filter.frequency.exponentialRampToValueAtTime(1100, time + rowDuration * 1.75);
+      } else {
+        filter.frequency.value = preset === "velvet" ? 1800 : 2800;
+      }
+      dur = synthEngine === "mt32" ? rowDuration * 2.15 : rowDuration * 1.85;
+      peak = preset === "velvet" || preset === "noir-mt32" ? 0.19 : 0.14;
     } else if (channelIdx === 1) {
-      osc.type = preset === "space" || preset === "rolodex" ? "square" : "sawtooth";
+      osc.type =
+        synthEngine === "mt32"
+          ? "sawtooth"
+          : preset === "space" || preset === "rolodex"
+            ? "square"
+            : "sawtooth";
       filter.type = "lowpass";
-      filter.frequency.value = 1650;
-      dur = rowDuration * 0.92;
-      peak = 0.085;
+      if (synthEngine === "mt32") {
+        filter.Q.value = 1.4;
+        filter.frequency.setValueAtTime(750, time);
+        filter.frequency.exponentialRampToValueAtTime(1950, time + rowDuration * 0.5);
+      } else {
+        filter.frequency.value = 1650;
+      }
+      dur = synthEngine === "mt32" ? rowDuration * 1.5 : rowDuration * 0.92;
+      peak = synthEngine === "mt32" ? 0.095 : 0.085;
     } else {
       osc.type = preset === "lounge" ? "triangle" : "sawtooth";
       filter.type = "lowpass";
-      filter.frequency.value = preset === "lounge" ? 720 : 960;
+      filter.frequency.value = synthEngine === "mt32" ? 680 : preset === "lounge" ? 720 : 960;
       dur = rowDuration * 0.95;
       peak = 0.23;
     }
 
     osc.frequency.setValueAtTime(baseHz, time);
+
+    let detuneOsc = null;
+    if (synthEngine === "mt32" && (channelIdx === 0 || channelIdx === 1)) {
+      detuneOsc = audioCtx.createOscillator();
+      detuneOsc.type = channelIdx === 0 ? "triangle" : "sawtooth";
+      detuneOsc.frequency.setValueAtTime(baseHz * (channelIdx === 0 ? 1.0045 : 0.9955), time);
+      detuneOsc.connect(filter);
+    }
 
     // Classic 0xy arpeggio support on synth channels
     if (cell.effect === 0 && cell.param > 0) {
@@ -330,22 +409,31 @@ export function initTrackerControls(app) {
       const t2 = time + rowDuration * 0.66;
       if (semi1 > 0) {
         osc.frequency.setValueAtTime(baseHz * Math.pow(2, semi1 / 12), t1);
+        detuneOsc?.frequency.setValueAtTime(baseHz * Math.pow(2, semi1 / 12) * 1.004, t1);
       }
       if (semi2 > 0) {
         osc.frequency.setValueAtTime(baseHz * Math.pow(2, semi2 / 12), t2);
+        detuneOsc?.frequency.setValueAtTime(baseHz * Math.pow(2, semi2 / 12) * 0.996, t2);
       }
     }
 
     gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(peak, time + 0.012);
+    gain.gain.linearRampToValueAtTime(peak, time + (synthEngine === "mt32" ? 0.022 : 0.012));
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
     osc.connect(filter);
     filter.connect(gain);
     connectWithPan(gain, channelIdx, 4);
+    if (synthEngine === "mt32" && delaySendGain && channelIdx < 2) {
+      gain.connect(delaySendGain);
+    }
 
     osc.start(time);
     osc.stop(time + dur + 0.02);
+    if (detuneOsc) {
+      detuneOsc.start(time);
+      detuneOsc.stop(time + dur + 0.02);
+    }
   }
 
   function ensureModSampleAudioBuffer(mod, sampleIdx) {
@@ -768,6 +856,18 @@ export function initTrackerControls(app) {
     if (isPlaying && audioCtx) {
       nextNoteTime = audioCtx.currentTime + 0.04;
       schedulerTick();
+    }
+  });
+
+  engineSelect.addEventListener("change", () => {
+    synthEngine = engineSelect.value === "amiga" ? "amiga" : "mt32";
+    try {
+      globalThis.localStorage?.setItem?.("lsl_synth_engine", synthEngine);
+    } catch {
+      // Ignore storage error
+    }
+    if (typeof app?.announce === "function") {
+      app.announce(`Synth engine set to ${synthEngine === "mt32" ? "MT-32 / 90s LA" : "Amiga 8-bit"}.`);
     }
   });
 

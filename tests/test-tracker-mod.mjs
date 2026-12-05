@@ -118,13 +118,19 @@ assert.equal(st15.channels, 4);
 
 // 4. Compiled RacketScript soundtrack exports check
 const songs = listSoundtracks();
-assert.equal(songs.length, 5);
+assert.equal(songs.length, 6);
+assert.ok(songs.some((s) => s.id === "la-midnight-rain"));
 assert.equal(soundtrackForRoom("leftys-bar", "back-alley"), "alley-vice");
 assert.equal(soundtrackForRoom("leftys-bar", "vip-lounge"), "vip-velvet");
+assert.equal(soundtrackForRoom("custom", "midnight-street"), "la-midnight-rain");
 const viceSong = getSoundtrack("alley-vice");
 assert.equal(viceSong.id, "alley-vice");
 assert.equal(viceSong.bpm, 112);
 assert.equal(viceSong.rows.length, 64);
 assert.equal(viceSong.rows[0].length, 4);
+const noirSong = getSoundtrack("la-midnight-rain");
+assert.equal(noirSong.id, "la-midnight-rain");
+assert.equal(noirSong.bpm, 88);
+assert.equal(noirSong.rows.length, 64);
 
 console.log("test-tracker-mod.mjs: all assertions passed");

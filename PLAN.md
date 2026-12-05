@@ -706,3 +706,22 @@ All v2 priorities (P0–P6) and Waves 7–12 (PRs 17–28) are implemented:
 | 11 | 26 | P5 | Complete | `adapters/browser/web/auth.js` native WebAuthn passkey client + GitHub Pages fallback + Wizard publishing, `.github/workflows/deploy-edge.yml`. |
 | 11 | 27 | P6 | Complete | `docs/tutorial/{README,01-installation,02-lifecycle-and-rulebooks,03-routing-and-middleware,04-models-database-and-search,05-frontend-modes-and-graphics,06-authentication-and-deployment,07-testing}.md`, `scripts/check_tutorial_snippets.py`. |
 | 12 | 28 | P0–P6 | Pre-merge QA complete | `tests/test-v2-e2e.rkt`, expanded `.github/workflows/ci.yml`, `docs/adr/README.md` (`0001`–`0007`), updated `README.md` and `PLAN.md`, and release QA gates (ready for merge and live GitHub Pages / Cloudflare Workers + D1 verification). |
+
+---
+
+## v3 Implementation Status (Waves A–E, Complete)
+
+| Wave | Commit | Status | Summary of Delivered Artifacts |
+| --- | --- | --- | --- |
+| A | `c03ac1c` | Complete | Live/GitHub discovery links, clearer World Picker & Mode Switcher UX (with `Adventure` kept as default landing mode), procedural Canvas 2D room/clipart synthesizer (`adapters/browser/web/visuals.js`). |
+| B | `59dea63` | Complete | Portable runtime `#lang lsl` compiler (`core/lsl-compiler.rkt`, ADR 0010), browser Live Spec Studio in Wizard mode (`adapters/browser/web/modes.js`), custom world compilation tests. |
+| C | `1a0f383` | Complete | 8 validated field types (`text`, `number`, `boolean`, `email`, `url`, `slug`, `date`, `markdown`) with `required` (`422`) and `owner` (`403`) mutation guards (`core/`, `lang/`), browser Passkey session sync, and custom `.lsl` Cloudflare Edge `site_specs` persistence + live routing. |
+| D | `62841da` | Complete | Main (`POST /api/mcp`) and per-site (`POST /u/:handle/:slug/mcp`) MCP JSON-RPC 2.0 endpoints (`src/mcp.js`, `adapters/server/http.rkt`), revocable SHA-256 `/api/mcp/tokens`, `scripts/mcp_stdio_server.mjs` (`mise run mcp-stdio`), Wizard AI/MCP panel, ADR 0011, and blind/low-vision accessible audio I/O bar (`Alt+R`/`D`/`V`/`C`/`Escape`, speech rate, Describe Scene, Audio Cues earcons, `MediaRecorder` Whisper fallback, BGM ducking, dual ARIA live regions, `#room-objects-list`, `/u/:handle/:slug` accessible audio controls). |
+| E | `main` | Complete | `la-midnight-rain` 6th composition + `MT-32 / 90s LA` synth engine (`core/tracker.rkt`, `adapters/browser/web/tracker.js`), `90s LA Street-Noir (Terminator / Blade Runner)` stage/CSS polish (`stage.js`, `style.css`, `index.html`, `app.js`, `assets/manifest.json`), updated `README.md`, `PLAN.md`, and regenerated `docs/provenance/TRANSCRIPT.md`. |
+
+### v3 Component Contracts
+
+- **Procedural Clipart & Live Spec Studio (`adapters/browser/web/visuals.js`, `core/lsl-compiler.rkt`, ADR 0010):** Custom and unplated worlds render deterministic procedural rooms, furniture, signs, and inventory icons in Canvas 2D while executing browser-compiled `#lang lsl` sources with zero server round-trips required for offline editing.
+- **Typed Schema & Ownership Guards (`core/rulebooks.rkt`, `core/world.rkt`, `adapters/edge/cloudflare/`):** Validates `email`, `url`, `slug`, `date`, `markdown`, and `required` fields with HTTP `422` errors, enforces `owner` ownership checks with `403`, and persists user-created `.lsl` sources in Cloudflare D1 `site_specs` alongside synchronized Passkey sessions.
+- **MCP & Accessible Audio I/O (`src/mcp.js`, `scripts/mcp_stdio_server.mjs`, `adapters/browser/web/{speech,voice,earcons}.js`, ADR 0011):** Provides `2024-11-05` JSON-RPC 2.0 MCP tools/resources for both showcase worlds and user-published sites, paired with keyboard-first speech synthesis, scene description, audio earcons, `MediaRecorder` transcription fallback, and non-overlapping ARIA alerts.
+- **MT-32 Synth & 90s LA Street-Noir Polish (`core/tracker.rkt`, `adapters/browser/web/{tracker,stage,style}.js`):** Pairs the `la-midnight-rain` soundtrack and selectable `MT-32 / 90s LA` synthesis (dual-detuned oscillators + stereo feedback delay) with wet-asphalt reflections, sodium-vapor streetlight halation, steam wisps, and 35mm film grain.

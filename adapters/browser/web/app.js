@@ -231,6 +231,9 @@ function applyDocumentGraphicsStyle(style) {
   const normalized = normalizeGraphicsStyle(style);
   appState.graphicsStyle = normalized;
   document.documentElement.dataset.graphicsStyle = normalized;
+  if (document.body) {
+    document.body.dataset.graphicsStyle = normalized;
+  }
   if (dom.graphicsSelect && dom.graphicsSelect.value !== normalized) {
     dom.graphicsSelect.value = normalized;
   }
@@ -257,7 +260,9 @@ async function setGraphicsStyle(nextStyle) {
   }
 
   const label =
-    normalized === "noir" ? "Film-Noir (Blade Runner)" : "SCI / VGA (1990s)";
+    normalized === "noir"
+      ? "90s LA Street-Noir (Terminator / Blade Runner)"
+      : "SCI / VGA (1990s)";
   announce(`Graphics style switched to ${label}.`);
   window.dispatchEvent(
     new CustomEvent("lsl:graphics", {

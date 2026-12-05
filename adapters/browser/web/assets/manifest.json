@@ -15,7 +15,7 @@
     },
     "noir": {
       "id": "noir",
-      "label": "Film-Noir (Blade Runner)",
+      "label": "90s LA Street-Noir (Terminator / Blade Runner)",
       "sprite": "larry-noir",
       "imageSmoothing": true,
       "cinematicGrade": true

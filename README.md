@@ -33,20 +33,23 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
   - [`examples/leftys-crud-bar.lsl`](examples/leftys-crud-bar.lsl) — 3-room CRUD bar adventure (`/alley`, `/bar`, `/vip`), `Drink`/`Guest` models, `Tab` relation, and `The Bar Map`.
   - [`examples/blog-wiki.lsl`](examples/blog-wiki.lsl) — Editorial site (`/site`, `/wiki`, `/drafts`), `Post`/`WikiPage` models, author badge guards, and `The Table-of-Contents`.
   - [`examples/tiny-linkedin.lsl`](examples/tiny-linkedin.lsl) — Networking directory (`/lobby`, `/rolodex`, `/cv`), `Contact`/`WebPage`/`Experience` models, `Connection`/`Endorsement` relations, and `The Yellow Pages`.
-- **Triple Interface Mode (`adapters/browser/web/modes.js`):** Switch live between **Adventure** (Canvas 2D SCI/VGA stage, SCUMM verb bar, Zork parser), **Browse Site** (multi-page reader, live search, Sitemap/TOC sidebar), and **Wizard / Build Site** (record CRUD forms, `#lang lsl` blueprint inspector/export, and Edge publishing slot).
-- **Canvas 2D SCI/VGA & Film-Noir Stage (`adapters/browser/web/stage.js`):** Renders `1280x720` SCI/VGA room plates (`*-plate.webp`/`*-plate.png`) alongside a toggleable photorealistic Blade Runner Film-Noir mode (`*-noir-plate.webp`, `larry-noir-sheet.png`, wet-floor reflections, anamorphic haze/bloom), ambient atmosphere particles, depth-scaled walk cycles, synchronized `<button>` hotspots, and `prefers-reduced-motion: reduce` fallback (ADR 0006, ADR 0009).
+- **Triple Interface Mode (`adapters/browser/web/modes.js`):** Launches by default in **Adventure** mode (`#mode-adventure-btn`, `aria-pressed="true"`), and switches live between **Adventure** (Canvas 2D SCI/VGA stage, SCUMM verb bar, Zork parser), **Browse Site** (multi-page reader, live search, Sitemap/TOC sidebar), and **Wizard / Build Site** (record CRUD forms, live `#lang lsl` studio/compiler, AI/MCP token manager, and Edge publishing slot).
+- **Canvas 2D SCI/VGA, Procedural Clipart & 90s LA Street-Noir Stage (`adapters/browser/web/stage.js`, `visuals.js`):** Renders `1280x720` SCI/VGA room plates (`*-plate.webp`/`*-plate.png`) or deterministic procedural Canvas 2D rooms and clipart props for custom/unplated worlds (`visuals.js`), alongside a toggleable **90s LA Street-Noir (Terminator / Blade Runner)** mode (`*-noir-plate.webp`, `larry-noir-sheet.png`, sodium-vapor streetlight halo, wet-asphalt reflection streaks, grate steam wisps, 35mm film grain, and anamorphic haze/bloom), ambient atmosphere particles, depth-scaled walk cycles, synchronized `<button>` hotspots, and `prefers-reduced-motion: reduce` fallback (ADR 0006, ADR 0009, ADR 0010).
+- **Portable Runtime `#lang lsl` Compiler & Validated Field Types (`core/lsl-compiler.rkt`, `core/rulebooks.rkt`):** Compiles user-authored `.lsl` specifications directly in the browser Wizard and runs them live on Cloudflare Workers + D1 (`site_specs`), supporting 8 validated field types (`text`, `number`, `boolean`, `email`, `url`, `slug`, `date`, `markdown`) plus `required` (`422`) and `owner` (`403`) mutation guards (ADR 0010).
 - **Hand-Drawn Map & Quick Travel (`adapters/browser/web/map.js`):** Renders a world-themed SVG route graph (`Bar Map`, `Table of Contents`, `Yellow Pages`) backed by `build-sitemap-data` and `travel` rulebook execution (enforcing `401` auth guards).
 - **Search & Multi-World CLI/Server:** Portable `core/search.rkt` compiles identically to Racket and ES6 JS; native persistence syncs SQLite FTS5 (`lsl_search_fts`); `adapters/cli/artisan.rkt` and `adapters/server/main.rkt` accept `--world <file.lsl>`.
-- **80s Chiptune Tracker & Vintage `.MOD` Player (`core/tracker.rkt`, `adapters/browser/web/`):** Portable 4-channel Amiga ProTracker synthesizer and Web Audio scheduler with 5 original 80s compositions, bundled `assets/leftys-theme.mod` export, and drag-and-drop playback of vintage `M.K.` / `4CHN` / `6CHN` / `8CHN` / 15-sample `.mod` files (ADR 0008).
+- **80s/90s Chiptune Tracker & Vintage `.MOD` Player (`core/tracker.rkt`, `adapters/browser/web/tracker.js`):** Portable 4-channel ProTracker synthesizer and Web Audio scheduler with 6 original compositions (including `la-midnight-rain`), selectable `MT-32 / 90s LA` (dual-detuned filter sweep + stereo feedback delay) and `Amiga 8-bit` engines, BGM speech ducking, bundled `assets/leftys-theme.mod` export, and drag-and-drop playback of vintage `M.K.` / `4CHN` / `6CHN` / `8CHN` / 15-sample `.mod` files (ADR 0008).
+- **MCP Access (`POST /api/mcp`, `POST /u/:handle/:slug/mcp`, `mise run mcp-stdio`):** Exposes JSON-RPC 2.0 MCP tools and resources for both the main showcase worlds and any published custom site (`adapters/edge/cloudflare/src/mcp.js`, `adapters/server/http.rkt`, `scripts/mcp_stdio_server.mjs`), authenticated via revocable SHA-256 tokens (`/api/mcp/tokens`) (ADR 0011).
+- **Blind & Low-Vision Accessible Audio I/O (`adapters/browser/web/voice.js`, `speech.js`, `earcons.js`):** Persistent top accessible audio bar with keyboard shortcuts (`Alt+R` read aloud, `Alt+D` describe scene, `Alt+V` voice push-to-talk, `Alt+C` command focus, `Escape` stop speech), speech rate selector, `MediaRecorder` + Whisper fallback, Web Audio action earcons, BGM ducking, dual ARIA live regions (`#sr-announcer` / `#sr-alert`), screen-reader room objects list (`#room-objects-list`), and accessible audio controls on published `/u/:handle/:slug` pages (ADR 0011).
 
 ## Repository Documents
 
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
 - [`docs/tutorial/README.md`](docs/tutorial/README.md) — 7-chapter tutorial (`01-installation.md` through `07-testing.md`) mirroring `laravel/rust-framework/docs/` with a concept crosswalk and Tiny LinkedIn build-along
-- [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16) and v2 (Waves 7–12, PRs 17–29), followed by music tracker, transcript provenance, and film-noir graphics mode (PRs 30–32)
+- [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, and v3 (Waves A–E)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0009)
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0011)
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Licensing and copyright status disclosure
 
 ## Quickstart & Local Toolchain
@@ -76,6 +79,7 @@ python3 scripts/check_assets.py
 python3 scripts/check_tutorial_snippets.py
 mise run download-whisper-model
 mise run voice-smoke -- --text "look" --no-llm
+mise run mcp-stdio
 ```
 
 Omit `--no-llm` in `voice-smoke` when `ollama serve` is running to enable natural-language intent translation.
