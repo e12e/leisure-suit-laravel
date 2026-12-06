@@ -12,6 +12,7 @@ const EXAMPLE_WORLDS = [
   { id: "tiny-linkedin", file: "examples/tiny-linkedin.lsl", mapId: "yellow-pages", defaultMode: "browse" },
   { id: "oregon-trail", file: "examples/oregon-trail.lsl", mapId: "trail-map", defaultMode: "adventure" },
   { id: "where-is-larry", file: "examples/where-in-the-world-is-larry.lsl", mapId: "world-atlas", defaultMode: "adventure" },
+  { id: "rss-reader", file: "examples/rss-reader.lsl", mapId: "feed-index", defaultMode: "browse" },
 ];
 
 const OBSERVATORY_WORLD_LSL = `#lang lsl

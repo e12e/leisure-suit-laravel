@@ -14,7 +14,8 @@
          (prefix-in blog: "../../examples/blog-wiki.lsl")
          (prefix-in linkedin: "../../examples/tiny-linkedin.lsl")
          (prefix-in oregon: "../../examples/oregon-trail.lsl")
-         (prefix-in larryhunt: "../../examples/where-in-the-world-is-larry.lsl"))
+         (prefix-in larryhunt: "../../examples/where-in-the-world-is-larry.lsl")
+         (prefix-in rss: "../../examples/rss-reader.lsl"))
 
 (provide
  listWorlds
@@ -78,6 +79,7 @@
 (define linkedin-lsl-source (include-lsl-source "tiny-linkedin.lsl"))
 (define oregon-lsl-source (include-lsl-source "oregon-trail.lsl"))
 (define larryhunt-lsl-source (include-lsl-source "where-in-the-world-is-larry.lsl"))
+(define rss-lsl-source (include-lsl-source "rss-reader.lsl"))
 
 ;; ---------------------------------------------------------------------------
 ;; Multi-World Registry & Opaque State Wrapper
@@ -94,7 +96,8 @@
    (world-entry "blog-wiki" blog:world-spec blog:make-world-state blog-lsl-source)
    (world-entry "tiny-linkedin" linkedin:world-spec linkedin:make-world-state linkedin-lsl-source)
    (world-entry "oregon-trail" oregon:world-spec oregon:make-world-state oregon-lsl-source)
-   (world-entry "where-is-larry" larryhunt:world-spec larryhunt:make-world-state larryhunt-lsl-source)))
+   (world-entry "where-is-larry" larryhunt:world-spec larryhunt:make-world-state larryhunt-lsl-source)
+   (world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)))
 
 (define (find-world-entry wid)
   (let loop ([es world-entries])

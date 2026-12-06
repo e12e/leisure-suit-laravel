@@ -65,10 +65,10 @@ function assertPlainJsValue(val, path = "root") {
 // A1. listWorlds & default/invalid world handling
 const worlds = listWorlds();
 assertPlainJsValue(worlds, "worlds");
-assert.equal(worlds.length, 5);
+assert.equal(worlds.length, 6);
 assert.deepEqual(
   worlds.map((w) => w.id),
-  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]
+  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader"]
 );
 for (const w of worlds) {
   assert.equal(typeof w.title, "string");
@@ -85,8 +85,8 @@ for (const arg of [undefined, null, "", "   "]) {
 assert.throws(() => initWorld("unknown-world"), /Unknown worldId/i);
 assert.throws(() => getBlueprint("unknown-world"), /Unknown worldId/i);
 
-// A2. getBlueprint across all 5 worlds
-for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]) {
+// A2. getBlueprint across all 6 worlds
+for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader"]) {
   const bp = getBlueprint(wid);
   assertPlainJsValue(bp, `blueprint.${wid}`);
   assert.equal(bp.worldId, wid);
@@ -260,6 +260,42 @@ assert.equal(getBlueprint().worldId, "leftys-bar");
   assert.equal(getScene(restored).room.route, "/rolodex");
 }
 
+// A5b. rss-reader: /inbox, travel 401 on saved-vault, auth via reader pass, travel 200, search, export/import
+{
+  let s = initWorld("rss-reader");
+  const sc0 = getScene(s);
+  assertPlainJsValue(sc0, "rss.sc0");
+  assert.equal(sc0.title, "LSL Wire Reader");
+  assert.equal(sc0.defaultMode, "browse");
+  assert.equal(sc0.room.id, "inbox-desk");
+  assert.equal(sc0.room.route, "/inbox");
+  assert.equal(sc0.flags.authenticated, false);
+
+  const denied = runAction(s, "travel", "saved-vault");
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, 401);
+
+  s = runCommand(s, "take reader pass").state;
+  const rAuth = runCommand(s, "use reader pass");
+  assert.equal(rAuth.ok, true);
+  assert.equal(rAuth.scene.flags.authenticated, true);
+  s = rAuth.state;
+
+  const rSaved = runAction(s, "travel", "saved-vault");
+  assert.equal(rSaved.ok, true);
+  assert.equal(rSaved.status, 200);
+  assert.equal(rSaved.scene.room.route, "/saved");
+  s = rSaved.state;
+
+  const feedHits = searchWorld(s, "Lobsters", "feed");
+  assert.equal(feedHits.length, 1);
+  assert.equal(feedHits[0].id, "lobsters-feed");
+
+  const parsed = JSON.parse(JSON.stringify(exportState(s)));
+  const restored = importState(parsed, "rss-reader");
+  assert.equal(getScene(restored).room.route, "/saved");
+}
+
 // A6. Iteration 2 regressions: importState validation & searchWorld edge inputs
 {
   const barState = initWorld("leftys-bar");
@@ -289,9 +325,9 @@ assert.equal(getBlueprint().worldId, "leftys-bar");
   assert.deepEqual(searchWorld(barState, Object.create(null)), []);
 }
 
-// A7. M1 Iteration 2 regressions: compileLsl on all 5 examples + 25KB LSL, markdownExcerpt/markdownToc on 25KB MD & edge inputs
+// A7. M1 Iteration 2 regressions: compileLsl on all 6 examples + 25KB LSL, markdownExcerpt/markdownToc on 25KB MD & edge inputs
 {
-  for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]) {
+  for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader"]) {
     const bp = getBlueprint(wid);
     const compiled = compileLsl(bp.lslSource);
     assert.equal(compiled.ok, true, `compileLsl failed for ${wid}`);
@@ -636,7 +672,7 @@ assert.equal(writeWorldIdToLocation("blog-wiki"), false);
     assert.equal(transport.getWorldId(), "tiny-linkedin");
 
     const available = await transport.listWorlds();
-    assert.equal(available.length, 5);
+    assert.equal(available.length, 6);
 
     const smLi = await transport.getSitemap();
     assert.equal(smLi.currentRoom, "networking-lobby");

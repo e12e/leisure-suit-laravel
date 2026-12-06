@@ -2105,10 +2105,10 @@ The player starts in Hub.
     id: "F9-T2-05",
     feature: 9,
     tier: 2,
-    title: "exportState -> importState preserves migrated showcase world state across all 5 examples",
+    title: "exportState -> importState preserves migrated showcase world state across all 6 examples",
     tags: ["examples", "serialization"],
     fn: async ({ assert, cli }) => {
-      for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]) {
+      for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader"]) {
         const st = await cli.initWorldJs(wid);
         const snap = JSON.parse(JSON.stringify(await cli.exportStateJs(st)));
         const restored = await cli.importStateJs(snap, wid);
@@ -2167,7 +2167,7 @@ The player starts in Hub.
         "EXIT_HOTSPOTS",
         "getRoomTrackFallback",
       ];
-      const worldIdRe = /["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry)["']/;
+      const worldIdRe = /["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader)["']/;
       for (const rel of files) {
         const txt = cli.readRepoFile(rel);
         for (const tok of forbiddenTokens) {
@@ -2190,7 +2190,7 @@ The player starts in Hub.
         "adapters/browser/web/modes/wizard.js",
         "adapters/browser/web/stage/assets.js",
       ];
-      const worldIdRe = /["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry)["']/;
+      const worldIdRe = /["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader)["']/;
       for (const rel of files) {
         const txt = cli.readRepoFile(rel);
         assert.assert.equal(txt.includes("EXIT_HOTSPOTS"), false, `${rel} still contains EXIT_HOTSPOTS`);
@@ -2210,7 +2210,7 @@ The player starts in Hub.
       const txt = cli.readRepoFile(rel);
       assert.assert.equal(txt.includes("WORLD_DEFAULTS"), false, `${rel} still contains WORLD_DEFAULTS`);
       assert.assert.equal(
-        /["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry)["']/.test(txt),
+        /["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader)["']/.test(txt),
         false,
         `${rel} still hardcodes showcase world IDs`,
       );
@@ -2309,7 +2309,7 @@ The player starts in Hub.
     fn: async ({ assert, cli }) => {
       const html = cli.readRepoFile("adapters/browser/web/index.html");
       assert.assert.equal(
-        /<option[^>]*value=["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry)["']/.test(html),
+        /<option[^>]*value=["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader)["']/.test(html),
         false,
         "index.html must populate #world-select dynamically from listWorlds()",
       );

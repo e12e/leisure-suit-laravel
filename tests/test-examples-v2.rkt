@@ -20,6 +20,7 @@
 (define-runtime-path linkedin-lsl-path "../examples/tiny-linkedin.lsl")
 (define-runtime-path oregon-lsl-path "../examples/oregon-trail.lsl")
 (define-runtime-path larry-lsl-path "../examples/where-in-the-world-is-larry.lsl")
+(define-runtime-path rss-lsl-path "../examples/rss-reader.lsl")
 
 (define (run-cmd state text)
   (define parsed (parse-command state text))
@@ -498,7 +499,7 @@
 ;; 4. RacketScript (`racks`) Portability Check Across All 3 Examples
 ;; ---------------------------------------------------------------------------
 
-(test-case "all 5 .lsl examples compile cleanly via RacketScript (racks)"
+(test-case "all 6 .lsl examples compile cleanly via RacketScript (racks)"
   (define racks-exe (find-racks-exe))
   (check-not-false racks-exe "Could not locate racks executable")
   (define tmp-root (make-temporary-file "lsl-v2-racks-~a" 'directory))
@@ -509,7 +510,8 @@
                                   (list "blog" blog-lsl-path "blog-wiki.lsl.js")
                                   (list "linkedin" linkedin-lsl-path "tiny-linkedin.lsl.js")
                                   (list "oregon" oregon-lsl-path "oregon-trail.lsl.js")
-                                  (list "larry" larry-lsl-path "where-in-the-world-is-larry.lsl.js")))])
+                                  (list "larry" larry-lsl-path "where-in-the-world-is-larry.lsl.js")
+                                  (list "rss" rss-lsl-path "rss-reader.lsl.js")))])
         (define sub (car entry))
         (define lsl-file (cadr entry))
         (define js-name (caddr entry))

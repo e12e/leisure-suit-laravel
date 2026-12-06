@@ -15,6 +15,7 @@ Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` modu
 | [05. Frontend Modes and Graphics](05-frontend-modes-and-graphics.md) | RacketScript ES6 bundle (`entry.rkt`), `Adventure` / `Browse Site` / `Wizard`, SVG map, Canvas 2D SCI stage | `inertia.md`, `views.md`, `templates.md` |
 | [06. Authentication and Deployment](06-authentication-and-deployment.md) | World `authenticated` flag, Cloudflare Workers + D1 Passkeys (`@simplewebauthn/server`), GitHub Pages vs. Edge deploy | `authentication.md`, `authorization.md`, `deployment.md` |
 | [07. Testing and Verification Gates](07-testing.md) | `rackunit`, `racks`, Node 24 smoke tests, offline D1/WebAuthn suite, hygiene, asset, and snippet gates | `testing.md` |
+| [08. Step-by-Step Build: RSS Reader](08-rss-reader.md) | Complete progressive build of `examples/rss-reader.lsl` (`Feed`/`Article`, `FeedItem`, `/inbox`/`/feeds`/`/saved`, `401` Reader Pass guards) | `examples/rss-reader.lsl` |
 
 ## Concept Crosswalk: Laravel for Rust vs. Leisure Suit Laravel
 
@@ -51,6 +52,10 @@ Chapters 01 through 07 construct a minimal working copy of `examples/tiny-linked
 5. Chapter 05 adds room `backdrop` stems (`"lobby.svg"`, `"rolodex.svg"`, `"cv.svg"`) and percentage-based `hotspot` rectangles.
 6. Chapter 06 adds `The Member Badge`, `authenticated` session gating, and protected write rules matching the Edge Passkey boundary.
 7. Chapter 07 consolidates the full build-along world alongside the repository verification commands.
+
+## Additional Showcase Tutorial: RSS Reader
+
+Chapter 08 ([08. Step-by-Step Build: RSS Reader](08-rss-reader.md)) walks through authoring `examples/rss-reader.lsl` (`rss-reader`) from scratch in `#lang lsl`, covering `kind of content`, `unique url` / `unique slug` validation, `FeedItem` relations, Browse-first metadata, `[[wikilinks]]`, `401` `Reader Pass` guards, and ADR 0017 zero-special-case registration.
 
 ## Prerequisites and Quick Verification
 

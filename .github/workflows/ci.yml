@@ -51,6 +51,7 @@ jobs:
           racket scripts/check_racks.rkt examples/leftys-crud-bar.lsl
           racket scripts/check_racks.rkt examples/blog-wiki.lsl
           racket scripts/check_racks.rkt examples/tiny-linkedin.lsl
+          racket scripts/check_racks.rkt examples/rss-reader.lsl
 
       - name: Verify tutorial #lang lsl snippets
         run: python3 scripts/check_tutorial_snippets.py

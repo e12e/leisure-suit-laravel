@@ -3649,3 +3649,307 @@ Teamwork status: `M7` Tier 5 iteration 3/4 verification remains in progress.
 Teamwork progress update:
 - `M7` Tier 5 adversarial hardening passed (`GAP-01`–`GAP-12` resolved, `NO_GAPS_REMAINING`, `307/307` E2E tests, `140/140` Racket tests, `102/102` unit tests, forensic audit clean).
 - Release milestone (`sub_orch_release`) is now running: `export-transcript`, `check-hygiene`, Cloudflare `lsl-site-assets` R2 + `BYOK_MASTER_KEY` provisioning/deploy, `git push origin main`, and live CI/CD + HTTP 200 verification.
+
+#### Assistant (2026-12-06 01:40 UTC)
+
+Teamwork status: release milestone (`sub_orch_release`: transcript export, hygiene, Cloudflare deployment, push to `main`, and live verification) remains in progress.
+
+#### Assistant (2026-12-06 01:44 UTC)
+
+Teamwork progress update (`M7` Release):
+- Pushed `000813e8` to `origin/main`, refreshed `docs/provenance/TRANSCRIPT.md`, passed `mise run check-hygiene`, and configured `BYOK_MASTER_KEY` on Cloudflare Workers.
+- GitHub Actions `CI` (run `47593652104`) and `Deploy GitHub Pages Demo` (run `47593652121`) succeeded.
+- `Deploy Cloudflare Edge Worker` (run `47593652088`) failed because the `lsl-site-assets` R2 bucket does not exist (`code: 10085`) and the current `CLOUDFLARE_API_TOKEN` lacks R2 permissions (`code: 10000`).
+- Independent release review is completing before `orchestrator_1` addresses or reports the R2 provisioning blocker.
+
+#### Assistant (2026-12-06 01:48 UTC)
+
+Teamwork status: orchestrator submitted its handoff and the independent victory auditor is running final verification before the completion report.
+
+#### Assistant (2026-12-06 01:56 UTC)
+
+Teamwork status: independent victory auditor (`1e59144e`) is running Phase A–C verification on commit `000813e8`.
+
+#### Assistant (2026-12-06 01:56 UTC)
+
+Teamwork victory audit completed (`1e59144e`): all code, local tests, ADRs, hygiene, CI, and GitHub Pages checks passed, with one external Cloudflare prerequisite blocking the Edge Worker deploy.
+
+### Verified Passing (`000813e` on `main`)
+- All 14 local verification gates: `102/102` unit tests (including `no-world-special-cases.test.mjs`), `140/140` Racket tests, `8/8` Gherkin scenarios, `307/307` E2E tests, `390x844` + `1280x800` mobile shell checks, and `mise run check-hygiene` (`exit 0`).
+- ADRs 0016 and 0017 promoted to `Accepted`, dangling `PLAN.html` removed, `docs/provenance/TRANSCRIPT.md` refreshed, `BYOK_MASTER_KEY` configured on Cloudflare Workers.
+- GitHub Actions `CI` (`47593652104`) and `Deploy GitHub Pages Demo` (`47593652121`, live `HTTP/2 200` matching `000813e`) succeeded.
+
+### External Blocker (`Deploy Cloudflare Edge Worker`, run `47593652088`)
+- R2 bucket `lsl-site-assets` does not exist in Cloudflare (`code: 10085`), and the current `CLOUDFLARE_API_TOKEN` lacks R2 permissions (`code: 10000`), leaving `https://leisure-suit-laravel-edge.incus.workers.dev/` on the prior deployment (`/api/vault/keys` returns `404`).
+
+### Action Needed
+1. Create the `lsl-site-assets` R2 bucket in your Cloudflare account.
+2. Grant `Workers R2 Storage: Edit` to `CLOUDFLARE_API_TOKEN` (if GitHub Actions deploys with it).
+
+Once `lsl-site-assets` exists (or if you prefer we make R2 optional / fall back to D1 asset blobs until R2 is enabled), reply and I will inform the Teamwork team to re-run `Deploy Cloudflare Edge Worker` and complete the live verification.
+
+#### Assistant (2026-12-06 01:59 UTC)
+
+Teamwork orchestrator (`ced1ca91`) has paused on the Cloudflare R2 prerequisite (`R3`/`R5`).
+
+### Exact Blocker
+- Local Wrangler OAuth reports `Please enable R2 through the Cloudflare Dashboard. [code: 10042]`.
+- `CLOUDFLARE_API_TOKEN` (`.env` / GitHub Secrets) fails `wrangler r2 bucket create lsl-site-assets` with `Authentication error [code: 10000]`.
+- `Deploy Cloudflare Edge Worker` (`47593652088`) fails at `wrangler deploy` with `R2 bucket 'lsl-site-assets' not found [code: 10085]`.
+- D1 schema migrations, `BYOK_MASTER_KEY` Worker secret, `CI` (`47593652104`), and `Deploy GitHub Pages Demo` (`47593652121`) all succeeded on commit `000813e`.
+
+### Options to Unblock
+1. **Enable R2 in Cloudflare Dashboard** for your account (`[REDACTED_HEX_ID]`) and create the **`lsl-site-assets`** bucket (and grant `Workers R2 Storage: Edit` to `CLOUDFLARE_API_TOKEN` in `.env` and GitHub Secrets if you want Wrangler/CI to manage R2), then reply so the team can rerun `Deploy Cloudflare Edge Worker` and complete final verification.
+2. **Or** tell me if you prefer not to enable R2 and want the team to store generated site assets in Cloudflare D1 blobs instead of an R2 binding.
+
+#### Assistant (2026-12-06 02:08 UTC)
+
+Teamwork status: paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or your decision to use D1 asset storage instead.
+
+#### Assistant (2026-12-06 02:24 UTC)
+
+Teamwork status: still paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or instructions to switch to D1 storage.
+
+#### Assistant (2026-12-06 02:56 UTC)
+
+Teamwork status: paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or instructions to switch to D1 storage.
+
+#### Assistant (2026-12-06 03:56 UTC)
+
+Teamwork status: paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or instructions to switch to D1 storage.
+
+#### Assistant (2026-12-06 04:56 UTC)
+
+Teamwork status: paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or instructions to switch to D1 storage.
+
+#### Assistant (2026-12-06 05:56 UTC)
+
+Teamwork status: paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or instructions to switch to D1 storage.
+
+#### Assistant (2026-12-06 06:56 UTC)
+
+Teamwork status: paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or instructions to switch to D1 storage.
+
+#### Assistant (2026-12-06 07:56 UTC)
+
+Teamwork status: paused awaiting Cloudflare R2 enablement (`lsl-site-assets`) or instructions to switch to D1 storage.
+
+### Turn 62 — User (2026-12-06 08:31 UTC)
+
+Status? Is there real progress and can we deliver - or do we need to take a step back?
+
+#### Assistant (2026-12-06 08:31 UTC)
+
+Yes. Implementation across Tracks A, B, and C is finished, verified, and already pushed to `origin/main` (`000813e`). No step back is needed—only one external Cloudflare account prerequisite is holding up the Edge Worker deployment.
+
+### Already Completed and Verified (`000813e` on `main`)
+
+- **Track A (ADR 0017 `Accepted`):** Expanded `#lang lsl` and portable `core/` IR (`Subtitle`, `Default mode`, `Default scope`, `Theme`, `Map title`, `Soundtrack`, `Status shows`, `kind of map`, exit hotspots, `visual prompt`, `asset:<id>`, compile-time `Include`, universal structured `search`, `401` `unlockHint`, `markdown->excerpt`/`markdown->toc`), migrated all 5 `examples/*.lsl`, removed all 10 hardcoded JS `worldId` special-cases, and added `tests/unit/no-world-special-cases.test.mjs`.
+- **Track B (P0, P1, P2):** Compact mobile shell (`<= 52px` top bar, `56px` bottom tab bar, horizontal CSS scroll-snap pager with `inert` panes, readable mobile hotspots), zero-ejection Wiki reader and Adventure Search/Compose/Unlock sheets, SSR `/u/:handle/:slug` search/filter, and `examples/blog-wiki.lsl` editorial loop.
+- **Track C (ADR 0016 `Accepted`):** Step-up WebAuthn (`120s`), write-only `AES-256-GCM`/`HKDF-SHA256` + opportunistic `prf` vault (`BYOK_MASTER_KEY` uploaded to Cloudflare Workers), allowlisted Gemini/OpenRouter proxy, raster magic-byte validation, `static-bundle.js`, and permanent deployers (GitHub Pages + optional Cloudflare workflow, Cloudflare Pages Direct Upload, Neocities, zero-key ZIP export).
+- **Verification & Hygiene:** All 14 local gates passed (`102/102` unit, `140/140` Racket, `8/8` Gherkin, `307/307` E2E, `390x844` + `1280x800` headless Chromium checks, `mise run check-hygiene` exit `0`), `PLAN.html` removed, `docs/provenance/TRANSCRIPT.md` updated, and D1 migrations applied.
+- **CI/CD:**
+  - `CI` (`47593652104`): `success`
+  - `Deploy GitHub Pages Demo` (`47593652121`): `success` (live at <https://e12e.github.io/leisure-suit-laravel/>)
+  - `Deploy Cloudflare Edge Worker` (`47593652088`): `failure`
+
+### The Single Remaining Blocker
+
+`adapters/edge/cloudflare/wrangler.toml` binds the R2 bucket `lsl-site-assets`, but R2 is not enabled on your Cloudflare account (`code: 10042`), so the bucket does not exist (`code: 10085`) and `CLOUDFLARE_API_TOKEN` lacks R2 permissions (`code: 10000`). The Teamwork orchestrator has been paused solely on this choice.
+
+### Two Fast Paths to Finish Delivery
+
+1. **Enable R2:** Enable R2 in the Cloudflare Dashboard for your account (`[REDACTED_HEX_ID]`), create bucket `lsl-site-assets` (and grant `Workers R2 Storage: Edit` to `CLOUDFLARE_API_TOKEN` if CI should manage R2), and reply so the team reruns `Deploy Cloudflare Edge Worker` and verifies live HTTP `200`.
+2. **Use D1 instead of R2 (no dashboard changes):** Have the team remove the `r2_buckets` binding from `wrangler.toml` and fall back to storing generated site images in a D1 blob/base64 column (within D1 row limits) so `Deploy Cloudflare Edge Worker` succeeds immediately on your existing D1 + Workers permissions.
+
+Tell me which option you want and I will direct the paused Teamwork team immediately.
+
+_Tools invoked: `run_command` x2_
+
+### Turn 63 — User (2026-12-06 08:36 UTC)
+
+Trade-off?
+
+#### Assistant (2026-12-06 08:36 UTC)
+
+| Dimension | Option 1: Enable Cloudflare R2 (`lsl-site-assets`) | Option 2: Cloudflare D1 Blob / Chunked Fallback |
+| --- | --- | --- |
+| **Account / Billing Setup** | Requires enabling R2 in Cloudflare Dashboard (requires a card on file even for the 10 GB/month free tier, zero egress) and creating bucket `lsl-site-assets`. | Zero Cloudflare Dashboard or billing changes; deploys immediately using existing D1 and `CLOUDFLARE_API_TOKEN`. |
+| **Asset Size & Limits** | Handles the current `2 MB` `MAX_ASSET_BYTES` limit in `src/edge/assets.js` directly with streaming binary reads (`env.SITE_ASSETS.get`). | D1 enforces a `1 MB` max row/value limit and `500 MB` free-tier DB cap. Raw Gemini PNG plates often exceed `1 MB`, so D1 requires multi-row chunking (`site_asset_chunks`, e.g., `512 KB` chunks) and increases DB backup size and rows-read usage. |
+| **Code & Risk** | Zero code changes—already implemented and verified across all 307 E2E tests in `000813e`. Just create the bucket and rerun workflow `47593652088`. | Small backend change (`wrangler.toml`, `schema.sql`, `src/edge/assets.js`, ADR 0016, and tests) to remove the required R2 binding and fall back to chunked D1 storage when `env.SITE_ASSETS` is absent. |
+| **Long-Term Fit** | Standard object storage for binary plates/sprites; cleanly separates media from relational site state. | Good zero-config default for personal/demo deployments; easy to re-enable R2 later if kept as `env.SITE_ASSETS || D1 fallback`. |
+
+### Recommendation
+
+- If you already have (or are willing to add) a card on Cloudflare to enable the R2 free tier, **Option 1** is cleaner and finishes immediately with zero code churn.
+- If you do not want to enable R2 billing on Cloudflare right now, **Option 2 (hybrid: use `env.SITE_ASSETS` when bound, otherwise chunked D1 `site_asset_chunks`, with `[[r2_buckets]]` removed from `wrangler.toml`)** unblocks live deployment immediately while keeping R2 support ready whenever you turn it on.
+
+Which direction do you want?
+
+_Tools invoked: `read_file`_
+
+### Turn 64 — User (2026-12-06 08:37 UTC)
+
+Let's try to add r2
+
+#### Assistant (2026-12-06 08:38 UTC)
+
+To enable R2 and create the bucket on Cloudflare (`[REDACTED_HEX_ID]`), complete these steps in the dashboard:
+
+1. Open the R2 overview for your account: https://dash.cloudflare.com/[REDACTED_HEX_ID]/r2/overview and activate **R2** (free tier includes 10 GB/month storage and zero egress).
+2. Click **Create bucket**, enter the exact name `lsl-site-assets`, and create it.
+3. Optional (recommended if `wrangler deploy` still reports `code: 10000` on R2 binding): in **My Profile -> API Tokens**, edit the token stored in GitHub Actions secret `CLOUDFLARE_API_TOKEN` (and local `.env`) to add **Account -> Workers R2 Storage -> Edit**.
+
+Reply once `lsl-site-assets` exists and I will signal the paused Teamwork team to rerun `Deploy Cloudflare Edge Worker` (`47593652088`), verify live `HTTP/2 200` + Track C endpoints, and run the final victory audit.
+
+### Turn 65 — User (2026-12-06 08:43 UTC)
+
+Done
+
+#### Assistant (2026-12-06 08:43 UTC)
+
+Signaled the Teamwork team (`[REDACTED_UUID]`) that `lsl-site-assets` is ready. Waiting for `Deploy Cloudflare Edge Worker`, live endpoint checks, and final victory audit results.
+
+_Tools invoked: `send_message`_
+
+#### Assistant (2026-12-06 08:43 UTC)
+
+Teamwork status: orchestrator resumed and is rerunning `Deploy Cloudflare Edge Worker` (`47593652088`) and live verification.
+
+#### Assistant (2026-12-06 08:48 UTC)
+
+Teamwork status: release sub-orchestrator (`sub_orch_release_r2`) is verifying R2 readiness, rerunning `Deploy Cloudflare Edge Worker` (`47593652088`), and checking live Edge Worker and GitHub Pages endpoints.
+
+#### Assistant (2026-12-06 09:04 UTC)
+
+Teamwork status: `sub_orch_release_r2` is verifying R2/secret/D1, rerunning `Deploy Cloudflare Edge Worker`, and checking live endpoints.
+
+#### Assistant (2026-12-06 09:08 UTC)
+
+Teamwork progress update:
+- `Deploy Cloudflare Edge Worker` (`47593652088`) succeeded with `lsl-site-assets` (`WEUR`), `BYOK_MASTER_KEY`, and D1 `lsl-edge-db` active (Worker deployment `[REDACTED_UUID]`).
+- `HTTP/2 200` and asset SHA-256 parity verified across `https://leisure-suit-laravel-edge.incus.workers.dev/` and `https://e12e.github.io/leisure-suit-laravel/`.
+- Independent `victory_auditor_2` (`36e1bfb6`) is running the final post-victory verification audit.
+
+#### Assistant (2026-12-06 09:17 UTC)
+
+Implementation and deployment across Tracks A, B, and C completed and passed independent victory audit (`VICTORY CONFIRMED` on commit `000813e` on `main`).
+
+### Implemented Scope
+
+- **Track A (`#lang lsl` & Zero JS `worldId` Special-Cases — [ADR 0017](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0017-lsl-as-the-true-framework-zero-js-world-special-cases.md), `Accepted`):**
+  - Extended `#lang lsl` and portable `core/` IR with `Subtitle`, `Default mode`, `Default scope`, `Theme`, `Map title`, `Soundtrack`, `Status shows`, `kind of map`, exit hotspot bounds, `visual prompt`, `asset:<id>`, compile-time `Include`, structured `search` results, automatic `401` `unlockHint`, and portable `markdown->excerpt` / `markdown->toc` in `core/format.rkt`.
+  - Migrated all 5 `examples/*.lsl` files, purged hardcoded JS `worldId` special-cases across `adapters/browser/web/` and `adapters/edge/cloudflare/src/edge/sites.js`, and added [tests/unit/no-world-special-cases.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/no-world-special-cases.test.mjs).
+- **Track B (Thin Mobile Shell, Wiki/Adventure UX & SSR Wiki — [UX Review](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-05-mobile-and-wiki-ux-review.md), P0/P1/P2):**
+  - Added compact `<= 52px` top bar, `56px` bottom tab bar synced to a horizontal CSS scroll-snap pager with `inert` off-screen panes, readable mobile stage hotspots, zero-ejection Wiki/Browse reader (`+ New <Kind>`, inline redlink creation, `history.pushState`), IR-driven Adventure Search/Compose/Unlock sheets, published `/u/:handle/:slug` search/filter and header hierarchy (`pub-wiki.js`), and the optional guided `Ada` editorial loop in `examples/blog-wiki.lsl`.
+- **Track C (Passkey-Bound BYOK AI & Permanent Deployment — [ADR 0016](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0016-passkey-bound-byok-ai-and-permanent-deployment.md), `Accepted`):**
+  - Implemented step-up WebAuthn (`step_up_grants`), write-only `AES-256-GCM` / `HKDF-SHA256` (+ opportunistic WebAuthn `prf`) vault failing closed with `HTTP 503` when `BYOK_MASTER_KEY` is unset, allowlisted Gemini (`v1beta/interactions`) image/draft generation and OpenRouter draft proxy with structural raster magic-byte validation and R2 (`SITE_ASSETS` / `lsl-site-assets`) serving, shared relative-path `static-bundle.js`, and permanent deployers (GitHub Pages with optional SHA-pinned Cloudflare workflow, Cloudflare Pages Direct Upload, Neocities, and zero-key static export).
+- **Governance & Cleanup:**
+  - Promoted ADRs 0016 and 0017 to `Accepted` in [docs/adr/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md), removed dangling local `PLAN.html`, and refreshed [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification Results (`000813e`)
+
+- **Local Suites:** `mise run test-unit` (`102/102`), `mise run test` (`140` Racket tests), `mise run test-gherkin` (`8/8`), `node tests/e2e/runner.mjs --json` (`307/307` across Tiers 1–4), `mise run test-edge`, `mise run build-browser`, `mise run smoke-browser`, `scripts/smoke_v2_worlds.mjs`, `tests/test-stage-smoke.mjs`, `tests/test-tracker-mod.mjs`, `tests/test-mobile-shell.mjs` (`390x844` and `1280x800`), `scripts/check_assets.py`, `scripts/check_tutorial_snippets.py` (`7/7`), and `mise run check-hygiene` (`0` secrets, `0` forbidden artifacts, `0` host paths) all passed.
+- **GitHub Actions (`main` / `000813e`):**
+  - `CI` (`47593652104`): `success`
+  - `Deploy GitHub Pages Demo` (`47593652121`): `success`
+  - `Deploy Cloudflare Edge Worker` (`47593652088`): `success` (Worker deployment `[REDACTED_UUID]`, R2 `lsl-site-assets`, `BYOK_MASTER_KEY`, and D1 `lsl-edge-db` verified active)
+- **Live Endpoints:**
+  - <https://leisure-suit-laravel-edge.incus.workers.dev/> and <https://e12e.github.io/leisure-suit-laravel/> both return `HTTP/2 200` with matching `index.html` and asset SHA-256 hashes, and Track C API/asset routes respond as expected (`GET /api/auth/me` `200`, authenticated vault/step-up/AI/deploy routes `401` JSON, nonexistent asset routes `404`/`400` with `X-Content-Type-Options: nosniff`). Note that live interactive WebAuthn step-up ceremonies, BYOK secret writes, upstream Gemini/OpenRouter calls, and external deployments require a physical passkey and live API credentials and were verified against offline unit, Edge, and E2E suites.
+
+### Turn 66 — User (2026-12-05 19:58 UTC)
+
+Possible advert to use this illustration in the README header image or you can make your own.
+
+#### Assistant (2026-12-06 09:18 UTC)
+
+Generating a custom trademark-free 1990s computer-magazine ad header illustration via `image-generator` (`34957b0a`). Waiting for completion.
+
+_Tools invoked: `read_file`, `exit_plan_mode`, `update_focus`, `invoke_subagent`_
+
+#### Assistant (2026-12-06 09:19 UTC)
+
+Generated a custom 1990s computer-magazine ad header illustration and embedded it in `README.md` (`main` commit `1707c60`).
+
+### Changes
+
+- **Header Illustration:** [readme-header.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/readme-header.webp) (`1280 x 715` WebP, `126714` bytes), adapted from your uploaded layout without third-party trademarks (Sierra On-Line, Laravel, Better Call Saul / Saul & Associates), PHP references, duplicated titles, or garbled floppy/bullet text. Server racks read `RULEBOOKS`, `ROUTES`, and `SQLITE`, and the floppy label reads `#lang lsl`.
+- **README Embed:** [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L1-L4) embeds `docs/assets/readme-header.webp` directly beneath `# Leisure Suit Laravel`.
+
+### Verification
+
+- `/opt/homebrew/bin/cwebp`: encoded cleanly (`1280 x 715`, `42.41 dB` PSNR).
+- `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0` secret patterns, `0` forbidden artifacts, `0` host-specific user paths).
+- Pushed `1707c60` to `origin/main`.
+
+If you prefer your uploaded sample image used directly instead of the custom banner, let me know and I will swap it in.
+
+_Tools invoked: `read_file` x2, `update_focus`, `run_command` x9, `edit_file`_
+
+### Turn 67 — User (2026-12-05 22:08 UTC)
+
+As we undoubtedly borrow code from a lot of places, make sure that we're not violating or getting across friendly licences, especially GPL or libGPL licences but also MIT and BSD. Make sure that the Apache 2 licence that we use makes sense for all our dependencies if they are dependencies that incur licence applications for ourselves.
+
+#### Assistant (2026-12-06 09:23 UTC)
+
+Started `/opt/homebrew/bin/mise run build-browser` to rebuild `dist/` with `NOTICE` and `THIRD_PARTY_NOTICES.md`. Waiting for completion.
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x3, `read_file` x19, `run_command` x21, `search_web`, `exit_plan_mode`, `write_file`, `edit_file` x7_
+
+#### Assistant (2026-12-06 09:24 UTC)
+
+Audited all Racket, Node/Edge, browser runtime, CLI, and media dependencies against our `Apache-2.0` license (`LICENSE`, `NOTICE`) and resolved the missing attribution and cleanup gaps (`main` commit `2249bf3`).
+
+### Audit Findings
+
+1. **Apache-2.0 Compatibility (Zero GPL / LGPL in Distributed Code):**
+   - **Browser ES6 Bundle (`dist/`):** Contains only permissive code — compiled `#lang lsl` modules plus RacketScript runtime files (`racketscript-compiler` MIT, `hamt_plus` MIT, `js-numbers` MIT/BSD-style permissive, `jsbn` BSD-style permissive). No GPL or LGPL code is emitted into `dist/`.
+   - **Cloudflare Edge Worker (`adapters/edge/cloudflare/`):** The only production dependency (`@simplewebauthn/server` `14.1.0`) and all its transitive packages (`@hexagon/base64`, `@levischuck/tiny-cbor`, `@peculiar/*`, `pvtsutils`, `pvutils`, `tsyringe` — MIT; `asn1js` — BSD-3-Clause; `reflect-metadata` — Apache-2.0; `tslib` — `0BSD`) are permissive and Apache-2.0 compatible. The `LGPL-3.0-or-later` entries in `package-lock.json` (`@img/sharp-libvips-*`) are optional `devDependencies` under `wrangler` and are never bundled into the Worker.
+   - **Native Racket (`info.rkt`):** Racket CS runtime is dual `MIT OR Apache-2.0` (Chez Scheme is `Apache-2.0`; `LGPL` applies only to older Racket BC executables, not Racket CS). Installed packages (`ollama`/`http-easy`/`to-jsexpr`/`actor-lib`/`resource-pool-lib`/`monocle-lib` — `BSD-3-Clause`; `racketscript-compiler` — `MIT`; `graph-lib` — `Apache-2.0`; `threading-lib` — `ISC`; `anaphoric` — `CC0-1.0`; `struct-define` — `MIT OR Apache-2.0`) are all permissive.
+   - **Optional Local Tools & Assets:** `whisper.cpp`, `ollama`, and `ffmpeg` are invoked only as external out-of-process tools and are not linked or redistributed. Bundled SVG/WebP/PNG artwork and `leftys-theme.mod` are original or generated repo assets; `mod-browser.js` fetches third-party Modland files client-side without redistributing them.
+
+2. **Two Gaps Found & Fixed:**
+   - **Missing Notice / Disclaimer Preservation:** `dist/js/runtime/` embeds Matt Bierner (`hamt_plus`), Danny Yoo (`js-numbers`), and Tom Wu (`jsbn`) notices (whose license terms require retaining intact copyright notices and disclaimers on redistribution), alongside `@simplewebauthn/server` / `asn1js` / `ollama` attributions.
+   - **Unused LGPL Dependency in CI:** `.github/workflows/{ci,deploy-edge,pages}.yml` still installed `brag` (which pulled in `LGPL` `br-parser-tools-lib`) even though `core/` removed `brag` in ADR 0012.
+
+### Changes Implemented (`2249bf3`)
+
+- **[THIRD_PARTY_NOTICES.md](https://github.com/e12e/leisure-suit-laravel/blob/main/THIRD_PARTY_NOTICES.md):** Added full third-party compatibility summary, verbatim copyright notices and disclaimers for `hamt_plus`, `js-numbers`, and `jsbn`, and dependency tables for Cloudflare Edge (`package-lock.json`) and Racket CS packages.
+- **[NOTICE](https://github.com/e12e/leisure-suit-laravel/blob/main/NOTICE#L1-L17) & [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L58):** Preserved existing copyright/AI-authorship notice verbatim and added reference links to `THIRD_PARTY_NOTICES.md`.
+- **[scripts/build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py#L36-L287):** Added `NOTICE` and `THIRD_PARTY_NOTICES.md` to `REQUIRED_WEB_FILES` and copied both into `dist/` during builds so GitHub Pages and Edge Worker distributions retain all attributions.
+- **[.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml#L38-L39), [deploy-edge.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/deploy-edge.yml#L27-L28), [pages.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/pages.yml#L33-L34):** Removed unused `brag` from `raco pkg install`.
+
+### Verification
+
+- `/opt/homebrew/bin/mise run build-browser`: exited `0` (verified `NOTICE` and `THIRD_PARTY_NOTICES.md` present in `dist/`).
+- `/opt/homebrew/bin/mise run smoke-browser`: passed.
+- `/opt/homebrew/bin/mise run test-unit`: `102/102` passed.
+- `/opt/homebrew/bin/mise run test-edge`: passed.
+- `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0` secret patterns, `0` forbidden artifacts, `0` host-specific user paths).
+- Pushed `2249bf3` to `origin/main`.
+
+_Tools invoked: `run_command` x8_
+
+### Turn 68 — User (2026-12-06 01:12 UTC)
+
+Maybe should add another example rss reader. Add as step by step tutorial
+
+#### Assistant (2026-12-06 09:32 UTC)
+
+Running `scripts/check_tutorial_snippets.py` to re-verify all `#lang lsl` tutorial code blocks across `docs/tutorial/` after updating `docs/tutorial/08-rss-reader.md`.
+
+_Tools invoked: `enter_plan_mode` x2, `update_focus`, `read_file` x49, `run_command` x18, `exit_plan_mode` x2, `update_steps` x5, `write_file` x3, `edit_file` x27, `manage_task` x2_
+
+#### Assistant (2026-12-06 09:33 UTC)
+
+Running the full Racket `rackunit` suite via `mise run test`.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-06 09:34 UTC)
+
+Building the browser ES6 bundle via `mise run build-browser`.
+
+_Tools invoked: `run_command`_
+
+_Tools invoked: `run_command` x11, `read_file` x3, `edit_file` x3_
