@@ -211,9 +211,6 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
   }
   if (msg.method === "tools/list") return mcpJsonResponse(rpcResult(id, { tools }));
 
-  const userCtx = isOwner ? { id: authCtx.user.id, handle: authCtx.user.handle } : null;
-  const hydrated = await engine.hydrateSiteState(env, row, userCtx);
-
   if (msg.method === "resources/list") {
     return mcpJsonResponse(
       rpcResult(id, {
@@ -225,6 +222,9 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       }),
     );
   }
+
+  const userCtx = isOwner ? { id: authCtx.user.id, handle: authCtx.user.handle } : null;
+  const hydrated = await engine.hydrateSiteState(env, row, userCtx);
 
   if (msg.method === "resources/read") {
     const uri = String(msg.params?.uri || "");
@@ -296,7 +296,7 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       const recId = String(args.id || "").trim();
       if (!recId) return mcpJsonResponse(rpcError(id, -32602, "Record id is required."));
       const dbRevs = await env.DB.prepare(
-        "SELECT version, snapshot_json, created_at FROM site_revisions WHERE site_id = ? AND record_id = ? ORDER BY version DESC",
+        "SELECT version, snapshot_json, created_at FROM site_revisions WHERE site_id = ? AND record_id = ? ORDER BY version DESC LIMIT 50",
       )
         .bind(row.id, recId)
         .all()

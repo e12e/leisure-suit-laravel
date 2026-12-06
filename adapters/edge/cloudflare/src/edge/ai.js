@@ -222,6 +222,7 @@ export async function handleGenerateImage(request, env) {
   try {
     upstreamRes = await fetch(GEMINI_INTERACTIONS_URL, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         "x-goog-api-key": secret.apiKey,
@@ -450,7 +451,7 @@ export async function handleGenerateDraft(request, env) {
 
   let upstreamRes;
   try {
-    upstreamRes = await fetch(targetUrl, reqInit);
+    upstreamRes = await fetch(targetUrl, { ...reqInit, redirect: "error" });
   } catch (err) {
     return jsonResponse(
       {

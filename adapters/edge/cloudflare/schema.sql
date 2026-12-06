@@ -186,4 +186,6 @@ CREATE TABLE IF NOT EXISTS site_deployments (
 CREATE INDEX IF NOT EXISTS idx_user_secrets_user ON user_secrets(user_id);
 CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at);
 CREATE INDEX IF NOT EXISTS idx_site_assets_owner_slug ON site_assets(owner_user_id, site_slug);
+CREATE INDEX IF NOT EXISTS idx_site_assets_owner_sha ON site_assets(owner_user_id, site_slug, sha256);
+CREATE INDEX IF NOT EXISTS idx_site_revisions_site_ver ON site_revisions(site_id, record_id, version DESC);
 CREATE INDEX IF NOT EXISTS idx_site_deployments_owner_slug ON site_deployments(owner_user_id, site_slug);

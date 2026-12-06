@@ -333,6 +333,9 @@ export async function handlePutVaultKey(request, env, rawProvider) {
   let keyHint;
 
   if (rawApiKey.length > 0) {
+    if (rawApiKey.length > 4096) {
+      return jsonResponse({ ok: false, status: 413, error: "apiKey exceeds 4096 character limit." }, 413);
+    }
     scheme = "worker-hkdf-v1";
     const enc = await encryptSecretForUser(env, {
       user,
@@ -343,7 +346,7 @@ export async function handlePutVaultKey(request, env, rawProvider) {
     });
     ivB64 = enc.ivB64;
     ciphertextB64 = enc.ciphertextB64;
-    keyHint = `....${rawApiKey.slice(-4)}`;
+    keyHint = rawApiKey.length > 6 ? `....${rawApiKey.slice(-4)}` : "....";
   } else if (prfWrapped) {
     const rawIv = typeof prfWrapped.ivB64 === "string" ? prfWrapped.ivB64.trim() : "";
     const rawCt = typeof prfWrapped.ciphertextB64 === "string" ? prfWrapped.ciphertextB64.trim() : "";
@@ -351,6 +354,12 @@ export async function handlePutVaultKey(request, env, rawProvider) {
       return jsonResponse(
         { ok: false, status: 400, error: "Missing prfWrapped ivB64 or ciphertextB64." },
         400,
+      );
+    }
+    if (rawCt.length > 8192) {
+      return jsonResponse(
+        { ok: false, status: 413, error: "prfWrapped payload exceeds maximum length." },
+        413,
       );
     }
     let ivBytes;
@@ -379,6 +388,9 @@ export async function handlePutVaultKey(request, env, rawProvider) {
 
   const metadata = sanitizeVaultMetadata(body.metadata);
   const metadataJson = JSON.stringify(metadata);
+  if (metadataJson.length > 4096) {
+    return jsonResponse({ ok: false, status: 413, error: "metadata exceeds 4096 byte limit." }, 413);
+  }
   const secretId = existing?.id || crypto.randomUUID();
 
   await env.DB.prepare(

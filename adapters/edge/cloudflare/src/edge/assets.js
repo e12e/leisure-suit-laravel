@@ -6,7 +6,16 @@ import { ensureTrackCSchema, getSessionUser } from "./auth.js";
 import { jsonResponse, safeDecodeURIComponent, validateHandle, validateSlug } from "./security.js";
 
 export const MAX_ASSET_BYTES = 2 * 1024 * 1024;
+export const DEFAULT_MAX_GLOBAL_ASSET_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB hard cutoff (< 10 GB R2 free tier)
+export const DEFAULT_MAX_USER_ASSET_BYTES = 25 * 1024 * 1024; // 25 MB per user
+export const DEFAULT_MAX_SITE_ASSET_BYTES = 15 * 1024 * 1024; // 15 MB per site
+export const DEFAULT_MAX_USER_ASSET_COUNT = 50; // 50 assets per user
 export const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/webp", "image/jpeg"]);
+
+function positiveQuota(raw, fallback) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
 const ASSET_ID_RE = /^[a-z0-9][a-z0-9_-]{1,127}$/i;
 const EMBEDDED_ACTIVE_MARKUP_RE =
   /<(?:svg|html|script|iframe|foreignobject)\b|<!doctype\b|javascript\s*:|\bon(?:load|error)\s*=/i;
@@ -282,6 +291,60 @@ export async function storeVerifiedSiteAsset(
   await ensureTrackCSchema(env.DB);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+
+  // Deduplicate identical uploads for the same user + site before touching R2
+  const existingDup = await env.DB.prepare(
+    "SELECT id, mime_type, byte_size, sha256, room_id, asset_kind, provider, model FROM site_assets WHERE owner_user_id = ? AND site_slug = ? AND sha256 = ? LIMIT 1",
+  )
+    .bind(user.id, siteSlug, sha256)
+    .first();
+  if (existingDup) {
+    return {
+      ok: true,
+      deduplicated: true,
+      asset: {
+        id: existingDup.id,
+        url: `/u/${encodeURIComponent(user.handle)}/${encodeURIComponent(siteSlug)}/assets/${existingDup.id}`,
+        mimeType: existingDup.mime_type,
+        byteSize: Number(existingDup.byte_size || bytes.byteLength),
+        sha256: existingDup.sha256,
+        roomId: String(existingDup.room_id || ""),
+        assetKind: existingDup.asset_kind || assetKind,
+        provider: existingDup.provider || provider,
+        model: existingDup.model || model,
+      },
+    };
+  }
+
+  // Enforce global, per-user, and per-site R2 byte/count quotas before R2 PUT
+  const maxGlobalBytes = positiveQuota(env?.MAX_R2_GLOBAL_BYTES, DEFAULT_MAX_GLOBAL_ASSET_BYTES);
+  const maxUserBytes = positiveQuota(env?.MAX_R2_USER_BYTES, DEFAULT_MAX_USER_ASSET_BYTES);
+  const maxSiteBytes = positiveQuota(env?.MAX_R2_SITE_BYTES, DEFAULT_MAX_SITE_ASSET_BYTES);
+  const maxUserAssets = positiveQuota(env?.MAX_R2_USER_ASSETS, DEFAULT_MAX_USER_ASSET_COUNT);
+  const usage = await env.DB.prepare(
+    `SELECT
+       COALESCE(SUM(byte_size), 0) AS global_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN byte_size ELSE 0 END), 0) AS user_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? AND site_slug = ? THEN byte_size ELSE 0 END), 0) AS site_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN 1 ELSE 0 END), 0) AS user_count
+     FROM site_assets`,
+  )
+    .bind(user.id, user.id, siteSlug, user.id)
+    .first();
+  if (
+    Number(usage?.global_bytes || 0) + bytes.byteLength > maxGlobalBytes ||
+    Number(usage?.user_bytes || 0) + bytes.byteLength > maxUserBytes ||
+    Number(usage?.site_bytes || 0) + bytes.byteLength > maxSiteBytes ||
+    Number(usage?.user_count || 0) + 1 > maxUserAssets
+  ) {
+    return {
+      ok: false,
+      status: 507,
+      code: "STORAGE_QUOTA_EXCEEDED",
+      error: "Asset storage quota exceeded.",
+    };
+  }
+
   const assetId = crypto.randomUUID();
   const r2Key = `sites/${user.id}/${siteSlug}/assets/${assetId}.${fmt.ext}`;
 
@@ -342,7 +405,7 @@ export async function storeVerifiedSiteAsset(
   };
 }
 
-export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAssetId) {
+export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAssetId, ctx = null) {
   const decHandle = safeDecodeURIComponent(rawHandle);
   const decSlug = safeDecodeURIComponent(rawSlug);
   const decAssetId = safeDecodeURIComponent(rawAssetId);
@@ -355,6 +418,22 @@ export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAs
   const assetId = decAssetId.trim();
   if (!handle || !slug || !ASSET_ID_RE.test(assetId)) {
     return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
+  }
+
+  const edgeCache = typeof caches !== "undefined" && caches?.default ? caches.default : null;
+  let cacheKey = null;
+  if (edgeCache) {
+    const cacheUrl = new URL(request.url);
+    cacheUrl.search = "";
+    cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
+    const cached = await edgeCache.match(cacheKey);
+    if (cached) {
+      const cachedEtag = cached.headers.get("etag");
+      if (cachedEtag && request.headers.get("if-none-match") === cachedEtag) {
+        return new Response(null, { status: 304, headers: cached.headers });
+      }
+      return cached;
+    }
   }
 
   await ensureTrackCSchema(env.DB);
@@ -383,6 +462,14 @@ export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAs
     return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
   }
 
+  const etag = row.sha256 ? `"${row.sha256}"` : null;
+  if (row.published && etag && request.headers.get("if-none-match") === etag) {
+    const headers304 = new Headers();
+    headers304.set("ETag", etag);
+    headers304.set("Cache-Control", "public, max-age=31536000, immutable");
+    return new Response(null, { status: 304, headers: headers304 });
+  }
+
   const r2Obj = await env?.SITE_ASSETS?.get?.(row.r2_key);
   if (!r2Obj) {
     return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
@@ -397,9 +484,21 @@ export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAs
   );
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+  if (etag) {
+    headers.set("ETag", etag);
+  }
 
-  return new Response(r2Obj.body, {
+  const response = new Response(r2Obj.body, {
     status: 200,
     headers,
   });
+  if (edgeCache && cacheKey && row.published) {
+    const putPromise = edgeCache.put(cacheKey, response.clone());
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(putPromise);
+    } else {
+      await putPromise;
+    }
+  }
+  return response;
 }

@@ -265,23 +265,32 @@ function resolveDeployConfig(target, body, metadata) {
   return { ok: false, error: "Invalid deployment target." };
 }
 
+const MAX_DEPLOY_ASSETS = 12;
+const MAX_DEPLOY_ASSET_BYTES = 16 * 1024 * 1024;
+const MAX_DEPLOY_HISTORY_ROWS = 50;
+
 async function loadGeneratedAssetsForSite(env, userId, siteSlug) {
   const out = [];
   if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.get !== "function") {
     return out;
   }
   const rowsResult = await env.DB.prepare(
-    "SELECT id, mime_type, r2_key FROM site_assets WHERE owner_user_id = ? AND site_slug = ? ORDER BY created_at DESC LIMIT 32",
+    "SELECT id, mime_type, byte_size, r2_key FROM site_assets WHERE owner_user_id = ? AND site_slug = ? ORDER BY created_at DESC LIMIT ?",
   )
-    .bind(userId, siteSlug)
+    .bind(userId, siteSlug, MAX_DEPLOY_ASSETS)
     .all();
 
+  let totalBytes = 0;
   for (const row of rowsResult?.results || []) {
     if (!row?.r2_key || !row?.id) continue;
+    const estSize = Number(row.byte_size || 0);
+    if (totalBytes + estSize > MAX_DEPLOY_ASSET_BYTES) continue;
     try {
       const obj = await env.SITE_ASSETS.get(row.r2_key);
       if (!obj || !obj.body) continue;
       const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
+      if (totalBytes + bytes.byteLength > MAX_DEPLOY_ASSET_BYTES) continue;
+      totalBytes += bytes.byteLength;
       out.push({
         id: row.id,
         mimeType: row.mime_type || "image/png",
@@ -307,6 +316,20 @@ async function recordSiteDeployment(
     .bind(id, userId, siteSlug, dbTarget, destinationUrl, externalRef, status, detail)
     .run();
 
+  await env.DB.prepare(
+    `DELETE FROM site_deployments
+     WHERE owner_user_id = ? AND site_slug = ?
+       AND id NOT IN (
+         SELECT id FROM site_deployments
+         WHERE owner_user_id = ? AND site_slug = ?
+         ORDER BY created_at DESC
+         LIMIT ?
+       )`,
+  )
+    .bind(userId, siteSlug, userId, siteSlug, MAX_DEPLOY_HISTORY_ROWS)
+    .run()
+    .catch(() => {});
+
   return {
     id,
     siteSlug,
@@ -324,6 +347,7 @@ async function githubFetchJson(url, token, { method = "GET", body = null } = {})
   }
   const init = {
     method,
+    redirect: "error",
     headers: {
       authorization: `Bearer ${token}`,
       accept: "application/vnd.github+json",

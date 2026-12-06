@@ -6,32 +6,33 @@ This chapter maps standard PHP Laravel (`laravel.com/docs/eloquent`, `eloquent-r
 
 | Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Models and Types | Eloquent `Model` + casts (`string`, `integer`, `boolean`) | `A <Kind> is a kind of <Parent>.` + `has a <text\|number\|boolean> called <prop>` |
+| Models and Types | Eloquent `Model` + casts (`string`, `integer`, `boolean`, `date`) | `A <Kind> is a kind of <Parent>.` + `has [required\|unique] a <text\|number\|boolean\|email\|url\|slug\|date\|markdown> called <prop>` |
 | Relationships | `belongsTo()`, `hasMany()`, eager `.with()` loading | `<Rel> relates <one\|various> <K1> to <one\|various> <K2>.` |
 | Schema Migrations | `Schema::create(...)` + `php artisan migrate` | `migrate-world-db!` (`lsl_meta`, `lsl_entities`, `lsl_relations`, kind/join tables, `lsl_search_fts`) |
 | Full-Text Search | Laravel Scout (`Model::search(...)`) / `whereFullText` | Portable `core/search.rkt` (`search-world`) + SQLite FTS5 (`GET /api/search`) |
 
 ## Defining Kinds and Typed Properties
 
-`core/lsl-compiler.rkt` registers four built-in root kinds automatically:
+`core/lsl-compiler.rkt` registers five built-in root kinds automatically:
 
 - `thing` (root kind; instances are portable by default)
 - `person` (subkind of `thing`; non-portable by default)
 - `scenery` (subkind of `thing`; non-portable by default)
-- `content` (subkind of `thing`; non-portable authoring records rendered prominently in Browse/Reader views and separated from fixture items)
+- `content` (subkind of `thing`; inherits `thing` portability unless overridden, separated from fixtures in Browse/Reader views and supporting Markdown + `[[wikilinks]]` + backlinks)
+- `map` (subkind of `thing`; interactive route index rendered by `map.js`)
 
-Custom kinds extend any declared kind and declare typed properties with `has` (or `has unique` to enforce uniqueness across records with HTTP `409`):
+Custom kinds extend any declared kind and declare typed properties with `has` (using `required` for non-empty presence and/or `unique` to enforce uniqueness across records with HTTP `422` in core actions or `409` on Edge version/slug conflicts):
 
 ```text
 A Contact is a kind of person.
-A Contact has a text called name and a text called headline.
+A Contact has a required text called name and an email called email.
 A WikiArticle is a kind of content.
-A WikiArticle has unique a slug called slug and a markdown called body.
+A WikiArticle has a required text called title and a unique slug called slug and a markdown called body.
 An Experience is a kind of thing.
 An Experience has a text called role and a number called years.
 ```
 
-Valid property types in `core/lsl-compiler.rkt` and `core/validation.rkt` are `text`, `number`, `boolean`, `email`, `url`, `slug`, `date`, and `markdown` (plus `required` modifiers). Both `core/lsl-compiler.rkt` (compile time) and `core/validation.rkt` (runtime create/update) enforce declared property names, formats, and uniqueness, returning HTTP `422` on validation failures and `409` on unique constraint conflicts.
+Valid property types in `core/lsl-compiler.rkt` and `core/validation.rkt` are `text`, `number`, `boolean`, `email`, `url` (must start with `http://` or `https://`), `slug` (`[a-z0-9-]` with no leading/trailing `-`), `date` (`YYYY-MM-DD`), and `markdown` (`\n` escapes for multi-line literals inside double-quoted strings). Both `core/lsl-compiler.rkt` (compile time) and `core/validation.rkt` (runtime create/update) enforce declared property names, formats, and uniqueness, returning HTTP `422` on validation failures.
 
 ## Relations and Explicit Cardinality
 

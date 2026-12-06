@@ -9,7 +9,13 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { COSEALG, isoBase64URL } from "@simplewebauthn/server/helpers";
-import { HANDLE_RE, jsonResponse, readJsonBody } from "./security.js";
+import {
+  HANDLE_RE,
+  checkEdgeRateLimit,
+  clientIp,
+  jsonResponse,
+  readJsonBody,
+} from "./security.js";
 
 const RP_NAME = "Leisure Suit Laravel";
 const SUPPORTED_ALGORITHMS = [COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256];
@@ -20,6 +26,36 @@ const STEP_UP_TTL_MS = 120 * 1000;
 const STEP_UP_TTL_SECONDS = 120;
 const STEP_UP_COOKIE_NAME = "lsl_stepup";
 export const STEP_UP_SCOPES = new Set(["vault_write", "deploy", "ai_generate"]);
+export const DEFAULT_MAX_TOTAL_USERS = 200;
+export const DEFAULT_MAX_ACTIVE_CHALLENGES = 1000;
+
+function positiveLimit(raw, fallback) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+export async function pruneAndCheckChallengeQuota(env) {
+  const now = Date.now();
+  const maxActive = positiveLimit(env?.MAX_ACTIVE_CHALLENGES, DEFAULT_MAX_ACTIVE_CHALLENGES);
+  await env.DB.prepare(
+    "DELETE FROM auth_challenges WHERE id IN (SELECT id FROM auth_challenges WHERE expires_at <= ? LIMIT 100)",
+  )
+    .bind(now)
+    .run();
+  const activeRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM auth_challenges WHERE consumed_at IS NULL AND expires_at > ?",
+  )
+    .bind(now)
+    .first();
+  if (Number(activeRow?.cnt || 0) >= maxActive) {
+    return jsonResponse(
+      { ok: false, status: 429, code: "CHALLENGE_QUOTA_EXCEEDED", error: "Too many active auth challenges." },
+      429,
+      { "Retry-After": "60" },
+    );
+  }
+  return null;
+}
 
 const ensuredTrackCDbs = new WeakSet();
 
@@ -344,6 +380,14 @@ async function consumeChallengeBestEffort(env, { challengeId, clientChallenge, c
 }
 
 export async function handleRegisterOptions(request, env) {
+  const rate = await checkEdgeRateLimit(env, "RL_AUTH", `reg:${clientIp(request)}`, 60, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many registration requests." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
   const body = await readJsonBody(request);
   if (!body) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
@@ -364,6 +408,9 @@ export async function handleRegisterOptions(request, env) {
     return jsonResponse({ ok: false, status: 400, error: "displayName exceeds 64 characters." }, 400);
   }
   const displayName = rawDisplay || handle;
+
+  const challengeErr = await pruneAndCheckChallengeQuota(env);
+  if (challengeErr) return challengeErr;
 
   const sessionUser = await getSessionUser(request, env);
   const existingUser = await env.DB.prepare(
@@ -386,6 +433,20 @@ export async function handleRegisterOptions(request, env) {
       id: row.id,
       transports: parseTransports(row.transports),
     }));
+  } else {
+    const maxUsers = positiveLimit(env?.MAX_TOTAL_USERS, DEFAULT_MAX_TOTAL_USERS);
+    const userCountRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM users").first();
+    if (Number(userCountRow?.cnt || 0) >= maxUsers) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 503,
+          code: "REGISTRATION_QUOTA_REACHED",
+          error: "Public registration capacity has been reached.",
+        },
+        503,
+      );
+    }
   }
 
   const userIDBytes = existingUser
@@ -610,10 +671,20 @@ export async function handleRegisterVerify(request, env) {
 }
 
 export async function handleLoginOptions(request, env) {
+  const rate = await checkEdgeRateLimit(env, "RL_AUTH", `login:${clientIp(request)}`, 60, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many authentication requests." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
   const body = await readJsonBody(request, { optional: true });
   if (body === null) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
   }
+  const challengeErr = await pruneAndCheckChallengeQuota(env);
+  if (challengeErr) return challengeErr;
 
   const { rpID } = getRpContext(request, env);
   const options = await generateAuthenticationOptions({
@@ -759,6 +830,16 @@ export async function handleStepUpOptions(request, env) {
   }
   const originErr = assertSameOrigin(request, env);
   if (originErr) return originErr;
+  const rate = await checkEdgeRateLimit(env, "RL_AUTH", `stepup:${sessionUser.id}`, 30, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many step-up requests." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
+  const challengeErr = await pruneAndCheckChallengeQuota(env);
+  if (challengeErr) return challengeErr;
 
   const body = await readJsonBody(request);
   if (!body) {

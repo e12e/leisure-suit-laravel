@@ -167,16 +167,20 @@ function safeRecordPathSegment(rawSlug, fallbackId = "record") {
 }
 
 function rewriteWikiHrefs(html, baseSitePath, allThings = []) {
+  const index = new Map();
+  if (Array.isArray(allThings)) {
+    for (const t of allThings) {
+      if (!t) continue;
+      const s = String(t.properties?.slug || "");
+      const id = String(t.id || "");
+      if (s && !index.has(s)) index.set(s, t);
+      if (id && !index.has(id)) index.set(id, t);
+    }
+  }
   return html.replace(/href="#wiki\/([^"]+)"/g, (_m, rawAttrSlug) => {
     const unescaped = unescapeHtmlEntities(rawAttrSlug);
     const decoded = safeDecodeURIComponent(unescaped) ?? unescaped;
-    const matched = Array.isArray(allThings)
-      ? allThings.find(
-          (t) =>
-            t &&
-            (String(t.properties?.slug || "") === decoded || String(t.id || "") === decoded),
-        )
-      : null;
+    const matched = index.get(decoded) || null;
     const candidate = matched ? String(matched.properties?.slug || matched.id || "") : decoded;
     const safeSeg = safeRecordPathSegment(candidate, matched?.id || decoded);
     return `href="${escapeHtml(`${baseSitePath}/p/${safeSeg}`)}"`;

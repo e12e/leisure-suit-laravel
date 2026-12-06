@@ -4033,4 +4033,204 @@ Running the Racket test suite via `mise run test` (`tests/test-chirper.rkt` incl
 
 _Tools invoked: `run_command` x2_
 
+#### Assistant (2026-12-06 13:02 UTC)
+
+Re-anchored the handbook (`01`–`07`) to standard PHP Laravel (`laravel.com/docs`), retained [08-rss-reader.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/08-rss-reader.md), and added a `#lang lsl` rebuild of the official PHP Laravel Bootcamp (*Chirper*) in [09-chirper.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/09-chirper.md), committed as `a8df3bc` and pushed to `main`.
+
+### Changes
+
+- **Re-anchored Handbook Crosswalks to Standard PHP Laravel:**
+  - [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) & [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) — Updated the handbook index and concept crosswalk from `laravel/rust-framework` to standard PHP Laravel (`PHP 8.x + Composer`, `bootstrap/app.php`, `php artisan`, `routes/{web,api}.php`, Eloquent, Migrations, Scout, Blade/Inertia/Vite, Breeze/Sanctum/Policies, PHPUnit/Pest) across chapters `01`–`07`, and added Chapter `09`.
+  - [01-installation.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/01-installation.md), [02-lifecycle-and-rulebooks.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/02-lifecycle-and-rulebooks.md), [03-routing-and-middleware.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/03-routing-and-middleware.md), [04-models-database-and-search.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/04-models-database-and-search.md), [05-frontend-modes-and-graphics.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/05-frontend-modes-and-graphics.md) (also updated from 5 to 6 showcase worlds and 19 `entry.rkt` exports), [06-authentication-and-deployment.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/06-authentication-and-deployment.md), [07-testing.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/07-testing.md).
+- **Added Official PHP Laravel Bootcamp Rebuild (*Chirper*):**
+  - [examples/chirper.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/chirper.lsl) — Standalone `#lang lsl` specification implementing `Author` (`kind of person`), `Chirp` (`kind of content` with `required` `title`/`message` and `unique` `slug`), `Authorship` (`one` `Author` to `various` `Chirps`), `/chirps` + `/authors`, `The Chirp Directory`, `The Login Pass`, `Before` `401` auth and `403` `when the player is not owner` policy rules, `record revision` updates, and `Report creating a Chirp` notification output. (Left outside `adapters/browser/entry.rkt` so the 6-world browser/edge registry stays unchanged; usable directly via CLI, native server, or Live Spec Studio.)
+  - [docs/tutorial/09-chirper.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/09-chirper.md) — Progressive 6-step tutorial mapping the PHP Laravel Bootcamp stages (`Installation`, `Creating Chirps`, `Showing Chirps`, `Editing Chirps`, `Deleting Chirps`, `Events & Notifications`, `Testing`) to `#lang lsl`.
+  - [tests/test-chirper.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-chirper.rkt) — Racket tests covering `#lang lsl` and runtime compilation, `401` auth refusal, `422` validation and unique slug checks, `201` creation with `owner-id` stamping and notification output, `403` multi-user ownership checks, `record revision` updates, deletion, and `search-world`.
+- **Provenance:** Updated [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) via `mise run export-transcript`.
+
+### Verification Results
+
+- `grep` check on `docs/tutorial/` for `rust-framework` / Rust / Tokio / Axum / SQLx / MiniJinja / `cargo`: `0` matches.
+- `mise run artisan -- --world examples/chirper.lsl route:list`: exit `0` (`/chirps`, `/authors`, and `401`/`403` middleware summary on `POST`/`PUT`/`DELETE /chirps/chirps`).
+- `mise x -- python3 scripts/check_tutorial_snippets.py`: exit `0` (verified `17` `#lang lsl` snippets across all `10` tutorial files under `#lang lsl` and `racks`).
+- `mise run test`: exit `0` (`144 tests passed`, including `tests/test-chirper.rkt`).
+- `mise run test-unit`: exit `0` (`102` passing tests).
+- `mise run check-hygiene`: exit `0` (`0` secret patterns, `0` forbidden artifacts, `0` host paths across `240` tracked files).
+
+_Tools invoked: `run_command` x6, `update_steps` x2_
+
+### Turn 70 — User (2026-12-06 13:01 UTC)
+
+Give me a short summarised status update. Then we will do some setup for plan testing and review.
+
+What I'm going to do is describe a few testing roles to you and you will run each test review scenario by its own appropriate agent and then we will summarise.
+
+First we need to do a little bit of red team testing. We now entered a credit card for R2. Please make sure to find out if there is any way an adversarial user might be able to generate cost for us, perhaps uploading large files, hammering the application, or any kind of abuse that translates into especially non-fixed costs.
+
+Perhaps we need to set a budget or somehow, ideally, lock the application to never spend more than $0 per month. If that's not possible set a low budget, like $10 a month. 
+
+That was the first test. The next test is playtesting for each of the games: Where in the World, Oregon Trail, try to play as a user playing through the games.
+
+Second test is playtesting. We will playtest Where in the World and Oregon Trail so create one agent testing each game. Check if they're fun. Check if they're educational like they should be. Check if they're easy to edit and have a loop where you edit and then go back and play your changes. 
+
+Then we need to test the wiki and the LinkedIn sites as a sort of user. Do they actually work? Can we click through and do what we needed? As separate agents test them to see if they're easy to edit and understand, and again if you edit, can you go back and use it again easily? 
+
+Finally we are reworking the tutorial now. As a user go through the tutorial. See if that makes sense. See if that actually empowers you to make a simple wiki, a simple page, as it's supposed to do: not just a game-looking page but the actual usual wiki or blog or anything like that. We're supposed to be a real web framework even though it is a joke project. 
+
+One more thing: our goal isn't monetization but is there a way we could easily let people help with the infrastructure costs and things like that? Maybe not a donate button per se, but somehow, people could put money somewhere where we could spend it on cloud infrastructure, tooling, AI, and all that kind of stuff. That would be nice. 
+
+So when you're done reading this prompt, we create first a plan, a detailed plan for how to test, and then we will run that plan with the teamwork.
+
+#### Assistant (2026-12-06 13:03 UTC)
+
+### Status Update
+
+- **Repository HEAD:** `a8df3bc` on `main` (pushed to `origin/main`).
+- **Showcase Worlds (6 registered in [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt), zero world-specific browser/edge JS per ADR 0017):**
+  - `leftys-bar` ([examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl))
+  - `blog-wiki` ([examples/blog-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl))
+  - `tiny-linkedin` ([examples/tiny-linkedin.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/tiny-linkedin.lsl))
+  - `oregon-trail` ([examples/oregon-trail.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/oregon-trail.lsl))
+  - `where-is-larry` ([examples/where-in-the-world-is-larry.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/where-in-the-world-is-larry.lsl))
+  - `rss-reader` ([examples/rss-reader.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/rss-reader.lsl)) — added in `8622c80`
+- **Tutorials & Standalone Examples:**
+  - [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) chapters `01`–`07` re-anchored from `laravel/rust-framework` to standard PHP Laravel (`a8df3bc`).
+  - Added [docs/tutorial/08-rss-reader.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/08-rss-reader.md) and [docs/tutorial/09-chirper.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/09-chirper.md) (backed by [examples/chirper.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/chirper.lsl) and [tests/test-chirper.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-chirper.rkt)).
+- **Licensing & Provenance:** Apache-2.0 audit documented in [THIRD_PARTY_NOTICES.md](https://github.com/e12e/leisure-suit-laravel/blob/main/THIRD_PARTY_NOTICES.md) and [NOTICE](https://github.com/e12e/leisure-suit-laravel/blob/main/NOTICE); unused LGPL `brag` removed from CI; [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) synced.
+- **Verification & Deployments:**
+  - Local gates passing: `144` Racket tests, `102` Node unit tests, `8` Gherkin scenarios, `17` tutorial snippets (`#lang lsl` + `racks`), browser/multi-world/stage/edge suites, asset budget, and repo hygiene (`0` findings).
+  - Live deployments: Cloudflare Workers Edge (`https://leisure-suit-laravel-edge.incus.workers.dev/`, D1 `lsl-edge-db`, R2 `lsl-site-assets`) and GitHub Pages (`https://e12e.github.io/leisure-suit-laravel/`). CI + deploy workflows passed on `8622c80` and are currently running for `a8df3bc`.
+
+---
+
+### Preliminary Notes on Your Two Infrastructure Questions
+
+#### 1. Cloudflare R2 & Workers Cost Ceiling (\$0/mo vs. \$10/mo)
+- **What Cloudflare provides natively:**
+  - R2 permanent free allowance (Standard Storage): **10 GB-month storage**, **1M Class A ops/mo** (writes/lists), **10M Class B ops/mo** (reads), **\$0 egress**.
+  - Cloudflare **Budget Alerts** (`Manage Account` -> `Billing` -> `Billable Usage`) send emails only; they do **not** block traffic.
+  - Cloudflare **Spend Management** hard caps currently apply to **Workers / Durable Objects**; hard product-level cutoff caps for R2 are not yet generally available.
+- **Immediate gap spotted in [adapters/edge/cloudflare/src/edge/assets.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/assets.js) and [adapters/edge/cloudflare/src/worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js):**
+  - Individual assets are capped at `MAX_ASSET_BYTES = 2 MB`, **but** there is currently no per-user byte quota, no global R2 byte ceiling (e.g., hard Worker-enforced `500 MB`–`2 GB` kill switch well below the 10 GB free tier), no `sha256` deduplication before `SITE_ASSETS.put`, no `caches.default` Edge cache in front of `SITE_ASSETS.get` (so repeated GETs burn Class B ops + D1 reads), no per-IP/user rate limit on `/api/auth/register/options`, `/api/ai/*`, `/api/sites/*`, or `/api/mcp`, and no cap on D1 rows/revisions per user.
+  - Enforcing hard application-layer quotas in the Worker (backed by D1 counters + `caches.default` + Cloudflare WAF rate-limiting rules) is how you effectively lock R2/D1 spend at **\$0/month** even with a card on file, paired with a **\$1–\$10/month** Cloudflare Budget Alert as a second safety net.
+
+#### 2. Non-Monetized Community Cost-Sharing (Cloud, Tooling, AI)
+- **Open Collective (recommended if you want a strict infrastructure-only pool):** Public ledger where contributors fund a collective and you submit actual invoices/receipts (Cloudflare bills, domain renewals, AI API invoices, tooling). Contributors see exact inflows and paid receipts rather than an opaque tip jar. Requires a Fiscal Host (e.g., Open Source Collective or similar; typically ~10% host fee + Stripe fees).
+- **GitHub Sponsors (`.github/FUNDING.yml`):** 0% platform fee, lowest friction, native to the repository. No automatic public expense ledger, so transparency would rely on a simple `COSTS.md` / monthly ledger table in the repo showing bill receipts vs. balance.
+- **Cloudflare Project Alexandria / Open Source Sponsorship:** Cloudflare offers free/sponsored tiers for qualifying open-source projects if traffic grows beyond free-tier allowances.
+- *(Note: Polar.sh pivoted to a commercial Merchant of Record for SaaS billing and is no longer an OSS donation/cost-pool tool.)*
+
+---
+
+### Detailed Multi-Agent Test & Review Plan
+
+Once you approve this plan (or start a `/teamwork` run), we will execute **6 independent role agents in parallel** (strictly read-only inspection + live browser/API playtesting; no source edits during the audit), followed by **1 Synthesis & Prioritization pass** that produces a unified review report and concrete remediation backlog.
+
+#### Agent 1 — Red-Team Security & Cloud Cost Auditor
+- **Type:** Dedicated code + architecture auditor (`research` / `self` read-only) covering [adapters/edge/cloudflare/src/](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/), [adapters/edge/cloudflare/wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml), [adapters/edge/cloudflare/schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql), and `.github/workflows/`.
+- **Attack Vectors to Evaluate:**
+  1. **R2 Storage Exhaustion:** Can an attacker register unlimited passkey accounts and upload 2 MB images via `/api/ai/generate-image` (or any asset path) to exceed 10 GB? Are orphaned R2 objects cleaned up when sites/assets are overwritten or deleted?
+  2. **R2 Class A / Class B Amplification:** Does `GET /u/:handle/:slug/assets/:id` bypass Cloudflare Cache API and hit D1 + `SITE_ASSETS.get` on every request? Can a bot loop requests to exceed 10M Class B ops/month?
+  3. **D1 Write / Row / Storage Amplification:** Can unauthenticated callers flood `POST /api/auth/register/options` or `login/options` to fill `auth_challenges` (5M D1 rows written/day free limit)? Can authenticated users spam `PUT /api/sites/:slug/action` or `site_revisions` to bloat D1 beyond 5 GB?
+  4. **Worker Invocation / CPU / Subrequest Abuse:** Which endpoints (`run_worker_first = ["/api/*", "/u/*"]`, `/api/mcp`, `/api/ai/*`, `/api/deploy/*`) allow unauthenticated or cheap high-CPU work (e.g., compiling 256 KB LSL specs repeatedly via `compile_lsl_spec` on `/api/mcp`)?
+  5. **BYOK / Outbound Proxy Abuse:** Verify `/api/ai/*` and `/api/deploy/*` cannot be abused to incur owner-billed AI costs, SSRF, or egress.
+- **Deliverable:** Ranked table of cost-generation vectors (severity, exact monthly cost amplification math, file:line) plus a concrete **\$0/month Hard-Guardrail Spec** (exact D1/R2 global + per-user caps, `caches.default` caching, rate-limit rules, `auth_challenges` pruning, Cloudflare dashboard Budget Alert + Spend Management checklist).
+
+#### Agent 2 — Playtester: *Where in the World Is Larry?*
+- **Type:** Live `browser` agent against `https://leisure-suit-laravel-edge.incus.workers.dev/?world=where-is-larry` (plus inspection of [examples/where-in-the-world-is-larry.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/where-in-the-world-is-larry.lsl)).
+- **Test Script:**
+  1. Start fresh in Adventure mode (`/hq`), play end-to-end across `/hq` -> `/paris` -> `/tokyo` -> `/cairo` -> `/oslo`, talking to witnesses, examining clues, solving the Interpol Warrant gate, and apprehending Larry.
+  2. Evaluate **Fun & Pacing** (clarity of objectives, map/stage readability, friction points, dead ends, confusing prose or verbs).
+  3. Evaluate **Educational Value** (do geography clues actually teach/test real world geography — rivers, currencies, landmarks — or are they trivial/bypassable?).
+  4. Evaluate **Edit-and-Replay Loop:** Switch to Wizard / Build Site -> Live Spec Studio, make a real edit (e.g., modify a clue hint or add a new room/clue), compile, return to Adventure mode, verify the change is live and playable, and check whether state/scroll/mode switching loses context.
+- **Deliverable:** Playtest scorecard (Fun / Educational / Edit-Replay 1–5), step-by-step friction log, and top 5 concrete improvements.
+
+#### Agent 3 — Playtester: *The Oregon Trail (1848)*
+- **Type:** Live `browser` agent against `https://leisure-suit-laravel-edge.incus.workers.dev/?world=oregon-trail` (plus [examples/oregon-trail.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/oregon-trail.lsl)).
+- **Test Script:**
+  1. Play end-to-end from `/independence` -> `/kansas-river` -> `/chimney-rock` -> `/fort-laramie` -> `/south-pass` -> `/willamette-valley`, checking supply/traveler management, status counters, map travel, and unlock gates.
+  2. Evaluate **Fun & Gameplay Depth** (resource tension, progression feedback, visual stage/map feel, mobile/desktop ergonomics).
+  3. Evaluate **Educational Value** (1848 historical accuracy, landmarks, trail economics, journal entries).
+  4. Evaluate **Edit-and-Replay Loop:** Edit a supply, landmark description, or rule in Live Spec Studio / Wizard forms, apply/compile, return to Adventure mode, and confirm immediate playability and persistence.
+- **Deliverable:** Playtest scorecard (Fun / Educational / Edit-Replay 1–5), friction log, and top 5 concrete improvements.
+
+#### Agent 4 — Real-User Tester: *Blog & Wiki* (`blog-wiki`)
+- **Type:** Live `browser` agent against `https://leisure-suit-laravel-edge.incus.workers.dev/?world=blog-wiki`.
+- **Test Script:**
+  1. Launch in default Browse Site mode; test navigating `/site`, `/wiki`, `/drafts`, opening articles, clicking `[[wikilinks]]`, checking backlinks, TOC, and full-text search.
+  2. Test the **authoring & redlink loop** as a normal user (not a developer): try editing a page -> trigger the `401` unlock flow -> resolve the `[[WASM Target Notes]]` redlink -> publish `WASM Roadmap Draft` -> verify revision history.
+  3. Evaluate **Edit-and-Use Loop:** Create/edit a post or wiki page via Browse/Compose modal AND via Wizard/Studio, then return to reading the site as a normal wiki/blog user. Does it feel like a real usable wiki/blog or does game chrome leak into the reading/writing experience?
+- **Deliverable:** Usability report, click-path friction count, and top 5 UX fixes.
+
+#### Agent 5 — Real-User Tester: *Tiny LinkedIn* (`tiny-linkedin`)
+- **Type:** Live `browser` agent against `https://leisure-suit-laravel-edge.incus.workers.dev/?world=tiny-linkedin`.
+- **Test Script:**
+  1. Launch in Browse Site mode; browse `/lobby`, `/rolodex`, `/cv`; inspect `Contact`, `WebPage`, and `Experience` records, search by skill (`FTS5`, `WASM`, `Compiler`), and navigate via `The Yellow Pages` map/sidebar.
+  2. Test **Edit-and-Use Loop:** Add a new Contact and Experience (or edit an existing profile) via UI forms/modals and via Live Spec Studio, switch back to Browse mode, verify the new profile is searchable, readable, and cleanly formatted without raw DB/game artifacts.
+  3. Test switching between Browse, Adventure, and Wizard modes to see whether state stays consistent and clear.
+- **Deliverable:** Usability report, data-model/UI mismatch findings (e.g., how well non-`content` records like `Contact` and `Experience` display in Browse mode), and top 5 UX fixes.
+
+#### Agent 6 — Learner Walkthrough: Reworked Tutorial (`01`–`09`)
+- **Type:** Dedicated learner/reviewer agent (`research` + `browser` or local CLI verification) reading [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) through [09-chirper.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/09-chirper.md) from the perspective of a PHP Laravel developer trying to build a **real, ordinary wiki or blog** (not a retro adventure game).
+- **Test Script:**
+  1. Follow the onboarding path (`README.md` -> `docs/tutorial/README.md` -> `01`–`09`): check for jargon gaps, stale claims, broken mental models, or places where game terminology (`room`, `hotspot`, `player`, `backdrop`) obscures how to build a clean web app.
+  2. Attempt to follow the tutorial to author a **clean, minimal 2-page blog/wiki from scratch** and compile/view it in Browse mode (checking whether the tutorial clearly explains `Default mode is "browse"`, `kind of content`, `[[wikilinks]]`, `unique slug`, `401`/`403` policies, and static/Edge publishing without forcing game backdrops/hotspots).
+  3. Assess whether a "Quickstart: Build a Real Wiki/Blog in 10 Minutes" entry chapter is missing before the deeper architecture chapters (`01`–`07`).
+- **Deliverable:** Learner walkthrough report with clarity score, exact confusing sections (`file:line`), and concrete structural recommendations.
+
+#### Synthesis Pass — Consolidated Review Artifact & Action Backlog
+- Merge all 6 agent reports into a single dated review document (`docs/reviews/2026-12-06-redteam-playtest-and-tutorial-review.md`) containing:
+  1. Executive summary matrix (Cost/Security, 2 Games, 2 Web Apps, Tutorial).
+  2. P0 (cost-cap / security blockers), P1 (edit-replay & real-web-app usability fixes), and P2 (fun/educational polish + tutorial restructuring).
+  3. Recommended **\$0/month R2/D1 Cost-Lock Implementation Plan** and **Transparent Infrastructure Funding Proposal** (Open Collective vs. GitHub Sponsors + `COSTS.md`).
+
+---
+
+### Ready to Run
+
+Before we launch the 6 parallel test agents (or you invoke `/teamwork` to run them), please confirm:
+1. Should we test the live deployed Edge URL (`https://leisure-suit-laravel-edge.incus.workers.dev/`) for Agents 2–5, or run against a local `dist/` build? (Live Edge tests the exact production bundle users see; note we will keep all live tests strictly non-destructive.)
+2. Do you want Agent 1 (Red-Team Cost Audit) to be **audit-only first** (report + exact patch plan), or should we immediately apply hard R2/D1 cost-cap guardrails right after the review?
+3. Are there any specific cost-sharing constraints (e.g., EU/Norway tax/invoicing preferences for Open Collective vs. GitHub Sponsors) we should factor into the funding recommendation?
+
+_Tools invoked: `enter_plan_mode`, `run_command`, `read_file` x4, `search_web` x2_
+
+### Turn 71 — User (2026-12-06 13:09 UTC)
+
+1 run tests on live, 2 apply obvious fixes at once, 3 I am in Norway - but for donations to project tax shouldn't be relevant. But important that we can spend donations on cloud services and ai. Maybe google gift cards can be used toward paying for ai sub?
+
+#### Assistant (2026-12-06 13:11 UTC)
+
+Launched all six review agents in parallel:
+- Red-Team Cost and Security Auditor (`research`)
+- Playtester: Where in the World Is Larry (`browser`)
+- Playtester: Oregon Trail (`browser`)
+- User Tester: Blog and Wiki (`browser`)
+- User Tester: Tiny LinkedIn (`browser`)
+- Tutorial Learner Reviewer (`research`)
+
+Waiting for all six agents to finish and report findings.
+
+_Tools invoked: `search_web` x2, `exit_plan_mode`, `update_steps`, `invoke_subagent` x6_
+
+#### Assistant (2026-12-06 13:13 UTC)
+
+Received the **Tutorial Learner Reviewer** report (Clarity Score: 3/5, with specific `#lang lsl` syntax discrepancies and onboarding recommendations). Waiting for the remaining five agents (Red-Team Security/Cost Auditor and the four live site/game testers).
+
+#### Assistant (2026-12-06 13:13 UTC)
+
+Received the **Red-Team Cost and Security Auditor** report (identifying four critical cost-amplification vectors across `auth_challenges`, cache-bypassing R2 asset GETs, unbounded R2 storage/deduplication, and unbounded `/api/mcp` / SSR payloads, plus four high-severity D1/auth issues). Waiting for the four live browser agents (two game playtesters and two web-app user testers).
+
+#### Assistant (2026-12-06 13:23 UTC)
+
+Wrote [docs/reviews/2026-12-06-redteam-playtest-and-tutorial-review.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-06-redteam-playtest-and-tutorial-review.md) and added [docs/tutorial/00-quickstart-wiki.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/00-quickstart-wiki.md). Running `scripts/check_tutorial_snippets.py` across all tutorial chapters (`00` through `09`).
+
+_Tools invoked: `manage_subagents`, `read_file` x38, `enter_plan_mode`, `search_web`, `run_command` x6, `exit_plan_mode`, `update_steps` x4, `edit_file` x49, `write_file` x3_
+
+#### Assistant (2026-12-06 13:24 UTC)
+
+Running the full Racket suite via `mise run test`; `mise run test-unit` (106/106), `mise run test-edge`, and `mise run smoke-browser` passed.
+
+_Tools invoked: `update_steps`, `run_command` x4_
+
 _Tools invoked: `run_command`_

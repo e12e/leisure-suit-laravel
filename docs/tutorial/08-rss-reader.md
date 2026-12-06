@@ -57,7 +57,7 @@ mise run artisan -- --world examples/rss-reader.lsl route:list
 Next, declare two domain models and a typed relation:
 
 - `Feed` inherits from `thing`. Marking `feed-url` as `unique url` ensures `validate-unique-against-pool` rejects duplicate feed URLs on create or update (`422` in pure core validation / `409` on unique slug conflicts at the Edge layer), while `required text` guarantees every feed has a non-empty `title`.
-- `Article` inherits from `content` instead of `thing`. Per core semantics (`world-kind-is-content?`), `content` instances are non-portable reading records highlighted in Browse mode, rendered with safe Markdown + `[[wikilinks]]` + backlinks, and separated from room fixtures.
+- `Article` inherits from `content` instead of `thing`. Per core semantics (`world-kind-is-content?`), `content` records are separated from room fixture chips in Browse mode and rendered with safe Markdown + `[[wikilinks]]` + backlinks. Note also that `hotspot`, `exit ... at ...`, `backdrop`, and `visual prompt` declarations below are optional for Browse/HTTP/Edge apps and can be omitted if you do not need a Canvas 2D Adventure stage.
 - `FeedItem` binds each `Feed` to its collection of `Articles`.
 
 Add `Status shows Feed and Article.` once `Feed` and `Article` are defined:

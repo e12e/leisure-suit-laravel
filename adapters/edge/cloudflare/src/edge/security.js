@@ -9,6 +9,8 @@
 export const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
 export const FORBIDDEN_PROP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+export const MAX_JSON_BODY_BYTES = 256 * 1024;
+export const MAX_SANITIZE_NODES = 10_000;
 
 export const CSP_HEADER =
   "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -40,19 +42,26 @@ export function safeDecodeURIComponent(value) {
   }
 }
 
-export function sanitizePlainObject(value, depth = 0) {
-  if (depth > 24) return null;
+export function sanitizePlainObject(value, depth = 0, budget = { count: 0 }) {
+  if (depth > 24 || budget.count > MAX_SANITIZE_NODES) return null;
   if (value === null || value === undefined) return value;
+  budget.count += 1;
   const t = typeof value;
   if (t === "boolean" || t === "number" || t === "string") return value;
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizePlainObject(item, depth + 1));
+    const arr = [];
+    for (const item of value) {
+      if (budget.count > MAX_SANITIZE_NODES) break;
+      arr.push(sanitizePlainObject(item, depth + 1, budget));
+    }
+    return arr;
   }
   if (t === "object") {
     const out = {};
     for (const key of Object.keys(value)) {
       if (FORBIDDEN_PROP_KEYS.has(key)) continue;
-      out[key] = sanitizePlainObject(value[key], depth + 1);
+      if (budget.count > MAX_SANITIZE_NODES) break;
+      out[key] = sanitizePlainObject(value[key], depth + 1, budget);
     }
     return out;
   }
@@ -106,8 +115,18 @@ export function htmlResponse(html, status = 200, headers = {}) {
   );
 }
 
-export async function readJsonBody(request, { optional = false } = {}) {
+export async function readJsonBody(request, { optional = false, maxBytes = MAX_JSON_BODY_BYTES } = {}) {
+  const clHeader = request.headers?.get?.("content-length");
+  if (clHeader !== null && clHeader !== undefined && clHeader !== "") {
+    const cl = Number(clHeader);
+    if (Number.isFinite(cl) && cl > maxBytes) {
+      return null;
+    }
+  }
   const raw = await request.text();
+  if (raw.length > maxBytes) {
+    return null;
+  }
   if (!raw || !raw.trim()) {
     return optional ? {} : null;
   }
@@ -329,4 +348,17 @@ export function checkRateLimit(key, maxRequests = 30, windowMs = 60_000) {
   }
   existing.count += 1;
   return { ok: true, remaining: Math.max(0, maxRequests - existing.count) };
+}
+
+export function clientIp(request) {
+  return request?.headers?.get?.("cf-connecting-ip") || "local";
+}
+
+export async function checkEdgeRateLimit(env, bindingName, key, maxRequests = 30, windowMs = 60_000) {
+  const limiter = env?.[bindingName];
+  if (limiter && typeof limiter.limit === "function") {
+    const res = await limiter.limit({ key: String(key) });
+    return res?.success ? { ok: true } : { ok: false, retryAfterSeconds: 60 };
+  }
+  return checkRateLimit(`${bindingName}:${key}`, maxRequests, windowMs);
 }

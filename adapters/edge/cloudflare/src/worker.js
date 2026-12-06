@@ -81,7 +81,7 @@ const MCP_ENGINE_CTX = {
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx = null) {
     const url = new URL(request.url);
     const { pathname } = url;
     const method = request.method.toUpperCase();
@@ -216,6 +216,7 @@ export default {
         publicAssetMatch[1],
         publicAssetMatch[2],
         publicAssetMatch[3],
+        ctx,
       );
     }
 
@@ -249,5 +250,22 @@ export default {
     }
 
     return jsonResponse({ ok: false, status: 404, error: "Not found." }, 404);
+  },
+
+  async scheduled(_event, env) {
+    if (!env?.DB) return;
+    const now = Date.now();
+    const stmts = [
+      env.DB.prepare("DELETE FROM auth_challenges WHERE expires_at <= ?").bind(now),
+      env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
+      env.DB.prepare("DELETE FROM step_up_grants WHERE expires_at <= ?").bind(now),
+    ];
+    if (typeof env.DB.batch === "function") {
+      await env.DB.batch(stmts);
+    } else {
+      for (const s of stmts) {
+        await s.run();
+      }
+    }
   },
 };

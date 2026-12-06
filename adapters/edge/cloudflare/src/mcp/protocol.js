@@ -84,10 +84,32 @@ export function assertWriteAuth(authCtx, requiredSlug = null) {
   return { ok: true };
 }
 
-export async function parseSafeRpcRequest(request) {
+export const MAX_MCP_BODY_BYTES = 256 * 1024;
+
+export async function parseSafeRpcRequest(request, { maxBytes = MAX_MCP_BODY_BYTES } = {}) {
+  const clHeader = request.headers?.get?.("content-length");
+  if (clHeader !== null && clHeader !== undefined && clHeader !== "") {
+    const cl = Number(clHeader);
+    if (Number.isFinite(cl) && cl > maxBytes) {
+      return {
+        errorResponse: mcpJsonResponse(
+          rpcError(null, -32600, "MCP request payload exceeds 256 KB limit."),
+          413,
+        ),
+      };
+    }
+  }
   let msg;
   try {
     const raw = await request.text();
+    if (raw.length > maxBytes) {
+      return {
+        errorResponse: mcpJsonResponse(
+          rpcError(null, -32600, "MCP request payload exceeds 256 KB limit."),
+          413,
+        ),
+      };
+    }
     msg = sanitizePlainObject(JSON.parse(raw));
   } catch {
     return { errorResponse: mcpJsonResponse(rpcError(null, -32700, "Parse error: invalid JSON.")) };

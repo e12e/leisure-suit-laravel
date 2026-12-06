@@ -8,6 +8,7 @@ Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` modu
 
 | Chapter | Topic | PHP Laravel Reference |
 | --- | --- | --- |
+| [00. Quickstart: Minimal Blog and Wiki](00-quickstart-wiki.md) | 20-line Browse-first wiki via `Include "wiki"`, `Default mode is "browse"`, `[[wikilinks]]`, zero game boilerplate | Quickstart / Routing + Views |
 | [01. Installation, CLI, and Structure](01-installation.md) | `mise`, `raco`, `artisan`, project layout, first `#lang lsl` module | Installation, Directory Structure, Artisan Console |
 | [02. Lifecycle and Rulebooks](02-lifecycle-and-rulebooks.md) | `(action verb direct indirect payload)`, 5-phase rulebook pipeline, `Before`/`Check`/`Instead`/`Carry out`/`Report` | Request Lifecycle, Controllers, Form Requests |
 | [03. Routing and Middleware](03-routing-and-middleware.md) | Rooms (`at "/..."`), cardinal exits, `dispatch-http-intent`, `refuse 401` guards, `route:list`, sitemaps | Routing (`routes/web.php`), Middleware, URL Generation |

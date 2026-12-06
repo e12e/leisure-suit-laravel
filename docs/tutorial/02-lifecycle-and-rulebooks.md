@@ -60,22 +60,23 @@ Supported rule phases: `Before`, `Check`, `Instead` (or `Instead of`), `Carry ou
 
 Supported condition atoms in `when` (joined by `and`):
 
-- `[the] player is [not] <flag>` (for example, `when the player is not authenticated`)
+- `[the] player is [not] <flag>` (for example, `when the player is not authenticated` or `when the player is not owner`)
 - `[the] player is [not] carrying <RefName>`
 - `[the] player is [not] in <RefName>`
-- Entity-field conditions (`the <Noun|target>'s <prop> is [not] <value>`)
+- `target is [not] owned` (tests whether `owner-id` is set on `target`)
+- Target property comparisons (`target's <prop> is [not] <literal>`, `greater than <n>`, `less than <n>`)
 
 Supported effects in `<EffectList>` (joined by `and`, implemented in `core/effects.rkt`):
 
 - `refuse [<status>] with "..."` (status defaults to `403` when omitted)
 - `say "..."`
-- `set <flag> to <literal>` / `set <Noun|target>'s <prop> to <literal>`
+- `set <flag> to <literal>` / `set <prop> of target to <literal>`
 - `create a/an <Kind> [on <Relation>]`
-- `relate <Entity> to <Entity> via <Relation>`
-- `record revision of <Entity|target>`
+- `relate target to <Entity> via <Relation>` / `unrelate target from <Entity> via <Relation>`
+- `record revision`
 - `delete target`
 
-Note on `update`: `core/actions.rkt` implements `carry-out-update` (`PUT`/`PATCH` and Wizard edits) with built-in type validation (`422` on type mismatch or unknown property, `404` on missing target), and `#lang lsl` supports `Before`/`Check`/`Instead`/`Carry out`/`Report updating <Kind>` rules around it.
+Note on `Carry out` fallthrough: `core/actions.rkt` implements built-in handlers for `create`, `update`, and `delete` (`422` on validation failure, `404` on missing target). `Carry out creating` and `Carry out deleting` override the default handler and must explicitly include `create a/an <Kind>` or `delete target`; `Carry out updating` falls through to apply property updates automatically when no `"update"` diff was emitted (so `Carry out updating a <Kind>: record revision` saves revisions alongside the update).
 
 ## Step 2 (Build-Along): Adding Rulebook Handlers to Tiny LinkedIn
 

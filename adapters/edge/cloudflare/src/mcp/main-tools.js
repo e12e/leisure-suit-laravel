@@ -266,16 +266,23 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       return mcpJsonResponse(rpcResult(id, toolContent({ worldId, blueprint: engine.getBlueprint(worldId) })));
     }
     if (toolName === "compile_lsl_spec") {
-      const res = engine.compileLsl(typeof args.lslSource === "string" ? args.lslSource : "");
+      const lslSource = typeof args.lslSource === "string" ? args.lslSource : "";
+      if (lslSource.length > 128 * 1024) {
+        return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
+      }
+      const res = engine.compileLsl(lslSource);
       return mcpJsonResponse(rpcResult(id, toolContent(res, !res?.ok)));
     }
     if (toolName === "search_world") {
       const query = String(args.query || "");
       const kind = typeof args.kind === "string" && args.kind.trim() ? args.kind.trim() : null;
-      const st =
-        typeof args.lslSource === "string" && args.lslSource.trim()
-          ? engine.initCustomWorld(args.lslSource, "custom")
-          : engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+      const customLsl = typeof args.lslSource === "string" && args.lslSource.trim() ? args.lslSource : "";
+      if (customLsl.length > 128 * 1024) {
+        return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
+      }
+      const st = customLsl
+        ? engine.initCustomWorld(customLsl, "custom")
+        : engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
       const hits = engine.searchWorld(st, query, kind);
       return mcpJsonResponse(rpcResult(id, toolContent({ query, count: hits.length, hits })));
     }
@@ -284,6 +291,9 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       if (args.stateSnapshot && typeof args.stateSnapshot === "object") {
         st = engine.importState(args.stateSnapshot, args.worldId || undefined);
       } else if (typeof args.lslSource === "string" && args.lslSource.trim()) {
+        if (args.lslSource.length > 128 * 1024) {
+          return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
+        }
         st = engine.initCustomWorld(args.lslSource, "custom");
       } else {
         st = engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
@@ -306,7 +316,7 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
     if (toolName === "list_published_sites") {
       const handleFilter = typeof args.handle === "string" && args.handle.trim() ? args.handle.trim().toLowerCase() : null;
       const stmt = handleFilter
-        ? env.DB.prepare("SELECT s.slug, s.title, s.world_template, s.updated_at, u.handle, u.display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE s.published = 1 AND u.handle = ? ORDER BY s.updated_at DESC").bind(handleFilter)
+        ? env.DB.prepare("SELECT s.slug, s.title, s.world_template, s.updated_at, u.handle, u.display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE s.published = 1 AND u.handle = ? ORDER BY s.updated_at DESC LIMIT 50").bind(handleFilter)
         : env.DB.prepare("SELECT s.slug, s.title, s.world_template, s.updated_at, u.handle, u.display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE s.published = 1 ORDER BY s.updated_at DESC LIMIT 50");
       const rows = await stmt.all();
       const sites = (rows?.results || []).map((r) => ({

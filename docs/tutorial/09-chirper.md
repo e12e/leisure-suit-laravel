@@ -163,7 +163,7 @@ Carry out creating a Chirp: create a Chirp and say "Posted new Chirp to the time
 
 ## Step 4: Editing Chirps (`403` Ownership Policy and Revision History)
 
-In PHP Laravel, `ChirpPolicy::update` checks `$chirp->user()->is($user)` so one signed-in user cannot edit another user's post. In `#lang lsl`, every newly created entity stamps `owner-id` from the active `session-user-id` flag when present, and `when the player is not owner` evaluates ownership dynamically:
+In PHP Laravel, `ChirpPolicy::update` checks `$chirp->user()->is($user)` so one signed-in user cannot edit another user's post. In `#lang lsl`, every newly created entity stamps `owner-id` from the active `session-user-id` flag when present, and `when the player is not owner` evaluates ownership dynamically (whereas `when target is [not] owned` checks whether an item has any `owner-id` at all; note that seeded records start with no `owner-id`, so users post a new `Chirp` to exercise author-owned edits and deletions):
 
 - `Before updating a Chirp when the player is not authenticated: refuse 401 with "..."` blocks anonymous edits.
 - `Before updating a Chirp when the player is not owner: refuse 403 with "..."` enforces author ownership (`403`).

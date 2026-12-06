@@ -2,8 +2,10 @@
  * Scoped MCP Bearer Token Authentication & CRUD Handlers.
  */
 
-import { getSessionUser, sha256Hex } from "./auth.js";
+import { assertSameOrigin, getSessionUser, sha256Hex } from "./auth.js";
 import { SLUG_RE, jsonResponse, readJsonBody } from "./security.js";
+
+export const MAX_MCP_TOKENS_PER_USER = 25;
 
 export async function resolveMcpAuth(request, env) {
   const authHeader = request.headers.get("authorization") || "";
@@ -18,7 +20,9 @@ export async function resolveMcpAuth(request, env) {
         .bind(tokenHash)
         .first();
       if (row) {
-        await env.DB.prepare("UPDATE mcp_tokens SET last_used_at = datetime('now') WHERE id = ?")
+        await env.DB.prepare(
+          "UPDATE mcp_tokens SET last_used_at = datetime('now') WHERE id = ? AND (last_used_at IS NULL OR last_used_at < datetime('now', '-1 hour'))",
+        )
           .bind(row.token_id)
           .run();
         return {
@@ -78,6 +82,19 @@ export async function handleCreateMcpToken(request, env) {
   if (!user) {
     return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
   }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const tokCountRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM mcp_tokens WHERE user_id = ? AND revoked_at IS NULL",
+  )
+    .bind(user.id)
+    .first();
+  if (Number(tokCountRow?.cnt || 0) >= MAX_MCP_TOKENS_PER_USER) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Active MCP token quota exceeded." },
+      429,
+    );
+  }
   const body = await readJsonBody(request, { optional: true });
   if (body === null) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
@@ -125,6 +142,8 @@ export async function handleRevokeMcpToken(request, env, tokenId) {
   if (!user) {
     return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
   }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   const existing = await env.DB.prepare("SELECT id, user_id FROM mcp_tokens WHERE id = ?")
     .bind(tokenId)
     .first();

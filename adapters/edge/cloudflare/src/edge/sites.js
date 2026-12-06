@@ -30,6 +30,17 @@ import {
   safeDecodeURIComponent,
 } from "./security.js";
 
+export const DEFAULT_MAX_SITES_PER_USER = 20;
+export const MAX_LSL_SOURCE_BYTES = 128 * 1024;
+export const MAX_STATE_JSON_BYTES = 512 * 1024;
+export const MAX_REVISIONS_PER_RECORD = 50;
+const READ_ONLY_VERBS = new Set(["look", "examine", "travel", "help", "inventory", "search"]);
+
+function positiveSiteLimit(raw, fallback) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
 const ensuredDbs = new WeakSet();
 
 function getDefaultWorldTemplate() {
@@ -209,6 +220,19 @@ export async function recordNormalizedRevision(env, siteId, recordId, snapshot) 
   )
     .bind(revId, siteId, String(recordId), ver, JSON.stringify(snapshot))
     .run();
+  await env.DB.prepare(
+    `DELETE FROM site_revisions
+     WHERE site_id = ? AND record_id = ?
+       AND id NOT IN (
+         SELECT id FROM site_revisions
+         WHERE site_id = ? AND record_id = ?
+         ORDER BY version DESC, created_at DESC
+         LIMIT ?
+       )`,
+  )
+    .bind(siteId, String(recordId), siteId, String(recordId), MAX_REVISIONS_PER_RECORD)
+    .run()
+    .catch(() => {});
 }
 
 async function ensureLazyNormalizedBackfill(env, siteRow, stateObj) {
@@ -579,6 +603,12 @@ export async function handleCreateSite(request, env) {
   if (rawLslSource !== undefined && typeof rawLslSource !== "string") {
     return jsonResponse({ ok: false, status: 400, error: "lsl_source must be a string." }, 400);
   }
+  if (hasLslSource && rawLslSource.length > MAX_LSL_SOURCE_BYTES) {
+    return jsonResponse(
+      { ok: false, status: 413, error: "lsl_source exceeds 128 KB maximum size." },
+      413,
+    );
+  }
   if (worldTemplate === "custom" && !hasLslSource) {
     return jsonResponse({ ok: false, status: 400, error: "Custom sites require a non-empty lsl_source." }, 400);
   }
@@ -625,11 +655,32 @@ export async function handleCreateSite(request, env) {
     return jsonResponse({ ok: false, status: 409, error: "Site slug already exists for user." }, 409);
   }
 
+  const maxSitesPerUser = positiveSiteLimit(env?.MAX_SITES_PER_USER, DEFAULT_MAX_SITES_PER_USER);
+  const userSitesRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM sites WHERE owner_user_id = ?",
+  )
+    .bind(user.id)
+    .first();
+  if (Number(userSitesRow?.cnt || 0) >= maxSitesPerUser) {
+    return jsonResponse(
+      { ok: false, status: 429, code: "SITE_QUOTA_EXCEEDED", error: "Maximum sites per user quota reached." },
+      429,
+    );
+  }
+
+  const serializedState = JSON.stringify(parsedState);
+  if (serializedState.length > MAX_STATE_JSON_BYTES) {
+    return jsonResponse(
+      { ok: false, status: 413, error: "state_json exceeds 512 KB maximum size." },
+      413,
+    );
+  }
+
   const siteId = crypto.randomUUID();
   await env.DB.prepare(
     "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
   )
-    .bind(siteId, user.id, slug, title, worldTemplate, JSON.stringify(parsedState), published)
+    .bind(siteId, user.id, slug, title, worldTemplate, serializedState, published)
     .run();
 
   if (hasLslSource) await upsertSiteSpecSource(env, siteId, rawLslSource);
@@ -718,6 +769,12 @@ export async function handleSiteAction(request, env, slug) {
     if (typeof rawNewLsl !== "string" || !rawNewLsl.trim()) {
       return jsonResponse({ ok: false, status: 400, error: "lsl_source must be a non-empty string." }, 400);
     }
+    if (rawNewLsl.length > MAX_LSL_SOURCE_BYTES) {
+      return jsonResponse(
+        { ok: false, status: 413, error: "lsl_source exceeds 128 KB maximum size." },
+        413,
+      );
+    }
     const compiled = compileLsl(rawNewLsl);
     if (!compiled?.ok) {
       const errs = Array.isArray(compiled?.errors) ? compiled.errors : [];
@@ -802,13 +859,21 @@ export async function handleSiteAction(request, env, slug) {
     );
   }
 
+  const serializedNextState = JSON.stringify(nextState);
+  if (serializedNextState.length > MAX_STATE_JSON_BYTES) {
+    return jsonResponse(
+      { ok: false, status: 413, error: "state_json exceeds 512 KB maximum size." },
+      413,
+    );
+  }
+
   if (newLslSource) await upsertSiteSpecSource(env, siteRow.id, newLslSource);
 
   const nextVersion = currentVersion + 1;
   const updRes = await env.DB.prepare(
     "UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = ?, updated_at = datetime('now') WHERE id = ? AND owner_user_id = ? AND version = ?",
   )
-    .bind(nextTitle, nextWorldTemplate, JSON.stringify(nextState), nextPublished, nextVersion, siteRow.id, user.id, currentVersion)
+    .bind(nextTitle, nextWorldTemplate, serializedNextState, nextPublished, nextVersion, siteRow.id, user.id, currentVersion)
     .run();
   if (Number(updRes?.meta?.changes ?? 1) === 0) {
     const latest = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteRow.id).first();
@@ -828,7 +893,17 @@ export async function handleSiteAction(request, env, slug) {
     );
   }
 
-  await syncNormalizedTables(env, siteRow.id, nextState);
+  const verbLower = typeof body.verb === "string" ? body.verb.trim().toLowerCase() : "";
+  const isReadOnlyNoDiffAction =
+    diffs.length === 0 &&
+    body.command === undefined &&
+    body.state_json === undefined &&
+    body.state === undefined &&
+    newLslSource === null &&
+    READ_ONLY_VERBS.has(verbLower);
+  if (!isReadOnlyNoDiffAction) {
+    await syncNormalizedTables(env, siteRow.id, nextState);
+  }
   for (const d of diffs) {
     if (d?.type === "update" && d.id) {
       const revs = nextState.revisions?.[d.id];
