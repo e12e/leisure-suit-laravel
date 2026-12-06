@@ -4929,4 +4929,95 @@ Do we have everything in place for people to recover their access if they lose t
 
 We also need some easy way to designate people that have admin access from everyone else and users I think. Right now, for example, with the wiki project, is it so that if anyone logs in they are admin or is that handled?
 
-_Tools invoked: `run_command` x25, `read_file` x33, `exit_plan_mode`, `update_steps` x4, `edit_file` x32, `manage_task` x6, `write_file`_
+#### Assistant (2026-12-06 22:41 UTC)
+
+Audio synthesis is finishing; waiting for the background synthesis task to complete before encoding and uploading the Ogg Opus file.
+
+_Tools invoked: `run_command` x32, `read_file` x34, `exit_plan_mode` x2, `update_steps` x4, `edit_file` x32, `manage_task` x9, `write_file`, `schedule`, `enter_plan_mode`_
+
+#### Assistant (2026-12-06 22:41 UTC)
+
+Audio synthesis is at 95%; waiting for completion before transcoding to Ogg Opus.
+
+_Tools invoked: `manage_task`, `run_command`, `schedule`_
+
+#### Assistant (2026-12-06 22:41 UTC)
+
+Audio summary (private on Google Drive under `antigravity/leisure-suit-laravel/aichat`):
+https://drive.google.com/file/d/1bi-Ov47AGR59BN2FdemLx4DqeuM0RQgj/view?usp=drivesdk
+
+Audio specs (`ffprobe`): `opus`, `48000 Hz`, mono, `318.1s`, `72.3 kbps` VBR (`2875906` bytes) — [import-sponsor-and-next-wave-2026-12-06.opus](<local-artifact>)
+
+---
+
+### Phase A Completed, Deployed, and Pushed
+
+1. **`artisan import` / `artisan export` and Browser-to-Shared-Storage Promotion**
+   - Added `cmd-export` (`--db`, `--out`) and `cmd-import` (`--from`, `--db`, `--fresh`, `--extract-world`) alongside `data-keys->jsexpr`, `jsexpr-keys->string`, `print-usage`, and `run-artisan` updates in [artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt).
+   - Added CLI round-trip, `--fresh`, `--extract-world`, FTS5, and invalid-room test coverage in [test-cli.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-cli.rkt).
+   - Documented promoting local browser `IndexedDB` state to Cloudflare D1 (`Export JSON` -> `Import JSON` -> `Publish Site`) and Native Racket SQLite (`artisan import` / `artisan export`) in [SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md) and [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md).
+
+2. **User-Owned Per-Site Sponsorship Links (`sponsorUrl`)**
+   - Added `#wizard-publish-sponsor-url` input in `renderWizardPublishSlotView` with a notice that 100% goes to the creator's project, plus payload validation and state restoration across [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js) and [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js).
+   - Wired `sponsorUrl` (max 512 chars) through `parseStatePayload`, `hydrateSiteState`, `handleSiteAction`, `handlePublicUserSite`, and `handlePublicUserArticle` in [sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js), rendering `"Support This Project"` over `env.SPONSOR_URL` in [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js).
+   - Propagated `sponsorUrl` into static HTML zips and provider deployments via [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js) (validated with `isSafeHttpUrl`) and [deploy.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/deploy.js), with unit checks in [sponsor-and-selfhosting.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/sponsor-and-selfhosting.test.mjs).
+
+3. **Verification, Deploy, and Repository State**
+   - Tutorial snippets (`scripts/check_tutorial_snippets.py`): `19` `#lang lsl` snippets verified across `11` tutorial files under `#lang lsl` and RacketScript.
+   - Provenance sync (`mise run export-transcript`): updated [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`4932` lines, `34` PRs, `0` verification findings).
+   - Repository hygiene (`mise run check-hygiene`): `0` secret patterns across `253` tracked files (`106` commits / `671` blobs scanned), `0` forbidden artifacts, `3` workflows pinned to 40-char commit SHAs, `0` host-specific paths.
+   - Prior Phase A checks run before committing `c707b0d` (`145` Racket tests, `108` Node unit tests, browser build, smoke, Gherkin `8` scenarios, v2 world smoke, stage smoke, Edge tests) passed, and Edge Worker version `[REDACTED_UUID]` is deployed at `https://lsl.updraft.work/`.
+   - Git: `c707b0d` and `488388e` pushed to `origin/main` (`git status -s` clean). On `gh run list --limit 6`, both `Deploy ...` workflows for `c707b0d` passed while `CI` on `c707b0d` and the three runs on `488388e` were still running when checked.
+
+---
+
+### Remaining Cloudflare Step
+
+Everything routed in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) (`lsl.updraft.work`, `workers_dev = false`, disabled `r2.dev`) is active. One dashboard step remains because the `.env` API token returned `403` on the zone WAF ruleset endpoint:
+
+- In Cloudflare Dashboard for `updraft.work` (`Security` -> `WAF` -> `Rate limiting rules`), add one Free-tier rule matching host `lsl.updraft.work` where URI path starts with `/api/auth/` OR request method is `POST` and URI path contains `/assets`, blocking over 20 requests per 10 seconds per IP.
+- Alternatively, grant `Zone WAF -> Edit` to the API token and I can apply the rule via API.
+
+---
+
+### Answers & Phase B Proposals
+
+1. **Any S3-Compatible Object Storage (UpCloud, Scaleway, Hetzner, AWS, Backblaze B2, DigitalOcean Spaces, Wasabi, Cloudflare R2)**
+   - Supported with zero new npm dependencies. Because Cloudflare Workers provides native Web Crypto `SHA-256` and `HMAC-SHA-256`, we can implement AWS Signature Version 4 `PutObject` signing directly in [deploy.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/deploy.js).
+   - Credentials (`endpoint`, `region`, `bucket`, `accessKeyId`, `secretAccessKey`, optional `pathPrefix` and `publicBaseUrl`) can be stored encrypted in [vault.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/vault.js) (extending `VAULT_PROVIDERS`) behind WebAuthn step-up verification, with HTTPS-only and private-IP SSRF checks on custom endpoints.
+
+2. **Recovering Lost Passkey Access**
+   - Currently, [schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql) stores `users (id, handle, display_name, passkey_user_id, created_at)` with no backup codes or email column, so losing your sole Passkey leaves public JSON export working but prevents account recovery.
+   - Proposed 3-layer recovery:
+     1. **Multiple Backup Passkeys:** register additional Passkeys and list/revoke credentials per account.
+     2. **Offline Recovery Codes:** generate 8 single-use codes hashed with `SHA-256` during registration (works on Edge and offline self-hosted deployments with no email service).
+     3. **Optional Verified-Email Magic Link:** store only verified `recovery_email` addresses (never unverified claims, preventing handle hijacking) and send short-lived, single-use, rate-limited recovery tokens via an email API secret such as Resend on `updraft.work`.
+
+3. **Admin vs. Regular User Access (`blog-wiki` and Multi-User Sites)**
+   - **Current behavior:** On Cloudflare Edge, every published site is isolated to its creator's `owner_user_id`; other users cannot mutate another user's site, and there is no platform-wide admin or co-editor invite yet. On a local browser sandbox or single-world native Racket server running [blog-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl), authentication is a demo state unlocked via `Instead of using The Author Badge: set authenticated to true`, meaning anyone with access to the page can click that badge.
+   - **Proposed RBAC for Phase B:**
+     - Platform admins via `ADMIN_HANDLES` and a `users.role` column (`user` / `admin`) in [schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql).
+     - Per-site `site_members` (`owner`, `admin`, `editor`, `viewer`) for collaborative wikis and moderation.
+     - Optional `LSL_ADMIN_TOKEN` bearer gating on the native Racket HTTP server.
+     - Optional `is admin` / role predicates usable inside `#lang lsl` `Before`/`Check` rulebooks.
+
+---
+
+### Two Questions Before Phase B
+
+1. Should I proceed with implementing S3-compatible object storage, the 3-layer Passkey recovery flow, and admin + `site_members` roles?
+2. If you want magic-link email recovery active on `lsl.updraft.work`, do you want to configure a Resend free-tier API key on `updraft.work` (up to 3,000 emails/month) or use a different email provider?
+
+_Tools invoked: `run_command` x7, `update_steps`_
+
+### Turn 86 — User (2026-12-06 22:36 UTC)
+
+Looks like we have to reset all registered passkeys as we changed the domain. Again we have to do a review of authentication handling, not just for our site but for the entire framework, so that we have some basic things in place.
+
+#### Assistant (2026-12-06 22:55 UTC)
+
+Waiting for the Racket test suite, tutorial snippet verification, and Cloudflare Edge Worker deployment tasks to finish.
+
+_Tools invoked: `enter_plan_mode` x2, `update_focus` x7, `run_command` x38, `read_file` x50, `exit_plan_mode` x2, `update_steps` x7, `write_file` x2, `edit_file` x70, `manage_task` x3_
+
+_Tools invoked: `manage_task` x8, `run_command` x10, `write_file`_
