@@ -4233,4 +4233,579 @@ Running the full Racket suite via `mise run test`; `mise run test-unit` (106/106
 
 _Tools invoked: `update_steps`, `run_command` x4_
 
-_Tools invoked: `run_command`_
+#### Assistant (2026-12-06 13:26 UTC)
+
+Completed the red-team cloud cost/security audit (Agent 1) and tutorial walkthrough (Agent 6), implemented the P0 R2/D1 cost-cap guardrails and documentation fixes immediately, and pushed commit `bf73b72` to `main`. The full review is recorded in [docs/reviews/2026-12-06-redteam-playtest-and-tutorial-review.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-06-redteam-playtest-and-tutorial-review.md).
+
+### 1. Live Browser Agents Status (Blocked on Chrome Dialog)
+
+All four live browser test agents (`Playtester Where in the World Is Larry`, `Playtester Oregon Trail`, `User Tester Blog and Wiki`, and `User Tester Tiny LinkedIn`) timed out after 60s waiting for Chrome remote debugging approval (`list_pages`: `context deadline exceeded`).
+
+- **To run those four live tests next:** Open Chrome, ensure `chrome://inspect/#remote-debugging` is enabled, and click **Allow** when Chrome shows the *"Allow remote debugging?"* dialog, then tell me to proceed (we can run them one at a time sequentially against `https://leisure-suit-laravel-edge.incus.workers.dev/` so Chrome only prompts once).
+
+---
+
+### 2. Red-Team Cost & Security Guardrails Implemented (`bf73b72`)
+
+To keep Cloudflare Workers, D1, and R2 within free-tier boundaries (\$0/month baseline), applied the following hard application-layer guardrails:
+
+- **R2 Storage & Read Quotas ([src/edge/assets.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/assets.js), [schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql)):**
+  - SHA-256 deduplication (`idx_site_assets_owner_sha`) before calling `SITE_ASSETS.put`, avoiding duplicate Class A puts and storage.
+  - Pre-upload quotas (`507 STORAGE_QUOTA_EXCEEDED`): `DEFAULT_MAX_GLOBAL_ASSET_BYTES = 2 GB`, `DEFAULT_MAX_USER_ASSET_BYTES = 25 MB`, `DEFAULT_MAX_SITE_ASSET_BYTES = 15 MB`, `DEFAULT_MAX_USER_ASSET_COUNT = 50` (configurable via `env.MAX_R2_*`).
+  - Cache-first `caches.default` lookup + `ETag` (`304 Not Modified`) in `handleGetSiteAsset` with `ctx` passed from [src/worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js).
+- **D1 Write & Table-Bloat Caps ([src/edge/auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js), [src/edge/sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js), [src/edge/mcp-tokens.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/mcp-tokens.js), [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml)):**
+  - `pruneAndCheckChallengeQuota` (prunes up to 100 expired `auth_challenges` per options request and rejects with `429` above `DEFAULT_MAX_ACTIVE_CHALLENGES = 1000`), registration rate limits, and `DEFAULT_MAX_TOTAL_USERS = 200` (`503`).
+  - Hourly cron trigger (`[triggers] crons = ["15 * * * *"]`) invoking `scheduled()` in `src/worker.js` to purge expired `auth_challenges`, `sessions`, and `step_up_grants`.
+  - Site caps (`DEFAULT_MAX_SITES_PER_USER = 20`, `MAX_LSL_SOURCE_BYTES = 128 KB`, `MAX_STATE_JSON_BYTES = 512 KB`), skipping full `syncNormalizedTables` rewrites on read-only no-diff actions (`look`, `examine`, `travel`, `help`, `inventory`, `search`), and pruning `site_revisions` beyond `50` per `(site_id, record_id)` (`idx_site_revisions_site_ver`).
+  - Throttled `mcp_tokens.last_used_at` writes to at most once per hour per token, capped active MCP tokens at `25` per user, and added `assertSameOrigin` on token create/revoke.
+- **CPU, Memory, Vault & Outbound Fetch Safety ([src/edge/security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js), [src/edge/render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js), [src/edge/vault.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/vault.js), [src/edge/ai.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js), [src/edge/deploy.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/deploy.js), [src/mcp/](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp/protocol.js)):**
+  - Bounded `readJsonBody` (`256 KB`), `sanitizePlainObject` (`10,000` nodes), and `parseSafeRpcRequest` (`256 KB`, `413`).
+  - Indexed `rewriteWikiHrefs` (`O(N)` instead of `O(N^2)`), bounded Vault key/metadata lengths (`4096`/`8192`) and masked short-secret hints (`<= 6` chars -> `....`), added `redirect: "error"` on outbound AI/GitHub fetches, capped deploy assets (`12` files / `16 MB`) and deployment history (`50` rows), and deferred `hydrateSiteState` after `resources/list`.
+
+**Manual Cloudflare Dashboard Actions Needed (R2 does not yet support hard billing cutoffs):**
+1. Set **Budget Alerts** (`Manage Account` -> `Billing` -> `Billable Usage` -> `Create budget alert`) at **\$1** and **\$10** (email warnings; does not block traffic).
+2. Attach a proxied custom domain (e.g., via your Domeneshop zone) so `caches.default` and a free **WAF Rate-Limiting Rule** (`30 req / 10s` on `/api/*` and `/u/*`) drop abusive traffic before consuming Workers `100,000 req/day`.
+
+---
+
+### 3. Tutorial Walkthrough & Applied Fixes
+
+- Agent 6 rated clarity `3 / 5` on initial review due to missing quickstart onboarding for plain wikis and four `#lang lsl` rule syntax mismatches in `02-lifecycle-and-rulebooks.md`.
+- **Fixes Applied:**
+  - Added [docs/tutorial/00-quickstart-wiki.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/00-quickstart-wiki.md) showing a 20-line Browse-first wiki (`Default mode is "browse"`, `Default scope is "all"`, `Include "wiki"`, zero hotspots/backdrops) runnable directly via `mise run serve -- --world my-wiki.lsl` or Live Spec Studio.
+  - Corrected rulebook syntax examples (`target's <prop>`, `set <prop> of target`, `relate target to ...`, `record revision`) and `Carry out` fallthrough semantics in [02-lifecycle-and-rulebooks.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/02-lifecycle-and-rulebooks.md).
+  - Documented the fifth built-in root kind (`map`), corrected `content` portability semantics, and listed validation formats in [04-models-database-and-search.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/04-models-database-and-search.md), [08-rss-reader.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/08-rss-reader.md), [09-chirper.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/09-chirper.md), [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md), and [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md).
+
+---
+
+### 4. Community Infrastructure & AI Cost-Sharing (Norway)
+
+- **Google Play Gift Cards (NOK):** Work for personal **Google One AI Pro** consumer subscriptions via Android Google Play billing (with a backup payment method linked), **not** for **Gemini API** or **Google Cloud Billing** (which require a bank card).
+- **Open Collective via Open Source Europe (OSE):** Best option for a non-monetized cost-sharing pool without registering a Norwegian legal entity. Contributions sit in a public ledger and pay out as virtual cards or **itemized receipt reimbursements** (Cloudflare, AI APIs, domains, tooling) to Norway via Wise (NOK/EUR) or PayPal.
+- **GitHub Sponsors (`.github/FUNDING.yml`) + `COSTS.md`:** 0% platform fee alternative if you prefer tracking infrastructure bills manually in-repo.
+
+---
+
+### Verification Results
+
+- `mise x -- python3 scripts/check_tutorial_snippets.py`: exit `0` (`19` `#lang lsl` snippets across `11` tutorial files under `#lang lsl` and `racks`).
+- `mise run test`: exit `0` (`144` tests passed).
+- `mise run test-unit`: exit `0` (`106` tests passed, including `tests/unit/edge-cost-guardrails.test.mjs`).
+- `mise run test-edge`: exit `0`.
+- `mise run smoke-browser`: exit `0`.
+- `mise run export-transcript`: updated [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`0` findings).
+- `mise run check-hygiene`: exit `0` (`0` secret patterns, `0` forbidden artifacts, `0` host paths across `243` tracked files).
+
+_Tools invoked: `run_command` x6, `update_steps`_
+
+### Turn 72 — User (2026-12-06 13:52 UTC)
+
+Create a thorough executive summary and convert to audio (opus)
+
+#### Assistant (2026-12-06 13:54 UTC)
+
+Synthesizing spoken audio for the executive summary (`en-GB-SoniaNeural`). Waiting for synthesis to finish before encoding to Opus.
+
+_Tools invoked: `read_file` x2, `run_command` x3, `exit_plan_mode`, `update_steps` x2, `write_file` x2_
+
+#### Assistant (2026-12-06 13:55 UTC)
+
+`edge-tts` synthesis is at 48% (`839 KB`). Waiting for it to complete before transcoding to Opus.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-06 13:57 UTC)
+
+Created the executive summary artifact and encoded its spoken audio version to Opus:
+
+- **Executive Summary:** [executive-summary-2026-12-06.md](<local-artifact>)
+- **Opus Audio:** [executive-summary-2026-12-06.opus](<local-artifact>) (`ogg`/`opus`, 48 kHz mono, 71.7 kbps average, 2,584,501 bytes, duration `00:04:48.37`, synthesized with `edge-tts` voice `en-GB-SoniaNeural` and transcoded with `ffmpeg` `libopus`)
+
+Both files are stored outside the repository under the session artifact directory, leaving the Git working tree at `bf73b72` clean.
+
+_Tools invoked: `run_command` x2, `update_steps` x2_
+
+### Turn 73 — User (2026-12-06 14:09 UTC)
+
+Still on free plan - have setup 1 usd warning, but not possible to set spend limit?
+
+#### Assistant (2026-12-06 14:09 UTC)
+
+Correct — Cloudflare does not offer a dashboard hard spend-limit toggle for R2 on either Free or Paid plans (only Budget Alerts like the \$1 alert you set). Cloudflare's **Spend Management** hard cutoff only exists on the **Workers Paid (\$5/month)** plan and applies to Workers and Durable Objects, not R2.
+
+### Why Staying on Workers Free + `bf73b72` Effectively Caps Spend at \$0/month
+
+1. **Workers Free and D1 Free already fail closed at \$0:**
+   - Exceeding `100,000` Worker requests/day or `100,000` D1 rows written/day returns errors until `00:00 UTC` rather than billing overages.
+2. **R2 Class B (reads) is bounded below the free tier by Workers Free:**
+   - Because `lsl-site-assets` is only accessed through your Worker (`adapters/edge/cloudflare/src/edge/assets.js`), the Workers Free hard ceiling of `100,000` requests/day limits total possible R2 reads to at most `~3,000,000`/month — well under R2's `10,000,000`/month Class B free allowance.
+3. **R2 Storage and Class A (writes) are bounded by our Worker quotas (`bf73b72`):**
+   - `DEFAULT_MAX_GLOBAL_ASSET_BYTES` hard-stops writes at **2 GB** (`507`, vs. R2's **10 GB** free tier), with `25 MB` / `50` assets per user, `200` max registered users, and SHA-256 deduplication. Even at full capacity (`200 * 50 = 10,000` uploads), that is 1% of R2's `1,000,000`/month Class A free allowance.
+
+### Three Quick Dashboard Checks on `lsl-site-assets`
+
+To make sure nothing can bypass the Worker and bill R2 directly:
+1. **Disable direct bucket access:** In Cloudflare Dashboard -> **R2** -> `lsl-site-assets` -> **Settings**, confirm **Public Development URL (`r2.dev`)** is **Disabled** and no **Custom Domain** is attached directly to the bucket.
+2. **Confirm storage class is Standard:** R2's 10 GB free allowance applies only to **Standard** storage (Infrequent Access bills from the first byte).
+3. **Keep the \$1 Budget Alert active:** Leave it enabled as an independent tripwire in case anything unexpected changes in the account.
+
+_Tools invoked: `search_web`_
+
+### Turn 74 — User (2026-12-06 14:13 UTC)
+
+Can you make changes via mcp? I have a external tld incus.cloud - could you setup lsl.incus.cloud for use with cloudflare?
+
+Can't access audio file on Android antigravity app - save to gdrive?
+
+#### Assistant (2026-12-06 14:15 UTC)
+
+Google Drive API returned `403 RATE_LIMIT_EXCEEDED` on project quota `1071006060591`. Waiting 20 seconds to retry the upload once.
+
+_Tools invoked: `read_file` x9, `list_plugin_accounts`, `run_command` x5, `call_mcp_tool` x2, `exit_plan_mode`, `schedule`_
+
+#### Assistant (2026-12-06 14:16 UTC)
+
+Uploaded `executive-summary-2026-12-06.opus` (`ID: 1CVLPQYuX8zNbbCujulCx90MPvyL0xidB`). The subsequent Drive API calls hit `403 RATE_LIMIT_EXCEEDED` again; waiting 20 seconds to fetch its Drive URL and retry the Markdown summary upload once.
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-06 14:17 UTC)
+
+### 1. Google Drive Uploads
+
+Both files from the artifact directory are uploaded to your connected Google Drive (private to your account, not publicly shared):
+
+- **Opus audio ([executive-summary-2026-12-06.opus](<local-artifact>)):**
+  - Drive ID: `1CVLPQYuX8zNbbCujulCx90MPvyL0xidB`
+  - URL: https://drive.google.com/file/d/1CVLPQYuX8zNbbCujulCx90MPvyL0xidB/view?usp=drivesdk
+- **Markdown summary ([executive-summary-2026-12-06.md](<local-artifact>)):**
+  - Drive ID: `18eLFT83hcNnS_zs6TYHqDI8HQtPEgrmO`
+  - URL: https://docs.google.com/document/d/18eLFT83hcNnS_zs6TYHqDI8HQtPEgrmO/edit?usp=drivesdk&ouid=115254221542375185157&rtpof=true&sd=true
+
+---
+
+### 2. Setting Up `lsl.incus.cloud` with Cloudflare
+
+#### What MCP Tools Can and Cannot Do
+- **Domeneshop MCP:** Installed and connected (`incus.cloud`, `domain_id: 1130800`). It can list, create, update, and delete DNS records (`A`, `CNAME`, `MX`, `TXT`, `SRV`) and HTTP forwards, but it does **not** expose registrar nameserver changes. Changing nameservers must be done in the Domeneshop web control panel.
+- **Cloudflare MCP:** Not installed yet. You can add the official Cloudflare plugin from the card below so future steps can inspect or manage Cloudflare zones via MCP:
+
+<plugin-card catalog-id="antigravity-plugins-partners/plugin/cloudflare"></plugin-card>
+
+- **Local Wrangler:** Authenticated locally for Cloudflare account `[REDACTED_HEX_ID]` and ready to deploy `leisure-suit-laravel-edge` via [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) once `incus.cloud` is an active zone in Cloudflare.
+
+#### Cloudflare Free-Plan Requirement
+- A plain `CNAME` record at Domeneshop pointing `lsl.incus.cloud` to `leisure-suit-laravel-edge.incus.workers.dev` will not work as a proxied Workers Custom Domain (Cloudflare rejects unconfigured custom hostnames / TLS fails, and `caches.default` plus Cloudflare WAF rate-limiting require the zone to be proxied through Cloudflare). Subdomain-only (`CNAME` / partial) DNS delegation is limited to Cloudflare Enterprise.
+- On the Free plan, `incus.cloud` must be added as a **Full DNS zone** in Cloudflare, and its nameservers at Domeneshop changed from `ns1.hyp.net` / `ns2.hyp.net` / `ns3.hyp.net` to Cloudflare's two assigned nameservers.
+
+#### Existing Live DNS Records on `incus.cloud` (Do Not Lose)
+No DNS records were modified in this step. Querying `domeneshop` MCP shows **16 live records** on `incus.cloud` that must be mirrored in Cloudflare DNS (`DNS only` / grey-clouded) **before** switching nameservers so hosts and Thundermail mail delivery stay intact:
+
+- **Hosts:**
+  - `oliphant.hw` (`A` -> `116.202.51.142`, TTL 3600)
+  - `oli` (`CNAME` -> `oliphant.hw.incus.cloud.`, TTL 3600)
+- **Thundermail (`@` and subdomains):**
+  - `@` `MX` -> `mail.thundermail.com.` (priority 10, TTL 300)
+  - `@` `TXT` -> `v=spf1 include:spf.thundermail.com -all` (TTL 300)
+  - `_mta-sts` `TXT` -> `v=STSv1; id=18139500144460329770` (TTL 300)
+  - `_smtp._tls` `TXT` -> `v=TLSRPTv1; rua=mailto:[REDACTED_EMAIL]` (TTL 300)
+  - `_dmarc` `TXT` -> `v=DMARC1; p=none;` (TTL 300)
+  - `tm1._domainkey`, `tm2._domainkey`, `tm3._domainkey` `CNAME` -> `tm1.incus.cloud.dkim.thunderhosted.com.`, `tm2.incus.cloud.dkim.thunderhosted.com.`, `tm3.incus.cloud.dkim.thunderhosted.com.` (TTL 300)
+  - `SRV` (`mail.thundermail.com.`, priority 0, weight 0, TTL 300): `_jmap._tcp` (`443`), `_caldavs._tcp` (`443`), `_carddavs._tcp` (`443`), `_imaps._tcp` (`993`), `_submission._tcp` (`587`)
+- **TLS validation:**
+  - `_acme-challenge` `TXT` -> `DWmPpp3_vGzzUzNSVisbqnhoVs9XJuF4Ut-FxrkeNso` (TTL 300)
+
+#### WebAuthn Passkey Note
+In [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js#L207-L212), `getRpContext` derives `rpID` (`env?.WEBAUTHN_RP_ID || url.hostname`) and `expectedOrigin` (`env?.WEBAUTHN_ORIGIN || url.origin`) dynamically from the request URL unless overridden. Once `lsl.incus.cloud` is attached, new passkeys will bind to `lsl.incus.cloud`; passkeys previously registered on `*.workers.dev` will not carry over to the new domain.
+
+#### Next Step
+1. Install the Cloudflare plugin from the card above (or add `incus.cloud` as a Free-plan Full zone in the Cloudflare Dashboard).
+2. Mirror the 16 existing records above in Cloudflare DNS (`DNS only`), then update `incus.cloud` nameservers in Domeneshop's web panel to Cloudflare's assigned nameservers.
+3. Once Cloudflare shows `incus.cloud` as Active, reply to confirm and we can add `routes = [{ pattern = "lsl.incus.cloud", custom_domain = true }]` to [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) and deploy the Worker.
+
+Repository status: `git status` is clean (`main`, synced with `origin/main`).
+
+_Tools invoked: `run_command` x3_
+
+### Turn 75 — User (2026-12-06 14:25 UTC)
+
+Can Google gift card pay for my Google ultimate sub? Verify spend limit on cloudflare. Verify ext domain and waf setup.
+
+Review tutorial and documentation - is it well documented and easy for users to self-hosted outside our infrastructure? That is an important goal.
+
+Any pending changes to plan?
+
+Provide answer as also opus file on gdrive
+
+#### Assistant (2026-12-06 14:29 UTC)
+
+Synthesizing `en-GB-SoniaNeural` narration for the status and self-hosting review. Waiting for TTS synthesis to finish.
+
+_Tools invoked: `search_web` x5, `run_command` x5, `read_file` x13, `exit_plan_mode`, `write_file` x2_
+
+#### Assistant (2026-12-06 14:33 UTC)
+
+`status-and-selfhosting-review-2026-12-06.opus` uploaded (`ID: 12ICY0L2kpfPbxTO2UjGCk2QqEvt1Cwop`). Uploading the companion Markdown file hit `403 RATE_LIMIT_EXCEEDED`; waiting 20 seconds to retry once.
+
+_Tools invoked: `run_command` x6, `schedule`_
+
+#### Assistant (2026-12-06 14:34 UTC)
+
+### Google Drive Links (Private to Your Account)
+
+- **Opus audio ([status-and-selfhosting-review-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `460.33s` (`7m 40s`), `4,154,883` bytes, `72.2 kbps`.
+  - Drive URL: https://drive.google.com/file/d/12ICY0L2kpfPbxTO2UjGCk2QqEvt1Cwop/view?usp=drivesdk
+- **Full report ([status-and-selfhosting-review-2026-12-06.md](<local-artifact>)):**
+  - Drive URL: https://docs.google.com/document/d/1JCgrK2MOHuQzvGfnauQ-XRRIm62IIj3k/edit?usp=drivesdk&ouid=115254221542375185157&rtpof=true&sd=true
+
+---
+
+### Summary of Findings
+
+1. **Google Play Gift Card for Google AI Ultra ("Google Ultimate")**
+   - Indirectly usable by redeeming into your **Google Play balance** first and selecting Google Play balance at Google One / AI checkout, but **poorly suited for community contributions**:
+     1. **Region/currency lock:** Account country, Google Play profile, subscription region, and gift card currency must all match Norway (`NOK`). Foreign contributor gift cards (USD/EUR/GBP) cannot be redeemed onto a Norwegian account.
+     2. **Full balance required upfront:** Play balance must cover 100% of the monthly renewal; split payments are generally rejected.
+     3. **Backup card/PayPal required:** Google requires a valid backup payment method on file for recurring subscriptions.
+     4. **Cannot pay cloud/domain bills:** Play balance cannot pay Cloudflare, Domeneshop, or GitHub costs. **GitHub Sponsors** (0% fee on personal accounts, supports Norway payouts) or **Open Collective** are more practical alternatives.
+
+2. **Cloudflare Spend Limit Verification**
+   - **Workers Free (`100k` req/day) & D1 Free (`5M` reads/day, `100k` writes/day):** Hard daily stops until `00:00 UTC` with `\$0` overage risk.
+   - **R2 (`lsl-site-assets`) has no hard spend limit or kill switch:** Cloudflare's **Spend Management** hard ceiling currently applies to Workers and Durable Objects, not R2.
+   - **Your `\$1` budget alert:** Informational email only; it will **not** pause or block R2 reads/writes. With a card on file, usage past R2's free tier (`10 GB-month`, `1M` Class A writes, `10M` Class B reads) bills pay-as-you-go (`\$0.015/GB-mo`, `\$4.50/M` Class A, `\$0.36/M` Class B).
+   - **What keeps spend at `\$0` today:** Application guardrails (`bf73b72`: `2 GB` global R2 cap, SHA-256 dedup, `caches.default`, `ETag` `304`) plus Workers Free's `100k` req/day cap (limiting Worker-routed R2 reads to `<= 3M/month`) — provided the public `r2.dev` bucket URL stays **disabled**.
+
+3. **External Domain (`lsl.incus.cloud`) and WAF Verification**
+   - Verified via live `dig` queries: `incus.cloud` nameservers are still `ns1.hyp.net.`, `ns2.hyp.net.`, `ns3.hyp.net.` (Domeneshop), and `lsl.incus.cloud` returns no DNS record.
+   - **WAF status:** Not active yet. Zone-level WAF rules, WAF rate limiting, and `caches.default` do not apply on `*.workers.dev`.
+   - Once `incus.cloud` is moved to a Cloudflare Free Full DNS zone (after mirroring the 16 existing Domeneshop records as `DNS only`), attach `routes = [{ pattern = "lsl.incus.cloud", custom_domain = true }]` and `workers_dev = false` in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml), then add a Free-tier WAF rate-limit rule covering `POST /api/auth/*` and `/api/sites/*/assets`. Note that `getRpContext` in [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js#L207-L212) scopes WebAuthn passkeys to the request hostname, so `*.workers.dev` passkeys will not carry over to `lsl.incus.cloud`.
+
+4. **Tutorial & Documentation Review (Self-Hosting Outside Our Infrastructure)**
+   - The 10-chapter tutorial (`00-quickstart-wiki.md` through `09-chirper.md`) validates every `#lang lsl` snippet in CI ([check_tutorial_snippets.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_tutorial_snippets.py)), and the runtime already separates core logic from our host infrastructure.
+   - Six gaps found for external self-hosters (detailed in [status-and-selfhosting-review-2026-12-06.md](<local-artifact>)):
+     1. No unified `docs/SELF_HOSTING.md` comparing Static Host, Native Racket + SQLite, and Own Cloudflare Workers + D1 + R2.
+     2. [06-authentication-and-deployment.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/06-authentication-and-deployment.md) omits replacing our hardcoded `database_id` (`[REDACTED_UUID]`) in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml), creating a user's own D1/R2 resources, setting `BYOK_MASTER_KEY`, disabling `r2.dev`, and configuring cron/cost caps.
+     3. [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml) hardcodes macOS `/Applications/Racket v9.3/bin/` paths (failing on Linux); [main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt) defaults `--static-dir` to raw `adapters/browser/web` rather than `dist/`; and [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt) returns JSON on `GET /` instead of `index.html` while hardcoding `#:listen-ip "127.0.0.1"` with no `--listen-ip` option or Caddy/Nginx/`systemd` guide.
+     4. No `Dockerfile` for single-command container hosting.
+     5. No standalone custom-world static publish walkthrough outside our Edge Worker.
+     6. Minor doc drift in [01-installation.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/01-installation.md) (lists 5 showcase worlds and ADRs `0001–0014`) and [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) (cites ADRs `0001–0015`; repo has `0001–0017`).
+
+5. **Pending Plan Items**
+   - **Live Chrome QA (4 queued agents):** `where-is-larry`, `oregon-trail`, `blog-wiki`, `tiny-linkedin` awaiting Chrome remote debugging approval.
+   - **Domain & WAF cutover (`lsl.incus.cloud`):** Cloudflare zone setup + Domeneshop NS switch + `wrangler.toml` (`custom_domain = true`, `workers_dev = false`) + WAF rate-limit rule + verify `r2.dev` off.
+   - **Self-Hosting overhaul:** Portable `mise.toml`, native server static/`GET /`/`--listen-ip` fixes, `Dockerfile`, `docs/SELF_HOSTING.md`, and Chapters `01`/`06` + `README.md` sync.
+   - **Optional `.github/FUNDING.yml`** once a sponsor channel is selected, followed by refreshing [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) via `mise run export-transcript`.
+
+Repository status: `git status` is clean (`main`, synced with `origin/main`).
+
+_Tools invoked: `run_command` x2_
+
+### Turn 76 — User (2026-12-06 14:47 UTC)
+
+Thank you, that's good. Is it possible to delegate a subdomain to Cloudflare so that we can use lslincs.cloud but not move the rest of the domain? If not let's purchase the cheapest possible top-level domain we can from a domain shop and set things up.
+
+Other than that formulate a plan to make all necessary changes. For funding it sounds like GitHub sponsorship is the way to go so let's set that up and make it prominent in README and in deployed demo services. Also of course, make sure that we document and set up and make the self-hosting easy.
+
+Is it possible to host a wiki on static HTML? Where would storage be then? I guess the user should be aware that they need to document how to set up permanent storage or rely on browser storage.
+
+#### Assistant (2026-12-06 14:48 UTC)
+
+### 1. Subdomain Delegation (`lsl.incus.cloud`) vs. Buying a Cheapest TLD
+
+- **Can we delegate only `lsl.incus.cloud` to Cloudflare via NS records without moving `incus.cloud`?**
+  - **No, not on Cloudflare Free (nor Pro/Business).** Cloudflare's **Subdomain Setup** (delegating a child subdomain as its own standalone Cloudflare zone via NS records) is **Enterprise-only**. Partial (`CNAME`) setup requires Business or Enterprise.
+  - On Cloudflare Free, Cloudflare requires an apex/registrable domain as a Full DNS zone.
+- **Cheapest TLD Purchase Options:**
+  - `domeneshop` MCP manages DNS records on existing domains (`incus.cloud` and `hypertekst.net` are currently in your account, both on `ns1/2/3.hyp.net`); it cannot purchase new domains. Domain registration must be completed in the registrar web UI.
+  - **Option A — Cloudflare Registrar (`dash.cloudflare.com` -> Domain Registration):** Zero-markup wholesale ICANN pricing in USD (cheapest gTLDs start around `\$4–\$8/year` flat; `.dev`/`.org` around `\$8–\$9/year`; `.com` around `\$11/year`), free WHOIS privacy, and the domain is created as an active Cloudflare Full zone automatically with zero nameserver setup.
+  - **Option B — Domeneshop (`domeneshop.no`):** Flat NOK pricing including 25% Norwegian VAT (`.eu` starts around 39 NOK first year; check renewal pricing, as common TLDs like `.no`/`.org` renew around 99–220 NOK/year). After purchase, set the two Cloudflare nameservers in Domeneshop's control panel.
+
+---
+
+### 2. Hosting a Wiki on Static HTML: Where Does Storage Live?
+
+Yes, a wiki can be hosted as pure static HTML, and Leisure Suit Laravel supports **two** static modes with different storage semantics:
+
+1. **Published Static HTML Snapshot (`static-bundle.js` -> ZIP export, GitHub Pages, Cloudflare Pages, Neocities, Nginx, S3):**
+   - **Storage:** The static HTML/JSON files themselves (`index.html`, `p/<slug>.html`, `site-snapshot.json`, `source.lsl`, `manifest.webmanifest`, `sw.js`).
+   - **Behavior:** **Read-only for visitors** (full Markdown rendering, `[[wikilinks]]`, backlinks, search, TOC, and offline PWA cache). Like Hugo or MkDocs, edits happen in your authoring tool (local server, Wizard, or Git) and go live when you re-export or re-deploy.
+2. **Interactive Static Browser App (`dist/` on GitHub Pages or any static web server):**
+   - **Storage:** **Local browser `IndexedDB`** (`lsl-leftys-db`) inside each visitor's own browser.
+   - **Behavior:** Visitors can create, edit, and revise pages with zero server, and save backups via **Export JSON** or **Static ZIP** — **but edits are private to that single browser/device**, do not sync across visitors, and are lost if the browser clears site storage.
+3. **Permanent Shared Multi-User Storage:**
+   - Requires a backend: either the **Native Racket + SQLite/FTS5 server** ([main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt)) on a VPS/homelab, or a **user-owned Cloudflare Workers + D1 + R2** deployment ([wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml)).
+
+We will make this 3-tier storage distinction explicit both in the documentation and inside the browser UI when running in static/IndexedDB-only mode.
+
+---
+
+### 3. Proposed Plan
+
+#### Wave 1 — GitHub Sponsors (Repo + Deployed Demo Services)
+1. Add `.github/FUNDING.yml` (`github: [e12e]`) to enable the repository Sponsor button.
+2. Add a concise **Support Hosting & Infrastructure** section to [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) linking to `https://github.com/sponsors/e12e` (stating plainly that sponsorships help cover Cloudflare, domain, tooling, and AI costs, alongside free self-hosting).
+3. Add a visible, accessible **Sponsor** link (`min-height: 44px`) in deployed demo services:
+   - Header actions and `Session Status & Docs` nav in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) (covers both GitHub Pages and Cloudflare Edge UIs), configurable/removable via a `<meta name="lsl-sponsor-url">` tag so self-hosters can clear or replace it cleanly.
+   - Footer of SSR published pages (`/u/:handle/:slug` and `/u/:handle/:slug/p/:record-slug`) in [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js), controlled by `env.SPONSOR_URL` (defaulting to `https://github.com/sponsors/e12e` on our deployment and overridable to `""` by self-hosters).
+
+#### Wave 2 — Self-Hosting Code & Tooling Improvements
+1. **Cross-platform [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml):** Replace hardcoded macOS `/Applications/Racket v9.3/bin/` paths with a portable launcher script (`scripts/run_racket.py`) that uses `racket`/`raco` from `PATH` on Linux/Docker and falls back to `/Applications/Racket v9.3/bin/` on macOS.
+2. **Native Racket server ergonomics ([main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt) & [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt)):**
+   - Default `--static-dir` to `dist/` whenever `dist/index.html` exists (falling back to `adapters/browser/web` only if `dist/` is unbuilt).
+   - Add `--listen-ip` (default `127.0.0.1`, settable to `0.0.0.0` for containers/LAN).
+   - Serve `index.html` on `GET /` when the request `Accept` header includes `text/html` (and `index.html` exists in `static-dir`), while preserving the existing JSON response for API clients and `rackunit` tests.
+3. **Container recipe:** Add a clean `Dockerfile` + `.dockerignore` building `dist/` and running `adapters/server/main.rkt` with a persistent `/data/lsl-world.sqlite` volume and `LSL_WORLD` env var.
+4. **Own-Cloudflare template:** Add `adapters/edge/cloudflare/wrangler.example.toml` with placeholder IDs (`REPLACE_WITH_YOUR_D1_ID`, `SPONSOR_URL = ""`) so self-hosters do not collide with our live `database_id`.
+5. **Browser IndexedDB storage notice:** In [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) / `adapters/browser/web/modes.js`, display a concise storage note when running without a backend (`IndexedDB` local-only mode) clarifying that edits stay in this browser unless exported (JSON / Static ZIP) or hosted on a server.
+
+#### Wave 3 — Self-Hosting & Tutorial Documentation
+1. Create `docs/SELF_HOSTING.md` with:
+   - The 3-tier **Storage & Hosting Matrix** (Published Static Snapshot vs. Interactive Browser IndexedDB vs. Native Racket + SQLite vs. Own Cloudflare Workers + D1 + R2).
+   - Step-by-step instructions for each path: static export & hosting, Linux VPS with Native Racket + Caddy/Nginx TLS + `systemd` + SQLite backups, Docker command, and Own Cloudflare account (`wrangler d1 create`, `wrangler r2 bucket create`, `schema.sql`, `wrangler secret put BYOK_MASTER_KEY`, disabling `r2.dev`, cost-cap env vars, custom domain + Free-tier WAF rate-limit rule).
+   - Step-by-step guide to hosting a custom `.lsl` file outside our infrastructure.
+2. Refresh [06-authentication-and-deployment.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/06-authentication-and-deployment.md) (remove stale `8a9fb34` reference, document R2/cron/cost caps/permanent static deploys, link to `docs/SELF_HOSTING.md`, add static storage warning).
+3. Fix doc drift in [01-installation.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/01-installation.md) (all 6 showcase worlds + Chirper, ADRs `0001–0017`), [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) (ADRs `0001–0017`, Self-Hosting link), and [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md).
+
+#### Wave 4 — New Custom Domain + Cloudflare WAF (After Domain Purchase)
+1. Bind the new domain in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) (`routes = [{ pattern = "<new-domain>", custom_domain = true }]`, `workers_dev = false`).
+2. Update `<meta name="lsl-edge-url">` / `#edge-sandbox-link` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) and demo URLs in [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md).
+3. Configure a Cloudflare Free-tier WAF rate-limit rule on `POST /api/auth/*` and `/api/sites/*/assets`, and verify `r2.dev` is disabled on `lsl-site-assets`.
+
+#### Wave 5 — Verification & Provenance
+- Run all Racket, Node unit, browser smoke, Gherkin E2E, Edge worker, tutorial snippet, and hygiene checks.
+- Refresh [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) via `mise run export-transcript`.
+- Run the 4 queued live Chrome QA agents once Chrome remote debugging approval is granted.
+
+---
+
+### Decisions Needed Before Execution
+1. Should I proceed with **Waves 1–3** (GitHub Sponsors, self-hosting code/tooling fixes, `Dockerfile`, and `docs/SELF_HOSTING.md` + tutorial updates) right now?
+2. Confirm `e12e` (`https://github.com/sponsors/e12e`) as the GitHub Sponsors handle.
+3. For **Wave 4**, let me know once you have purchased a cheap TLD (Cloudflare Registrar is simplest since it skips nameserver setup) and share the domain name so I can bind it and configure WAF.
+
+_Tools invoked: `search_web` x2, `call_mcp_tool`, `read_file` x6_
+
+### Turn 77 — User (2026-12-06 14:53 UTC)
+
+Make note to always reply via audio on gdrive
+
+#### Assistant (2026-12-06 14:55 UTC)
+
+Preference recorded in [session-preferences.md](<local-artifact>). Synthesizing `en-GB-SoniaNeural` narration (`domain-wiki-plan-2026-12-06.mp3`) before encoding and uploading to Google Drive.
+
+_Tools invoked: `exit_plan_mode`, `write_file` x2, `run_command`_
+
+#### Assistant (2026-12-06 14:58 UTC)
+
+**Audio summary on Google Drive:**
+- **Opus audio ([domain-wiki-plan-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `304.21s` (`5m 04s`), `2,750,738` bytes, `72.3 kbps`.
+  - Drive URL (private): https://drive.google.com/file/d/1siCJDMJ9uKY7_aDIL66Jg1MUJ_VdtiAn/view?usp=drivesdk
+
+---
+
+### Preference Recorded
+
+- Recorded your preference in [session-preferences.md](<local-artifact>) to accompany every substantive reply in this conversation with a private Ogg Opus audio summary uploaded to Google Drive and linked at the top.
+- You can use the `/learn` command if you want to persist this audio-on-Drive preference across future conversations as well.
+
+### Audio Contents & Next Step
+
+`domain-wiki-plan-2026-12-06.opus` covers the answers and proposed plan from the previous message (`lsl.incus.cloud` Enterprise-only subdomain delegation vs. Cloudflare Registrar / Domeneshop, the 3 static-HTML / IndexedDB / backend wiki storage models, and Waves 1–5).
+
+Reply when ready to confirm:
+1. Proceeding with **Waves 1–3** (GitHub Sponsors, portable self-hosting fixes + `Dockerfile` + `wrangler.example.toml`, and `docs/SELF_HOSTING.md` + tutorial updates).
+2. Confirming `e12e` (`https://github.com/sponsors/e12e`) as the GitHub Sponsors handle.
+3. The new domain name once purchased for **Wave 4**.
+
+Repository status: `git status` is clean (`main`, synced with `origin/main`).
+
+_Tools invoked: `run_command` x5_
+
+### Turn 78 — User (2026-12-06 15:23 UTC)
+
+/learn audio response in gdrive rule. Use gdrive folder named antigravity/<project>/aichat
+
+#### Assistant (2026-12-06 15:26 UTC)
+
+Wrote [learning_proposal.md](<local-artifact>) for review. Waiting for `edge-tts` synthesis to finish before creating `antigravity/leisure-suit-laravel/aichat` in Google Drive and uploading the audio summary.
+
+_Tools invoked: `read_file` x6, `run_command` x9, `exit_plan_mode`, `write_file` x2_
+
+#### Assistant (2026-12-06 15:27 UTC)
+
+Created `antigravity/leisure-suit-laravel/aichat` (`ID: 1eiYBVx9m1zh-bRwq1BVm7NSbkh9X6--F`) in Google Drive. Uploading `learning-proposal-2026-12-06.opus` hit `403 RATE_LIMIT_EXCEEDED`; waiting 20 seconds to retry once.
+
+_Tools invoked: `run_command` x6, `write_file`, `schedule`_
+
+#### Assistant (2026-12-06 15:28 UTC)
+
+**Audio summary on Google Drive (`antigravity/leisure-suit-laravel/aichat`):**
+- **Opus audio ([learning-proposal-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `86.29s` (`1m 26s`), `777,861` bytes, `72.1 kbps`.
+  - Drive URL (private): https://drive.google.com/file/d/1a8wgDqgPe7NjZG2A8_4xooIzNUnfqHxX/view?usp=drivesdk
+
+---
+
+### Learning Proposal Ready for Review
+
+Created [learning_proposal.md](<local-artifact>) (`RequestFeedback: true`) proposing Section 10 in Aleph `AGENTS.md` plus the progressive-disclosure skill `aleph/skills/gdrive-audio-reply/SKILL.md`. No global rule or skill files have been edited yet.
+
+Created the target Google Drive folder hierarchy `antigravity/leisure-suit-laravel/aichat` (`ID: 1eiYBVx9m1zh-bRwq1BVm7NSbkh9X6--F`) and cached it in [session-preferences.md](<local-artifact>).
+
+Please review [learning_proposal.md](<local-artifact>) and confirm:
+1. Whether Section 10 should apply globally as an **always-on** rule across all projects (or only when opted in).
+2. Whether you also want today's 3 earlier `.opus` files moved from Google Drive root into `antigravity/leisure-suit-laravel/aichat`.
+
+Repository status: `git status` is clean (`main`, synced with `origin/main`).
+
+_Tools invoked: `run_command` x3_
+
+### Turn 79 — User (2026-12-06 15:23 UTC)
+
+Correct handle for GitHub is indeed e12e. Don't start next phase yet. Why can't we just use updraft.work if registration through cf is an option? You said external domain earlier?
+
+#### Assistant (2026-12-06 15:29 UTC)
+
+Synthesizing `updraft.work` clarification audio (`en-GB-SoniaNeural`) before encoding to Opus and uploading to `antigravity/leisure-suit-laravel/aichat` on Google Drive.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x5, `exit_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-06 15:31 UTC)
+
+**Audio summary on Google Drive (`antigravity/leisure-suit-laravel/aichat`):**
+- **Opus audio ([updraft-work-clarification-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `100.90s` (`1m 41s`), `914,778` bytes, `72.5 kbps`.
+  - Drive URL (private): https://drive.google.com/file/d/14Yk1SWynuPpVl9ApSe8rqqNy3bFNzYGw/view?usp=drivesdk
+
+---
+
+### `updraft.work` Clarification
+
+- **Status:** Holding off on starting any implementation phase; recorded `e12e` as the confirmed GitHub Sponsors handle.
+- **Can we use `updraft.work`?** Yes. When I wrote "external domain" / "custom domain" earlier, I meant a custom domain outside Cloudflare's shared `*.workers.dev` subdomain — not a domain registered outside Cloudflare. A domain already on Cloudflare DNS is simpler and cleaner.
+- **Live DNS Check (`dig`):** `updraft.work` is already active on Cloudflare nameservers (`anastasia.ns.cloudflare.com.` and `dexter.ns.cloudflare.com.`) with no apex `A`, `MX`, or `TXT` records.
+- **Advantages:** Zero new domain purchase cost, zero changes to `incus.cloud` or Thundermail at Domeneshop, automatic Workers Custom Domain DNS and TLS provisioning, plus immediate Free-tier Cloudflare WAF rate limiting and `caches.default` edge caching (alongside `workers_dev = false`).
+
+When you are ready to proceed, please confirm:
+1. Whether `updraft.work` is in the same Cloudflare account (`[REDACTED_HEX_ID]`) as `leisure-suit-laravel-edge`.
+2. Whether you prefer `lsl.updraft.work` (keeps other subdomains isolated) or the apex `updraft.work`.
+
+Also, [learning_proposal.md](<local-artifact>) remains open for your confirmation before editing Aleph `AGENTS.md` and adding `aleph/skills/gdrive-audio-reply/SKILL.md`.
+
+Repository status: `git status` is clean (`main`, synced with `origin/main`).
+
+_Tools invoked: `run_command` x5_
+
+### Turn 80 — User (2026-12-06 15:29 UTC)
+
+Re audio 1 and 2 yes and yes
+
+#### Assistant (2026-12-06 15:32 UTC)
+
+Updated [AGENTS.md](<local-artifact>) (`8,972` bytes) and created [SKILL.md](<local-artifact>). Moved `executive-summary-2026-12-06.opus` and `status-and-selfhosting-review-2026-12-06.opus` into `antigravity/leisure-suit-laravel/aichat`. Waiting for `edge-tts` confirmation audio synthesis to finish before moving `domain-wiki-plan-2026-12-06.opus` and uploading the confirmation audio.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `edit_file`, `write_file` x3, `run_command` x6_
+
+#### Assistant (2026-12-06 15:33 UTC)
+
+**Audio summary on Google Drive (`antigravity/leisure-suit-laravel/aichat`):**
+- **Opus audio ([learn-applied-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `46.23s`, `418,717` bytes, `72.5 kbps`.
+  - Drive URL (private): https://drive.google.com/file/d/1xCnK0BS9C5nVzskXY32Cp7UwC9gaUA5V/view?usp=drivesdk
+
+---
+
+### Changes Applied
+
+1. **Aleph Global Rule & Skill:**
+   - Appended Section 10 (`Google Drive Opus Audio Replies`) to [AGENTS.md](<local-artifact>) (`8,972` bytes vs. `24,000`-byte per-file limit, symlinked from `~/.gemini/config/AGENTS.md`).
+   - Created progressive-disclosure skill [SKILL.md](<local-artifact>) (`3,380` bytes) covering folder resolution under `antigravity/<project>/aichat`, narration cleanup, `edge-tts`/`ffmpeg`/`ffprobe`, sequential `gdrive` upload, 20-second `schedule` rate-limit backoff, and private-only defaults.
+   - Updated [session-preferences.md](<local-artifact>) to reflect active global persistence.
+
+2. **Google Drive Folder Organization (`antigravity/leisure-suit-laravel/aichat`, `ID: 1eiYBVx9m1zh-bRwq1BVm7NSbkh9X6--F`):**
+   - Moved all 3 earlier `.opus` summaries from Drive root into `aichat`:
+     - `executive-summary-2026-12-06.opus` (`1CVLPQYuX8zNbbCujulCx90MPvyL0xidB`)
+     - `status-and-selfhosting-review-2026-12-06.opus` (`12ICY0L2kpfPbxTO2UjGCk2QqEvt1Cwop`)
+     - `domain-wiki-plan-2026-12-06.opus` (`1siCJDMJ9uKY7_aDIL66Jg1MUJ_VdtiAn`)
+
+3. **Repository Status:**
+   - `leisure-suit-laravel` remains untouched (`git status`: clean on `main`), awaiting your confirmation on `updraft.work` (same Cloudflare account + `lsl.updraft.work` vs. apex `updraft.work`) and when to start Waves 1–3.
+
+_Tools invoked: `run_command` x6_
+
+### Turn 81 — User (2026-12-06 19:42 UTC)
+
+Need link to latest document that you want me to read and answer.
+
+_Tools invoked: `exit_plan_mode`_
+
+### Turn 82 — User (2026-12-06 19:42 UTC)
+
+Audio link
+
+#### Assistant (2026-12-06 19:44 UTC)
+
+Wrote [waves-1-5-plan-and-questions-2026-12-06.md](<local-artifact>). Synthesizing Opus audio (`en-GB-SoniaNeural`) before uploading both the audio and document to `antigravity/leisure-suit-laravel/aichat` on Google Drive.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `write_file` x2, `run_command`_
+
+#### Assistant (2026-12-06 19:47 UTC)
+
+Uploaded `waves-1-5-plan-link-2026-12-06.opus` (`ID: 1wPFXFFTdhddP9MC7kmN4-G4UnDFURILh`) to `antigravity/leisure-suit-laravel/aichat`. Fetching its Drive URL hit `403 RATE_LIMIT_EXCEEDED`; waiting 20 seconds to retry once and upload the plan document.
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-06 19:48 UTC)
+
+**Links in Google Drive (`antigravity/leisure-suit-laravel/aichat`, private):**
+- **Audio link ([waves-1-5-plan-link-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `137.98s` (`2m 18s`), `1,241,156` bytes, `72.0 kbps`.
+  - Drive URL: https://drive.google.com/file/d/1wPFXFFTdhddP9MC7kmN4-G4UnDFURILh/view?usp=drivesdk
+- **Readable document ([waves-1-5-plan-and-questions-2026-12-06.md](<local-artifact>)):**
+  - Drive URL: https://docs.google.com/document/d/10euPfV0z9BmJR58BZmISG-PZiudIhKED/edit?usp=drivesdk&ouid=115254221542375185157&rtpof=true&sd=true
+
+---
+
+### Pending Plan & Open Questions
+
+`learning_proposal.md` is already completed and applied. [waves-1-5-plan-and-questions-2026-12-06.md](<local-artifact>) (and the Opus recording above) is the single pending plan awaiting your answers to these 3 questions:
+
+1. Is `updraft.work` in the same Cloudflare account (`[REDACTED_HEX_ID]`) as `leisure-suit-laravel-edge`?
+2. Do you want `lsl.updraft.work` (keeps other subdomains isolated) or the apex `updraft.work`?
+3. When ready to start, should I run **Waves 1–3** first, or **Waves 1–4** together?
+
+Repository status: `git status` is clean (`main`, synced with `origin/main`).
+
+_Tools invoked: `run_command` x4_
+
+### Turn 83 — User (2026-12-06 21:43 UTC)
+
+Same account - please verify that though. Prefer lsl subdomain. All four together.
+
+#### Assistant (2026-12-06 21:49 UTC)
+
+Completed Waves 1–3 edits (GitHub Sponsors, portable self-hosting fixes, `Dockerfile`, `wrangler.example.toml`, `docs/SELF_HOSTING.md`, tutorial/README updates) and updated `wrangler.toml` for `lsl.updraft.work`. Waiting for `mise run build-browser` to finish before deploying the Worker.
+
+_Tools invoked: `run_command` x18, `read_file` x46, `exit_plan_mode`, `update_steps` x5, `write_file` x8, `edit_file` x30_
+
+#### Assistant (2026-12-06 21:50 UTC)
+
+`mise run smoke-browser` and all 108 `mise run test-unit` assertions passed. Waiting for `wrangler deploy` (`lsl.updraft.work` custom domain) to finish.
+
+_Tools invoked: `run_command` x3_
+
+#### Assistant (2026-12-06 21:51 UTC)
+
+Live endpoints verified (`https://lsl.updraft.work/` returned `HTTP/2 200`, `/api/auth/me` returned JSON, and `*.workers.dev` returned `HTTP/2 404`). `test-gherkin`, `test-edge`, `smoke_v2_worlds.mjs`, `test-stage-smoke.mjs`, `check_assets.py`, and `check-hygiene` all passed. Waiting for `mise run test` and `check_tutorial_snippets.py` to finish.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `run_command` x11_
+
+#### Assistant (2026-12-06 21:52 UTC)
+
+`mise run test` passed (`144` tests). Waiting for `check_tutorial_snippets.py` (`task-5951`) to finish before committing and pushing to `origin/main`.
+
+_Tools invoked: `manage_task`, `run_command` x2_
+
+_Tools invoked: `run_command` x5_
