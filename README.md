@@ -1,5 +1,7 @@
 # Leisure Suit Laravel
 
+![Leisure Suit Laravel — Retro 1990s Magazine Ad Header](docs/assets/readme-header.webp)
+
 An Inform-7-inspired literal-fiction `#lang lsl` system built on Racket that compiles a single rule-based world/application specification into a native Racket HTTP + SQLite/FTS5 web application, a multi-world browser ES6 bundle (`Adventure`, `Browse Site`, and `Wizard / Build Site` modes with Canvas 2D SCI/VGA graphics and SVG quick-travel maps), a Cloudflare Workers + D1 passkey-authenticated edge deployment, and optional local voice I/O.
 
 ## Origin & Inspiration
