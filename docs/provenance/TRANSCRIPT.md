@@ -5131,4 +5131,104 @@ _Tools invoked: `run_command` x2, `manage_task` x4_
 
 _Tools invoked: `manage_task`_
 
-_Tools invoked: `run_command` x5, `write_file`, `manage_task`_
+#### Assistant (2026-12-06 23:29 UTC)
+
+Pushed commits `92add1e` and `539b47d` (`docs/provenance/TRANSCRIPT.md`) to `origin/main`. Waiting for `edge-tts` synthesis (`en-GB-SoniaNeural`) to finish before encoding to Ogg Opus and uploading privately to Google Drive.
+
+_Tools invoked: `run_command` x9, `write_file`, `manage_task` x3, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-06 23:31 UTC)
+
+Private Audio Summary: https://drive.google.com/file/d/1Q1iwp9T7EaDZXIfJ9flxhuCjIzA7uqhG/view?usp=drivesdk
+
+Pre-launch security hardening, the Racket-powered `#lang lsl` syntax editor, warm-paper Wiki styling, and Sierra/SCUMM Adventure cabinet refinements are implemented, verified, deployed, and pushed (`92add1e`, `539b47d`).
+
+---
+
+### 1. Pre-Launch Security & Cost-Exhaustion Review ([PRE_LAUNCH_SECURITY_REVIEW.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/security/PRE_LAUNCH_SECURITY_REVIEW.md))
+
+**Core Runtime & Compiler (`core/`, `adapters/browser/entry.rkt`)**
+- Bounded kind inheritance traversal against circular cycles and depth > 16 in [`core/world.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt#L265-L281) and `pass-2-kinds!` in [`core/lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt).
+- Eliminated O(N squared) lookahead in `token-after-ref-name` (direct `cdr` walk capped at 32 words) and deduplicated repeated `Include` blocks in [`core/lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt).
+- Bounded search queries to 256 characters and 16 terms in [`core/search.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/search.rkt).
+- Enforced strict session identity checks in `player-is-owner?` ([`core/effects.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/effects.rkt)) and cleared persisted role/owner flags during `setSessionContext` when auth enforcement is enabled ([`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)).
+
+**Cloudflare Edge, MCP & SPA (`adapters/edge/cloudflare/`, `adapters/browser/web/`)**
+- Added [`adapters/browser/web/_headers`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/_headers) (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`), verified live via `curl -sI https://lsl.updraft.work/`.
+- Replaced whole-body `.text()` buffering with streaming `readBoundedText` in [`security.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js#L118-L162) and [`protocol.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp/protocol.js#L87-L115), restricted `assertAllowedUpstreamUrl` to default HTTPS ports (`""` or `"443"`), and added FIFO eviction when `rateLimitBuckets` reaches 5,000 entries.
+- Enabled stateless HMAC-SHA256 WebAuthn challenge tokens (`STATELESS_CHALLENGES = "true"` in [`wrangler.toml`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml#L25-L30) and [`auth.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js#L35-L89)), single-use `consumeStepUpGrant` enforcement for `account_security`, passkey (10) and session (20) caps, verify-time user quota and IP rate checks, `mcp_tokens` revocation on recovery and logout-all, and dummy hashing for missing recovery handles.
+- Resolved `u.role` and `ensureTrackCSchema` in [`mcp-tokens.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/mcp-tokens.js#L10-L43); enforced `assertSameOrigin` on cookie-backed MCP writes, `128 KB` / `512 KB` / per-user site quotas, uniform `404` and stripped snapshot payloads for anonymous `get_record_revisions`, and skipped D1 writes on read-only no-diff verbs in [`main-tools.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp/main-tools.js) and [`site-tools.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/mcp/site-tools.js).
+- Added `caches.default` caching + `ETag` on anonymous public GETs, post-lock `upsertSiteSpecSource`, and `try/catch` compile guards in [`sites.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js); wired `checkEdgeRateLimit`, `redirect: "error"`, `AbortSignal.timeout(25_000)`, `force: false`, and pre-decode base64 size bounds in [`ai.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js) and [`deploy.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/deploy.js); blocked protocol-relative `//` hrefs in [`markdown.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/markdown.js#L16-L20).
+
+**Native Racket Server, Voice & CI (`adapters/server/`, `adapters/ai/`, `.github/workflows/`)**
+- Enforced `262144`-byte JSON limits (`413`), `10 MB` voice limits (`413`), semaphore-serialized SQLite writes, `#:persist? mutating-world-method?` on world routes, symlink `resolve-path` checks, and static CSP/hardening headers in [`http.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt) and [`main.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt); capped search terms at 16 in [`db.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/db.rkt#L740-L744).
+- Added `-nostdin -protocol_whitelist file -t 60`, 30s subprocess timeouts, and leading-`-` argument guarding in [`stt.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/ai/stt.rkt) and [`tts.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/ai/tts.rkt); added `test-unit` and `test-gherkin` to [`.github/workflows/ci.yml`](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml#L76-L83).
+
+*Dashboard Note:* Cloudflare zone WAF Rate Limiting rules described in [`docs/security/PRE_LAUNCH_SECURITY_REVIEW.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/security/PRE_LAUNCH_SECURITY_REVIEW.md#L54-L60) still require configuration in the Cloudflare dashboard.
+
+---
+
+### 2. `#lang lsl` Syntax-Highlighted Editor Facelift
+
+- Implemented lossless `(tokenize-lsl-source src)` in [`core/lsl-compiler.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt#L361-L580) classifying `directive`, `comment`, `string`, `number`, `keyword`, `direction`, `type`, `boolean`, `punctuation`, `identifier`, `whitespace`, and `error` tokens while preserving exact character-for-character reconstruction.
+- Exported `tokenizeLsl` in [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt#L854-L868), [`scripts/build_browser.py`](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py#L14-L35), [`transport.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js), and [`app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L1859-L1868).
+- Created pure-DOM [`lsl-editor.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/lsl-editor.js) (`createElement` + `textContent` only) with synchronized line-number gutter, red error line highlights, `Tab` two-space insertion, `Ctrl/Cmd+Enter` compilation, and clickable line diagnostics, wired into [`wizard.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js) and styled in [`modes.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L249-L441).
+
+---
+
+### 3. Game-as-Web-App Lenses & Wiki / Adventure Visual Duality
+
+- **Explicit Light/Dark Mode Scoping & Lens Switchers:**
+  - Added `#stage-open-browse-btn` (`Open Wiki` or `Inspect as Web App`) to [`index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L61-L72) and [`app.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L940-L950).
+  - Added `#browse-switch-adventure-btn` and `.browse-lens-callout` on game worlds inside [`browse.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js#L752-L945).
+  - Scoped `#browse-view` in [`modes.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L856-L1057) with `color-scheme: light;` warm paper (`#f8f7f3` / `#ffffff`, ink `#1b1e23`, Georgia serif headings, `#1456b8` links, `#b91c1c` dashed redlinks), and updated Edge SSR [`render.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js#L13-L102) and [`static-bundle.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js#L155-L255) to the same warm-paper default with dark media fallback.
+  - Scoped `#adventure-view` in [`stage.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css#L1-L100) with `color-scheme: dark;`, brass/obsidian proscenium frame, glowing room plaque, beveled SCUMM verb buttons, and embossed sentence bar.
+  - Component-specific light/dark scoping and syntax-overlay layering drew on Modern Web Guidance (`component-specific-light-dark-theme`, `highlight-text-ranges`).
+
+---
+
+### 4. Verification & Deployment Results
+
+| Check | Outcome |
+| --- | --- |
+| `/opt/homebrew/bin/mise run build-browser` | Passed (`dist/` built cleanly) |
+| `/opt/homebrew/bin/mise run test` | Passed (`149 tests passed`) |
+| `/opt/homebrew/bin/mise run test-unit` | Passed (`111/111` tests, including [`lsl-editor.test.mjs`](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/lsl-editor.test.mjs)) |
+| `/opt/homebrew/bin/mise run test-edge` | Passed |
+| `/opt/homebrew/bin/mise run smoke-browser` | Passed |
+| `/opt/homebrew/bin/mise run test-gherkin` | Passed (`8 scenario(s) passed`) |
+| `node scripts/smoke_v2_worlds.mjs`, `node tests/test-stage-smoke.mjs`, `node tests/test-tracker-mod.mjs` | Passed |
+| `/opt/homebrew/bin/mise x -- python3 scripts/check_tutorial_snippets.py` | Passed (`19` snippets across `11` files) |
+| `/opt/homebrew/bin/mise run check-hygiene` | Passed (`0` secret patterns across `259` tracked files) |
+| `./adapters/edge/cloudflare/node_modules/.bin/wrangler deploy --cwd adapters/edge/cloudflare` | Deployed Version `[REDACTED_UUID]` (`https://lsl.updraft.work/`) |
+| [`docs/provenance/TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) | Regenerated (`5134` lines, `34` PRs, `0` findings) & pushed |
+
+_Tools invoked: `run_command` x4, `update_steps`, `read_file`_
+
+### Turn 88 — User (2026-12-06 23:05 UTC)
+
+We should probably demand email when registering a passkey and we should also demand that email is verified before we consider it done. We can do that by storing a salted hash of the email. We don't really need to store the email because when a user comes to recover, we can take a handle or handle an email. Then we can simply hash the email to verify that it is something we've already stored and verified and then we can send the recovery.
+
+It does complicate things a little bit but I think that we should use email and connect that to users because we do need to be able to recover users. There is no really good alternative to doing that with email. Recovery keys are fine. Multiple passkeys are also good so we should do that too.
+
+For users running locally, hosting themselves, they should probably be able to pre-register some emails as super admin for the site and we should do that for ourselves. We should perhaps register my email as super admin for the global setup but that should be able to at least manage the global site.
+
+#### Assistant (2026-12-06 23:55 UTC)
+
+Building the browser bundle (`mise run build-browser`) and waiting for completion.
+
+_Tools invoked: `enter_plan_mode` x2, `read_file` x87, `run_command` x12, `ask_question`, `exit_plan_mode` x2, `update_steps` x4, `write_file` x5, `edit_file` x49, `update_focus` x11_
+
+#### Assistant (2026-12-06 23:55 UTC)
+
+Browser build succeeded. Running the Racket test suite (`mise run test`).
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-06 23:57 UTC)
+
+Deploying the updated Worker and browser assets to `https://lsl.updraft.work/` (`wrangler deploy`).
+
+_Tools invoked: `update_focus` x7, `run_command` x10, `read_file` x4, `edit_file` x2_
+
+_Tools invoked: `update_focus` x4, `run_command` x7, `enter_plan_mode`, `exit_plan_mode`, `read_file`, `write_file`_
