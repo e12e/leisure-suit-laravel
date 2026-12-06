@@ -5020,4 +5020,115 @@ Waiting for the Racket test suite, tutorial snippet verification, and Cloudflare
 
 _Tools invoked: `enter_plan_mode` x2, `update_focus` x7, `run_command` x38, `read_file` x50, `exit_plan_mode` x2, `update_steps` x7, `write_file` x2, `edit_file` x70, `manage_task` x3_
 
-_Tools invoked: `manage_task` x8, `run_command` x10, `write_file`_
+#### Assistant (2026-12-06 22:56 UTC)
+
+Commits `eb53317` and `0a547d1` are pushed and `lsl.updraft.work` is live; waiting for Ogg Opus audio narration synthesis (`edge-tts`) to finish before uploading privately to Google Drive.
+
+_Tools invoked: `manage_task` x11, `run_command` x16, `write_file`, `schedule`_
+
+#### Assistant (2026-12-06 22:59 UTC)
+
+Audio synthesis is at 78%; waiting for completion before transcoding to Ogg Opus and uploading privately to Google Drive.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `manage_task`, `run_command`, `schedule`_
+
+#### Assistant (2026-12-06 23:00 UTC)
+
+Audio summary (private on Google Drive under `antigravity/leisure-suit-laravel/aichat`):
+https://drive.google.com/file/d/1KY57kEVHPHOip8Eekt-DgrcCpHJ-772Y/view?usp=drivesdk
+
+Audio specs (`ffprobe`): `opus`, `48000 Hz`, mono, `207.2s`, `72.0 kbps` VBR (`1865585` bytes) — [auth-reset-and-framework-review-2026-12-06.opus](<local-artifact>)
+
+---
+
+### 1. Remote D1 Passkey Reset & RP Domain Pinning (`lsl.updraft.work`)
+
+- Created [reset_edge_passkeys.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/reset_edge_passkeys.py) (`--dry-run`, `--local` / `--remote`, `--mode credentials-only | full-reset`, `--confirm`, `--force`).
+- Executed `full-reset` against remote D1 `lsl-edge-db`, removing the prior user (`e12e`), credential, session, and `3` challenges. Confirmed all tables (`users`, `passkey_credentials`, `sessions`, `auth_challenges`, `user_recovery_codes`) now hold `0` rows.
+- Pinned `WEBAUTHN_RP_ID = "lsl.updraft.work"`, `WEBAUTHN_ORIGIN = "https://lsl.updraft.work"`, and `ADMIN_HANDLES = "e12e"` in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) (and documented them in [wrangler.example.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.example.toml)).
+
+---
+
+### 2. Framework-Wide Authentication Baseline Changes (ADR 0018)
+
+Recorded in [0018-framework-authentication-recovery-and-roles.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0018-framework-authentication-recovery-and-roles.md), [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md), and [SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md):
+
+1. **Cloudflare Edge Auth, Roles, Recovery Codes & Lifecycle** ([schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql), [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js), [sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js), [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):
+   - Added `users.role` (`user` / `admin` resolved via `ADMIN_HANDLES` via `resolveEffectiveRole`), `passkey_credentials.rp_id` and `label`, `user_recovery_codes`, and `account_security` step-up scope (applied both in DDL and lazily in `ensureTrackCSchema`).
+   - Registration mints 8 single-use `XXXX-XXXX-XXXX` recovery codes stored only as `SHA-256` hashes; added `POST /api/auth/recovery-codes/regenerate` (step-up gated) and `POST /api/auth/recovery/verify` (rate-limited, consumes one code, rotates all prior sessions, leaves sites intact).
+   - Added `GET /api/auth/passkeys` (`rpMismatch` indicator, AAGUID hints, bound secret count), `DELETE /api/auth/passkeys/:id` (requires `account_security` step-up, blocks removing the last passkey with `409 LAST_PASSKEY`, guards `BOUND_SECRETS_EXIST` unless `?confirm=true`), and `POST /api/auth/logout-all`.
+   - Updated `assertSameOrigin` to reject `Sec-Fetch-Site: cross-site` and mismatched `Origin` (`403`) across `/api/auth/*` and `/api/sites*`.
+
+2. **Browser Account Security & Recovery UI** ([index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css), [transport.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js)):
+   - Added signed-in `Account` dialog panel (`#auth-account-panel`) to view role/passkeys, add backup passkeys, revoke credentials, sign out all devices, copy one-time recovery codes (`#auth-recovery-codes-box`), and regenerate codes, plus `#auth-recovery-section` for signed-out recovery.
+   - Propagated `role` into `syncSessionFlags` and `setSessionContext`.
+
+3. **Portable `#lang lsl` Role Predicates & Auth Enforcement** ([effects.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/effects.rkt), [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt), [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js), [test-validation-and-owner.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-validation-and-owner.rkt)):
+   - Added `player-is-admin?`, `player-is-editor?`, and `protected-auth-flag?` blocking in-world `set-flag` mutation (`403`) of `authenticated`, `admin`, `editor`, `owner`, or `session-*` flags whenever `session-auth-enforced` is `#t` (Edge and protected native servers), while keeping offline sandbox badges functional.
+   - Added `session-role` and `session-auth-enforced` to `TRANSIENT_SESSION_FLAG_KEYS` and `stripTransientSessionFlags`.
+
+4. **Native Racket Server Bearer Auth & CORS** ([http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt), [main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt), [test-server.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-server.rkt)):
+   - Added `LSL_ADMIN_TOKEN` / `--admin-token` (constant-time `constant-time-bytes=?` Bearer verification protecting `POST /api/action`, `POST /api/intent`, `POST /api/voice`, `POST /api/reset`, mutating `/api/mcp` tools `run_world_command` / `run_world_action`, and mutating world routes) and `LSL_CORS_ORIGIN` / `--cors-origin` to replace wildcard `*` CORS in production.
+
+---
+
+### 3. Verification, Live Deploy, and Git Status
+
+- `mise run build-browser`: exited `0`.
+- `mise run test`: `147 tests passed`.
+- `mise run test-unit`: `108` passed, `0` failed.
+- `mise run test-edge` ([test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs)): passed (including new Track 7 lifecycle, recovery code, `ADMIN_HANDLES`, `LAST_PASSKEY`, `BOUND_SECRETS_EXIST`, `logout-all`, and `Sec-Fetch-Site` tests).
+- `mise run smoke-browser`, `node scripts/smoke_v2_worlds.mjs`, `node tests/test-stage-smoke.mjs`: passed.
+- `mise run test-gherkin`: `8 scenario(s) passed`.
+- `python3 scripts/check_tutorial_snippets.py`: verified `19` `#lang lsl` snippets across `11` tutorial files.
+- `mise run check-hygiene`: `0` secret patterns across `255` tracked files (`108` commits / `694` blobs scanned), `0` forbidden artifacts, `0` host-specific paths.
+- Live Worker deploy: version `[REDACTED_UUID]` deployed on `lsl.updraft.work`; `GET https://lsl.updraft.work/api/auth/me` returned `200`, `GET https://lsl.updraft.work/api/auth/passkeys` returned `401`, and remote D1 schema migration was verified cleanly.
+- Pushed `eb53317` (code/docs) and `0a547d1` ([TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md)) to `origin/main` (`git status -s` clean). On `gh run list --limit 6`, all `3` workflows on `eb53317` passed (`Deploy ...`, `Deploy ...`, `CI`); on `0a547d1`, one `Deploy ...` workflow passed while the remaining two were still running at the last check.
+
+---
+
+### Next Action
+
+1. Visit `https://lsl.updraft.work/` and register a fresh Passkey under handle `e12e`; it will receive `role: "admin"` automatically and display 8 single-use recovery codes to save offline.
+2. Confirm if you would like to proceed with the remaining optional Phase B additions (`S3-compatible` static deploys, optional verified-email magic links on `updraft.work`, and collaborative `site_members`), and note that the Cloudflare Dashboard Free-tier WAF rate-limiting rule still needs to be entered (or enabled by granting `Zone WAF -> Edit` on the API token).
+
+_Tools invoked: `run_command` x6, `update_steps`_
+
+### Turn 87 — User (2026-12-06 22:39 UTC)
+
+- Let's schedule a full virtual security review, the thinking being that we're getting close to actually announcing this to the world. We'll have 100,000 crazy hackers with AI trying to hack us and destroy us and cause us all kinds of grief and money expenditure and so on and so forth. Let's get that done.
+- I see the editor probably needs a facelift. There is no syntax highlighting for a language. I think we can get that from Racket and we need it or it's kind of hard to work with.
+- A little unsure about the actual browsing the game app as a web app thing.
+- The wiki should have an adventure look that is fun. It should have a wiki look that is wiki-like. I'm not sure we're quite there yet.
+
+#### Assistant (2026-12-06 23:02 UTC)
+
+Running the pre-launch adversarial security audit across Edge, core, browser, and native server modules; waiting for the audit subagent report to finalize the plan.
+
+_Tools invoked: `enter_plan_mode`, `update_focus`, `read_file` x17, `invoke_subagent`, `run_command` x4, `manage_subagents`_
+
+#### Assistant (2026-12-06 23:26 UTC)
+
+Running `build-browser` and `check_tutorial_snippets.py` in the background before completing final smoke and Racket test runs.
+
+_Tools invoked: `run_command` x45, `read_file` x151, `exit_plan_mode` x3, `update_steps` x6, `update_focus` x2, `write_file` x4, `edit_file` x117, `enter_plan_mode` x2, `manage_task` x3_
+
+#### Assistant (2026-12-06 23:26 UTC)
+
+Waiting for `check_tutorial_snippets.py`, `mise run test`, and `wrangler deploy` to complete.
+
+_Tools invoked: `update_steps`, `run_command` x3, `manage_task`_
+
+#### Assistant (2026-12-06 23:27 UTC)
+
+Live Cloudflare deployment succeeded (`[REDACTED_UUID]`) with CSP, `X-Frame-Options: DENY`, and `nosniff` headers verified. Waiting for `check_tutorial_snippets.py` and the full Racket test suite to complete before committing and recording the audio summary.
+
+_Tools invoked: `run_command` x2, `manage_task` x4_
+
+#### Assistant (2026-12-06 23:27 UTC)
+
+`check_tutorial_snippets.py` passed (19/19 snippets across 11 tutorial files). Waiting for the remaining Racket test suites to complete.
+
+_Tools invoked: `manage_task`_
+
+_Tools invoked: `run_command` x5, `write_file`, `manage_task`_
