@@ -76,6 +76,12 @@ jobs:
       - name: Run Node 24 tracker and MOD parser test
         run: node tests/test-tracker-mod.mjs
 
+      - name: Run Node 24 unit test suite
+        run: node --test tests/unit/*.test.mjs
+
+      - name: Run Node 24 Gherkin feature tests
+        run: node tests/gherkin/runner.mjs
+
       - name: Install Edge Worker dependencies
         working-directory: adapters/edge/cloudflare
         run: npm ci

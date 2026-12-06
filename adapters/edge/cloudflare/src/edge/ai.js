@@ -4,11 +4,11 @@
  */
 
 import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
-import { storeVerifiedSiteAsset } from "./assets.js";
+import { MAX_ASSET_BYTES, storeVerifiedSiteAsset } from "./assets.js";
 import {
   SLUG_RE,
   assertAllowedUpstreamUrl,
-  checkRateLimit,
+  checkEdgeRateLimit,
   hasForbiddenEndpointOverride,
   jsonResponse,
   readJsonBody,
@@ -181,6 +181,15 @@ export async function handleGenerateImage(request, env) {
     );
   }
 
+  const rate = await checkEdgeRateLimit(env, "RL_AI", `ai-img:${user.id}`, 30, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Image generation rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
+
   await ensureTrackCSchema(env.DB);
   const owned = await findOwnedSiteOrError(env, user, siteSlug);
   if (owned.errorResponse) return owned.errorResponse;
@@ -194,15 +203,6 @@ export async function handleGenerateImage(request, env) {
         error: "R2 SITE_ASSETS bucket is not configured.",
       },
       503,
-    );
-  }
-
-  const rate = checkRateLimit(`ai-img:${user.id}`, 30, 60_000);
-  if (!rate.ok) {
-    return jsonResponse(
-      { ok: false, status: 429, error: "Image generation rate limit exceeded." },
-      429,
-      { "Retry-After": String(rate.retryAfterSeconds) },
     );
   }
 
@@ -223,6 +223,7 @@ export async function handleGenerateImage(request, env) {
     upstreamRes = await fetch(GEMINI_INTERACTIONS_URL, {
       method: "POST",
       redirect: "error",
+      ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
       headers: {
         "content-type": "application/json",
         "x-goog-api-key": secret.apiKey,
@@ -267,6 +268,13 @@ export async function handleGenerateImage(request, env) {
     return jsonResponse(
       { ok: false, status: 422, code: "INVALID_IMAGE_BYTES", error: "Upstream response contained no image bytes." },
       422,
+    );
+  }
+  const maxB64Len = Math.ceil((MAX_ASSET_BYTES * 4) / 3) + 16;
+  if (b64Image.length > maxB64Len) {
+    return jsonResponse(
+      { ok: false, status: 413, code: "IMAGE_TOO_LARGE", error: "Upstream generated image exceeds 2 MB cap." },
+      413,
     );
   }
 
@@ -386,20 +394,20 @@ export async function handleGenerateDraft(request, env) {
     );
   }
 
+  const rate = await checkEdgeRateLimit(env, "RL_AI", `ai-draft:${user.id}`, 60, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Draft generation rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
+
   await ensureTrackCSchema(env.DB);
   if (body.siteSlug !== undefined && body.siteSlug !== null && String(body.siteSlug).trim() !== "") {
     const siteSlug = String(body.siteSlug).trim().toLowerCase();
     const owned = await findOwnedSiteOrError(env, user, siteSlug);
     if (owned.errorResponse) return owned.errorResponse;
-  }
-
-  const rate = checkRateLimit(`ai-draft:${user.id}`, 60, 60_000);
-  if (!rate.ok) {
-    return jsonResponse(
-      { ok: false, status: 429, error: "Draft generation rate limit exceeded." },
-      429,
-      { "Retry-After": String(rate.retryAfterSeconds) },
-    );
   }
 
   const secret = await resolveProviderSecret(env, user, provider);
@@ -451,7 +459,11 @@ export async function handleGenerateDraft(request, env) {
 
   let upstreamRes;
   try {
-    upstreamRes = await fetch(targetUrl, { ...reqInit, redirect: "error" });
+    upstreamRes = await fetch(targetUrl, {
+      ...reqInit,
+      redirect: "error",
+      ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
+    });
   } catch (err) {
     return jsonResponse(
       {

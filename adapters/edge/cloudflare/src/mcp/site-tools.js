@@ -4,6 +4,8 @@
  */
 
 import { computeBacklinks } from "../../../../browser/web/modes/markdown.js";
+import { assertSameOrigin } from "../edge/auth.js";
+import { MAX_LSL_SOURCE_BYTES, MAX_STATE_JSON_BYTES } from "../edge/sites.js";
 import {
   PROTOCOL_VERSION,
   SERVER_INFO,
@@ -15,6 +17,8 @@ import {
   rpcResult,
   toolContent,
 } from "./protocol.js";
+
+const SITE_MCP_READ_ONLY_VERBS = new Set(["look", "examine", "travel", "help", "inventory", "search"]);
 
 export function siteToolDefinitions() {
   return [
@@ -159,7 +163,7 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
   )
     .bind(handle, slug)
     .first();
-  if (!row) return mcpJsonResponse({ ok: false, status: 404, error: "Site not found." }, 404);
+  if (!row) return mcpJsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404);
 
   const isOwner = Boolean(
     authCtx?.user &&
@@ -302,13 +306,23 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
         .all()
         .catch(() => ({ results: [] }));
       const fromDb = (dbRevs?.results || []).map((r) => {
+        if (!isOwner) {
+          return { version: r.version, createdAt: r.created_at };
+        }
         try {
           return { ...JSON.parse(r.snapshot_json), createdAt: r.created_at };
         } catch {
           return { version: r.version, createdAt: r.created_at };
         }
       });
-      const stateRevs = Array.isArray(hydrated.state?.revisions?.[recId]) ? hydrated.state.revisions[recId] : [];
+      const stateRevs = Array.isArray(hydrated.state?.revisions?.[recId])
+        ? isOwner
+          ? hydrated.state.revisions[recId]
+          : hydrated.state.revisions[recId].map((rev) => ({
+              version: rev?.version ?? null,
+              createdAt: rev?.createdAt ?? rev?.timestamp ?? null,
+            }))
+        : [];
       const revisions = fromDb.length > 0 ? fromDb : stateRevs;
       return mcpJsonResponse(rpcResult(id, toolContent({ id: recId, count: revisions.length, revisions })));
     }
@@ -331,23 +345,40 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       );
     }
 
+    if (authCtx?.via === "session") {
+      const originErr = assertSameOrigin(request, env);
+      if (originErr) return originErr;
+    }
     const writeGate = assertWriteAuth(authCtx, slug);
     if (!writeGate.ok) return mcpJsonResponse(rpcError(id, writeGate.code, writeGate.message));
     if (!isOwner) return mcpJsonResponse(rpcError(id, -32003, "Forbidden: only the site owner can modify this site."));
 
     if (toolName === "update_lsl_spec") {
       const src = typeof args.lslSource === "string" ? args.lslSource : "";
-      const compiled = engine.compileLsl(src);
-      if (!compiled?.ok) {
-        return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: 422, errors: compiled?.errors || [] }, true)));
+      if (src.length > MAX_LSL_SOURCE_BYTES) {
+        return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
+      }
+      let compiled;
+      let nextState;
+      try {
+        compiled = engine.compileLsl(src);
+        if (!compiled?.ok) {
+          return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: 422, errors: compiled?.errors || [] }, true)));
+        }
+        nextState = engine.stripTransientSessionFlags(engine.exportState(engine.initCustomWorld(src, "custom")));
+      } catch (err) {
+        return mcpJsonResponse(rpcError(id, -32602, err?.message || "Invalid #lang lsl specification."));
       }
       const nextTemplate = "custom";
-      const nextState = engine.stripTransientSessionFlags(engine.exportState(engine.initCustomWorld(src, nextTemplate)));
+      const serializedState = JSON.stringify(nextState);
+      if (serializedState.length > MAX_STATE_JSON_BYTES) {
+        return mcpJsonResponse(rpcError(id, -32602, "Compiled state exceeds 512 KB limit."));
+      }
       const nextTitle = typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0, 120) : compiled?.blueprint?.title || row.title;
       const nextPub = typeof args.published === "boolean" ? (args.published ? 1 : 0) : row.published;
       await engine.upsertSiteSpecSource(env, row.id, src);
       await env.DB.prepare("UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
-        .bind(nextTitle, nextTemplate, JSON.stringify(nextState), nextPub, row.id)
+        .bind(nextTitle, nextTemplate, serializedState, nextPub, row.id)
         .run();
       await engine.syncNormalizedTables?.(env, row.id, nextState);
       return mcpJsonResponse(rpcResult(id, toolContent({ ok: true, status: 200, title: nextTitle, worldTemplate: nextTemplate })));
@@ -379,13 +410,24 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       return mcpJsonResponse(rpcError(id, -32601, `Unknown site MCP tool: ${toolName}`));
     }
 
-    if (execRes?.ok && execRes.state) {
+    const actionDiffs = Array.isArray(execRes?.diffs) ? execRes.diffs : [];
+    const verbLower = typeof args.verb === "string" ? args.verb.trim().toLowerCase() : "";
+    const isReadOnlyNoDiff =
+      toolName === "run_action" &&
+      actionDiffs.length === 0 &&
+      args.command === undefined &&
+      SITE_MCP_READ_ONLY_VERBS.has(verbLower);
+    if (execRes?.ok && execRes.state && !isReadOnlyNoDiff) {
       const nextExport = engine.stripTransientSessionFlags(engine.exportState(execRes.state));
+      const serializedNext = JSON.stringify(nextExport);
+      if (serializedNext.length > MAX_STATE_JSON_BYTES) {
+        return mcpJsonResponse(rpcError(id, -32602, "Resulting state exceeds 512 KB limit."));
+      }
       await env.DB.prepare("UPDATE sites SET state_json = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
-        .bind(JSON.stringify(nextExport), row.id)
+        .bind(serializedNext, row.id)
         .run();
       await engine.syncNormalizedTables?.(env, row.id, nextExport);
-      for (const d of execRes.diffs || []) {
+      for (const d of actionDiffs) {
         if (d?.type === "update" && d.id && Array.isArray(nextExport.revisions?.[d.id]) && nextExport.revisions[d.id][0]) {
           await engine.recordNormalizedRevision?.(env, row.id, d.id, nextExport.revisions[d.id][0]);
         }

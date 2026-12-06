@@ -4,6 +4,9 @@
          racket/string
          db
          "../core/world.rkt"
+         "../core/actions.rkt"
+         "../core/effects.rkt"
+         "../core/search.rkt"
          "../core/lsl-compiler.rkt"
          "../lang/reader.rkt"
          "../adapters/server/db.rkt"
@@ -61,3 +64,43 @@
   (define s-after (load-world-state conn bar:world-spec))
   (check-not-false (world-get-thing s-after 'house-ale))
   (disconnect conn))
+
+(test-case "Compiler rejects circular kind inheritance and enforces strict owner under session-auth-enforced"
+  ;; Self-parent cycle
+  (define self-cycle
+    (compile-lsl-source
+     (string-append
+      "Title is \"Cycle\".\n"
+      "A Widget is a kind of Widget.\n"
+      "Lobby is a room.\n")))
+  (check-false (lsl-compile-result-ok? self-cycle))
+
+  ;; 2-node inheritance cycle + instance
+  (define pair-cycle
+    (compile-lsl-source
+     (string-append
+      "Title is \"Cycle 2\".\n"
+      "A Alpha is a kind of Beta.\n"
+      "A Beta is a kind of Alpha.\n"
+      "The item1 is an Alpha in Lobby.\n"
+      "Lobby is a room.\n")))
+  (check-false (lsl-compile-result-ok? pair-cycle))
+
+  ;; world-kind-properties terminates safely even on synthetic cyclic spec
+  (define synthetic-cyclic-spec
+    (world-spec "cyc" "Cyc" "" 'lobby '()
+                (list (kind-def 'alpha 'beta (list (prop-def 'tag 'text #f)))
+                      (kind-def 'beta 'alpha '()))
+                '() '() '() (hasheq) #f))
+  (check-true (<= (length (world-kind-properties synthetic-cyclic-spec 'alpha)) 2))
+
+  ;; Long query string in search-world is bounded cleanly without throwing
+  (define big-q (string-join (for/list ([i (in-range 100)]) "ale") " "))
+  (define hits (search-world (make-initial-state bar:world-spec) big-q))
+  (check-pred list? hits)
+
+  ;; player-is-owner? under session-auth-enforced refuses bare 'owner flag or 'player owner-id
+  (define st0 (make-initial-state bar:world-spec))
+  (define st-enforced
+    (world-set-flag (world-set-flag st0 'owner #t) 'session-auth-enforced #t))
+  (check-false (player-is-owner? st-enforced (action 'look 'house-ale #f (hasheq)))))

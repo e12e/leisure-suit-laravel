@@ -154,13 +154,29 @@ function toUint8Array(raw) {
 function baseCssText() {
   return `
     :root {
-      --bg: #0d111a;
-      --surface: #151b28;
-      --border: #2a3449;
-      --text: #eef2ff;
-      --muted: #9aa7c2;
-      --accent: #ffbe55;
-      --link: #7dd3fc;
+      color-scheme: light dark;
+      --bg: #f8f7f3;
+      --surface: #ffffff;
+      --inset: #f1efe9;
+      --border: #d8d4c8;
+      --text: #1b1e23;
+      --muted: #525866;
+      --accent: #0f766e;
+      --link: #1456b8;
+      --redlink: #b91c1c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d111a;
+        --surface: #151b28;
+        --inset: #090c14;
+        --border: #2a3449;
+        --text: #eef2ff;
+        --muted: #9aa7c2;
+        --accent: #ffbe55;
+        --link: #7dd3fc;
+        --redlink: #fca5a5;
+      }
     }
     * { box-sizing: border-box; }
     body {
@@ -168,7 +184,7 @@ function baseCssText() {
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.6;
+      line-height: 1.65;
     }
     .wrap {
       max-inline-size: 72ch;
@@ -176,25 +192,30 @@ function baseCssText() {
       padding: 1.25rem 1rem 3rem;
     }
     header {
-      border-bottom: 1px solid var(--border);
+      border-bottom: 2px solid var(--border);
       padding-bottom: 0.9rem;
       margin-bottom: 1.25rem;
     }
-    h1, h2, h3 { color: var(--accent); line-height: 1.25; }
+    h1, h2, h3 {
+      font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+      color: var(--text);
+      line-height: 1.25;
+    }
     a { color: var(--link); }
     .subtitle { color: var(--muted); margin-top: 0.25rem; }
     .card-grid { display: grid; gap: 0.9rem; }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
+      border-inline-start: 3px solid var(--link);
       border-radius: 6px;
       padding: 0.9rem 1rem;
     }
     .card h2 { margin: 0 0 0.35rem; font-size: 1.15rem; }
     .card p { margin: 0.25rem 0 0; color: var(--muted); }
-    .prose { max-inline-size: 65ch; }
+    .prose { max-inline-size: 68ch; }
     .prose pre {
-      background: #090c14;
+      background: var(--inset);
       border: 1px solid var(--border);
       border-radius: 4px;
       padding: 0.75rem;
@@ -226,7 +247,7 @@ function baseCssText() {
       border: 1px solid var(--border);
       margin: 0.75rem 0;
     }
-    .wikilink-missing { color: #fca5a5; text-decoration-style: dashed; }
+    .wikilink-missing { color: var(--redlink); text-decoration: underline dashed var(--redlink); }
     .static-footer {
       margin-top: 2rem;
       padding-top: 0.85rem;

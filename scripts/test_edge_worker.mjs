@@ -2844,6 +2844,7 @@ async function main() {
     assert.equal(regenRes.json.recoveryCodes.length, 8);
 
     // Deleting passkey #1 without ?confirm=true rejects 409 BOUND_SECRETS_EXIST; ?confirm=true succeeds
+    const grantDel1 = await mintSecStepUp(recCookie, authBackup);
     const delUnconfirmed = await callJson(
       secEnv,
       SEC_ORIGIN,
@@ -2851,7 +2852,7 @@ async function main() {
       {
         method: "DELETE",
         cookie: recCookie,
-        headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grantRec },
+        headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grantDel1 },
       },
     );
     assert.equal(delUnconfirmed.status, 409);
@@ -2864,7 +2865,7 @@ async function main() {
       {
         method: "DELETE",
         cookie: recCookie,
-        headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grantRec },
+        headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grantDel1 },
       },
     );
     assert.equal(delFirst.status, 200);

@@ -22,6 +22,7 @@ import {
   FORBIDDEN_PROP_KEYS,
   HANDLE_RE,
   SLUG_RE,
+  checkEdgeRateLimit,
   copySafeProperties,
   htmlResponse,
   jsonResponse,
@@ -634,7 +635,11 @@ export async function handleCreateSite(request, env) {
     return jsonResponse({ ok: false, status: 400, error: "Custom sites require a non-empty lsl_source." }, 400);
   }
   if (hasLslSource) {
-    compiledSpecResult = compileLsl(rawLslSource);
+    try {
+      compiledSpecResult = compileLsl(rawLslSource);
+    } catch (err) {
+      return jsonResponse({ ok: false, status: 422, error: err?.message || "Invalid #lang lsl source." }, 422);
+    }
     if (!compiledSpecResult?.ok) {
       const errs = Array.isArray(compiledSpecResult?.errors) ? compiledSpecResult.errors : [];
       const firstMsg = errs[0] ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}` : "Invalid #lang lsl source.";
@@ -655,7 +660,11 @@ export async function handleCreateSite(request, env) {
     if (!parsedState) return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
     if (hasLslSource && !parsedState.lslSource) parsedState.lslSource = rawLslSource;
   } else if (hasLslSource) {
-    parsedState = stripTransientSessionFlags(exportState(initCustomWorld(rawLslSource, worldTemplate)));
+    try {
+      parsedState = stripTransientSessionFlags(exportState(initCustomWorld(rawLslSource, worldTemplate)));
+    } catch (err) {
+      return jsonResponse({ ok: false, status: 422, error: err?.message || "Invalid #lang lsl source." }, 422);
+    }
   } else {
     parsedState = defaultStateForWorld(worldTemplate, compiledSpecResult?.blueprint);
   }
@@ -744,6 +753,14 @@ export async function handleSiteAction(request, env, slug) {
   if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
   const originErr = assertSameOrigin(request, env);
   if (originErr) return originErr;
+  const rate = await checkEdgeRateLimit(env, "RL_SITE", `site_act:${user.id}`, 120, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Site update rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
   await ensureNormalizedSchema(env.DB);
   const lookup = await findOwnedSiteOrError(env, user, slug);
   if (lookup.errorResponse) return lookup.errorResponse;
@@ -798,7 +815,12 @@ export async function handleSiteAction(request, env, slug) {
         413,
       );
     }
-    const compiled = compileLsl(rawNewLsl);
+    let compiled;
+    try {
+      compiled = compileLsl(rawNewLsl);
+    } catch (err) {
+      return jsonResponse({ ok: false, status: 422, error: err?.message || "Invalid #lang lsl source." }, 422);
+    }
     if (!compiled?.ok) {
       const errs = Array.isArray(compiled?.errors) ? compiled.errors : [];
       const firstMsg = errs[0] ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}` : "Invalid #lang lsl source.";
@@ -823,7 +845,12 @@ export async function handleSiteAction(request, env, slug) {
     messages = ["Site snapshot saved."];
     diffs = [{ type: "snapshot", slug }];
   } else if (newLslSource && body.command === undefined && body.verb === undefined) {
-    const reinit = initCustomWorld(newLslSource, nextWorldTemplate);
+    let reinit;
+    try {
+      reinit = initCustomWorld(newLslSource, nextWorldTemplate);
+    } catch (err) {
+      return jsonResponse({ ok: false, status: 422, error: err?.message || "Invalid #lang lsl source." }, 422);
+    }
     nextState = stripTransientSessionFlags(exportState(reinit));
     engineScene = getScene(reinit);
     engineBlueprint = getBlueprint(reinit);
@@ -893,8 +920,6 @@ export async function handleSiteAction(request, env, slug) {
     );
   }
 
-  if (newLslSource) await upsertSiteSpecSource(env, siteRow.id, newLslSource);
-
   const nextVersion = currentVersion + 1;
   const updRes = await env.DB.prepare(
     "UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = ?, updated_at = datetime('now') WHERE id = ? AND owner_user_id = ? AND version = ?",
@@ -918,6 +943,8 @@ export async function handleSiteAction(request, env, slug) {
       409,
     );
   }
+
+  if (newLslSource) await upsertSiteSpecSource(env, siteRow.id, newLslSource);
 
   const verbLower = typeof body.verb === "string" ? body.verb.trim().toLowerCase() : "";
   const isReadOnlyNoDiffAction =
@@ -996,30 +1023,79 @@ async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
   return { row, specSource, state, sitemap, blueprint };
 }
 
-export async function handleGetPublicSiteJson(request, env, rawHandle, rawSlug) {
-  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
-  if (resolved.errorResponse) return resolved.errorResponse;
-  const { row, specSource, state, sitemap, blueprint } = resolved;
-  return jsonResponse({
-    ok: true,
-    status: 200,
-    site: {
-      handle: row.handle,
-      author: row.display_name,
-      slug: row.slug,
-      title: row.title,
-      worldTemplate: row.world_template,
-      version: Number(row.version ?? 1),
-      state,
-      ...(specSource ? { lslSource: specSource } : {}),
-      ...(sitemap ? { sitemap } : {}),
-      ...(blueprint ? { blueprint } : {}),
-      updatedAt: row.updated_at,
-    },
+function canUsePublicEdgeCache(request) {
+  if (typeof caches === "undefined" || !caches?.default) return false;
+  const cookieHeader = request?.headers?.get?.("cookie") || "";
+  if (cookieHeader.includes("lsl_session=")) return false;
+  return request?.method?.toUpperCase?.() === "GET";
+}
+
+function buildPublicCacheKey(request) {
+  const url = new URL(request.url);
+  const accept = (request.headers?.get?.("accept") || "").toLowerCase();
+  const wantsJson =
+    url.searchParams.get("format") === "json" ||
+    (accept.includes("application/json") && !accept.includes("text/html"));
+  url.searchParams.set("__fmt", wantsJson ? "json" : "html");
+  return new Request(url.toString(), { method: "GET" });
+}
+
+function withPublicCacheHeaders(response, siteRow) {
+  const headers = new Headers(response.headers);
+  const etag = `W/"site-${siteRow.id}-v${Number(siteRow.version ?? 1)}"`;
+  headers.set("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+  headers.set("ETag", etag);
+  headers.set("Vary", "Accept");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
   });
 }
 
+export async function handleGetPublicSiteJson(request, env, rawHandle, rawSlug) {
+  const useCache = canUsePublicEdgeCache(request);
+  const cacheKey = useCache ? new Request(request.url, { method: "GET" }) : null;
+  if (useCache) {
+    const cached = await caches.default.match(cacheKey).catch(() => null);
+    if (cached) return cached;
+  }
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const { row, specSource, state, sitemap, blueprint } = resolved;
+  const res = withPublicCacheHeaders(
+    jsonResponse({
+      ok: true,
+      status: 200,
+      site: {
+        handle: row.handle,
+        author: row.display_name,
+        slug: row.slug,
+        title: row.title,
+        worldTemplate: row.world_template,
+        version: Number(row.version ?? 1),
+        state,
+        ...(specSource ? { lslSource: specSource } : {}),
+        ...(sitemap ? { sitemap } : {}),
+        ...(blueprint ? { blueprint } : {}),
+        updatedAt: row.updated_at,
+      },
+    }),
+    row,
+  );
+  if (useCache) {
+    await caches.default.put(cacheKey, res.clone()).catch(() => {});
+  }
+  return res;
+}
+
 export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
+  const useCache = canUsePublicEdgeCache(request);
+  const cacheKey = useCache ? buildPublicCacheKey(request) : null;
+  if (useCache) {
+    const cached = await caches.default.match(cacheKey).catch(() => null);
+    if (cached) return cached;
+  }
   const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
   if (resolved.errorResponse) return resolved.errorResponse;
   const { row, specSource, state, sitemap, blueprint } = resolved;
@@ -1030,20 +1106,27 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
     (accept.includes("application/json") && !accept.includes("text/html"));
 
   if (wantsJson) {
-    return jsonResponse({
-      ok: true,
-      status: 200,
-      handle: row.handle,
-      author: row.display_name,
-      slug: row.slug,
-      title: row.title,
-      worldTemplate: row.world_template,
-      state,
-      ...(specSource ? { lslSource: specSource } : {}),
-      ...(sitemap ? { sitemap } : {}),
-      ...(blueprint ? { blueprint } : {}),
-      updatedAt: row.updated_at,
-    });
+    const jsonRes = withPublicCacheHeaders(
+      jsonResponse({
+        ok: true,
+        status: 200,
+        handle: row.handle,
+        author: row.display_name,
+        slug: row.slug,
+        title: row.title,
+        worldTemplate: row.world_template,
+        state,
+        ...(specSource ? { lslSource: specSource } : {}),
+        ...(sitemap ? { sitemap } : {}),
+        ...(blueprint ? { blueprint } : {}),
+        updatedAt: row.updated_at,
+      }),
+      row,
+    );
+    if (useCache) {
+      await caches.default.put(cacheKey, jsonRes.clone()).catch(() => {});
+    }
+    return jsonRes;
   }
 
   const siteSponsor =
@@ -1053,25 +1136,38 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
   const resolvedSponsorUrl = siteSponsor || envSponsor;
   const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
 
-  return htmlResponse(
-    renderPublicSiteHtml({
-      handle: row.handle,
-      displayName: row.display_name,
-      slug: row.slug,
-      title: row.title,
-      worldTemplate: row.world_template,
-      state,
-      updatedAt: row.updated_at,
-      hasTrailingSlash: url.pathname.endsWith("/"),
-      sitemap,
-      blueprint,
-      sponsorUrl: resolvedSponsorUrl,
-      sponsorLabel: resolvedSponsorLabel,
-    }),
+  const htmlRes = withPublicCacheHeaders(
+    htmlResponse(
+      renderPublicSiteHtml({
+        handle: row.handle,
+        displayName: row.display_name,
+        slug: row.slug,
+        title: row.title,
+        worldTemplate: row.world_template,
+        state,
+        updatedAt: row.updated_at,
+        hasTrailingSlash: url.pathname.endsWith("/"),
+        sitemap,
+        blueprint,
+        sponsorUrl: resolvedSponsorUrl,
+        sponsorLabel: resolvedSponsorLabel,
+      }),
+    ),
+    row,
   );
+  if (useCache) {
+    await caches.default.put(cacheKey, htmlRes.clone()).catch(() => {});
+  }
+  return htmlRes;
 }
 
 export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, rawRecordSlug) {
+  const useCache = canUsePublicEdgeCache(request);
+  const cacheKey = useCache ? new Request(request.url, { method: "GET" }) : null;
+  if (useCache) {
+    const cached = await caches.default.match(cacheKey).catch(() => null);
+    if (cached) return cached;
+  }
   const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
   if (resolved.errorResponse) return resolved.errorResponse;
   const decRecSlug = safeDecodeURIComponent(rawRecordSlug);
@@ -1098,20 +1194,27 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
   const resolvedSponsorUrl = siteSponsor || envSponsor;
   const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
 
-  return htmlResponse(
-    renderPublicArticleHtml({
-      handle: row.handle,
-      displayName: row.display_name,
-      slug: row.slug,
-      title: row.title,
-      record,
-      allThings: things,
-      revisions,
-      updatedAt: row.updated_at,
-      sponsorUrl: resolvedSponsorUrl,
-      sponsorLabel: resolvedSponsorLabel,
-    }),
+  const articleRes = withPublicCacheHeaders(
+    htmlResponse(
+      renderPublicArticleHtml({
+        handle: row.handle,
+        displayName: row.display_name,
+        slug: row.slug,
+        title: row.title,
+        record,
+        allThings: things,
+        revisions,
+        updatedAt: row.updated_at,
+        sponsorUrl: resolvedSponsorUrl,
+        sponsorLabel: resolvedSponsorLabel,
+      }),
+    ),
+    row,
   );
+  if (useCache) {
+    await caches.default.put(cacheKey, articleRes.clone()).catch(() => {});
+  }
+  return articleRes;
 }
 
 export async function handlePublicSiteManifest(_request, env, rawHandle, rawSlug) {

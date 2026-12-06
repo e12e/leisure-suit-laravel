@@ -14,7 +14,7 @@ import { markdownExcerpt, markdownToc } from "../../../../../dist/js-entry.js";
 import { assertSameOrigin, ensureTrackCSchema, getSessionUser, requireStepUp } from "./auth.js";
 import {
   assertAllowedUpstreamUrl,
-  checkRateLimit,
+  checkEdgeRateLimit,
   hasForbiddenEndpointOverride,
   jsonResponse,
   readJsonBody,
@@ -348,6 +348,7 @@ async function githubFetchJson(url, token, { method = "GET", body = null } = {})
   const init = {
     method,
     redirect: "error",
+    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
       accept: "application/vnd.github+json",
@@ -385,6 +386,8 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
   }
   const refRes = await fetch(refUrl, {
     method: "GET",
+    redirect: "error",
+    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
       accept: "application/vnd.github+json",
@@ -401,6 +404,8 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
       if (assertAllowedUpstreamUrl(commitUrl)) {
         const commitRes = await fetch(commitUrl, {
           method: "GET",
+          redirect: "error",
+          ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
           headers: {
             authorization: `Bearer ${token}`,
             accept: "application/vnd.github+json",
@@ -459,7 +464,7 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
       token,
       {
         method: "PATCH",
-        body: { sha: newCommit.sha, force: true },
+        body: { sha: newCommit.sha, force: false },
       },
     );
   } else {
@@ -476,6 +481,8 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
   }
   const pagesRes = await fetch(pagesUrl, {
     method: "POST",
+    redirect: "error",
+    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
       accept: "application/vnd.github+json",
@@ -537,6 +544,8 @@ async function deployToCloudflarePages({ files, config, token }) {
 
   const res = await fetch(uploadUrl, {
     method: "POST",
+    redirect: "error",
+    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
     },
@@ -581,6 +590,8 @@ async function deployToNeocities({ files, config, token }) {
 
   const res = await fetch(NEOCITIES_UPLOAD_URL, {
     method: "POST",
+    redirect: "error",
+    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
     },
@@ -615,9 +626,6 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
   const stepUp = await requireStepUp(request, env, user, "deploy");
   if (!stepUp.ok) return stepUp.errorResponse;
 
-  const owned = await findOwnedSiteOrError(env, user, String(rawSlug || "").trim().toLowerCase());
-  if (owned.errorResponse) return owned.errorResponse;
-
   const target = String(rawTarget || "").trim().toLowerCase();
   const dbTarget =
     target === "github-pages"
@@ -641,14 +649,17 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
     return jsonResponse({ ok: false, status: 400, error: preParamErr }, 400);
   }
 
-  const rate = checkRateLimit(`deploy:${user.id}`, 15, 60_000);
+  const rate = await checkEdgeRateLimit(env, "RL_DEPLOY", `deploy:${user.id}`, 15, 60_000);
   if (!rate.ok) {
     return jsonResponse(
       { ok: false, status: 429, error: "Deployment rate limit exceeded." },
       429,
-      { "Retry-After": String(rate.retryAfterSeconds) },
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
     );
   }
+
+  const owned = await findOwnedSiteOrError(env, user, String(rawSlug || "").trim().toLowerCase());
+  if (owned.errorResponse) return owned.errorResponse;
 
   if (!isMasterKeyConfigured(env)) {
     return jsonResponse(

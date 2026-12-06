@@ -18,6 +18,115 @@ import {
 
 export { DEFAULT_WORLD_ID };
 
+export function fallbackTokenizeLsl(sourceText) {
+  const src = String(sourceText ?? "");
+  if (!src) return [];
+  const keywords = new Set([
+    "title", "intro", "before", "check", "instead", "carry", "report",
+    "a", "an", "the", "is", "kind", "of", "has", "called", "and",
+    "relates", "one", "various", "to", "room", "at", "in", "out",
+    "description", "backdrop", "hotspot", "size", "by", "with", "starts",
+    "player", "when", "not", "carrying", "refuse", "say", "set", "create",
+    "delete", "on", "target", "required", "unique", "target's", "greater",
+    "less", "than", "owned", "relate", "unrelate", "via", "from", "record",
+    "revision", "include", "default", "mode", "route", "now",
+  ]);
+  const directions = new Set(["north", "south", "east", "west"]);
+  const types = new Set(["text", "number", "boolean", "email", "url", "slug", "date", "markdown"]);
+  const tokens = [];
+  let i = 0;
+  let line = 1;
+  let col = 1;
+  const push = (type, text, l, c) => {
+    if (text) tokens.push({ type, text, line: l, col: c });
+  };
+  while (i < src.length) {
+    const ch = src[i];
+    const sl = line;
+    const sc = col;
+    if (ch === "\n") {
+      push("whitespace", "\n", sl, sc);
+      i += 1;
+      line += 1;
+      col = 1;
+    } else if (/\s/.test(ch)) {
+      let j = i + 1;
+      while (j < src.length && src[j] !== "\n" && /\s/.test(src[j])) j += 1;
+      push("whitespace", src.slice(i, j), sl, sc);
+      col += j - i;
+      i = j;
+    } else if (ch === "#") {
+      const nl = src.indexOf("\n", i + 1);
+      const end = nl === -1 ? src.length : nl;
+      const text = src.slice(i, end);
+      push(text.startsWith("#lang") ? "directive" : "comment", text, sl, sc);
+      col += end - i;
+      i = end;
+    } else if (ch === "." || ch === ":" || ch === ",") {
+      push("punctuation", ch, sl, sc);
+      i += 1;
+      col += 1;
+    } else if (ch === '"') {
+      let j = i + 1;
+      let closed = false;
+      while (j < src.length) {
+        if (src[j] === "\\") {
+          if (src[j + 1] === "\n") {
+            line += 1;
+            col = 0;
+          }
+          j += 2;
+          col += 2;
+          continue;
+        }
+        if (src[j] === '"') {
+          j += 1;
+          col += 1;
+          closed = true;
+          break;
+        }
+        if (src[j] === "\n") {
+          line += 1;
+          col = 1;
+        } else {
+          col += 1;
+        }
+        j += 1;
+      }
+      push(closed ? "string" : "error", src.slice(i, j), sl, sc);
+      i = j;
+    } else if (/[0-9]/.test(ch) || (ch === "-" && /[0-9]/.test(src[i + 1] || ""))) {
+      let j = ch === "-" ? i + 1 : i;
+      while (j < src.length && /[0-9]/.test(src[j])) j += 1;
+      if (src[j] === "." && /[0-9]/.test(src[j + 1] || "")) {
+        j += 1;
+        while (j < src.length && /[0-9]/.test(src[j])) j += 1;
+      }
+      push("number", src.slice(i, j), sl, sc);
+      col += j - i;
+      i = j;
+    } else if (/[A-Za-z0-9_]/.test(ch)) {
+      let j = i + 1;
+      while (j < src.length && /[A-Za-z0-9_'-]/.test(src[j])) j += 1;
+      const word = src.slice(i, j);
+      const low = word.toLowerCase();
+      let type = "identifier";
+      if (word === "true" || word === "false") type = "boolean";
+      else if (directions.has(low)) type = "direction";
+      else if (types.has(low)) type = "type";
+      else if (keywords.has(low)) type = "keyword";
+      push(type, word, sl, sc);
+      col += j - i;
+      i = j;
+    } else {
+      push("error", ch, sl, sc);
+      i += 1;
+      col += 1;
+    }
+  }
+  return tokens;
+}
+
 function createTimeoutSignal(timeoutMs) {
   if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
     return AbortSignal.timeout(timeoutMs);
@@ -405,6 +514,10 @@ export class ServerApiTransport {
     return fallbackMarkdownToc(md);
   }
 
+  tokenizeLsl(sourceText) {
+    return fallbackTokenizeLsl(sourceText);
+  }
+
   async runCommand(cmd) {
     const resp = await fetch("./api/action", {
       method: "POST",
@@ -753,6 +866,13 @@ export class LocalRacketScriptTransport {
       return this.mod.markdownToc(md);
     }
     return fallbackMarkdownToc(md);
+  }
+
+  tokenizeLsl(sourceText) {
+    if (typeof this.mod?.tokenizeLsl === "function") {
+      return this.mod.tokenizeLsl(String(sourceText ?? ""));
+    }
+    return fallbackTokenizeLsl(sourceText);
   }
 
   async compileLsl(sourceText) {

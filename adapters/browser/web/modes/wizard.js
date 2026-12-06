@@ -6,6 +6,8 @@
 
 import { ROOM_MOTIFS } from "../visuals.js";
 import { generateAiDraft, generateAiImage } from "../auth/vault.js";
+import { fallbackTokenizeLsl } from "../transport.js";
+import { createLslCodeEditor, renderHighlightedLslPre } from "./lsl-editor.js";
 import {
   NIGHT_OWL_DINER_STARTER,
   buildPropFieldInput,
@@ -294,34 +296,11 @@ export function renderWizardView(ctx) {
   specLabel.htmlFor = "lsl-spec-editor";
   specLabel.textContent = "Edit natural-language #lang lsl prose";
 
-  const specTextarea = doc.createElement("textarea");
-  specTextarea.id = "lsl-spec-editor";
-  specTextarea.className = "lsl-spec-editor";
-  specTextarea.rows = 14;
-  specTextarea.spellcheck = false;
-  specTextarea.value = wizardState.specDraft || blueprint.lslSource || "";
-  specTextarea.addEventListener("input", () => {
-    wizardState.specDraft = specTextarea.value;
-  });
+  const tokenizeFn =
+    typeof app?.tokenizeLsl === "function" ? app.tokenizeLsl : fallbackTokenizeLsl;
 
-  insertMotifBtn.addEventListener("click", () => {
-    const activeRoomName = scene.room?.name || "The Room";
-    const snippet = `\nThe backdrop of ${activeRoomName} is "motif:${motifSelect.value}".\n`;
-    specTextarea.value = `${specTextarea.value}${snippet}`;
-    wizardState.specDraft = specTextarea.value;
-    specTextarea.focus();
-  });
-
-  const studioActions = doc.createElement("div");
-  studioActions.className = "source-actions";
-  const compileBtn = doc.createElement("button");
-  compileBtn.type = "button";
-  compileBtn.id = "wizard-compile-lsl-btn";
-  compileBtn.className = "action-btn primary-btn";
-  compileBtn.textContent = "Compile & Run Live";
-  compileBtn.disabled = isServer || typeof app?.loadCustomWorld !== "function";
-  compileBtn.addEventListener("click", async () => {
-    const draft = specTextarea.value;
+  const compileSpec = async () => {
+    const draft = specEditor.getValue();
     wizardState.specDraft = draft;
     if (typeof app?.loadCustomWorld !== "function") {
       return;
@@ -340,7 +319,38 @@ export function renderWizardView(ctx) {
     }
     renderWizardView(ctx);
     announce(wizardState.compileStatusText);
+  };
+
+  const specEditor = createLslCodeEditor({
+    doc,
+    id: "lsl-spec-editor",
+    initialValue: wizardState.specDraft || blueprint.lslSource || "",
+    tokenize: tokenizeFn,
+    errors: wizardState.compileErrors || [],
+    onInput: (val) => {
+      wizardState.specDraft = val;
+    },
+    onCompile: compileSpec,
   });
+
+  insertMotifBtn.addEventListener("click", () => {
+    const activeRoomName = scene.room?.name || "The Room";
+    const snippet = `\nThe backdrop of ${activeRoomName} is "motif:${motifSelect.value}".\n`;
+    const nextVal = `${specEditor.getValue()}${snippet}`;
+    specEditor.setValue(nextVal);
+    wizardState.specDraft = nextVal;
+    specEditor.textarea.focus();
+  });
+
+  const studioActions = doc.createElement("div");
+  studioActions.className = "source-actions";
+  const compileBtn = doc.createElement("button");
+  compileBtn.type = "button";
+  compileBtn.id = "wizard-compile-lsl-btn";
+  compileBtn.className = "action-btn primary-btn";
+  compileBtn.textContent = "Compile & Run Live";
+  compileBtn.disabled = isServer || typeof app?.loadCustomWorld !== "function";
+  compileBtn.addEventListener("click", compileSpec);
 
   const resetSpecBtn = doc.createElement("button");
   resetSpecBtn.type = "button";
@@ -368,7 +378,12 @@ export function renderWizardView(ctx) {
   for (const err of wizardState.compileErrors || []) {
     const li = doc.createElement("li");
     li.className = "dialog-error";
-    li.textContent = `Line ${err.line}:${err.column} — ${err.message}`;
+    const jumpBtn = doc.createElement("button");
+    jumpBtn.type = "button";
+    jumpBtn.className = "action-btn lsl-err-jump-btn";
+    jumpBtn.textContent = `Line ${err.line}:${err.column} — ${err.message}`;
+    jumpBtn.addEventListener("click", () => specEditor.focusLine(err.line));
+    li.append(jumpBtn);
     diagList.append(li);
   }
 
@@ -456,8 +471,9 @@ export function renderWizardView(ctx) {
       }
       const activeRoomName = scene.room?.name || "The Room";
       const snippet = `\nThe backdrop of ${activeRoomName} is "asset:${res.json.asset.id}".\n`;
-      specTextarea.value = `${specTextarea.value}${snippet}`;
-      wizardState.specDraft = specTextarea.value;
+      const nextVal = `${specEditor.getValue()}${snippet}`;
+      specEditor.setValue(nextVal);
+      wizardState.specDraft = nextVal;
       aiStatus.className = "wizard-status-ok";
       aiStatus.textContent = `Generated asset:${res.json.asset.id} and staged declaration in editor. Compile & Run Live to apply.`;
       announce?.(aiStatus.textContent);
@@ -525,8 +541,9 @@ export function renderWizardView(ctx) {
         aiStatus.textContent = res.error || "Draft generation failed.";
         return;
       }
-      specTextarea.value = res.json.content;
-      wizardState.specDraft = res.json.content;
+      const nextDraft = res.json.content;
+      specEditor.setValue(nextDraft);
+      wizardState.specDraft = nextDraft;
       aiStatus.className = "wizard-status-ok";
       aiStatus.textContent = "Loaded AI draft into editor buffer. Review and click Compile & Run Live.";
       announce?.(aiStatus.textContent);
@@ -539,7 +556,7 @@ export function renderWizardView(ctx) {
   aiBody.append(visField, visActions, draftField, draftActions, aiStatus);
   aiDrawer.append(aiBody);
 
-  editorCol.append(motifRow, aiDrawer, specLabel, specTextarea, studioActions, compileStatusEl, diagList);
+  editorCol.append(motifRow, aiDrawer, specLabel, specEditor.el, studioActions, compileStatusEl, diagList);
 
   const previewCol = doc.createElement("div");
   previewCol.className = "studio-preview-col";
@@ -1151,14 +1168,21 @@ export function renderWizardView(ctx) {
   sourceActions.append(copyBtn, downloadBtn);
   sourceHead.append(sourceTitle, sourceActions);
 
-  const pre = doc.createElement("pre");
-  pre.id = "lsl-source-preview";
-  pre.className = "lsl-source-preview";
-  const code = doc.createElement("code");
-  code.textContent = hasSource
-    ? blueprint.lslSource
-    : "Raw .lsl source export is available in Local ES6 bundle mode (the native server executes the compiled world directly).";
-  pre.append(code);
+  const pre = hasSource
+    ? renderHighlightedLslPre(doc, blueprint.lslSource, tokenizeFn, {
+        id: "lsl-source-preview",
+        className: "lsl-source-preview lsl-highlighted-pre",
+      })
+    : (() => {
+        const plain = doc.createElement("pre");
+        plain.id = "lsl-source-preview";
+        plain.className = "lsl-source-preview";
+        const code = doc.createElement("code");
+        code.textContent =
+          "Raw .lsl source export is available in Local ES6 bundle mode (the native server executes the compiled world directly).";
+        plain.append(code);
+        return plain;
+      })();
 
   const srcStatus = doc.createElement("p");
   srcStatus.className = "hint-text";

@@ -338,3 +338,60 @@ test("MCP protocol rejects >256 KB body (413), mcp-tokens throttles last_used_at
     null,
   );
 });
+
+test("security guardrails: readBoundedText stream cap, port-strict URL allowlist, and STATELESS_CHALLENGES zero-write /options", async () => {
+  const { readBoundedText, assertAllowedUpstreamUrl } = await import(
+    "../../adapters/edge/cloudflare/src/edge/security.js"
+  );
+  const { handleLoginOptions } = await import(
+    "../../adapters/edge/cloudflare/src/edge/auth.js"
+  );
+
+  // Stream larger than maxBytes aborts without reading entire body
+  let canceled = false;
+  const oversizedStream = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(new Uint8Array(64));
+    },
+    cancel() {
+      canceled = true;
+    },
+  });
+  const bigReq = new Request("https://lsl.updraft.work/api/sites", {
+    method: "POST",
+    duplex: "half",
+    body: oversizedStream,
+  });
+  const resText = await readBoundedText(bigReq, 100);
+  assert.equal(resText, null);
+  assert.equal(canceled, true);
+
+  // Non-443 ports are rejected by assertAllowedUpstreamUrl
+  assert.equal(assertAllowedUpstreamUrl("https://api.github.com/user"), true);
+  assert.equal(assertAllowedUpstreamUrl("https://api.github.com:443/user"), true);
+  assert.equal(assertAllowedUpstreamUrl("https://api.github.com:8443/user"), false);
+  assert.equal(assertAllowedUpstreamUrl("http://api.github.com/user"), false);
+
+  // STATELESS_CHALLENGES issues signed st1. token with zero D1 writes on /login/options
+  const db = createD1();
+  const env = {
+    DB: db,
+    STATELESS_CHALLENGES: "true",
+    VAULT_MASTER_KEY: "lsl-unit-master-key-00000000000000000000001",
+    WEBAUTHN_RP_ID: "lsl.updraft.work",
+    WEBAUTHN_ORIGIN: "https://lsl.updraft.work",
+  };
+  const optRes = await handleLoginOptions(
+    new Request("https://lsl.updraft.work/api/auth/login/options", {
+      method: "POST",
+      headers: { origin: "https://lsl.updraft.work", "content-type": "application/json" },
+      body: "{}",
+    }),
+    env,
+  );
+  assert.equal(optRes.status, 200);
+  const optJson = await optRes.json();
+  assert.equal(optJson.challengeId.startsWith("st1."), true);
+  const rowCount = await db.prepare("SELECT COUNT(*) AS cnt FROM auth_challenges").first();
+  assert.equal(Number(rowCount.cnt), 0);
+});

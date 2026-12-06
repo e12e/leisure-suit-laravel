@@ -61,11 +61,23 @@
   (define normalized (json-val->scheme v))
   (if (hash? normalized) normalized (hasheq)))
 
+(define max-json-body-bytes 262144)
+(define max-voice-body-bytes (* 10 1024 1024))
+(define current-db-sema (make-parameter #f))
+
+(define (call-with-db-lock thunk)
+  (define sema (current-db-sema))
+  (if sema
+      (call-with-semaphore sema thunk)
+      (thunk)))
+
 (define (read-json-body req)
   (define raw (request-post-data/raw req))
   (cond
     [(or (not raw) (= (bytes-length raw) 0))
      (values (hasheq) #f)]
+    [(> (bytes-length raw) max-json-body-bytes)
+     (values #f 'too-large)]
     [else
      (define trimmed (str-trim (bytes->string/utf-8 raw)))
      (if (string=? trimmed "")
@@ -78,6 +90,12 @@
              [(eq? parsed 'null) (values (hasheq) #f)]
              [(hash? parsed) (values (json-payload->hasheq parsed) #f)]
              [else (values #f "JSON body must be an object.")])))]))
+
+(define (json-body-err-status err)
+  (if (eq? err 'too-large) 413 400))
+
+(define (json-body-err-message err)
+  (if (eq? err 'too-large) "JSON body exceeds 256 KB limit." err))
 
 ;; ---------------------------------------------------------------------------
 ;; HTTP Request, Auth & CORS Helpers
@@ -293,6 +311,15 @@
            [(equal? (car rp) (car cp)) (loop (cdr rp) (cdr cp))]
            [else #f]))))
 
+(define static-security-headers
+  (list
+   (make-header #"X-Content-Type-Options" #"nosniff")
+   (make-header #"X-Frame-Options" #"DENY")
+   (make-header #"Referrer-Policy" #"no-referrer")
+   (make-header
+    #"Content-Security-Policy"
+    #"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'")))
+
 (define (serve-static-file static-dir segs)
   (define rel-segs (if (null? segs) (list "index.html") segs))
   (cond
@@ -301,8 +328,11 @@
     [else
      (define root-path (simple-form-path static-dir))
      (define candidate (apply build-path root-path rel-segs))
+     (define resolved-root (simple-form-path (resolve-path root-path)))
+     (define resolved-cand (simple-form-path (resolve-path candidate)))
      (cond
-       [(not (path-within-dir? root-path candidate))
+       [(or (not (path-within-dir? root-path candidate))
+            (not (path-within-dir? resolved-root resolved-cand)))
         (json-response 403 (hasheq 'ok #f 'status 403 'messages (list "Forbidden static path.")))]
        [(not (file-exists? candidate))
         (json-response 404 (hasheq 'ok #f 'status 404 'messages (list "Static file not found.")))]
@@ -312,7 +342,7 @@
                        #"OK"
                        (current-seconds)
                        (static-mime-type candidate)
-                       '()
+                       static-security-headers
                        (list content))])]))
 
 ;; ---------------------------------------------------------------------------
@@ -334,13 +364,14 @@
 (define (finish-action-response conn res
                                 #:include-vocab? [include-vocab? #t]
                                 #:headers [headers '()]
+                                #:persist? [persist? #t]
                                 #:strip-session-flags? [strip-session? #f])
-  (when (action-result-ok? res)
+  (when (and persist? (action-result-ok? res))
     (define st-to-save
       (if strip-session?
           (strip-transient-session-flags (action-result-state res) #:strip-authenticated? #t)
           (action-result-state res)))
-    (save-world-state! conn st-to-save))
+    (call-with-db-lock (lambda () (save-world-state! conn st-to-save))))
   (json-response (action-result-status res)
                  (action-result->payload res #:include-vocab? include-vocab?)
                  headers))
@@ -640,10 +671,12 @@
                         #:bearer-ok? [bearer-ok? #t])
   (define method-str (request-method-string req))
   (define (save-mcp-state! st)
-    (save-world-state! conn
-                       (if admin-token?
-                           (strip-transient-session-flags st #:strip-authenticated? #t)
-                           st)))
+    (call-with-db-lock
+     (lambda ()
+       (save-world-state! conn
+                          (if admin-token?
+                              (strip-transient-session-flags st #:strip-authenticated? #t)
+                              st)))))
   (cond
     [(string=? method-str "GET")
      (json-response 200
@@ -658,6 +691,12 @@
     [(string=? method-str "POST")
      (define-values (body err) (read-json-body req))
      (cond
+       [(eq? err 'too-large)
+        (json-response 413
+                       (hasheq 'jsonrpc "2.0"
+                               'id 'null
+                               'error (hasheq 'code -32600 'message (json-body-err-message err)))
+                       headers)]
        [err (mcp-rpc-err 'null -32700 err headers)]
        [(not (equal? (hash-ref body 'jsonrpc #f) "2.0"))
         (mcp-rpc-err (hash-ref body 'id 'null) -32600 "Invalid JSON-RPC 2.0 request." headers)]
@@ -801,114 +840,121 @@
   (define resolved-cors-origin (normalize-optional-string cors-origin))
   (define active-cors-headers (make-cors-headers resolved-cors-origin resolved-admin-token))
   (define admin-token? (and resolved-admin-token #t))
+  (define db-sema (make-semaphore 1))
   (lambda (req)
-    (define method-str (request-method-string req))
-    (define segs (request-raw-segments req))
-    (define path-str (request-path-string req))
-    (define is-api? (api-path? path-str))
-    (define resp-headers (if is-api? active-cors-headers '()))
-    (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
-    (define (session-state)
-      (apply-server-session-flags (load-world-state conn spec) admin-token? bearer-ok?))
-    (cond
-      [(string=? method-str "OPTIONS")
-       (empty-response 204 active-cors-headers)]
+    (parameterize ([current-db-sema db-sema])
+      (define method-str (request-method-string req))
+      (define segs (request-raw-segments req))
+      (define path-str (request-path-string req))
+      (define is-api? (api-path? path-str))
+      (define resp-headers (if is-api? active-cors-headers '()))
+      (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
+      (define (session-state)
+        (apply-server-session-flags (load-world-state conn spec) admin-token? bearer-ok?))
+      (cond
+        [(string=? method-str "OPTIONS")
+         (empty-response 204 active-cors-headers)]
 
-      ;; API routes
-      [(and (string=? method-str "GET") (string=? path-str "/api/scene"))
-       (define state (session-state))
-       (json-response 200
-                      (hasheq 'scene (->jsexpr (build-scene-data state))
-                              'vocabulary (->jsexpr (valid-vocabulary state)))
-                      resp-headers)]
+        ;; API routes
+        [(and (string=? method-str "GET") (string=? path-str "/api/scene"))
+         (define state (session-state))
+         (json-response 200
+                        (hasheq 'scene (->jsexpr (build-scene-data state))
+                                'vocabulary (->jsexpr (valid-vocabulary state)))
+                        resp-headers)]
 
-      [(and (string=? method-str "GET") (string=? path-str "/api/sitemap"))
-       (define state (session-state))
-       (json-response 200
-                      (->jsexpr (build-sitemap-data state))
-                      resp-headers)]
+        [(and (string=? method-str "GET") (string=? path-str "/api/sitemap"))
+         (define state (session-state))
+         (json-response 200
+                        (->jsexpr (build-sitemap-data state))
+                        resp-headers)]
 
-      [(and (string=? method-str "GET") (string=? path-str "/api/search"))
-       (handle-api-search conn spec req resp-headers)]
+        [(and (string=? method-str "GET") (string=? path-str "/api/search"))
+         (handle-api-search conn spec req resp-headers)]
 
-      [(and (string=? method-str "POST") (string=? path-str "/api/action"))
-       (if (and admin-token? (not bearer-ok?))
-           (unauthorized-bearer-response resp-headers)
-           (let ([state (session-state)])
-             (define-values (body err) (read-json-body req))
-             (if err
-                 (error-with-scene 400 err state resp-headers)
-                 (handle-api-action conn state body resp-headers
-                                    #:strip-session-flags? admin-token?))))]
+        [(and (string=? method-str "POST") (string=? path-str "/api/action"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let ([state (session-state)])
+               (define-values (body err) (read-json-body req))
+               (if err
+                   (error-with-scene (json-body-err-status err) (json-body-err-message err) state resp-headers)
+                   (handle-api-action conn state body resp-headers
+                                      #:strip-session-flags? admin-token?))))]
 
-      [(and (string=? method-str "POST") (string=? path-str "/api/intent"))
-       (if (and admin-token? (not bearer-ok?))
-           (unauthorized-bearer-response resp-headers)
-           (let ([state (session-state)])
-             (define-values (body err) (read-json-body req))
-             (if err
-                 (error-with-scene 400 err state resp-headers)
-                 (handle-api-intent conn state body ai-intent-fn resp-headers
-                                    #:strip-session-flags? admin-token?))))]
+        [(and (string=? method-str "POST") (string=? path-str "/api/intent"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let ([state (session-state)])
+               (define-values (body err) (read-json-body req))
+               (if err
+                   (error-with-scene (json-body-err-status err) (json-body-err-message err) state resp-headers)
+                   (handle-api-intent conn state body ai-intent-fn resp-headers
+                                      #:strip-session-flags? admin-token?))))]
 
-      [(and (string=? method-str "POST") (string=? path-str "/api/voice"))
-       (if (and admin-token? (not bearer-ok?))
-           (unauthorized-bearer-response resp-headers)
-           (let ([state (session-state)])
-             (handle-api-voice conn state req ai-voice-fn resp-headers
-                               #:strip-session-flags? admin-token?)))]
+        [(and (string=? method-str "POST") (string=? path-str "/api/voice"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let ([state (session-state)]
+                   [raw-voice (request-post-data/raw req)])
+               (if (and raw-voice (> (bytes-length raw-voice) max-voice-body-bytes))
+                   (error-with-scene 413 "Voice upload exceeds 10 MB limit." state resp-headers)
+                   (handle-api-voice conn state req ai-voice-fn resp-headers
+                                     #:strip-session-flags? admin-token?))))]
 
-      [(and (string=? method-str "POST") (string=? path-str "/api/reset"))
-       (if (and admin-token? (not bearer-ok?))
-           (unauthorized-bearer-response resp-headers)
-           (let ([state (apply-server-session-flags (reset-world-state! conn spec)
-                                                    admin-token?
-                                                    bearer-ok?)])
-             (json-response 200
-                            (hasheq 'ok #t
-                                    'status 200
-                                    'scene (->jsexpr (build-scene-data state))
-                                    'vocabulary (->jsexpr (valid-vocabulary state)))
-                            resp-headers)))]
+        [(and (string=? method-str "POST") (string=? path-str "/api/reset"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let ([state (apply-server-session-flags
+                           (call-with-db-lock (lambda () (reset-world-state! conn spec)))
+                           admin-token?
+                           bearer-ok?)])
+               (json-response 200
+                              (hasheq 'ok #t
+                                      'status 200
+                                      'scene (->jsexpr (build-scene-data state))
+                                      'vocabulary (->jsexpr (valid-vocabulary state)))
+                              resp-headers)))]
 
-      [(string=? path-str "/api/mcp")
-       (handle-api-mcp conn spec req resp-headers
-                       #:admin-token? admin-token?
-                       #:bearer-ok? bearer-ok?)]
+        [(string=? path-str "/api/mcp")
+         (handle-api-mcp conn spec req resp-headers
+                         #:admin-token? admin-token?
+                         #:bearer-ok? bearer-ok?)]
 
-      [is-api?
-       (define state (session-state))
-       (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
+        [is-api?
+         (define state (session-state))
+         (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
 
-      ;; Root & Static Files
-      [(and (string=? method-str "GET") resolved-static-dir (static-route-segments? segs))
-       (serve-static-file resolved-static-dir segs)]
+        ;; Root & Static Files
+        [(and (string=? method-str "GET") resolved-static-dir (static-route-segments? segs))
+         (serve-static-file resolved-static-dir segs)]
 
-      [(and (string=? method-str "GET") (string=? path-str "/"))
-       (define state (session-state))
-       (define rdef (world-room spec (world-state-current-room state)))
-       (define route (if rdef (room-def-route rdef) "/"))
-       (json-response 200
-                      (hasheq 'title (world-spec-title spec)
-                              'route route
-                              'scene (->jsexpr (build-scene-data state))
-                              'vocabulary (->jsexpr (valid-vocabulary state)))
-                      '())]
+        [(and (string=? method-str "GET") (string=? path-str "/"))
+         (define state (session-state))
+         (define rdef (world-room spec (world-state-current-room state)))
+         (define route (if rdef (room-def-route rdef) "/"))
+         (json-response 200
+                        (hasheq 'title (world-spec-title spec)
+                                'route route
+                                'scene (->jsexpr (build-scene-data state))
+                                'vocabulary (->jsexpr (valid-vocabulary state)))
+                        '())]
 
-      ;; World Resource & Room Intent Dispatch
-      [else
-       (define mutating-world-method?
-         (not (or (string=? method-str "GET") (string=? method-str "HEAD"))))
-       (if (and admin-token? mutating-world-method? (not bearer-ok?))
-           (unauthorized-bearer-response '())
-           (let ([state (session-state)])
-             (define-values (body err) (read-json-body req))
-             (if err
-                 (error-with-scene 400 err state '() #:include-vocab? #f)
-                 (let ([res (dispatch-http-intent state method-str path-str body)])
-                   (finish-action-response conn res
-                                           #:include-vocab? #f
-                                           #:strip-session-flags? admin-token?)))))])))
+        ;; World Resource & Room Intent Dispatch
+        [else
+         (define mutating-world-method?
+           (not (or (string=? method-str "GET") (string=? method-str "HEAD"))))
+         (if (and admin-token? mutating-world-method? (not bearer-ok?))
+             (unauthorized-bearer-response '())
+             (let ([state (session-state)])
+               (define-values (body err) (read-json-body req))
+               (if err
+                   (error-with-scene (json-body-err-status err) (json-body-err-message err) state '() #:include-vocab? #f)
+                   (let ([res (dispatch-http-intent state method-str path-str body)])
+                     (finish-action-response conn res
+                                             #:include-vocab? #f
+                                             #:persist? mutating-world-method?
+                                             #:strip-session-flags? admin-token?)))))]))))
 
 (define (normalize-listen-ip raw)
   (cond

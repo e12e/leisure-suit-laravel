@@ -85,17 +85,27 @@
       (bounded-find-substr h-lower n-lower 0)))
 
 (define (find-best-match-span text query-lower terms)
-  (define full-idx (find-substring-ci text query-lower))
+  (define h-lower (str-downcase text))
+  (define full-idx
+    (if (= (string-length query-lower) 0)
+        #f
+        (bounded-find-substr h-lower query-lower 0)))
   (if full-idx
       (values full-idx (string-length query-lower))
       (let loop ([ts terms] [best-idx #f] [best-len 0])
         (if (null? ts)
             (values best-idx best-len)
             (let* ([t (car ts)]
-                   [idx (find-substring-ci text t)])
+                   [idx (if (= (string-length t) 0) #f (bounded-find-substr h-lower t 0))])
               (if (and idx (or (not best-idx) (< idx best-idx)))
                   (loop (cdr ts) idx (string-length t))
                   (loop (cdr ts) best-idx best-len)))))))
+
+(define (cap-list xs max-n)
+  (let loop ([rest xs] [n 0] [acc '()])
+    (if (or (null? rest) (>= n max-n))
+        (reverse acc)
+        (loop (cdr rest) (+ n 1) (cons (car rest) acc)))))
 
 (define preferred-snippet-keys
   '(body summary headline skills bio role company code title name))
@@ -281,8 +291,12 @@
       [(string? query-string) query-string]
       [query-string (format "~a" query-string)]
       [else ""]))
-  (define query-lower (str-downcase (str-trim raw-q)))
-  (define terms (str-split-ws query-lower))
+  (define bounded-q
+    (if (> (string-length raw-q) 256)
+        (substring raw-q 0 256)
+        raw-q))
+  (define query-lower (str-downcase (str-trim bounded-q)))
+  (define terms (cap-list (str-split-ws query-lower) 16))
   (cond
     [(or (string=? query-lower "") (null? terms)) '()]
     [else

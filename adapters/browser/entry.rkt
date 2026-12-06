@@ -20,6 +20,7 @@
 (provide
  listWorlds
  initWorld
+ tokenizeLsl
  compileLsl
  initCustomWorld
  getScene
@@ -742,7 +743,14 @@
                  'session-handle)
                 'session-role)]
            [f1 (if enforced?
-                   (hash-set f0 'session-auth-enforced #t)
+                   (hash-set
+                    (hash-remove
+                     (hash-remove
+                      (hash-remove f0 'owner)
+                      'admin)
+                     'editor)
+                    'session-auth-enforced
+                    #t)
                    (hash-remove f0 'session-auth-enforced))])
       f1))
   (define next-flags
@@ -841,4 +849,20 @@
             [text (js-string (cadr item))]
             [anchor (js-string (caddr item))])))
      entries))
+  arr)
+
+(define (tokenizeLsl source)
+  (define s (js-strict-str->rkt source))
+  (define arr ($/array))
+  (when s
+    (define tokens (tokenize-lsl-source s))
+    (safe-for-each
+     (lambda (tok-hash)
+       ($$ arr.push
+           ($/obj
+            [type (js-string (hash-ref tok-hash 'type "identifier"))]
+            [text (js-string (hash-ref tok-hash 'text ""))]
+            [line (hash-ref tok-hash 'line 1)]
+            [col (hash-ref tok-hash 'col 1)])))
+     tokens))
   arr)

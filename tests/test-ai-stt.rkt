@@ -7,7 +7,7 @@
 
 (test-case "build-ffmpeg-args and build-whisper-args"
   (check-equal? (build-ffmpeg-args "clip.m4a" "/tmp/out.wav")
-                '("-y" "-i" "clip.m4a" "-ar" "16000" "-ac" "1" "-c:a" "pcm_s16le" "/tmp/out.wav"))
+                '("-y" "-nostdin" "-protocol_whitelist" "file" "-i" "clip.m4a" "-t" "60" "-ar" "16000" "-ac" "1" "-c:a" "pcm_s16le" "/tmp/out.wav"))
   (check-equal? (build-whisper-args "models/ggml-base.en.bin" "/tmp/out.wav")
                 '("-m" "models/ggml-base.en.bin" "-f" "/tmp/out.wav" "-nt")))
 
@@ -57,7 +57,7 @@
     (set! calls (append calls (list (list bin args))))
     (cond
       [(string=? bin "/mock/ffmpeg")
-       (set! captured-wav (list-ref args 9))
+       (set! captured-wav (list-ref args (- (length args) 1)))
        (check-true (file-exists? captured-wav))
        (values 0 "" "ffmpeg ok")]
       [(string=? bin "/mock/whisper-cli")
@@ -108,7 +108,7 @@
   (define (mock-runner bin args)
     (cond
       [(string=? bin "/mock/ffmpeg")
-       (set! captured-wav (list-ref args 9))
+       (set! captured-wav (list-ref args (- (length args) 1)))
        (values 0 "" "")]
       [(string=? bin "/mock/whisper-cli")
        (values 2 "" "failed to initialize whisper context\n")]

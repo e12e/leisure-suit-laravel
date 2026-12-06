@@ -738,6 +738,10 @@
                 snippet)))
 
 (define (search-world-db-like conn spec matching-kinds query-lower terms-lower)
+  (define bounded-terms
+    (if (> (length terms-lower) 16)
+        (for/list ([_ (in-range 16)] [t (in-list terms-lower)]) t)
+        terms-lower))
   (define-values (where-parts params-rev)
     (let ([init-parts
            (if matching-kinds
@@ -748,7 +752,7 @@
           [init-params (if matching-kinds (reverse matching-kinds) '())])
       (for/fold ([parts init-parts]
                  [params init-params])
-                ([term (in-list terms-lower)])
+                ([term (in-list bounded-terms)])
         (define pat (escape-like-pattern term))
         (define matching-room-ids
           (for/list ([rdef (in-list (world-rooms-list spec))]

@@ -28,8 +28,74 @@ const STEP_UP_COOKIE_NAME = "lsl_stepup";
 export const STEP_UP_SCOPES = new Set(["vault_write", "deploy", "ai_generate", "account_security"]);
 export const DEFAULT_MAX_TOTAL_USERS = 200;
 export const DEFAULT_MAX_ACTIVE_CHALLENGES = 1000;
+export const DEFAULT_MAX_PASSKEYS_PER_USER = 10;
+export const DEFAULT_MAX_SESSIONS_PER_USER = 20;
 const RECOVERY_CODE_COUNT = 8;
 const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function getChallengeSigningSecret(env) {
+  const raw = env?.CHALLENGE_SIGNING_SECRET || env?.VAULT_MASTER_KEY || "";
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+function isStatelessChallengeEnabled(env) {
+  return (
+    String(env?.STATELESS_CHALLENGES || "").trim().toLowerCase() === "true" &&
+    getChallengeSigningSecret(env).length > 0
+  );
+}
+
+async function importChallengeHmacKey(secret) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`lsl-challenge-hmac-v1:${secret}`),
+  );
+  return crypto.subtle.importKey(
+    "raw",
+    digest,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+async function signChallengeToken(payload, secret) {
+  const payloadB64 = isoBase64URL.fromBuffer(new TextEncoder().encode(JSON.stringify(payload)));
+  const key = await importChallengeHmacKey(secret);
+  const sig = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`st1.${payloadB64}`)),
+  );
+  return `st1.${payloadB64}.${isoBase64URL.fromBuffer(sig)}`;
+}
+
+async function verifyStatelessChallengeToken(token, secret, { ceremony, userId = null, clientChallenge = null }) {
+  if (typeof token !== "string" || !token.startsWith("st1.") || !secret) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1] || !parts[2]) return null;
+  try {
+    const key = await importChallengeHmacKey(secret);
+    const sigBytes = isoBase64URL.toBuffer(parts[2]);
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      sigBytes,
+      new TextEncoder().encode(`st1.${parts[1]}`),
+    );
+    if (!valid) return null;
+    const payload = JSON.parse(isoBase64URL.toUTF8String(parts[1]));
+    if (!payload || typeof payload !== "object") return null;
+    if (payload.ceremony !== ceremony) return null;
+    if (!Number.isFinite(Number(payload.exp)) || Number(payload.exp) <= Date.now()) return null;
+    if (userId && payload.userId && payload.userId !== userId) return null;
+    if (clientChallenge && payload.challenge !== clientChallenge) return null;
+    if (typeof payload.cid !== "string" || !payload.cid || typeof payload.challenge !== "string" || !payload.challenge) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
 
 function resolveAdminHandleSet(env) {
   const raw = String(env?.ADMIN_HANDLES || "");
@@ -403,11 +469,24 @@ function extractChallengeFromResponse(response) {
 }
 
 async function createSession(env, userId) {
+  const now = Date.now();
+  const maxSessions = positiveLimit(env?.MAX_SESSIONS_PER_USER, DEFAULT_MAX_SESSIONS_PER_USER);
+  await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?")
+    .bind(userId, now)
+    .run();
+  await env.DB.prepare(
+    `DELETE FROM sessions WHERE user_id = ? AND id NOT IN (
+       SELECT id FROM sessions WHERE user_id = ? ORDER BY expires_at DESC LIMIT ?
+     )`,
+  )
+    .bind(userId, userId, Math.max(0, maxSessions - 1))
+    .run();
+
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
   const token = isoBase64URL.fromBuffer(tokenBytes);
   const tokenHash = await sha256Hex(token);
   const sessionId = crypto.randomUUID();
-  const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
+  const expiresAt = now + SESSION_TTL_SECONDS * 1000;
 
   await env.DB.prepare(
     "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)",
@@ -437,6 +516,11 @@ export async function getSessionUser(request, env) {
 }
 
 async function findPendingChallenge(env, { challengeId, clientChallenge, ceremony }) {
+  if (typeof challengeId === "string" && challengeId.trim().startsWith("st1.")) {
+    const secret = getChallengeSigningSecret(env);
+    const payload = await verifyStatelessChallengeToken(challengeId.trim(), secret, { ceremony });
+    return payload ? { id: payload.cid, user_id: payload.userId || null } : null;
+  }
   if (typeof challengeId === "string" && challengeId.trim()) {
     const row = await env.DB.prepare(
       "SELECT id, user_id FROM auth_challenges WHERE id = ? AND ceremony = ? AND consumed_at IS NULL",
@@ -458,6 +542,46 @@ async function findPendingChallenge(env, { challengeId, clientChallenge, ceremon
 
 async function consumeChallenge(env, { challengeId, clientChallenge, ceremony, userId = null }) {
   const now = Date.now();
+  if (typeof challengeId === "string" && challengeId.trim().startsWith("st1.")) {
+    const secret = getChallengeSigningSecret(env);
+    const payload = await verifyStatelessChallengeToken(challengeId.trim(), secret, {
+      ceremony,
+      userId,
+      clientChallenge,
+    });
+    if (!payload) return null;
+    const ins = await env.DB.prepare(
+      "INSERT OR IGNORE INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at, consumed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(
+        payload.cid,
+        payload.challenge,
+        payload.ceremony,
+        payload.userId || null,
+        payload.handle || null,
+        payload.displayName || null,
+        payload.passkeyUserId || null,
+        payload.expectedUv || "preferred",
+        Number(payload.exp),
+        now,
+      )
+      .run();
+    if (Number(ins?.meta?.changes ?? 0) !== 1) {
+      return null;
+    }
+    return {
+      id: payload.cid,
+      challenge: payload.challenge,
+      ceremony: payload.ceremony,
+      user_id: payload.userId || null,
+      handle: payload.handle || null,
+      display_name: payload.displayName || null,
+      passkey_user_id: payload.passkeyUserId || null,
+      expected_uv: payload.expectedUv || "preferred",
+      expires_at: Number(payload.exp),
+      consumed_at: now,
+    };
+  }
   const userClause = userId ? " AND (user_id IS NULL OR user_id = ?)" : "";
   if (typeof challengeId === "string" && challengeId.trim()) {
     const args = userId
@@ -486,6 +610,29 @@ async function consumeChallenge(env, { challengeId, clientChallenge, ceremony, u
 
 async function consumeChallengeBestEffort(env, { challengeId, clientChallenge, ceremony, userId = null }) {
   const now = Date.now();
+  if (typeof challengeId === "string" && challengeId.trim().startsWith("st1.")) {
+    const secret = getChallengeSigningSecret(env);
+    const payload = await verifyStatelessChallengeToken(challengeId.trim(), secret, { ceremony, userId });
+    if (!payload) return;
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at, consumed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(
+        payload.cid,
+        payload.challenge,
+        payload.ceremony,
+        payload.userId || null,
+        payload.handle || null,
+        payload.displayName || null,
+        payload.passkeyUserId || null,
+        payload.expectedUv || "preferred",
+        Number(payload.exp),
+        now,
+      )
+      .run()
+      .catch(() => {});
+    return;
+  }
   const userClause = userId ? " AND (user_id IS NULL OR user_id = ?)" : "";
   if (typeof challengeId === "string" && challengeId.trim()) {
     const args = userId
@@ -543,8 +690,11 @@ export async function handleRegisterOptions(request, env) {
   }
   const displayName = rawDisplay || handle;
 
-  const challengeErr = await pruneAndCheckChallengeQuota(env);
-  if (challengeErr) return challengeErr;
+  const stateless = isStatelessChallengeEnabled(env);
+  if (!stateless) {
+    const challengeErr = await pruneAndCheckChallengeQuota(env);
+    if (challengeErr) return challengeErr;
+  }
 
   const sessionUser = await getSessionUser(request, env);
   const existingUser = await env.DB.prepare(
@@ -563,7 +713,20 @@ export async function handleRegisterOptions(request, env) {
     )
       .bind(existingUser.id)
       .all();
-    excludeCredentials = (credsResult?.results || []).map((row) => ({
+    const existingCreds = credsResult?.results || [];
+    const maxPasskeys = positiveLimit(env?.MAX_PASSKEYS_PER_USER, DEFAULT_MAX_PASSKEYS_PER_USER);
+    if (existingCreds.length >= maxPasskeys) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 409,
+          code: "PASSKEY_QUOTA_REACHED",
+          error: `Account passkey limit (${maxPasskeys}) reached.`,
+        },
+        409,
+      );
+    }
+    excludeCredentials = existingCreds.map((row) => ({
       id: row.id,
       transports: parseTransports(row.transports),
     }));
@@ -607,21 +770,39 @@ export async function handleRegisterOptions(request, env) {
     supportedAlgorithmIDs: SUPPORTED_ALGORITHMS,
   });
 
-  const challengeId = crypto.randomUUID();
+  const cid = crypto.randomUUID();
   const expiresAt = Date.now() + CHALLENGE_TTL_MS;
-  await env.DB.prepare(
-    "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at) VALUES (?, ?, 'registration', ?, ?, ?, ?, 'preferred', ?)",
-  )
-    .bind(
-      challengeId,
-      options.challenge,
-      existingUser ? existingUser.id : null,
-      handle,
-      displayName,
-      passkeyUserId,
-      expiresAt,
+  let challengeId = cid;
+  if (stateless) {
+    challengeId = await signChallengeToken(
+      {
+        cid,
+        challenge: options.challenge,
+        ceremony: "registration",
+        userId: existingUser ? existingUser.id : null,
+        handle,
+        displayName,
+        passkeyUserId,
+        expectedUv: "preferred",
+        exp: expiresAt,
+      },
+      getChallengeSigningSecret(env),
+    );
+  } else {
+    await env.DB.prepare(
+      "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at) VALUES (?, ?, 'registration', ?, ?, ?, ?, 'preferred', ?)",
     )
-    .run();
+      .bind(
+        challengeId,
+        options.challenge,
+        existingUser ? existingUser.id : null,
+        handle,
+        displayName,
+        passkeyUserId,
+        expiresAt,
+      )
+      .run();
+  }
 
   return jsonResponse({
     ok: true,
@@ -636,6 +817,14 @@ export async function handleRegisterVerify(request, env) {
   await ensureTrackCSchema(env.DB);
   const originErr = assertSameOrigin(request, env);
   if (originErr) return originErr;
+  const rate = await checkEdgeRateLimit(env, "RL_AUTH", `reg_ver:${clientIp(request)}`, 60, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many registration verification requests." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
   const body = await readJsonBody(request);
   if (!body || !body.response || typeof body.response !== "object") {
     return jsonResponse({ ok: false, status: 400, error: "Missing WebAuthn registration response." }, 400);
@@ -727,6 +916,19 @@ export async function handleRegisterVerify(request, env) {
     if (existingUser) {
       return jsonResponse({ ok: false, status: 409, error: "Handle is already registered." }, 409);
     }
+    const maxUsers = positiveLimit(env?.MAX_TOTAL_USERS, DEFAULT_MAX_TOTAL_USERS);
+    const userCountRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM users").first();
+    if (Number(userCountRow?.cnt || 0) >= maxUsers) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 503,
+          code: "REGISTRATION_QUOTA_REACHED",
+          error: "Public registration capacity has been reached.",
+        },
+        503,
+      );
+    }
     userId = crypto.randomUUID();
     displayName = ch.display_name || ch.handle;
     effectiveRole = resolveEffectiveRole(ch.handle, "user", env);
@@ -777,6 +979,23 @@ export async function handleRegisterVerify(request, env) {
       return jsonResponse(
         { ok: false, status: 403, error: "Forbidden: registration challenge account mismatch." },
         403,
+      );
+    }
+    const credCountRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS cnt FROM passkey_credentials WHERE user_id = ?",
+    )
+      .bind(existingUser.id)
+      .first();
+    const maxPasskeys = positiveLimit(env?.MAX_PASSKEYS_PER_USER, DEFAULT_MAX_PASSKEYS_PER_USER);
+    if (Number(credCountRow?.cnt || 0) >= maxPasskeys) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 409,
+          code: "PASSKEY_QUOTA_REACHED",
+          error: `Account passkey limit (${maxPasskeys}) reached.`,
+        },
+        409,
       );
     }
     userId = existingUser.id;
@@ -841,8 +1060,11 @@ export async function handleLoginOptions(request, env) {
   if (body === null) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
   }
-  const challengeErr = await pruneAndCheckChallengeQuota(env);
-  if (challengeErr) return challengeErr;
+  const stateless = isStatelessChallengeEnabled(env);
+  if (!stateless) {
+    const challengeErr = await pruneAndCheckChallengeQuota(env);
+    if (challengeErr) return challengeErr;
+  }
 
   const { rpID } = getRpContext(request, env);
   const options = await generateAuthenticationOptions({
@@ -851,13 +1073,28 @@ export async function handleLoginOptions(request, env) {
     userVerification: "preferred",
   });
 
-  const challengeId = crypto.randomUUID();
+  const cid = crypto.randomUUID();
   const expiresAt = Date.now() + CHALLENGE_TTL_MS;
-  await env.DB.prepare(
-    "INSERT INTO auth_challenges (id, challenge, ceremony, expected_uv, expires_at) VALUES (?, ?, 'authentication', 'preferred', ?)",
-  )
-    .bind(challengeId, options.challenge, expiresAt)
-    .run();
+  let challengeId = cid;
+  if (stateless) {
+    challengeId = await signChallengeToken(
+      {
+        cid,
+        challenge: options.challenge,
+        ceremony: "authentication",
+        userId: null,
+        expectedUv: "preferred",
+        exp: expiresAt,
+      },
+      getChallengeSigningSecret(env),
+    );
+  } else {
+    await env.DB.prepare(
+      "INSERT INTO auth_challenges (id, challenge, ceremony, expected_uv, expires_at) VALUES (?, ?, 'authentication', 'preferred', ?)",
+    )
+      .bind(challengeId, options.challenge, expiresAt)
+      .run();
+  }
 
   return jsonResponse({ ok: true, status: 200, rpId: rpID, challengeId, options });
 }
@@ -866,6 +1103,14 @@ export async function handleLoginVerify(request, env) {
   await ensureTrackCSchema(env.DB);
   const originErr = assertSameOrigin(request, env);
   if (originErr) return originErr;
+  const rate = await checkEdgeRateLimit(env, "RL_AUTH", `login_ver:${clientIp(request)}`, 60, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many authentication verification requests." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
   const body = await readJsonBody(request);
   if (!body || !body.response || typeof body.response !== "object") {
     return jsonResponse({ ok: false, status: 400, error: "Missing WebAuthn authentication response." }, 400);
@@ -991,6 +1236,7 @@ export async function handleLogoutAll(request, env) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
     env.DB.prepare("DELETE FROM step_up_grants WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("UPDATE mcp_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL").bind(user.id),
   ]);
   const headers = new Headers();
   headers.append("Set-Cookie", buildSessionCookie("", 0));
@@ -1030,8 +1276,11 @@ export async function handleStepUpOptions(request, env) {
       { "Retry-After": String(rate.retryAfterSeconds || 60) },
     );
   }
-  const challengeErr = await pruneAndCheckChallengeQuota(env);
-  if (challengeErr) return challengeErr;
+  const stateless = isStatelessChallengeEnabled(env);
+  if (!stateless) {
+    const challengeErr = await pruneAndCheckChallengeQuota(env);
+    if (challengeErr) return challengeErr;
+  }
 
   const body = await readJsonBody(request);
   if (!body) {
@@ -1083,21 +1332,39 @@ export async function handleStepUpOptions(request, env) {
     },
   });
 
-  const challengeId = crypto.randomUUID();
+  const cid = crypto.randomUUID();
   const expiresAt = Date.now() + STEP_UP_TTL_MS;
-  await env.DB.prepare(
-    "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at) VALUES (?, ?, 'step_up', ?, ?, ?, ?, 'required', ?)",
-  )
-    .bind(
-      challengeId,
-      options.challenge,
-      sessionUser.id,
-      sessionUser.handle,
-      scope,
-      sessionUser.passkey_user_id,
-      expiresAt,
+  let challengeId = cid;
+  if (isStatelessChallengeEnabled(env)) {
+    challengeId = await signChallengeToken(
+      {
+        cid,
+        challenge: options.challenge,
+        ceremony: "step_up",
+        userId: sessionUser.id,
+        handle: sessionUser.handle,
+        displayName: scope,
+        passkeyUserId: sessionUser.passkey_user_id,
+        expectedUv: "required",
+        exp: expiresAt,
+      },
+      getChallengeSigningSecret(env),
+    );
+  } else {
+    await env.DB.prepare(
+      "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at) VALUES (?, ?, 'step_up', ?, ?, ?, ?, 'required', ?)",
     )
-    .run();
+      .bind(
+        challengeId,
+        options.challenge,
+        sessionUser.id,
+        sessionUser.handle,
+        scope,
+        sessionUser.passkey_user_id,
+        expiresAt,
+      )
+      .run();
+  }
 
   return jsonResponse({
     ok: true,
@@ -1314,6 +1581,31 @@ export async function requireStepUp(request, env, sessionUser, requiredScope) {
   };
 }
 
+export async function consumeStepUpGrant(env, grantId, requiredScope = "account_security") {
+  const now = Date.now();
+  const res = await env.DB.prepare(
+    "UPDATE step_up_grants SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND expires_at > ?",
+  )
+    .bind(now, grantId, now)
+    .run();
+  if (Number(res?.meta?.changes ?? 0) !== 1) {
+    return {
+      ok: false,
+      errorResponse: jsonResponse(
+        {
+          ok: false,
+          status: 403,
+          code: "STEP_UP_REQUIRED",
+          scope: requiredScope,
+          error: "Step-up grant has expired or already been used.",
+        },
+        403,
+      ),
+    };
+  }
+  return { ok: true };
+}
+
 export async function handleListPasskeys(request, env) {
   await ensureTrackCSchema(env.DB);
   const user = await getSessionUser(request, env);
@@ -1424,6 +1716,9 @@ export async function handleDeletePasskey(request, env, rawCredentialId) {
     );
   }
 
+  const consumedGrant = await consumeStepUpGrant(env, stepUp.grant.id, "account_security");
+  if (!consumedGrant.ok) return consumedGrant.errorResponse;
+
   await env.DB.prepare(
     "DELETE FROM passkey_credentials WHERE id = ? AND user_id = ?",
   )
@@ -1448,6 +1743,9 @@ export async function handleRegenerateRecoveryCodes(request, env) {
   }
   const stepUp = await requireStepUp(request, env, user, "account_security");
   if (!stepUp.ok) return stepUp.errorResponse;
+
+  const consumedGrant = await consumeStepUpGrant(env, stepUp.grant.id, "account_security");
+  if (!consumedGrant.ok) return consumedGrant.errorResponse;
 
   const codeBatch = await generateRecoveryCodeBatch(user.id);
   await env.DB.batch([
@@ -1510,6 +1808,7 @@ export async function handleRecoveryVerify(request, env) {
     .bind(handle)
     .first();
   if (!userRow) {
+    await sha256Hex(normalizedCode);
     return jsonResponse(
       { ok: false, status: 401, code: "INVALID_RECOVERY_CODE", error: "Invalid handle or recovery code." },
       401,
@@ -1534,6 +1833,7 @@ export async function handleRecoveryVerify(request, env) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userRow.id),
     env.DB.prepare("DELETE FROM step_up_grants WHERE user_id = ?").bind(userRow.id),
+    env.DB.prepare("UPDATE mcp_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL").bind(userRow.id),
   ]);
 
   const session = await createSession(env, userRow.id);

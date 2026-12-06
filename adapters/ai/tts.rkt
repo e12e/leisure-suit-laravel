@@ -26,7 +26,12 @@
 (define (build-say-args text
                         #:voice [voice #f]
                         #:out-file [out-file #f])
-  (define text-str (if (string? text) text (format "~a" text)))
+  (define raw-text-str (if (string? text) text (format "~a" text)))
+  (define text-str
+    (if (and (> (string-length raw-text-str) 0)
+             (char=? (string-ref raw-text-str 0) #\-))
+        (string-append " " raw-text-str)
+        raw-text-str))
   (define with-voice
     (if (non-empty-str? voice)
         (list "-v" (ensure-path-string voice))
@@ -59,14 +64,26 @@
        (lambda ()
          (set! stderr-str (port->string stderr-in))
          (close-input-port stderr-in))))
-    (thread-wait out-thread)
-    (thread-wait err-thread)
-    (control 'wait)
-    (define exit-code
-      (if (eq? (control 'status) 'done-ok)
-          0
-          (or (control 'exit-code) 1)))
-    (values exit-code stdout-str stderr-str)))
+    (define waiter-thread
+      (thread
+       (lambda ()
+         (thread-wait out-thread)
+         (thread-wait err-thread)
+         (control 'wait))))
+    (cond
+      [(sync/timeout 30 waiter-thread)
+       (define exit-code
+         (if (eq? (control 'status) 'done-ok)
+             0
+             (or (control 'exit-code) 1)))
+       (values exit-code stdout-str stderr-str)]
+      [else
+       (with-handlers ([exn:fail? void]) (control 'kill))
+       (with-handlers ([exn:fail? void]) (kill-thread out-thread))
+       (with-handlers ([exn:fail? void]) (kill-thread err-thread))
+       (with-handlers ([exn:fail? void]) (close-input-port stdout-in))
+       (with-handlers ([exn:fail? void]) (close-input-port stderr-in))
+       (values 124 "" "Subprocess timed out after 30s")])))
 
 (define (format-proc-error tool-name code out err)
   (define err-trimmed (string-trim err))

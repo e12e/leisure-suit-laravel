@@ -42,6 +42,7 @@
 
 (define (player-is-owner? state act)
   (define t (resolve-action-thing state act))
+  (define enforced? (if (world-flag state 'session-auth-enforced #f) #t #f))
   (define session-uid (normalized-user-sym (world-flag state 'session-user-id #f)))
   (define session-handle (normalized-user-sym (world-flag state 'session-handle #f)))
   (define target-owner (and t (thing-inst-owner-id t) (normalized-user-sym (thing-inst-owner-id t))))
@@ -49,6 +50,8 @@
     [(and target-owner (not (eq? target-owner 'player)))
      (or (and session-uid (eq? target-owner session-uid))
          (and session-handle (eq? target-owner session-handle)))]
+    [enforced?
+     #f]
     [(and t (eq? (thing-inst-owner-id t) 'player))
      #t]
     [else

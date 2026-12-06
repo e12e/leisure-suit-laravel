@@ -115,7 +115,7 @@ export function htmlResponse(html, status = 200, headers = {}) {
   );
 }
 
-export async function readJsonBody(request, { optional = false, maxBytes = MAX_JSON_BODY_BYTES } = {}) {
+export async function readBoundedText(request, maxBytes = MAX_JSON_BODY_BYTES) {
   const clHeader = request.headers?.get?.("content-length");
   if (clHeader !== null && clHeader !== undefined && clHeader !== "") {
     const cl = Number(clHeader);
@@ -123,8 +123,48 @@ export async function readJsonBody(request, { optional = false, maxBytes = MAX_J
       return null;
     }
   }
+  const body = request?.body;
+  if (body && typeof body.getReader === "function") {
+    const reader = body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const bytes = value instanceof Uint8Array ? value : new Uint8Array(value || 0);
+        totalBytes += bytes.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(bytes);
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore lock release failures on aborted streams
+      }
+    }
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new TextDecoder().decode(merged);
+  }
   const raw = await request.text();
-  if (raw.length > maxBytes) {
+  if (new TextEncoder().encode(raw).byteLength > maxBytes) {
+    return null;
+  }
+  return raw;
+}
+
+export async function readJsonBody(request, { optional = false, maxBytes = MAX_JSON_BODY_BYTES } = {}) {
+  const raw = await readBoundedText(request, maxBytes);
+  if (raw === null) {
     return null;
   }
   if (!raw || !raw.trim()) {
@@ -202,6 +242,7 @@ export function assertAllowedUpstreamUrl(rawUrl) {
     const parsed = new URL(String(rawUrl || ""));
     if (parsed.protocol !== "https:") return false;
     if (parsed.username || parsed.password) return false;
+    if (parsed.port !== "" && parsed.port !== "443") return false;
     return ALLOWED_UPSTREAM_HOSTS.has(parsed.hostname.toLowerCase());
   } catch {
     return false;
@@ -330,11 +371,16 @@ const rateLimitBuckets = new Map();
 
 export function checkRateLimit(key, maxRequests = 30, windowMs = 60_000) {
   const now = Date.now();
-  if (rateLimitBuckets.size > 5000) {
+  if (rateLimitBuckets.size >= 5000) {
     for (const [k, entry] of rateLimitBuckets.entries()) {
       if (entry.resetAt <= now) {
         rateLimitBuckets.delete(k);
       }
+    }
+    while (rateLimitBuckets.size >= 5000) {
+      const oldestKey = rateLimitBuckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      rateLimitBuckets.delete(oldestKey);
     }
   }
   const existing = rateLimitBuckets.get(key);

@@ -2,7 +2,7 @@
  * Shared MCP JSON-RPC 2.0 Protocol Helpers & Prototype-Safe Request Parsing.
  */
 
-import { sanitizePlainObject } from "../edge/security.js";
+import { readBoundedText, sanitizePlainObject } from "../edge/security.js";
 
 export const PROTOCOL_VERSION = "2024-11-05";
 export const SERVER_INFO = {
@@ -87,22 +87,10 @@ export function assertWriteAuth(authCtx, requiredSlug = null) {
 export const MAX_MCP_BODY_BYTES = 256 * 1024;
 
 export async function parseSafeRpcRequest(request, { maxBytes = MAX_MCP_BODY_BYTES } = {}) {
-  const clHeader = request.headers?.get?.("content-length");
-  if (clHeader !== null && clHeader !== undefined && clHeader !== "") {
-    const cl = Number(clHeader);
-    if (Number.isFinite(cl) && cl > maxBytes) {
-      return {
-        errorResponse: mcpJsonResponse(
-          rpcError(null, -32600, "MCP request payload exceeds 256 KB limit."),
-          413,
-        ),
-      };
-    }
-  }
   let msg;
   try {
-    const raw = await request.text();
-    if (raw.length > maxBytes) {
+    const raw = await readBoundedText(request, maxBytes);
+    if (raw === null) {
       return {
         errorResponse: mcpJsonResponse(
           rpcError(null, -32600, "MCP request payload exceeds 256 KB limit."),

@@ -9,6 +9,7 @@
 (provide
  (struct-out lsl-compile-error)
  (struct-out lsl-compile-result)
+ tokenize-lsl-source
  compile-lsl-source)
 
 (struct lsl-compile-error (line column message) #:transparent)
@@ -357,6 +358,217 @@
   (if aborted? #f (safe-reverse acc)))
 
 ;; ---------------------------------------------------------------------------
+;; Lossless Syntax Highlighter Tokenizer (100% Source Reconstruction)
+;; ---------------------------------------------------------------------------
+
+(define (tok-highlight-category t raw-word)
+  (define ty (tok-type t))
+  (cond
+    [(eq? ty 'CARDINAL) "direction"]
+    [(eq? ty 'TYPE) "type"]
+    [(eq? ty 'BOOL) "boolean"]
+    [(eq? ty 'DOT) "punctuation"]
+    [(eq? ty 'COLON) "punctuation"]
+    [(eq? ty 'COMMA) "punctuation"]
+    [(eq? ty 'STRING) "string"]
+    [(eq? ty 'NUMBER) "number"]
+    [(eq? ty 'WORD)
+     (define lw (str-downcase raw-word))
+     (cond
+       [(or (string=? lw "north")
+            (string=? lw "south")
+            (string=? lw "east")
+            (string=? lw "west"))
+        "direction"]
+       [(or (string=? lw "include")
+            (string=? lw "default")
+            (string=? lw "mode")
+            (string=? lw "route")
+            (string=? lw "now")
+            (string=? lw "say"))
+        "keyword"]
+       [else "identifier"])]
+    [else "keyword"]))
+
+(define (tokenize-lsl-source src)
+  (define input (if (string? src) src ""))
+  (define len (string-length input))
+  (define i 0)
+  (define line 1)
+  (define col 1)
+  (define acc '())
+
+  (define (push-tok! cat start-idx end-idx start-line start-col)
+    (when (> end-idx start-idx)
+      (set! acc
+            (cons (hasheq 'type cat
+                          'text (substring input start-idx end-idx)
+                          'line start-line
+                          'col start-col)
+                  acc))))
+
+  (define (advance-word-tail k0)
+    (define k k0)
+    (run-iterative
+     (lambda () (and (< k len) (word-tail-char? (string-ref input k))))
+     (lambda ()
+       (let inner ([m 0])
+         (when (and (< m 32) (< k len) (word-tail-char? (string-ref input k)))
+           (set! k (+ k 1))
+           (inner (+ m 1))))))
+    k)
+
+  (define (advance-digits k0)
+    (define k k0)
+    (run-iterative
+     (lambda () (and (< k len) (char-numeric? (string-ref input k))))
+     (lambda ()
+       (let inner ([m 0])
+         (when (and (< m 32) (< k len) (char-numeric? (string-ref input k)))
+           (set! k (+ k 1))
+           (inner (+ m 1))))))
+    k)
+
+  (run-iterative
+   (lambda () (< i len))
+   (lambda ()
+     (let outer ([step 0])
+       (when (and (< step 16) (< i len))
+         (define ch (string-ref input i))
+         (define start-i i)
+         (define start-line line)
+         (define start-col col)
+         (cond
+           [(char=? ch #\newline)
+            (set! i (+ i 1))
+            (push-tok! "whitespace" start-i i start-line start-col)
+            (set! line (+ line 1))
+            (set! col 1)
+            (outer (+ step 1))]
+           [(char-whitespace? ch)
+            (define j (+ i 1))
+            (run-iterative
+             (lambda ()
+               (and (< j len)
+                    (let ([c (string-ref input j)])
+                      (and (char-whitespace? c) (not (char=? c #\newline))))))
+             (lambda ()
+               (let inner ([m 0])
+                 (when (and (< m 32)
+                            (< j len)
+                            (let ([c (string-ref input j)])
+                              (and (char-whitespace? c) (not (char=? c #\newline)))))
+                   (set! j (+ j 1))
+                   (inner (+ m 1))))))
+            (push-tok! "whitespace" start-i j start-line start-col)
+            (set! col (+ col (- j start-i)))
+            (set! i j)
+            (outer (+ step 1))]
+           [(char=? ch #\#)
+            (define nl (bounded-find-char input #\newline (+ i 1) len))
+            (define end-idx (if nl nl len))
+            (define line-text (substring input start-i end-idx))
+            (define cat
+              (if (and (>= (string-length line-text) 5)
+                       (string=? (substring line-text 0 5) "#lang"))
+                  "directive"
+                  "comment"))
+            (push-tok! cat start-i end-idx start-line start-col)
+            (set! col (+ col (- end-idx start-i)))
+            (set! i end-idx)
+            (outer (+ step 1))]
+           [(or (char=? ch #\.) (char=? ch #\:) (char=? ch #\,))
+            (set! i (+ i 1))
+            (push-tok! "punctuation" start-i i start-line start-col)
+            (set! col (+ col 1))
+            (outer (+ step 1))]
+           [(char=? ch #\")
+            (define j (+ i 1))
+            (define sl line)
+            (define sc (+ col 1))
+            (define closed? #f)
+            (run-iterative
+             (lambda () (and (< j len) (not closed?)))
+             (lambda ()
+               (let inner ([m 0])
+                 (when (and (< m 32) (< j len) (not closed?))
+                   (define c2 (string-ref input j))
+                   (cond
+                     [(char=? c2 #\")
+                      (set! j (+ j 1))
+                      (set! sc (+ sc 1))
+                      (set! closed? #t)]
+                     [(and (char=? c2 #\\) (< (+ j 1) len))
+                      (define nxt (string-ref input (+ j 1)))
+                      (if (char=? nxt #\newline)
+                          (begin
+                            (set! sl (+ sl 1))
+                            (set! sc 1))
+                          (set! sc (+ sc 2)))
+                      (set! j (+ j 2))
+                      (inner (+ m 1))]
+                     [(char=? c2 #\newline)
+                      (set! j (+ j 1))
+                      (set! sl (+ sl 1))
+                      (set! sc 1)
+                      (inner (+ m 1))]
+                     [else
+                      (set! j (+ j 1))
+                      (set! sc (+ sc 1))
+                      (inner (+ m 1))])))))
+            (push-tok! (if closed? "string" "error") start-i j start-line start-col)
+            (set! i j)
+            (set! line sl)
+            (set! col sc)
+            (outer (+ step 1))]
+           [(or (char-numeric? ch)
+                (and (char=? ch #\-)
+                     (< (+ i 1) len)
+                     (char-numeric? (string-ref input (+ i 1)))))
+            (define neg? (char=? ch #\-))
+            (define j0 (if neg? (+ i 1) i))
+            (define j (advance-digits j0))
+            (define j-end
+              (if (and (< (+ j 1) len)
+                       (char=? (string-ref input j) #\.)
+                       (char-numeric? (string-ref input (+ j 1))))
+                  (advance-digits (+ j 1))
+                  j))
+            (cond
+              [(and (not neg?)
+                    (< j-end len)
+                    (= j-end j)
+                    (word-tail-char? (string-ref input j-end)))
+               (define k (advance-word-tail j-end))
+               (define word (substring input start-i k))
+               (define t (classify-word-token word start-line start-col))
+               (push-tok! (tok-highlight-category t word) start-i k start-line start-col)
+               (set! col (+ col (- k start-i)))
+               (set! i k)]
+              [else
+               (define raw-num (substring input start-i j-end))
+               (define cat (if (parse-lsl-number raw-num) "number" "error"))
+               (push-tok! cat start-i j-end start-line start-col)
+               (set! col (+ col (- j-end start-i)))
+               (set! i j-end)])
+            (outer (+ step 1))]
+           [(word-start-char? ch)
+            (define j (advance-word-tail (+ i 1)))
+            (define word (substring input start-i j))
+            (define t (classify-word-token word start-line start-col))
+            (push-tok! (tok-highlight-category t word) start-i j start-line start-col)
+            (set! col (+ col (- j start-i)))
+            (set! i j)
+            (outer (+ step 1))]
+           [else
+            (set! i (+ i 1))
+            (push-tok! "error" start-i i start-line start-col)
+            (set! col (+ col 1))
+            (outer (+ step 1))])))))
+
+  (safe-reverse acc))
+
+;; ---------------------------------------------------------------------------
 ;; Deterministic Compile-Time Standard Library Fragments (Zero Runtime IO)
 ;; ---------------------------------------------------------------------------
 
@@ -396,6 +608,7 @@
 (define (parse-tokens tokens add-err!)
   ;; Store remaining token list in a single-element vector cursor
   (define cur (vector tokens))
+  (define seen-includes '())
 
   (define (peek [offset 0])
     (let loop ([ts (vector-ref cur 0)] [n offset])
@@ -503,18 +716,24 @@
        (fail-at t "Expected string, number, or boolean literal.")
        (values #f #f)]))
 
-  ;; Peek ahead across optional THE/THE_CAP and WORD+ to see token type following name
+  ;; Peek ahead across optional THE/THE_CAP and bounded WORD+ in O(N) pointer steps
   (define (token-after-ref-name [start-offset 0])
-    (define off0
-      (if (or (peek-is? 'THE_CAP start-offset) (peek-is? 'THE start-offset))
-          (+ start-offset 1)
-          start-offset))
-    (let loop ([i off0] [saw-word? #f])
-      (define t (peek i))
+    (define ts0
+      (let skip ([xs (vector-ref cur 0)] [n start-offset])
+        (cond
+          [(or (null? xs) (<= n 0)) xs]
+          [else (skip (cdr xs) (- n 1))])))
+    (define has-the?
+      (and (pair? ts0)
+           (or (eq? (tok-type (car ts0)) 'THE_CAP)
+               (eq? (tok-type (car ts0)) 'THE))))
+    (define ts1 (if has-the? (cdr ts0) ts0))
+    (define off0 (if has-the? (+ start-offset 1) start-offset))
+    (let loop ([xs ts1] [i off0] [words 0])
       (cond
-        [(and t (eq? (tok-type t) 'WORD))
-         (loop (+ i 1) #t)]
-        [saw-word? i]
+        [(and (pair? xs) (eq? (tok-type (car xs)) 'WORD) (< words 32))
+         (loop (cdr xs) (+ i 1) (+ words 1))]
+        [(> words 0) i]
         [else #f])))
 
   (define (parse-title-stmt!)
@@ -583,10 +802,13 @@
                         (string-append "Unknown Include library \""
                                        inc-name
                                        "\" (expected \"wiki\", \"directory\", or \"adventure\")."))
-               (let* ([frag-tokens (lex-lsl (cdr entry) add-err!)]
-                      [frag-ast (and frag-tokens (parse-tokens frag-tokens add-err!))])
-                 (and frag-ast
-                      (list 'include-stmt st-tok inc-name frag-ast)))))))
+               (if (member inc-name seen-includes)
+                   (list 'include-stmt st-tok inc-name '())
+                   (let* ([_mark (set! seen-includes (cons inc-name seen-includes))]
+                          [frag-tokens (lex-lsl (cdr entry) add-err!)]
+                          [frag-ast (and frag-tokens (parse-tokens frag-tokens add-err!))])
+                     (and frag-ast
+                          (list 'include-stmt st-tok inc-name frag-ast))))))))
 
   (define (parse-prop-spec!)
     (and (consume-indef!)
@@ -1432,6 +1654,17 @@
                                               (symbol->string parent)
                                               "' for kind '"
                                               (symbol->string kn) "'"))
+                     (set! ok? #f)]
+                    [(let cycle-loop ([cur-p parent] [visited (list kn)] [depth 0])
+                       (cond
+                         [(not cur-p) #f]
+                         [(or (> depth 16) (memq cur-p visited)) #t]
+                         [else
+                          (define p-entry (hash-ref kinds-hash cur-p #f))
+                          (cycle-loop (and p-entry (car p-entry)) (cons cur-p visited) (+ depth 1))]))
+                     (fail-tok (cdr entry)
+                               (string-append "Circular kind inheritance detected for '"
+                                              (symbol->string kn) "'."))
                      (set! ok? #f)]
                     [else
                      (set! acc (cons (kind-def kn parent (hash-ref kind-props-hash kn '())) acc))

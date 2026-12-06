@@ -62,27 +62,41 @@
          (regexp-match? #rx"multipart/form-data" val))]
       [else (loop (cdr hs))])))
 
+(define max-voice-upload-bytes (* 10 1024 1024))
+
 (define (extract-voice-audio-bytes req)
-  (cond
-    [(multipart-request? req)
-     (define bindings
-       (with-handlers ([exn:fail? (lambda (_) '())])
-         (request-bindings/raw req)))
-     (define file-binding
-       (let loop ([bs bindings])
-         (cond
-           [(null? bs) #f]
-           [(binding:file? (car bs)) (car bs)]
-           [else (loop (cdr bs))])))
-     (if file-binding
-         (binding:file-content file-binding)
-         (or (request-post-data/raw req) #""))]
-    [else
-     (or (request-post-data/raw req) #"")]))
+  (define raw
+    (cond
+      [(multipart-request? req)
+       (define bindings
+         (with-handlers ([exn:fail? (lambda (_) '())])
+           (request-bindings/raw req)))
+       (define file-binding
+         (let loop ([bs bindings])
+           (cond
+             [(null? bs) #f]
+             [(binding:file? (car bs)) (car bs)]
+             [else (loop (cdr bs))])))
+       (if file-binding
+           (binding:file-content file-binding)
+           (or (request-post-data/raw req) #""))]
+      [else
+       (or (request-post-data/raw req) #"")]))
+  (if (> (bytes-length raw) max-voice-upload-bytes)
+      #f
+      raw))
 
 (define (make-request-voice-handler [voice-handler (make-server-voice-handler)])
   (lambda (req state)
-    (voice-handler state (extract-voice-audio-bytes req))))
+    (define audio-bytes (extract-voice-audio-bytes req))
+    (if (not audio-bytes)
+        (response/output
+         (lambda (out)
+           (write-bytes #"{\"ok\":false,\"status\":413,\"messages\":[\"Voice upload exceeds 10 MB limit.\"]}" out))
+         #:code 413
+         #:message #"Payload Too Large"
+         #:mime-type #"application/json; charset=utf-8")
+        (voice-handler state audio-bytes))))
 
 (define (default-static-dir)
   (define dist-dir (simple-form-path (build-path repo-root "dist")))

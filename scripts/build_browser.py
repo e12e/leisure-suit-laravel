@@ -14,6 +14,7 @@ from pathlib import Path
 REQUIRED_EXPORTS = (
     "listWorlds",
     "initWorld",
+    "tokenizeLsl",
     "compileLsl",
     "initCustomWorld",
     "getScene",
@@ -42,6 +43,7 @@ REQUIRED_WEB_FILES = (
     "app.js",
     "stage.js",
     "modes.js",
+    "modes/lsl-editor.js",
     "map.js",
     "storage.js",
     "transport.js",

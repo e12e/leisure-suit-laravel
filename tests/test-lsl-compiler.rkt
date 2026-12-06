@@ -398,3 +398,20 @@
     (check-false (lsl-compile-result-ok? bad-exit-res)
                  (format "Expected invalid decimal exit hotspot: ~a" bad-coords))
     (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-exit-res))) 6)))
+
+(test-case "tokenize-lsl-source reconstructs source losslessly and classifies #lang lsl tokens"
+  (define sample
+    (string-append
+     "#lang lsl\n"
+     "# room comment\n"
+     "Title is \"Test Bar\".\n"
+     "A Drink has a number called price.\n"
+     "East from Lobby is Lounge at \"/lounge\".\n"))
+  (define toks (tokenize-lsl-source sample))
+  (check-true (list? toks))
+  (check-equal? (apply string-append (map (lambda (t) (hash-ref t 'text)) toks)) sample)
+  (check-equal? (hash-ref (car toks) 'type) "directive")
+  (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "comment")) toks))
+  (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "string")) toks))
+  (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "direction")) toks))
+  (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "type")) toks)))

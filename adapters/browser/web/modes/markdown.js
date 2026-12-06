@@ -16,7 +16,7 @@ export function escapeHtml(value) {
 function isSafeHref(rawUrl) {
   const trimmed = String(rawUrl || "").trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith("/") || trimmed.startsWith("#")) return true;
+  if ((trimmed.startsWith("/") && !trimmed.startsWith("//")) || trimmed.startsWith("#")) return true;
   try {
     const parsed = new URL(trimmed, "https://lsl.invalid");
     return (

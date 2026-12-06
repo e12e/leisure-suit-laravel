@@ -2,6 +2,12 @@
  * Main Project MCP Server Handler (/api/mcp).
  */
 
+import { assertSameOrigin } from "../edge/auth.js";
+import {
+  DEFAULT_MAX_SITES_PER_USER,
+  MAX_LSL_SOURCE_BYTES,
+  MAX_STATE_JSON_BYTES,
+} from "../edge/sites.js";
 import {
   PROTOCOL_VERSION,
   SERVER_INFO,
@@ -14,6 +20,8 @@ import {
   rpcResult,
   toolContent,
 } from "./protocol.js";
+
+const MCP_READ_ONLY_VERBS = new Set(["look", "examine", "travel", "help", "inventory", "search"]);
 
 function resolveDefaultWorldId(engine) {
   const worlds = typeof engine?.listWorlds === "function" ? engine.listWorlds() : [];
@@ -267,36 +275,61 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
     }
     if (toolName === "compile_lsl_spec") {
       const lslSource = typeof args.lslSource === "string" ? args.lslSource : "";
-      if (lslSource.length > 128 * 1024) {
+      if (lslSource.length > MAX_LSL_SOURCE_BYTES) {
         return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
       }
-      const res = engine.compileLsl(lslSource);
-      return mcpJsonResponse(rpcResult(id, toolContent(res, !res?.ok)));
+      try {
+        const res = engine.compileLsl(lslSource);
+        return mcpJsonResponse(rpcResult(id, toolContent(res, !res?.ok)));
+      } catch (err) {
+        return mcpJsonResponse(
+          rpcResult(id, toolContent({ ok: false, errors: [{ line: 1, column: 1, message: err?.message || "Invalid #lang lsl source." }] }, true)),
+        );
+      }
     }
     if (toolName === "search_world") {
       const query = String(args.query || "");
       const kind = typeof args.kind === "string" && args.kind.trim() ? args.kind.trim() : null;
       const customLsl = typeof args.lslSource === "string" && args.lslSource.trim() ? args.lslSource : "";
-      if (customLsl.length > 128 * 1024) {
+      if (customLsl.length > MAX_LSL_SOURCE_BYTES) {
         return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
       }
-      const st = customLsl
-        ? engine.initCustomWorld(customLsl, "custom")
-        : engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+      let st;
+      try {
+        st = customLsl
+          ? engine.initCustomWorld(customLsl, "custom")
+          : engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+      } catch (err) {
+        return mcpJsonResponse(rpcError(id, -32602, err?.message || "Unable to initialize world."));
+      }
       const hits = engine.searchWorld(st, query, kind);
       return mcpJsonResponse(rpcResult(id, toolContent({ query, count: hits.length, hits })));
     }
     if (toolName === "run_world_command") {
-      let st;
+      if (typeof args.lslSource === "string" && args.lslSource.length > MAX_LSL_SOURCE_BYTES) {
+        return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
+      }
       if (args.stateSnapshot && typeof args.stateSnapshot === "object") {
-        st = engine.importState(args.stateSnapshot, args.worldId || undefined);
-      } else if (typeof args.lslSource === "string" && args.lslSource.trim()) {
-        if (args.lslSource.length > 128 * 1024) {
-          return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
+        const snapLsl = typeof args.stateSnapshot.lslSource === "string" ? args.stateSnapshot.lslSource : "";
+        if (snapLsl.length > MAX_LSL_SOURCE_BYTES) {
+          return mcpJsonResponse(rpcError(id, -32602, "stateSnapshot.lslSource exceeds 128 KB limit."));
         }
-        st = engine.initCustomWorld(args.lslSource, "custom");
-      } else {
-        st = engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+        const snapJsonLen = JSON.stringify(args.stateSnapshot).length;
+        if (snapJsonLen > MAX_STATE_JSON_BYTES) {
+          return mcpJsonResponse(rpcError(id, -32602, "stateSnapshot exceeds 512 KB limit."));
+        }
+      }
+      let st;
+      try {
+        if (args.stateSnapshot && typeof args.stateSnapshot === "object") {
+          st = engine.importState(args.stateSnapshot, args.worldId || undefined);
+        } else if (typeof args.lslSource === "string" && args.lslSource.trim()) {
+          st = engine.initCustomWorld(args.lslSource, "custom");
+        } else {
+          st = engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+        }
+      } catch (err) {
+        return mcpJsonResponse(rpcError(id, -32602, err?.message || "Unable to load world state."));
       }
       const res =
         typeof args.command === "string" && args.command.trim()
@@ -332,12 +365,19 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       return mcpJsonResponse(rpcResult(id, toolContent({ sites })));
     }
     if (toolName === "save_site_spec") {
+      if (authCtx?.via === "session") {
+        const originErr = assertSameOrigin(request, env);
+        if (originErr) return originErr;
+      }
       const slug = String(args.slug || "").trim().toLowerCase();
       if (!SLUG_RE.test(slug)) return mcpJsonResponse(rpcError(id, -32602, "Invalid site slug."));
       const gate = assertWriteAuth(authCtx, slug);
       if (!gate.ok) return mcpJsonResponse(rpcError(id, gate.code, gate.message));
       const user = authCtx.user;
       const hasLsl = typeof args.lslSource === "string" && args.lslSource.trim().length > 0;
+      if (hasLsl && args.lslSource.length > MAX_LSL_SOURCE_BYTES) {
+        return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
+      }
       const worldTemplate =
         engine.normalizeWorldTemplate(args.worldTemplate) ||
         (hasLsl ? "custom" : resolveDefaultWorldId(engine));
@@ -345,14 +385,23 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
 
       let compiled = null;
       let initExport = engine.defaultStateForWorld(worldTemplate);
-      if (hasLsl) {
-        compiled = engine.compileLsl(args.lslSource);
-        if (!compiled?.ok) {
-          return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: 422, errors: compiled?.errors || [] }, true)));
+      try {
+        if (hasLsl) {
+          compiled = engine.compileLsl(args.lslSource);
+          if (!compiled?.ok) {
+            return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: 422, errors: compiled?.errors || [] }, true)));
+          }
+          initExport = engine.stripTransientSessionFlags(engine.exportState(engine.initCustomWorld(args.lslSource, worldTemplate)));
+        } else {
+          initExport = engine.stripTransientSessionFlags(engine.exportState(engine.initWorld(worldTemplate)));
         }
-        initExport = engine.stripTransientSessionFlags(engine.exportState(engine.initCustomWorld(args.lslSource, worldTemplate)));
-      } else {
-        initExport = engine.stripTransientSessionFlags(engine.exportState(engine.initWorld(worldTemplate)));
+      } catch (err) {
+        return mcpJsonResponse(rpcError(id, -32602, err?.message || "Invalid #lang lsl specification."));
+      }
+
+      const serializedState = JSON.stringify(initExport);
+      if (serializedState.length > MAX_STATE_JSON_BYTES) {
+        return mcpJsonResponse(rpcError(id, -32602, "Compiled state exceeds 512 KB limit."));
       }
 
       const existing = await env.DB.prepare("SELECT * FROM sites WHERE owner_user_id = ? AND slug = ?").bind(user.id, slug).first();
@@ -361,14 +410,21 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
 
       if (existing) {
         await env.DB.prepare("UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
-          .bind(title, worldTemplate, JSON.stringify(initExport), published, existing.id)
+          .bind(title, worldTemplate, serializedState, published, existing.id)
           .run();
         if (hasLsl) await engine.upsertSiteSpecSource(env, existing.id, args.lslSource);
         await engine.syncNormalizedTables?.(env, existing.id, initExport);
       } else {
+        const maxSites = Number.isFinite(Number(env?.MAX_SITES_PER_USER)) && Number(env?.MAX_SITES_PER_USER) > 0
+          ? Math.floor(Number(env.MAX_SITES_PER_USER))
+          : DEFAULT_MAX_SITES_PER_USER;
+        const userSitesRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM sites WHERE owner_user_id = ?").bind(user.id).first();
+        if (Number(userSitesRow?.cnt || 0) >= maxSites) {
+          return mcpJsonResponse(rpcError(id, -32003, "Maximum sites per user quota reached."));
+        }
         const siteId = crypto.randomUUID();
         await env.DB.prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)")
-          .bind(siteId, user.id, slug, title, worldTemplate, JSON.stringify(initExport), published)
+          .bind(siteId, user.id, slug, title, worldTemplate, serializedState, published)
           .run();
         if (hasLsl) await engine.upsertSiteSpecSource(env, siteId, args.lslSource);
         await engine.syncNormalizedTables?.(env, siteId, initExport);
@@ -379,6 +435,10 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       );
     }
     if (toolName === "run_site_action") {
+      if (authCtx?.via === "session") {
+        const originErr = assertSameOrigin(request, env);
+        if (originErr) return originErr;
+      }
       const slug = String(args.slug || "").trim().toLowerCase();
       if (!SLUG_RE.test(slug)) return mcpJsonResponse(rpcError(id, -32602, "Invalid site slug."));
       const gate = assertWriteAuth(authCtx, slug);
@@ -391,10 +451,20 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         typeof args.command === "string" && args.command.trim()
           ? engine.runCommand(hydrated.wrapped, args.command)
           : engine.runAction(hydrated.wrapped, String(args.verb || "look"), args.direct ?? false, args.indirect ?? false, args.payload && typeof args.payload === "object" ? args.payload : {});
-      if (execRes?.ok && execRes.state) {
+      const diffs = Array.isArray(execRes?.diffs) ? execRes.diffs : [];
+      const verbLower = typeof args.verb === "string" ? args.verb.trim().toLowerCase() : "";
+      const isReadOnlyNoDiff =
+        diffs.length === 0 &&
+        args.command === undefined &&
+        MCP_READ_ONLY_VERBS.has(verbLower);
+      if (execRes?.ok && execRes.state && !isReadOnlyNoDiff) {
         const nextExport = engine.stripTransientSessionFlags(engine.exportState(execRes.state));
+        const serializedNext = JSON.stringify(nextExport);
+        if (serializedNext.length > MAX_STATE_JSON_BYTES) {
+          return mcpJsonResponse(rpcError(id, -32602, "Resulting state exceeds 512 KB limit."));
+        }
         await env.DB.prepare("UPDATE sites SET state_json = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
-          .bind(JSON.stringify(nextExport), siteRow.id)
+          .bind(serializedNext, siteRow.id)
           .run();
         await engine.syncNormalizedTables?.(env, siteRow.id, nextExport);
       }

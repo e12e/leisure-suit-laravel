@@ -4,6 +4,7 @@
 
 import {
   createTransport,
+  fallbackTokenizeLsl,
   fetchSameOriginJson,
   getConfiguredEdgeUrl,
   isStaticSandboxOrigin,
@@ -145,6 +146,7 @@ const dom = {
   stageHeading: document.getElementById("stage-heading"),
   stageDescription: document.getElementById("stage-description"),
   roomRouteCaption: document.getElementById("room-route-caption"),
+  stageOpenBrowseBtn: document.getElementById("stage-open-browse-btn"),
   stageFrame: document.getElementById("stage-frame"),
   roomBackdrop: document.getElementById("room-backdrop"),
   hotspotLayer: document.getElementById("hotspot-layer"),
@@ -937,6 +939,12 @@ function renderScene(response) {
 
   dom.stageHeading.textContent = room.name || "Room Viewport";
   dom.roomRouteCaption.textContent = room.route || "/";
+  if (dom.stageOpenBrowseBtn) {
+    const isContentWorld =
+      appState.blueprint?.defaultMode === "browse" ||
+      (Array.isArray(scene.allThings) && scene.allThings.some((t) => t?.isContent === true));
+    dom.stageOpenBrowseBtn.textContent = isContentWorld ? "Open Wiki" : "Inspect as Web App";
+  }
   document.title = `${room.name || "Room"} — ${scene.title || "Leisure Suit Laravel"} | Leisure Suit Laravel`;
 
   updateHeaderTheme(worldId, scene);
@@ -1366,6 +1374,10 @@ function setupEventListeners() {
   dom.openMapBtn?.addEventListener("click", () => {
     closeUtilityDialogIfOpen();
     openMapModal();
+  });
+
+  dom.stageOpenBrowseBtn?.addEventListener("click", () => {
+    appState.modesController?.setMode?.("browse");
   });
 
   dom.headerSearchBtn?.addEventListener("click", () => {
@@ -1855,6 +1867,10 @@ window.lslApp = {
     typeof appState.transport?.markdownToc === "function"
       ? appState.transport.markdownToc(md)
       : fallbackMarkdownToc(md),
+  tokenizeLsl: (sourceText) =>
+    typeof appState.transport?.tokenizeLsl === "function"
+      ? appState.transport.tokenizeLsl(sourceText)
+      : fallbackTokenizeLsl(sourceText),
   getWorldId: () => getActiveWorldIdFallback(),
   getWorlds: () => appState.worlds,
   getScene: () => appState.scene,

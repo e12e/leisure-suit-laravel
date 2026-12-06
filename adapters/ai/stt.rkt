@@ -31,7 +31,10 @@
 
 (define (build-ffmpeg-args in-path out-wav)
   (list "-y"
+        "-nostdin"
+        "-protocol_whitelist" "file"
         "-i" (ensure-path-string in-path)
+        "-t" "60"
         "-ar" "16000"
         "-ac" "1"
         "-c:a" "pcm_s16le"
@@ -64,14 +67,26 @@
        (lambda ()
          (set! stderr-str (port->string stderr-in))
          (close-input-port stderr-in))))
-    (thread-wait out-thread)
-    (thread-wait err-thread)
-    (control 'wait)
-    (define exit-code
-      (if (eq? (control 'status) 'done-ok)
-          0
-          (or (control 'exit-code) 1)))
-    (values exit-code stdout-str stderr-str)))
+    (define waiter-thread
+      (thread
+       (lambda ()
+         (thread-wait out-thread)
+         (thread-wait err-thread)
+         (control 'wait))))
+    (cond
+      [(sync/timeout 30 waiter-thread)
+       (define exit-code
+         (if (eq? (control 'status) 'done-ok)
+             0
+             (or (control 'exit-code) 1)))
+       (values exit-code stdout-str stderr-str)]
+      [else
+       (with-handlers ([exn:fail? void]) (control 'kill))
+       (with-handlers ([exn:fail? void]) (kill-thread out-thread))
+       (with-handlers ([exn:fail? void]) (kill-thread err-thread))
+       (with-handlers ([exn:fail? void]) (close-input-port stdout-in))
+       (with-handlers ([exn:fail? void]) (close-input-port stderr-in))
+       (values 124 "" "Subprocess timed out after 30s")])))
 
 (define (format-proc-error tool-name code out err)
   (define err-trimmed (string-trim err))

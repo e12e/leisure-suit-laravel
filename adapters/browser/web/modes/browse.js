@@ -750,6 +750,8 @@ export function renderBrowseView(ctx) {
   const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
   const roomThings = Array.isArray(scene.things) ? scene.things : [];
   const hasContentKinds = allThings.some((t) => t.isContent === true);
+  const isContentWorld = Boolean(hasContentKinds || blueprint?.defaultMode === "browse");
+  browseView.dataset.worldLens = isContentWorld ? "wiki" : "webapp";
   const createKinds = getPreferredCreateKinds(scene, blueprint);
   const primaryCreateKind =
     createKinds.find((k) => k.isContent) || createKinds[0] || null;
@@ -868,6 +870,17 @@ export function renderBrowseView(ctx) {
     headerRight.append(newBtn);
   }
 
+  const switchAdvBtn = doc.createElement("button");
+  switchAdvBtn.type = "button";
+  switchAdvBtn.id = "browse-switch-adventure-btn";
+  switchAdvBtn.className = "action-btn browse-lens-btn";
+  switchAdvBtn.textContent = isContentWorld ? "Play Adventure" : "Return to Adventure Stage";
+  switchAdvBtn.addEventListener("click", () => {
+    const switchFn = ctx.setMode || ctx.app?.setMode;
+    switchFn?.("adventure");
+  });
+  headerRight.append(switchAdvBtn);
+
   titleBar.append(h2, headerRight);
 
   const descP = doc.createElement("p");
@@ -876,6 +889,14 @@ export function renderBrowseView(ctx) {
     browseState.scope === "all"
       ? scene.subtitle || scene.intro || room.description || ""
       : room.description || scene.intro || "";
+
+  let lensCallout = null;
+  if (!isContentWorld) {
+    lensCallout = doc.createElement("p");
+    lensCallout.className = "browse-lens-callout";
+    lensCallout.textContent =
+      "Web App Lens — Every room, character, and item in this adventure is also a live route and editable record. Inspect or edit entries here, or return to the Adventure stage to play.";
+  }
 
   const metaRow = doc.createElement("div");
   metaRow.className = "browse-meta-row";
@@ -907,7 +928,11 @@ export function renderBrowseView(ctx) {
     }
   }
 
-  headerPanel.append(titleBar, descP, metaRow);
+  if (lensCallout) {
+    headerPanel.append(titleBar, descP, lensCallout, metaRow);
+  } else {
+    headerPanel.append(titleBar, descP, metaRow);
+  }
 
   // 2. Search & Category Pills Controls (kept mounted while #browse-records-container updates live)
   const searchPanel = doc.createElement("section");

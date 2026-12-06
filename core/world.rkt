@@ -262,14 +262,22 @@
            (loop (kind-def-parent kd) (+ depth 1))
            #f)])))
 
-(define (world-kind-properties spec kind-name)
-  (define kd (world-kind-def spec kind-name))
-  (if (not kd)
-      '()
-      (let ([parent-props (if (kind-def-parent kd)
-                              (world-kind-properties spec (kind-def-parent kd))
-                              '())])
-        (append parent-props (kind-def-properties kd)))))
+(define (world-kind-properties spec kind-name [visited '()] [depth 0])
+  (cond
+    [(or (not kind-name) (> depth 16) (memq kind-name visited))
+     '()]
+    [else
+     (define kd (world-kind-def spec kind-name))
+     (if (not kd)
+         '()
+         (let ([parent-props
+                (if (kind-def-parent kd)
+                    (world-kind-properties spec
+                                           (kind-def-parent kd)
+                                           (cons kind-name visited)
+                                           (+ depth 1))
+                    '())])
+           (append parent-props (kind-def-properties kd))))]))
 
 (define (world-kind-is-content? spec kind-name)
   (world-kind-is-a? spec kind-name 'content))
