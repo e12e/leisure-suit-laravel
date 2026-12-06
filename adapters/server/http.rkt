@@ -177,12 +177,26 @@
                (world-state-next-id state)
                (world-state-log state)))
 
-(define (apply-server-session-flags state admin-token? bearer-ok?)
+(define (normalize-super-admin-emails v)
+  (cond
+    [(list? v)
+     (filter (lambda (s) (and (string? s) (not (string=? (str-trim s) ""))))
+             (map (lambda (s) (string-downcase (str-trim (format "~a" s)))) v))]
+    [(string? v)
+     (filter (lambda (s) (not (string=? s "")))
+             (map (lambda (p) (string-downcase (str-trim p)))
+                  (string-split v ",")))]
+    [else '()]))
+
+(define (apply-server-session-flags state admin-token? bearer-ok? [super-admin-configured? #f])
   (if (not admin-token?)
       state
       (let* ([f0 (world-state-flags state)]
              [f1 (hash-set f0 'authenticated (if bearer-ok? #t #f))]
-             [f2 (hash-set f1 'session-role (if bearer-ok? "admin" "guest"))]
+             [f2 (hash-set f1 'session-role
+                           (if bearer-ok?
+                               (if super-admin-configured? "super_admin" "admin")
+                               "guest"))]
              [f3 (hash-set f2 'session-auth-enforced #t)])
         (world-state (world-state-spec state)
                      (world-state-current-room state)
@@ -834,10 +848,13 @@
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f]
                           #:admin-token [admin-token #f]
-                          #:cors-origin [cors-origin #f])
+                          #:cors-origin [cors-origin #f]
+                          #:super-admin-emails [super-admin-emails '()])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-admin-token (normalize-optional-string admin-token))
   (define resolved-cors-origin (normalize-optional-string cors-origin))
+  (define resolved-super-admins (normalize-super-admin-emails super-admin-emails))
+  (define super-admin-configured? (pair? resolved-super-admins))
   (define active-cors-headers (make-cors-headers resolved-cors-origin resolved-admin-token))
   (define admin-token? (and resolved-admin-token #t))
   (define db-sema (make-semaphore 1))
@@ -850,7 +867,10 @@
       (define resp-headers (if is-api? active-cors-headers '()))
       (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
       (define (session-state)
-        (apply-server-session-flags (load-world-state conn spec) admin-token? bearer-ok?))
+        (apply-server-session-flags (load-world-state conn spec)
+                                    admin-token?
+                                    bearer-ok?
+                                    super-admin-configured?))
       (cond
         [(string=? method-str "OPTIONS")
          (empty-response 204 active-cors-headers)]
@@ -860,7 +880,9 @@
          (define state (session-state))
          (json-response 200
                         (hasheq 'scene (->jsexpr (build-scene-data state))
-                                'vocabulary (->jsexpr (valid-vocabulary state)))
+                                'vocabulary (->jsexpr (valid-vocabulary state))
+                                'superAdminConfigured super-admin-configured?
+                                'superAdminCount (length resolved-super-admins))
                         resp-headers)]
 
         [(and (string=? method-str "GET") (string=? path-str "/api/sitemap"))
@@ -976,7 +998,8 @@
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f]
                           #:admin-token [admin-token #f]
-                          #:cors-origin [cors-origin #f])
+                          #:cors-origin [cors-origin #f]
+                          #:super-admin-emails [super-admin-emails '()])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-listen-ip (normalize-listen-ip listen-ip))
   (define conn (open-world-db db-path spec))
@@ -987,7 +1010,8 @@
                       #:ai-intent-fn ai-intent-fn
                       #:ai-voice-fn ai-voice-fn
                       #:admin-token admin-token
-                      #:cors-origin cors-origin))
+                      #:cors-origin cors-origin
+                      #:super-admin-emails super-admin-emails))
   (dynamic-wind
     void
     (lambda ()

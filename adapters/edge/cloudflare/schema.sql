@@ -5,7 +5,28 @@ CREATE TABLE IF NOT EXISTS users (
   handle TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL,
   passkey_user_id TEXT NOT NULL UNIQUE,
-  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin', 'super_admin')),
+  email_lookup TEXT,
+  email_salt TEXT,
+  email_hash TEXT,
+  email_verified_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS email_tokens (
+  id TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL CHECK (purpose IN ('register', 'recovery')),
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  handle TEXT NOT NULL DEFAULT '',
+  email_lookup TEXT NOT NULL,
+  email_salt TEXT NOT NULL,
+  email_hash TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  magic_hash TEXT NOT NULL UNIQUE,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 5,
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -42,6 +63,7 @@ CREATE TABLE IF NOT EXISTS auth_challenges (
   display_name TEXT,
   passkey_user_id TEXT,
   expected_uv TEXT NOT NULL DEFAULT 'preferred' CHECK (expected_uv IN ('required', 'preferred', 'discouraged')),
+  email_meta_json TEXT,
   expires_at INTEGER NOT NULL,
   consumed_at INTEGER,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -119,6 +141,9 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
   last_used_at TEXT
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lookup ON users(email_lookup) WHERE email_lookup IS NOT NULL AND email_lookup != '';
+CREATE INDEX IF NOT EXISTS idx_email_tokens_expires ON email_tokens(expires_at);
+CREATE INDEX IF NOT EXISTS idx_email_tokens_lookup ON email_tokens(email_lookup, purpose, expires_at);
 CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_passkey_credentials_user ON passkey_credentials(user_id);
 CREATE INDEX IF NOT EXISTS idx_passkey_credentials_puid ON passkey_credentials(passkey_user_id);

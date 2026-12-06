@@ -8,7 +8,14 @@
 
 export const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const FORBIDDEN_PROP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function normalizeEmail(raw) {
+  const clean = String(raw ?? "").trim().toLowerCase();
+  if (!clean || clean.length > 254 || !EMAIL_RE.test(clean)) return "";
+  return clean;
+}
 export const MAX_JSON_BODY_BYTES = 256 * 1024;
 export const MAX_SANITIZE_NODES = 10_000;
 
@@ -199,6 +206,11 @@ export const ALLOWED_UPSTREAM_HOSTS = new Set([
   "api.cloudflare.com",
   "api.github.com",
   "neocities.org",
+  "api.resend.com",
+  "api.postmarkapp.com",
+  "api.mailgun.net",
+  "api.eu.mailgun.net",
+  "api.brevo.com",
 ]);
 
 export const FORBIDDEN_ENDPOINT_OVERRIDE_KEYS = [

@@ -2,7 +2,13 @@
  * Scoped MCP Bearer Token Authentication & CRUD Handlers.
  */
 
-import { assertSameOrigin, ensureTrackCSchema, getSessionUser, resolveEffectiveRole, sha256Hex } from "./auth.js";
+import {
+  assertSameOrigin,
+  ensureTrackCSchema,
+  getSessionUser,
+  resolveEffectiveRoleWithEmail,
+  sha256Hex,
+} from "./auth.js";
 import { SLUG_RE, jsonResponse, readJsonBody } from "./security.js";
 
 export const MAX_MCP_TOKENS_PER_USER = 25;
@@ -16,7 +22,7 @@ export async function resolveMcpAuth(request, env) {
     if (rawToken.startsWith("lsl_mcp_")) {
       const tokenHash = await sha256Hex(rawToken);
       const row = await env.DB.prepare(
-        "SELECT t.id AS token_id, t.site_slug, t.scope, u.id, u.handle, u.display_name, u.passkey_user_id, u.role FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked_at IS NULL",
+        "SELECT t.id AS token_id, t.site_slug, t.scope, u.id, u.handle, u.display_name, u.passkey_user_id, u.role, u.email_lookup, u.email_verified_at FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked_at IS NULL",
       )
         .bind(tokenHash)
         .first();
@@ -36,7 +42,8 @@ export async function resolveMcpAuth(request, env) {
             handle: row.handle,
             display_name: row.display_name,
             passkey_user_id: row.passkey_user_id,
-            role: resolveEffectiveRole(row.handle, row.role, env),
+            email_verified_at: row.email_verified_at || null,
+            role: await resolveEffectiveRoleWithEmail(row.handle, row.role, env, row.email_lookup),
           },
         };
       }

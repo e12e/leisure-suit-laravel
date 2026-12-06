@@ -117,7 +117,8 @@
                     #:ai-intent-fn [ai-intent-fn (make-server-intent-handler)]
                     #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)]
                     #:admin-token [admin-token #f]
-                    #:cors-origin [cors-origin #f])
+                    #:cors-origin [cors-origin #f]
+                    #:super-admin-emails [super-admin-emails '()])
   (start-lsl-server spec
                     #:port port
                     #:listen-ip listen-ip
@@ -126,7 +127,8 @@
                     #:ai-intent-fn ai-intent-fn
                     #:ai-voice-fn ai-voice-fn
                     #:admin-token admin-token
-                    #:cors-origin cors-origin))
+                    #:cors-origin cors-origin
+                    #:super-admin-emails super-admin-emails))
 
 (module+ main
   (define port-val 8080)
@@ -148,6 +150,14 @@
     (and (string? env-cors-origin)
          (not (string=? (str-trim env-cors-origin) ""))
          (str-trim env-cors-origin)))
+  (define env-super-admins
+    (or (getenv "LSL_SUPER_ADMIN_EMAILS")
+        (getenv "LSL_SUPER_ADMIN_EMAIL_HASHES")))
+  (define super-admin-emails-val
+    (if (and (string? env-super-admins)
+             (not (string=? (str-trim env-super-admins) "")))
+        (str-trim env-super-admins)
+        ""))
 
   (command-line
    #:program "lsl-server"
@@ -175,7 +185,10 @@
                       (set! admin-token-val tok)]
    [("--cors-origin") origin
                       "Optional exact CORS Access-Control-Allow-Origin (default: LSL_CORS_ORIGIN env or '*')"
-                      (set! cors-origin-val origin)])
+                      (set! cors-origin-val origin)]
+   [("--super-admin-emails") emails
+                             "Optional comma-separated super-admin emails or hashes (default: LSL_SUPER_ADMIN_EMAILS)"
+                             (set! super-admin-emails-val emails)])
 
   (define spec
     (if world-path-val
@@ -188,4 +201,5 @@
               #:db db-val
               #:static-dir static-dir-val
               #:admin-token admin-token-val
-              #:cors-origin cors-origin-val))
+              #:cors-origin cors-origin-val
+              #:super-admin-emails super-admin-emails-val))

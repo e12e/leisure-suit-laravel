@@ -102,6 +102,13 @@ export function createAuthController(options = {}) {
   let passkeyListState = [];
   let remainingRecoveryCodesCount = null;
   let lastRecoveryCodes = null;
+  let emailVerificationRequired = false;
+  let emailProviderConfigured = false;
+  let pendingEmailVerification = null;
+  let emailRecoverySent = false;
+  let adminOverviewState = null;
+  let adminUsersState = [];
+  let adminSitesState = [];
 
   const publishState = {
     slug: "",
@@ -128,11 +135,21 @@ export function createAuthController(options = {}) {
   const dialogForm = dialogEl?.querySelector?.("#auth-form") || null;
   const dialogHandleInput = dialogEl?.querySelector?.("#auth-handle") || null;
   const dialogDisplayNameInput = dialogEl?.querySelector?.("#auth-display-name") || null;
+  const dialogEmailInput = dialogEl?.querySelector?.("#auth-email") || null;
+  const dialogEmailVerifyBox = dialogEl?.querySelector?.("#auth-email-verify-box") || null;
+  const dialogEmailCodeInput = dialogEl?.querySelector?.("#auth-email-code") || null;
+  const dialogEmailVerifyBtn = dialogEl?.querySelector?.("#auth-email-verify-btn") || null;
+  const dialogEmailResendBtn = dialogEl?.querySelector?.("#auth-email-resend-btn") || null;
   const dialogSignInBtn = dialogEl?.querySelector?.("#auth-signin-btn") || null;
   const dialogRegisterBtn = dialogEl?.querySelector?.("#auth-register-btn") || null;
   const dialogStatusEl = dialogEl?.querySelector?.("#auth-dialog-status") || null;
   const dialogRecoverySection = dialogEl?.querySelector?.("#auth-recovery-section") || null;
+  const dialogRecoveryEmailInput = dialogEl?.querySelector?.("#auth-recovery-email") || null;
   const dialogRecoveryHandleInput = dialogEl?.querySelector?.("#auth-recovery-handle") || null;
+  const dialogRecoveryEmailSendBtn = dialogEl?.querySelector?.("#auth-recovery-email-send-btn") || null;
+  const dialogRecoveryEmailBox = dialogEl?.querySelector?.("#auth-recovery-email-box") || null;
+  const dialogRecoveryEmailCodeInput = dialogEl?.querySelector?.("#auth-recovery-email-code") || null;
+  const dialogRecoveryEmailVerifyBtn = dialogEl?.querySelector?.("#auth-recovery-email-verify-btn") || null;
   const dialogRecoveryCodeInput = dialogEl?.querySelector?.("#auth-recovery-code") || null;
   const dialogRecoverySubmitBtn = dialogEl?.querySelector?.("#auth-recovery-submit-btn") || null;
   const dialogAccountPanel = dialogEl?.querySelector?.("#auth-account-panel") || null;
@@ -144,6 +161,11 @@ export function createAuthController(options = {}) {
   const dialogAddPasskeyBtn = dialogEl?.querySelector?.("#auth-add-passkey-btn") || null;
   const dialogRegenCodesBtn = dialogEl?.querySelector?.("#auth-regen-codes-btn") || null;
   const dialogLogoutAllBtn = dialogEl?.querySelector?.("#auth-logout-all-btn") || null;
+  const dialogSuperAdminPanel = dialogEl?.querySelector?.("#auth-superadmin-panel") || null;
+  const dialogAdminRefreshBtn = dialogEl?.querySelector?.("#auth-admin-refresh-btn") || null;
+  const dialogAdminStatsEl = dialogEl?.querySelector?.("#auth-admin-stats") || null;
+  const dialogAdminUsersEl = dialogEl?.querySelector?.("#auth-admin-users") || null;
+  const dialogAdminSitesEl = dialogEl?.querySelector?.("#auth-admin-sites") || null;
 
   function makeAbortController() {
     if (typeof abortControllerCtor === "function") {
@@ -430,24 +452,56 @@ export function createAuthController(options = {}) {
     if (dialogDisplayNameInput) {
       dialogDisplayNameInput.disabled = !edgeAvailable;
     }
+    if (dialogEmailInput) {
+      dialogEmailInput.disabled = !edgeAvailable;
+    }
+    if (dialogEmailCodeInput) {
+      dialogEmailCodeInput.disabled = !edgeAvailable;
+    }
+    if (dialogEmailVerifyBtn) {
+      dialogEmailVerifyBtn.disabled = controlsDisabled;
+    }
+    if (dialogEmailResendBtn) {
+      dialogEmailResendBtn.disabled = !edgeAvailable;
+    }
+    if (dialogRecoveryEmailInput) {
+      dialogRecoveryEmailInput.disabled = !edgeAvailable;
+    }
+    if (dialogRecoveryEmailSendBtn) {
+      dialogRecoveryEmailSendBtn.disabled = !edgeAvailable;
+    }
+    if (dialogRecoveryEmailCodeInput) {
+      dialogRecoveryEmailCodeInput.disabled = !edgeAvailable;
+    }
+    if (dialogRecoveryEmailVerifyBtn) {
+      dialogRecoveryEmailVerifyBtn.disabled = !edgeAvailable;
+    }
 
     const showAccount = Boolean(edgeAvailable && authenticated && user);
     if (dialogForm) {
       dialogForm.hidden = showAccount;
     }
+    if (dialogEmailVerifyBox) {
+      dialogEmailVerifyBox.hidden =
+        showAccount || !edgeAvailable || !pendingEmailVerification || Boolean(pendingEmailVerification.token);
+    }
     if (dialogRecoverySection) {
       dialogRecoverySection.hidden = !edgeAvailable || showAccount;
+    }
+    if (dialogRecoveryEmailBox) {
+      dialogRecoveryEmailBox.hidden = !edgeAvailable || showAccount || !emailRecoverySent;
     }
     if (dialogAccountPanel) {
       dialogAccountPanel.hidden = !showAccount;
     }
     if (showAccount && dialogAccountSummary) {
       const roleLabel = user.role || "user";
+      const emailNote = user.emailVerified ? " | email verified" : "";
       const codesNote =
         remainingRecoveryCodesCount === null
           ? ""
           : ` | Recovery codes remaining: ${remainingRecoveryCodesCount}`;
-      dialogAccountSummary.textContent = `Signed in as @${user.handle} (${roleLabel})${codesNote}.`;
+      dialogAccountSummary.textContent = `Signed in as @${user.handle} (${roleLabel}${emailNote})${codesNote}.`;
     }
     if (dialogRecoveryCodesBox && dialogRecoveryCodesList) {
       if (showAccount && Array.isArray(lastRecoveryCodes) && lastRecoveryCodes.length > 0) {
@@ -459,6 +513,91 @@ export function createAuthController(options = {}) {
       }
     }
     renderPasskeyList();
+    renderSuperAdminPanel();
+  }
+
+  function renderSuperAdminPanel() {
+    if (!dialogSuperAdminPanel || !doc) {
+      return;
+    }
+    const isSuperAdmin = Boolean(edgeAvailable && authenticated && user?.role === "super_admin");
+    dialogSuperAdminPanel.hidden = !isSuperAdmin;
+    if (!isSuperAdmin) {
+      dialogAdminStatsEl && (dialogAdminStatsEl.textContent = "");
+      dialogAdminUsersEl?.replaceChildren?.();
+      dialogAdminSitesEl?.replaceChildren?.();
+      return;
+    }
+    if (dialogAdminStatsEl) {
+      if (adminOverviewState) {
+        dialogAdminStatsEl.textContent =
+          `Users: ${adminOverviewState.totalUsers} (verified: ${adminOverviewState.verifiedUsers}, super-admins: ${adminOverviewState.superAdmins}) | ` +
+          `Sites: ${adminOverviewState.totalSites} (published: ${adminOverviewState.publishedSites})`;
+      } else {
+        dialogAdminStatsEl.textContent = "Click Refresh Global Panel to load users and sites.";
+      }
+    }
+    if (dialogAdminUsersEl) {
+      const userRows = [];
+      for (const item of adminUsersState) {
+        const row = doc.createElement("div");
+        row.className = "auth-admin-row";
+        const info = doc.createElement("span");
+        info.textContent = `@${item.handle} | ${item.effectiveRole} | ${item.emailVerified ? "verified" : "unverified"} | ${item.siteCount} sites`;
+        row.appendChild(info);
+
+        const roleSelect = doc.createElement("select");
+        roleSelect.setAttribute("aria-label", `Role for ${item.handle}`);
+        for (const roleName of ["user", "admin", "super_admin"]) {
+          const opt = doc.createElement("option");
+          opt.value = roleName;
+          opt.textContent = roleName;
+          opt.selected = item.storedRole === roleName;
+          roleSelect.appendChild(opt);
+        }
+        const saveBtn = doc.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "action-btn";
+        saveBtn.textContent = "Set Role";
+        saveBtn.disabled = item.id === user?.id;
+        saveBtn.addEventListener("click", () => {
+          void updateAdminUserRole(item.id, roleSelect.value);
+        });
+        row.appendChild(roleSelect);
+        row.appendChild(saveBtn);
+        userRows.push(row);
+      }
+      dialogAdminUsersEl.replaceChildren(...userRows);
+    }
+    if (dialogAdminSitesEl) {
+      const siteRows = [];
+      for (const site of adminSitesState) {
+        const row = doc.createElement("div");
+        row.className = "auth-admin-row";
+        const info = doc.createElement("span");
+        info.textContent = `/u/${site.ownerHandle}/${site.slug} (${site.published ? "published" : "draft"})`;
+        row.appendChild(info);
+
+        const toggleBtn = doc.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "action-btn";
+        toggleBtn.textContent = site.published ? "Unpublish" : "Publish";
+        toggleBtn.addEventListener("click", () => {
+          void updateAdminSite(site.id, { published: !site.published });
+        });
+        const delBtn = doc.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "action-btn";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => {
+          void deleteAdminSite(site.id);
+        });
+        row.appendChild(toggleBtn);
+        row.appendChild(delBtn);
+        siteRows.push(row);
+      }
+      dialogAdminSitesEl.replaceChildren(...siteRows);
+    }
   }
 
   function renderPasskeyList() {
@@ -646,6 +785,272 @@ export function createAuthController(options = {}) {
     setDialogStatus("Account recovered. Add a backup passkey now.", true);
     app?.announce?.(`Recovered account @${user.handle}.`);
     return { ok: true, status: 200, user, remainingRecoveryCodes: remainingRecoveryCodesCount };
+  }
+
+  async function startEmailVerification(params = {}) {
+    if (!edgeAvailable) {
+      return { ok: false, status: 501 };
+    }
+    const handle = String(params.handle ?? dialogHandleInput?.value ?? "").trim().toLowerCase();
+    const email = String(params.email ?? dialogEmailInput?.value ?? "").trim().toLowerCase();
+    if (!HANDLE_RE.test(handle)) {
+      const msg = "Handle must be 2–32 lowercase characters (a-z, 0-9, _, -).";
+      setDialogStatus(msg, false);
+      return { ok: false, status: 400, message: msg };
+    }
+    if (!email || !email.includes("@")) {
+      const msg = "Enter a valid email address for verification and recovery.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: 400, message: msg };
+    }
+    const res = await fetchSameOriginJson("./api/auth/email/register/start", {
+      method: "POST",
+      body: { handle, email },
+      fetchImpl,
+    });
+    if (!res.ok || !res.json?.sent) {
+      const msg = res.json?.error || "Could not send verification email.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: res.status, message: msg };
+    }
+    pendingEmailVerification = { handle, email, token: null };
+    renderAuthDialog();
+    const devHint = res.json.devCode ? ` (dev console code: ${res.json.devCode})` : "";
+    const msg = `Verification code and magic link sent to ${email}${devHint}.`;
+    setDialogStatus(msg, true);
+    return { ok: true, status: 200, mode: res.json.mode, devCode: res.json.devCode || null };
+  }
+
+  async function verifyEmailRegistrationCode(params = {}) {
+    if (!edgeAvailable) {
+      return { ok: false, status: 501 };
+    }
+    const magicToken = typeof params.magicToken === "string" ? params.magicToken.trim() : "";
+    const handle = String(params.handle ?? dialogHandleInput?.value ?? pendingEmailVerification?.handle ?? "")
+      .trim()
+      .toLowerCase();
+    const email = String(params.email ?? dialogEmailInput?.value ?? pendingEmailVerification?.email ?? "")
+      .trim()
+      .toLowerCase();
+    const code = String(params.code ?? dialogEmailCodeInput?.value ?? "").trim();
+
+    const body = magicToken ? { magicToken } : { handle, email, code };
+    const res = await fetchSameOriginJson("./api/auth/email/register/verify", {
+      method: "POST",
+      body,
+      fetchImpl,
+    });
+    if (!res.ok || !res.json?.verified || !res.json?.emailVerificationToken) {
+      const msg = res.json?.error || "Email verification failed.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: res.status, message: msg };
+    }
+    const verifiedHandle = res.json.handle || handle;
+    pendingEmailVerification = {
+      handle: verifiedHandle,
+      email,
+      token: res.json.emailVerificationToken,
+    };
+    if (dialogHandleInput && !dialogHandleInput.value && verifiedHandle) {
+      dialogHandleInput.value = verifiedHandle;
+    }
+    if (dialogEmailCodeInput && "value" in dialogEmailCodeInput) {
+      dialogEmailCodeInput.value = "";
+    }
+    renderAuthDialog();
+    setDialogStatus("Email verified. Create your passkey now.", true);
+    return {
+      ok: true,
+      status: 200,
+      handle: verifiedHandle,
+      emailVerificationToken: res.json.emailVerificationToken,
+    };
+  }
+
+  async function startEmailRecovery(params = {}) {
+    if (!edgeAvailable) {
+      return { ok: false, status: 501 };
+    }
+    const email = String(params.email ?? dialogRecoveryEmailInput?.value ?? "").trim().toLowerCase();
+    const handle = String(params.handle ?? dialogRecoveryHandleInput?.value ?? "").trim().toLowerCase();
+    if (!email || !email.includes("@")) {
+      const msg = "Enter the verified account email address to recover access.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: 400, message: msg };
+    }
+    const res = await fetchSameOriginJson("./api/auth/recovery/email/start", {
+      method: "POST",
+      body: handle ? { email, handle } : { email },
+      fetchImpl,
+    });
+    if (!res.ok || !res.json?.sent) {
+      const msg = res.json?.error || "Could not send recovery email.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: res.status, message: msg };
+    }
+    emailRecoverySent = true;
+    renderAuthDialog();
+    const devHint = res.json.devCode ? ` (dev console code: ${res.json.devCode})` : "";
+    const msg = `${res.json.message || "Recovery email sent."}${devHint}`;
+    setDialogStatus(msg, true);
+    return { ok: true, status: 200, devCode: res.json.devCode || null };
+  }
+
+  async function verifyEmailRecovery(params = {}) {
+    if (!edgeAvailable) {
+      return { ok: false, status: 501 };
+    }
+    const magicToken = typeof params.magicToken === "string" ? params.magicToken.trim() : "";
+    const email = String(params.email ?? dialogRecoveryEmailInput?.value ?? "").trim().toLowerCase();
+    const handle = String(params.handle ?? dialogRecoveryHandleInput?.value ?? "").trim().toLowerCase();
+    const code = String(params.code ?? dialogRecoveryEmailCodeInput?.value ?? "").trim();
+
+    const body = magicToken
+      ? { magicToken }
+      : handle
+        ? { email, handle, code }
+        : { email, code };
+
+    const res = await fetchSameOriginJson("./api/auth/recovery/email/verify", {
+      method: "POST",
+      body,
+      fetchImpl,
+    });
+    if (dialogRecoveryEmailCodeInput && "value" in dialogRecoveryEmailCodeInput) {
+      dialogRecoveryEmailCodeInput.value = "";
+    }
+    if (!res.ok || !res.json?.recovered) {
+      const msg = res.json?.error || "Invalid or expired recovery code or link.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: res.status, message: msg };
+    }
+    abortConditionalAutofill();
+    authenticated = true;
+    user = res.json.user || null;
+    emailRecoverySent = false;
+    lastRecoveryCodes = null;
+    const postGen = ++sessionGeneration;
+    await refreshSites(postGen);
+    await refreshPasskeys(postGen);
+    renderAll();
+    await syncSessionToApp();
+    setDialogStatus("Account recovered via email. Add a backup passkey now.", true);
+    app?.announce?.(`Recovered account @${user?.handle || "user"}.`);
+    return { ok: true, status: 200, user };
+  }
+
+  async function refreshAdminData() {
+    if (!edgeAvailable || !authenticated || user?.role !== "super_admin") {
+      return { ok: false, status: 403 };
+    }
+    const [ovRes, usersRes, sitesRes] = await Promise.all([
+      fetchSameOriginJson("./api/admin/overview", { method: "GET", fetchImpl }),
+      fetchSameOriginJson("./api/admin/users", { method: "GET", fetchImpl }),
+      fetchSameOriginJson("./api/admin/sites", { method: "GET", fetchImpl }),
+    ]);
+    if (ovRes.ok && ovRes.json?.overview) {
+      adminOverviewState = ovRes.json.overview;
+    }
+    if (usersRes.ok && Array.isArray(usersRes.json?.users)) {
+      adminUsersState = usersRes.json.users;
+    }
+    if (sitesRes.ok && Array.isArray(sitesRes.json?.sites)) {
+      adminSitesState = sitesRes.json.sites;
+    }
+    renderSuperAdminPanel();
+    return {
+      ok: Boolean(ovRes.ok && usersRes.ok && sitesRes.ok),
+      overview: adminOverviewState,
+      users: adminUsersState,
+      sites: adminSitesState,
+    };
+  }
+
+  async function updateAdminUserRole(targetUserId, role) {
+    const stepUp = await performStepUp({
+      scope: "account_security",
+      fetchImpl,
+      credentialsApi,
+      publicKeyCredential,
+    });
+    if (!stepUp.ok) {
+      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      return stepUp;
+    }
+    const res = await fetchSameOriginJson(
+      `./api/admin/users/${encodeURIComponent(targetUserId)}/role`,
+      {
+        method: "PATCH",
+        headers: stepUp.grantToken ? { "X-LSL-StepUp": stepUp.grantToken } : {},
+        body: { role },
+        fetchImpl,
+      },
+    );
+    if (!res.ok) {
+      setDialogStatus(res.json?.error || "Could not update user role.", false);
+      return { ok: false, status: res.status };
+    }
+    setDialogStatus(`Updated role to ${role}.`, true);
+    await refreshAdminData();
+    return { ok: true, status: 200 };
+  }
+
+  async function updateAdminSite(siteId, patch) {
+    const stepUp = await performStepUp({
+      scope: "account_security",
+      fetchImpl,
+      credentialsApi,
+      publicKeyCredential,
+    });
+    if (!stepUp.ok) {
+      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      return stepUp;
+    }
+    const res = await fetchSameOriginJson(`./api/admin/sites/${encodeURIComponent(siteId)}`, {
+      method: "PATCH",
+      headers: stepUp.grantToken ? { "X-LSL-StepUp": stepUp.grantToken } : {},
+      body: patch,
+      fetchImpl,
+    });
+    if (!res.ok) {
+      setDialogStatus(res.json?.error || "Could not update site.", false);
+      return { ok: false, status: res.status };
+    }
+    setDialogStatus("Updated site visibility.", true);
+    await refreshAdminData();
+    return { ok: true, status: 200 };
+  }
+
+  async function deleteAdminSite(siteId) {
+    const canConfirm =
+      typeof globalThis.confirm === "function"
+        ? globalThis.confirm("Permanently delete this site and its uploaded assets?")
+        : true;
+    if (!canConfirm) {
+      return { ok: false, cancelled: true };
+    }
+    const stepUp = await performStepUp({
+      scope: "account_security",
+      fetchImpl,
+      credentialsApi,
+      publicKeyCredential,
+    });
+    if (!stepUp.ok) {
+      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      return stepUp;
+    }
+    const res = await fetchSameOriginJson(`./api/admin/sites/${encodeURIComponent(siteId)}`, {
+      method: "DELETE",
+      headers: stepUp.grantToken ? { "X-LSL-StepUp": stepUp.grantToken } : {},
+      fetchImpl,
+    });
+    if (!res.ok) {
+      setDialogStatus(res.json?.error || "Could not delete site.", false);
+      return { ok: false, status: res.status };
+    }
+    setDialogStatus("Site deleted.", true);
+    await refreshAdminData();
+    return { ok: true, status: 200 };
   }
 
   async function signOutAll() {
@@ -1153,6 +1558,23 @@ export function createAuthController(options = {}) {
       return { ok: false, status: 400, message: msg };
     }
 
+    const isBackupPasskey = Boolean(authenticated && user?.handle && handle === user.handle);
+    const typedEmail = String(params.email ?? dialogEmailInput?.value ?? "").trim().toLowerCase();
+    let emailVerificationToken = typeof params.emailVerificationToken === "string"
+      ? params.emailVerificationToken.trim()
+      : "";
+    if (
+      !emailVerificationToken &&
+      pendingEmailVerification?.token &&
+      pendingEmailVerification.handle === handle &&
+      (!typedEmail || !pendingEmailVerification.email || typedEmail === pendingEmailVerification.email)
+    ) {
+      emailVerificationToken = pendingEmailVerification.token;
+    }
+    if (!isBackupPasskey && emailVerificationRequired && !emailVerificationToken) {
+      return startEmailVerification({ handle, email: typedEmail });
+    }
+
     abortConditionalAutofill();
     abortActiveCeremony();
     const myCeremonyToken = ++ceremonyToken;
@@ -1181,7 +1603,9 @@ export function createAuthController(options = {}) {
 
       const optRes = await fetchSameOriginJson("./api/auth/register/options", {
         method: "POST",
-        body: { handle, displayName },
+        body: emailVerificationToken
+          ? { handle, displayName, emailVerificationToken }
+          : { handle, displayName },
         fetchImpl,
         signal: controller.signal,
       });
@@ -1189,6 +1613,10 @@ export function createAuthController(options = {}) {
         return { ok: false, cancelled: true };
       }
       if (!optRes.ok || !optRes.json?.options) {
+        if (optRes.json?.code === "EMAIL_VERIFICATION_REQUIRED") {
+          pendingEmailVerification = null;
+          renderAuthDialog();
+        }
         const msg = optRes.json?.error || "Could not start passkey registration.";
         setDialogStatus(msg, false);
         return { ok: false, status: optRes.status, message: msg };
@@ -1292,6 +1720,13 @@ export function createAuthController(options = {}) {
 
         authenticated = true;
         user = verifyRes.json.user || { handle, displayName };
+        pendingEmailVerification = null;
+        if (dialogEmailInput && "value" in dialogEmailInput) {
+          dialogEmailInput.value = "";
+        }
+        if (dialogEmailCodeInput && "value" in dialogEmailCodeInput) {
+          dialogEmailCodeInput.value = "";
+        }
         const recCodes = Array.isArray(verifyRes.json.recoveryCodes)
           ? verifyRes.json.recoveryCodes
           : null;
@@ -1468,6 +1903,30 @@ export function createAuthController(options = {}) {
     dialogRecoverySubmitBtn?.addEventListener("click", () => {
       void recoverWithCode();
     });
+    dialogEmailVerifyBtn?.addEventListener("click", () => {
+      void verifyEmailRegistrationCode().then((res) => {
+        if (res?.ok && res.emailVerificationToken) {
+          return registerPasskey({
+            handle: res.handle || dialogHandleInput?.value,
+            displayName: dialogDisplayNameInput?.value,
+            emailVerificationToken: res.emailVerificationToken,
+          });
+        }
+        return res;
+      });
+    });
+    dialogEmailResendBtn?.addEventListener("click", () => {
+      void startEmailVerification();
+    });
+    dialogRecoveryEmailSendBtn?.addEventListener("click", () => {
+      void startEmailRecovery();
+    });
+    dialogRecoveryEmailVerifyBtn?.addEventListener("click", () => {
+      void verifyEmailRecovery();
+    });
+    dialogAdminRefreshBtn?.addEventListener("click", () => {
+      void refreshAdminData();
+    });
     dialogAddPasskeyBtn?.addEventListener("click", () => {
       if (user?.handle) {
         void registerPasskey({
@@ -1533,6 +1992,8 @@ export function createAuthController(options = {}) {
       edgeAvailable = true;
       fallbackReason = "";
       authenticated = res.json.authenticated;
+      emailVerificationRequired = Boolean(res.json.emailVerificationRequired);
+      emailProviderConfigured = Boolean(res.json.emailProviderConfigured);
       user = res.json.user || null;
       const postProbeGen = ++sessionGeneration;
       if (!publishState.lastWorldId && app?.getWorldId) {
@@ -1554,6 +2015,8 @@ export function createAuthController(options = {}) {
     } else {
       edgeAvailable = false;
       authenticated = false;
+      emailVerificationRequired = false;
+      emailProviderConfigured = false;
       user = null;
       sessionGeneration += 1;
       fallbackReason = res.status ? `http-${res.status}` : "network-unavailable";
@@ -1566,10 +2029,56 @@ export function createAuthController(options = {}) {
     return getState();
   }
 
+  async function handleMagicLinkParams() {
+    if (!edgeAvailable || !locationObj?.search) {
+      return;
+    }
+    let searchParams;
+    try {
+      searchParams = new URLSearchParams(locationObj.search);
+    } catch {
+      return;
+    }
+    const emailVerifyToken = searchParams.get("emailVerifyToken");
+    const recoveryToken = searchParams.get("recoveryToken");
+    const urlHandle = searchParams.get("handle") || "";
+    if (!emailVerifyToken && !recoveryToken) {
+      return;
+    }
+    try {
+      const cleanedUrl = new URL(locationObj.href || "/", "https://lsl.local");
+      cleanedUrl.searchParams.delete("emailVerifyToken");
+      cleanedUrl.searchParams.delete("recoveryToken");
+      cleanedUrl.searchParams.delete("handle");
+      globalThis.history?.replaceState?.(
+        null,
+        "",
+        `${cleanedUrl.pathname}${cleanedUrl.search}${cleanedUrl.hash}`,
+      );
+    } catch {
+      // Ignore history scrub error in mocked environments.
+    }
+    openDialog();
+    if (emailVerifyToken) {
+      const verifyRes = await verifyEmailRegistrationCode({
+        magicToken: emailVerifyToken,
+        handle: urlHandle,
+      });
+      if (verifyRes.ok && dialogHandleInput && verifyRes.handle) {
+        dialogHandleInput.value = verifyRes.handle;
+      }
+      return;
+    }
+    if (recoveryToken) {
+      await verifyEmailRecovery({ magicToken: recoveryToken });
+    }
+  }
+
   async function init() {
     ensureDialogWired();
     await checkCapabilities();
     await probeSession();
+    await handleMagicLinkParams();
     if (edgeAvailable && !authenticated && capabilities.conditionalGet) {
       await initializeConditionalAutofill();
     }
@@ -1607,7 +2116,12 @@ export function createAuthController(options = {}) {
     openDialog,
     signInWithPasskey,
     registerPasskey,
+    startEmailVerification,
+    verifyEmailRegistrationCode,
     recoverWithCode,
+    startEmailRecovery,
+    verifyEmailRecovery,
+    refreshAdminData,
     regenerateRecoveryCodes,
     refreshPasskeys,
     signOut,

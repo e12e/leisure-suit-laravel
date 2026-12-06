@@ -698,4 +698,22 @@
         (handler (make-test-request "POST" "/api/reset" #f auth-header)))
       (check-equal? (response-code r-reset-ok) 200))
     (lambda ()
-      (disconnect conn))))
+      (disconnect conn)))
+
+  (define conn-sa (open-world-db ":memory:" world-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler-sa
+        (make-lsl-handler world-spec conn-sa
+                          #:admin-token admin-secret
+                          #:super-admin-emails "admin@example.com, second@example.com"))
+      (define r-scene-sa (handler-sa (make-test-request "GET" "/api/scene" #f auth-header)))
+      (check-equal? (response-code r-scene-sa) 200)
+      (define scene-json (response-json r-scene-sa))
+      (check-true (hash-ref scene-json 'superAdminConfigured #f))
+      (check-equal? (hash-ref scene-json 'superAdminCount 0) 2)
+      (define sa-flags (hash-ref (hash-ref scene-json 'scene) 'flags))
+      (check-equal? (hash-ref sa-flags 'session-role) "super_admin"))
+    (lambda ()
+      (disconnect conn-sa))))

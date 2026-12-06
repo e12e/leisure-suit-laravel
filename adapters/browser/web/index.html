@@ -414,16 +414,57 @@
           maxlength="64"
         >
       </div>
+      <div id="auth-email-field" class="dialog-field">
+        <label for="auth-email">Email address (verified on sign-up; stored as salted hash)</label>
+        <input
+          id="auth-email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          placeholder="ada@example.com"
+          maxlength="254"
+        >
+      </div>
+      <div id="auth-email-verify-box" class="auth-email-verify-box" hidden>
+        <p id="auth-email-verify-copy" class="dialog-copy">
+          Enter the 6-digit verification code sent to your email (or click the magic link in the email).
+        </p>
+        <div class="dialog-field">
+          <label for="auth-email-code">6-digit email verification code</label>
+          <input
+            id="auth-email-code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="123456"
+            maxlength="12"
+          >
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="auth-email-verify-btn" class="action-btn primary-btn">Verify Email &amp; Register Passkey</button>
+          <button type="button" id="auth-email-resend-btn" class="action-btn">Resend Code</button>
+        </div>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="auth-signin-btn" class="action-btn primary-btn" autofocus>Sign In with Passkey</button>
         <button type="submit" id="auth-register-btn" class="action-btn">Register Passkey</button>
       </div>
     </form>
     <details id="auth-recovery-section" class="auth-recovery-section">
-      <summary>Lost your passkey? Recover with a code</summary>
+      <summary>Lost your passkey? Recover via email or backup code</summary>
       <div class="auth-recovery-fields">
         <div class="dialog-field">
-          <label for="auth-recovery-handle">Account handle</label>
+          <label for="auth-recovery-email">Account email (for 6-digit code or magic link)</label>
+          <input
+            id="auth-recovery-email"
+            type="email"
+            autocomplete="email"
+            placeholder="ada@example.com"
+            maxlength="254"
+          >
+        </div>
+        <div class="dialog-field">
+          <label for="auth-recovery-handle">Account handle (optional for email, required for backup code)</label>
           <input
             id="auth-recovery-handle"
             type="text"
@@ -435,8 +476,27 @@
             spellcheck="false"
           >
         </div>
+        <div class="dialog-actions">
+          <button type="button" id="auth-recovery-email-send-btn" class="action-btn">Send Email Recovery Link</button>
+        </div>
+        <div id="auth-recovery-email-box" class="auth-email-verify-box" hidden>
+          <div class="dialog-field">
+            <label for="auth-recovery-email-code">6-digit email recovery code</label>
+            <input
+              id="auth-recovery-email-code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              placeholder="123456"
+              maxlength="12"
+            >
+          </div>
+          <div class="dialog-actions">
+            <button type="button" id="auth-recovery-email-verify-btn" class="action-btn primary-btn">Verify Email Code</button>
+          </div>
+        </div>
         <div class="dialog-field">
-          <label for="auth-recovery-code">Single-use recovery code</label>
+          <label for="auth-recovery-code">Single-use 12-character backup code</label>
           <input
             id="auth-recovery-code"
             type="text"
@@ -449,7 +509,7 @@
           >
         </div>
         <div class="dialog-actions">
-          <button type="button" id="auth-recovery-submit-btn" class="action-btn">Recover Account</button>
+          <button type="button" id="auth-recovery-submit-btn" class="action-btn">Recover with Backup Code</button>
         </div>
       </div>
     </details>
@@ -466,6 +526,15 @@
         <button type="button" id="auth-regen-codes-btn" class="action-btn">Regenerate Recovery Codes</button>
         <button type="button" id="auth-logout-all-btn" class="action-btn">Sign Out All Devices</button>
       </div>
+      <section id="auth-superadmin-panel" class="auth-superadmin-panel" hidden>
+        <div class="auth-superadmin-header">
+          <strong>Global Super-Admin</strong>
+          <button type="button" id="auth-admin-refresh-btn" class="action-btn">Refresh Global Panel</button>
+        </div>
+        <p id="auth-admin-stats" class="dialog-copy"></p>
+        <div id="auth-admin-users" class="auth-admin-list"></div>
+        <div id="auth-admin-sites" class="auth-admin-list"></div>
+      </section>
     </section>
     <p id="auth-dialog-status" class="dialog-error" role="status"></p>
   </dialog>

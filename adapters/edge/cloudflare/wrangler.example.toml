@@ -36,6 +36,15 @@ SPONSOR_URL = ""
 # WEBAUTHN_ORIGIN = "https://lsl.example.com"
 # Comma-separated bootstrap admin handles (case-insensitive):
 # ADMIN_HANDLES = "alice,bob"
+# Super-admin handles and/or precomputed salted-pepper email lookup hashes:
+# (Prefer `wrangler secret put SUPER_ADMIN_EMAILS` rather than putting plaintext emails in wrangler.toml.)
+# SUPER_ADMIN_HANDLES = "alice"
+# SUPER_ADMIN_EMAIL_HASHES = ""
+# Email verification & pluggable provider (resend | postmark | mailgun | brevo | webhook | console):
+# EMAIL_VERIFICATION_REQUIRED = "true"
+# EMAIL_PROVIDER = "resend"
+# EMAIL_FROM = "My App <auth@lsl.example.com>"
+# ALLOW_CONSOLE_EMAIL = "true"   # opt-in local dev mode when no provider API key is set
 # Optional R2/D1 safety quotas (defaults keep free tier bounded at $0/month):
 # MAX_GLOBAL_ASSETS_BYTES = "2147483648"
 # MAX_USER_ASSETS_BYTES = "26214400"

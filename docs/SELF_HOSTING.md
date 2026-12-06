@@ -237,3 +237,54 @@ If you fork this project, self-host it, or host your own `.lsl` site on our infr
 - In **Build -> Publish Site**, set **Project Support / Sponsor URL (optional)** to your own GitHub Sponsors, Open Collective, or support URL (e.g. `https://github.com/sponsors/<your-handle>`).
 - Your support link appears with **Support This Project** on your published `/u/<handle>/<slug>` pages, in downloaded static HTML ZIP exports, and in permanent deployments (`GitHub Pages`, `Cloudflare Pages`, `Neocities`).
 - All contributions go directly to your project—our hosted instance takes nothing.
+
+---
+
+## Mandatory Verified Email, Email Recovery, and Pre-Registered Super-Admins
+
+By default, production Cloudflare Workers deployments require verified email during new passkey registration (`EMAIL_VERIFICATION_REQUIRED = "true"` in `wrangler.toml`) without storing any plaintext email addresses in D1. Every email is stored solely as a keyed `email_lookup` HMAC tag plus per-record random `email_salt` and `email_hash`.
+
+### 1. Configure an Outbound Email Provider (Cloudflare Edge)
+
+Pick one provider and set its secret via Wrangler (never commit keys to git):
+
+- **Resend (default for `lsl.updraft.work`):**
+  ```text
+  ./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put RESEND_API_KEY --cwd adapters/edge/cloudflare
+  ```
+- **Postmark:** `wrangler secret put POSTMARK_SERVER_TOKEN` (optionally set `EMAIL_PROVIDER = "postmark"`)
+- **Mailgun:** `wrangler secret put MAILGUN_API_KEY` + set `MAILGUN_DOMAIN` (and `MAILGUN_REGION = "eu"` for EU domains)
+- **Brevo:** `wrangler secret put BREVO_API_KEY`
+- **Custom HTTPS Webhook:** `wrangler secret put EMAIL_WEBHOOK_URL` (and optional `EMAIL_WEBHOOK_TOKEN`)
+- **Local Development Console Mode (no mail account needed):** set `EMAIL_PROVIDER = "console"` and `ALLOW_CONSOLE_EMAIL = "true"` (or access on `localhost`/`127.0.0.1`) to log 6-digit codes and magic links to the Worker console and return dev hints locally.
+
+### 2. Pre-Register Global `super_admin` Emails
+
+Keep personal operator emails out of git by setting them as a Cloudflare Worker secret:
+
+```text
+./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put SUPER_ADMIN_EMAILS --cwd adapters/edge/cloudflare
+```
+
+Enter one or more comma-separated email addresses when prompted. Alternatively, precompute `email_lookup` HMAC hashes using `scripts/hash_admin_email.mjs` and set `SUPER_ADMIN_EMAIL_HASHES` in `wrangler.toml`:
+
+```text
+EMAIL_HASH_PEPPER="<your-secret-pepper>" /opt/homebrew/bin/mise x -- node scripts/hash_admin_email.mjs --email admin@example.com
+```
+
+Once signed in with that verified email (or listed in `SUPER_ADMIN_HANDLES`), the Passkey Account dialog reveals the **Global Super-Admin** panel backed by step-up protected `/api/admin/*` endpoints.
+
+### 3. Local Native Racket Server Super-Admin Configuration
+
+When self-hosting with the native Racket server (`adapters/server/main.rkt`), pass pre-registered super-admin emails via CLI or environment variable alongside `--admin-token`:
+
+```text
+LSL_ADMIN_TOKEN="<token>" LSL_SUPER_ADMIN_EMAILS="admin@example.com" mise run serve
+```
+
+Or using CLI flags directly:
+
+```text
+mise run serve -- --admin-token "<token>" --super-admin-emails "admin@example.com"
+```
+

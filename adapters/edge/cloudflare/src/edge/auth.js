@@ -16,6 +16,21 @@ import {
   jsonResponse,
   readJsonBody,
 } from "./security.js";
+import {
+  EMAIL_TOKEN_TTL_MS,
+  MAX_EMAIL_TOKEN_ATTEMPTS,
+  computeEmailLookup,
+  createSaltedEmailRecord,
+  generateMagicToken,
+  generateSixDigitCode,
+  isEmailProviderConfigured,
+  isEmailVerificationRequired,
+  matchSuperAdminEmailLookup,
+  normalizeEmail,
+  sendAuthEmail,
+  timingSafeEqualHex,
+  verifySaltedEmailHash,
+} from "./email.js";
 
 const RP_NAME = "Leisure Suit Laravel";
 const SUPPORTED_ALGORITHMS = [COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256];
@@ -34,8 +49,17 @@ const RECOVERY_CODE_COUNT = 8;
 const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 function getChallengeSigningSecret(env) {
-  const raw = env?.CHALLENGE_SIGNING_SECRET || env?.VAULT_MASTER_KEY || "";
+  const raw =
+    env?.CHALLENGE_SIGNING_SECRET ||
+    env?.VAULT_MASTER_KEY ||
+    env?.BYOK_MASTER_KEY ||
+    env?.EMAIL_HASH_PEPPER ||
+    "";
   return typeof raw === "string" ? raw.trim() : "";
+}
+
+function getEmailTokenSigningSecret(env) {
+  return getChallengeSigningSecret(env) || "lsl-dev-email-token-local-only";
 }
 
 function isStatelessChallengeEnabled(env) {
@@ -107,16 +131,105 @@ function resolveAdminHandleSet(env) {
   return out;
 }
 
-export function resolveEffectiveRole(handle, storedRole, env) {
+function resolveSuperAdminHandleSet(env) {
+  const raw = String(env?.SUPER_ADMIN_HANDLES || "");
+  const out = new Set();
+  for (const part of raw.split(",")) {
+    const clean = part.trim().toLowerCase();
+    if (clean) out.add(clean);
+  }
+  return out;
+}
+
+export function resolveEffectiveRole(handle, storedRole, env, emailLookup = "") {
   const normalizedRole = String(storedRole || "").trim().toLowerCase();
+  const normalizedHandle = String(handle || "").trim().toLowerCase();
+  if (normalizedRole === "super_admin") {
+    return "super_admin";
+  }
+  if (normalizedHandle && resolveSuperAdminHandleSet(env).has(normalizedHandle)) {
+    return "super_admin";
+  }
+  const cleanLookup = String(emailLookup || "").trim().toLowerCase();
+  if (cleanLookup) {
+    const rawHashes = String(env?.SUPER_ADMIN_EMAIL_HASHES || "");
+    for (const part of rawHashes.split(",")) {
+      const candidate = part.trim().toLowerCase();
+      if (candidate && timingSafeEqualHex(candidate, cleanLookup)) {
+        return "super_admin";
+      }
+    }
+  }
   if (normalizedRole === "admin") {
     return "admin";
   }
-  const normalizedHandle = String(handle || "").trim().toLowerCase();
   if (normalizedHandle && resolveAdminHandleSet(env).has(normalizedHandle)) {
     return "admin";
   }
   return "user";
+}
+
+export async function resolveEffectiveRoleWithEmail(handle, storedRole, env, emailLookup = "") {
+  const baseRole = resolveEffectiveRole(handle, storedRole, env, emailLookup);
+  if (baseRole === "super_admin") {
+    return "super_admin";
+  }
+  if (emailLookup && (await matchSuperAdminEmailLookup(emailLookup, env))) {
+    return "super_admin";
+  }
+  return baseRole;
+}
+
+async function importEmailTokenHmacKey(secret) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`lsl-email-token-hmac-v1:${secret}`),
+  );
+  return crypto.subtle.importKey(
+    "raw",
+    digest,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+async function signEmailVerificationToken(payload, env) {
+  const payloadB64 = isoBase64URL.fromBuffer(new TextEncoder().encode(JSON.stringify(payload)));
+  const key = await importEmailTokenHmacKey(getEmailTokenSigningSecret(env));
+  const sig = new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`ev1.${payloadB64}`)),
+  );
+  return `ev1.${payloadB64}.${isoBase64URL.fromBuffer(sig)}`;
+}
+
+async function verifyEmailVerificationToken(token, env, { handle } = {}) {
+  if (typeof token !== "string" || !token.startsWith("ev1.")) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1] || !parts[2]) return null;
+  try {
+    const key = await importEmailTokenHmacKey(getEmailTokenSigningSecret(env));
+    const sigBytes = isoBase64URL.toBuffer(parts[2]);
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      sigBytes,
+      new TextEncoder().encode(`ev1.${parts[1]}`),
+    );
+    if (!valid) return null;
+    const payload = JSON.parse(isoBase64URL.toUTF8String(parts[1]));
+    if (!payload || typeof payload !== "object") return null;
+    if (!Number.isFinite(Number(payload.exp)) || Number(payload.exp) <= Date.now()) return null;
+    if (handle && String(payload.handle || "").toLowerCase() !== String(handle).toLowerCase()) {
+      return null;
+    }
+    if (!payload.emailLookup || !payload.emailSalt || !payload.emailHash) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 function generateRecoveryCodePlaintext() {
@@ -298,6 +411,22 @@ export async function ensureTrackCSchema(db) {
       detail TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`,
+    `CREATE TABLE IF NOT EXISTS email_tokens (
+      id TEXT PRIMARY KEY,
+      purpose TEXT NOT NULL CHECK (purpose IN ('register', 'recovery')),
+      user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      handle TEXT NOT NULL DEFAULT '',
+      email_lookup TEXT NOT NULL,
+      email_salt TEXT NOT NULL,
+      email_hash TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      magic_hash TEXT NOT NULL UNIQUE,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 5,
+      expires_at INTEGER NOT NULL,
+      consumed_at INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
   ];
 
   const indexDdls = [
@@ -306,6 +435,8 @@ export async function ensureTrackCSchema(db) {
     "CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at)",
     "CREATE INDEX IF NOT EXISTS idx_site_assets_owner_slug ON site_assets(owner_user_id, site_slug)",
     "CREATE INDEX IF NOT EXISTS idx_site_deployments_owner_slug ON site_deployments(owner_user_id, site_slug)",
+    "CREATE INDEX IF NOT EXISTS idx_email_tokens_expires ON email_tokens(expires_at)",
+    "CREATE INDEX IF NOT EXISTS idx_email_tokens_lookup ON email_tokens(email_lookup, purpose)",
   ];
 
   try {
@@ -368,6 +499,108 @@ export async function ensureTrackCSchema(db) {
     const userColNames = new Set((userColsRes?.results || []).map((c) => c.name));
     if (userColNames.size > 0 && !userColNames.has("role")) {
       await db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'").run();
+    }
+    if (userColNames.size > 0 && !userColNames.has("email_lookup")) {
+      await db.prepare("ALTER TABLE users ADD COLUMN email_lookup TEXT").run();
+    }
+    if (userColNames.size > 0 && !userColNames.has("email_salt")) {
+      await db.prepare("ALTER TABLE users ADD COLUMN email_salt TEXT").run();
+    }
+    if (userColNames.size > 0 && !userColNames.has("email_hash")) {
+      await db.prepare("ALTER TABLE users ADD COLUMN email_hash TEXT").run();
+    }
+    if (userColNames.size > 0 && !userColNames.has("email_verified_at")) {
+      await db.prepare("ALTER TABLE users ADD COLUMN email_verified_at TEXT").run();
+    }
+  } catch {
+    // Columns already present or PRAGMA unsupported
+  }
+
+  try {
+    await db
+      .prepare(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lookup ON users(email_lookup) WHERE email_lookup IS NOT NULL",
+      )
+      .run();
+  } catch {
+    // Index already present or skipped
+  }
+
+  let usersRow = null;
+  try {
+    usersRow = await db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+      .first();
+  } catch {
+    usersRow = null;
+  }
+  if (usersRow && typeof usersRow.sql === "string" && !usersRow.sql.includes("'super_admin'")) {
+    const userMigrationSqls = [
+      "DROP TABLE IF EXISTS users__sa_mig",
+      `CREATE TABLE users__sa_mig (
+        id TEXT PRIMARY KEY,
+        handle TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        passkey_user_id TEXT NOT NULL UNIQUE,
+        role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin', 'super_admin')),
+        email_lookup TEXT,
+        email_salt TEXT,
+        email_hash TEXT,
+        email_verified_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `INSERT INTO users__sa_mig (
+        id, handle, display_name, passkey_user_id, role, email_lookup, email_salt, email_hash, email_verified_at, created_at
+      )
+      SELECT id, handle, display_name, passkey_user_id,
+             CASE WHEN role IN ('user', 'admin', 'super_admin') THEN role ELSE 'user' END,
+             email_lookup, email_salt, email_hash, email_verified_at, created_at
+      FROM users`,
+      "DROP TABLE users",
+      "ALTER TABLE users__sa_mig RENAME TO users",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lookup ON users(email_lookup) WHERE email_lookup IS NOT NULL",
+    ];
+    try {
+      if (typeof db.batch === "function") {
+        await db.batch([
+          db.prepare("PRAGMA defer_foreign_keys = ON"),
+          ...userMigrationSqls.map((sql) => db.prepare(sql)),
+        ]);
+      } else {
+        let fkEnabled = false;
+        try {
+          const fkRow = await db.prepare("PRAGMA foreign_keys").first();
+          fkEnabled = Boolean(fkRow && (fkRow.foreign_keys === 1 || fkRow.foreign_keys === true));
+          if (fkEnabled) {
+            await db.prepare("PRAGMA foreign_keys = OFF").run();
+          }
+        } catch {
+          fkEnabled = false;
+        }
+        try {
+          for (const sql of userMigrationSqls) {
+            await db.prepare(sql).run();
+          }
+        } finally {
+          if (fkEnabled) {
+            try {
+              await db.prepare("PRAGMA foreign_keys = ON").run();
+            } catch {
+              // Ignore restore failure
+            }
+          }
+        }
+      }
+    } catch {
+      // Dynamic SUPER_ADMIN_EMAILS / SUPER_ADMIN_HANDLES still elevates roles even if rebuild is blocked
+    }
+  }
+
+  try {
+    const chColsRes = await db.prepare("PRAGMA table_info(auth_challenges)").all();
+    const chColNames = new Set((chColsRes?.results || []).map((c) => c.name));
+    if (chColNames.size > 0 && !chColNames.has("email_meta_json")) {
+      await db.prepare("ALTER TABLE auth_challenges ADD COLUMN email_meta_json TEXT").run();
     }
   } catch {
     // Column already present or PRAGMA unsupported
@@ -504,14 +737,14 @@ export async function getSessionUser(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
   const row = await env.DB.prepare(
-    "SELECT u.id, u.handle, u.display_name, u.passkey_user_id, u.role, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+    "SELECT u.id, u.handle, u.display_name, u.passkey_user_id, u.role, u.email_lookup, u.email_verified_at, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
   )
     .bind(tokenHash, now)
     .first();
   if (!row) return null;
   return {
     ...row,
-    role: resolveEffectiveRole(row.handle, row.role, env),
+    role: await resolveEffectiveRoleWithEmail(row.handle, row.role, env, row.email_lookup),
   };
 }
 
@@ -578,6 +811,7 @@ async function consumeChallenge(env, { challengeId, clientChallenge, ceremony, u
       display_name: payload.displayName || null,
       passkey_user_id: payload.passkeyUserId || null,
       expected_uv: payload.expectedUv || "preferred",
+      email_meta_json: payload.emailMetaJson || null,
       expires_at: Number(payload.exp),
       consumed_at: now,
     };
@@ -772,6 +1006,44 @@ export async function handleRegisterOptions(request, env) {
 
   const cid = crypto.randomUUID();
   const expiresAt = Date.now() + CHALLENGE_TTL_MS;
+  let emailMetaJson = null;
+  if (!existingUser) {
+    const emailRequired = isEmailVerificationRequired(env, request.url);
+    const rawEvToken = typeof body.emailVerificationToken === "string" ? body.emailVerificationToken.trim() : "";
+    if (emailRequired || rawEvToken) {
+      const evPayload = await verifyEmailVerificationToken(rawEvToken, env, { handle });
+      if (!evPayload) {
+        return jsonResponse(
+          {
+            ok: false,
+            status: 400,
+            code: "EMAIL_VERIFICATION_REQUIRED",
+            error: "Verify your email address before registering a passkey.",
+          },
+          400,
+        );
+      }
+      const dupEmail = await env.DB.prepare("SELECT id FROM users WHERE email_lookup = ?")
+        .bind(evPayload.emailLookup)
+        .first();
+      if (dupEmail) {
+        return jsonResponse(
+          {
+            ok: false,
+            status: 409,
+            code: "EMAIL_ALREADY_REGISTERED",
+            error: "That email address is already linked to an account.",
+          },
+          409,
+        );
+      }
+      emailMetaJson = JSON.stringify({
+        emailLookup: evPayload.emailLookup,
+        emailSalt: evPayload.emailSalt,
+        emailHash: evPayload.emailHash,
+      });
+    }
+  }
   let challengeId = cid;
   if (stateless) {
     challengeId = await signChallengeToken(
@@ -784,13 +1056,14 @@ export async function handleRegisterOptions(request, env) {
         displayName,
         passkeyUserId,
         expectedUv: "preferred",
+        emailMetaJson,
         exp: expiresAt,
       },
       getChallengeSigningSecret(env),
     );
   } else {
     await env.DB.prepare(
-      "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at) VALUES (?, ?, 'registration', ?, ?, ?, ?, 'preferred', ?)",
+      "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, email_meta_json, expires_at) VALUES (?, ?, 'registration', ?, ?, ?, ?, 'preferred', ?, ?)",
     )
       .bind(
         challengeId,
@@ -799,6 +1072,7 @@ export async function handleRegisterOptions(request, env) {
         handle,
         displayName,
         passkeyUserId,
+        emailMetaJson,
         expiresAt,
       )
       .run();
@@ -891,7 +1165,7 @@ export async function handleRegisterVerify(request, env) {
   }
 
   const existingUser = await env.DB.prepare(
-    "SELECT id, handle, display_name, passkey_user_id, role FROM users WHERE handle = ?",
+    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at FROM users WHERE handle = ?",
   )
     .bind(ch.handle)
     .first();
@@ -910,11 +1184,50 @@ export async function handleRegisterVerify(request, env) {
   let userId;
   let displayName;
   let effectiveRole;
+  let emailVerified = false;
   let recoveryCodes = null;
 
   if (!ch.user_id) {
     if (existingUser) {
       return jsonResponse({ ok: false, status: 409, error: "Handle is already registered." }, 409);
+    }
+    let emailMeta = null;
+    if (typeof ch.email_meta_json === "string" && ch.email_meta_json.trim()) {
+      try {
+        const parsedMeta = JSON.parse(ch.email_meta_json);
+        if (parsedMeta?.emailLookup && parsedMeta?.emailSalt && parsedMeta?.emailHash) {
+          emailMeta = parsedMeta;
+        }
+      } catch {
+        emailMeta = null;
+      }
+    }
+    if (isEmailVerificationRequired(env, request.url) && !emailMeta) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 400,
+          code: "EMAIL_VERIFICATION_REQUIRED",
+          error: "Verify your email address before completing registration.",
+        },
+        400,
+      );
+    }
+    if (emailMeta) {
+      const dupEmail = await env.DB.prepare("SELECT id FROM users WHERE email_lookup = ?")
+        .bind(emailMeta.emailLookup)
+        .first();
+      if (dupEmail) {
+        return jsonResponse(
+          {
+            ok: false,
+            status: 409,
+            code: "EMAIL_ALREADY_REGISTERED",
+            error: "That email address is already linked to an account.",
+          },
+          409,
+        );
+      }
     }
     const maxUsers = positiveLimit(env?.MAX_TOTAL_USERS, DEFAULT_MAX_TOTAL_USERS);
     const userCountRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM users").first();
@@ -931,14 +1244,30 @@ export async function handleRegisterVerify(request, env) {
     }
     userId = crypto.randomUUID();
     displayName = ch.display_name || ch.handle;
-    effectiveRole = resolveEffectiveRole(ch.handle, "user", env);
+    effectiveRole = await resolveEffectiveRoleWithEmail(
+      ch.handle,
+      "user",
+      env,
+      emailMeta?.emailLookup || "",
+    );
+    emailVerified = Boolean(emailMeta);
     const codeBatch = await generateRecoveryCodeBatch(userId);
     recoveryCodes = codeBatch.plaintext;
     try {
       await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO users (id, handle, display_name, passkey_user_id, role) VALUES (?, ?, ?, ?, ?)",
-        ).bind(userId, ch.handle, displayName, ch.passkey_user_id, effectiveRole),
+          "INSERT INTO users (id, handle, display_name, passkey_user_id, role, email_lookup, email_salt, email_hash, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).bind(
+          userId,
+          ch.handle,
+          displayName,
+          ch.passkey_user_id,
+          effectiveRole,
+          emailMeta ? emailMeta.emailLookup : null,
+          emailMeta ? emailMeta.emailSalt : null,
+          emailMeta ? emailMeta.emailHash : null,
+          emailMeta ? new Date().toISOString() : null,
+        ),
         env.DB.prepare(
           "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter, rp_id, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).bind(
@@ -1000,7 +1329,13 @@ export async function handleRegisterVerify(request, env) {
     }
     userId = existingUser.id;
     displayName = existingUser.display_name;
-    effectiveRole = resolveEffectiveRole(ch.handle, existingUser.role, env);
+    effectiveRole = await resolveEffectiveRoleWithEmail(
+      ch.handle,
+      existingUser.role,
+      env,
+      existingUser.email_lookup,
+    );
+    emailVerified = Boolean(existingUser.email_verified_at);
     try {
       await env.DB.prepare(
         "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter, rp_id, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1035,7 +1370,7 @@ export async function handleRegisterVerify(request, env) {
       status: 200,
       verified: true,
       rpId: rpID,
-      user: { id: userId, handle: ch.handle, displayName, role: effectiveRole },
+      user: { id: userId, handle: ch.handle, displayName, role: effectiveRole, emailVerified },
       credentialId: regInfo.credential.id,
       ...(recoveryCodes ? { recoveryCodes } : {}),
     },
@@ -1123,7 +1458,7 @@ export async function handleLoginVerify(request, env) {
 
   const clientChallenge = extractChallengeFromResponse(body.response);
   const credRow = await env.DB.prepare(
-    "SELECT c.id, c.user_id, c.passkey_user_id, c.credential_public_key, c.transports, c.counter, c.rp_id, u.handle, u.display_name, u.role FROM passkey_credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
+    "SELECT c.id, c.user_id, c.passkey_user_id, c.credential_public_key, c.transports, c.counter, c.rp_id, u.handle, u.display_name, u.role, u.email_lookup, u.email_verified_at FROM passkey_credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
   )
     .bind(credentialId)
     .first();
@@ -1186,7 +1521,12 @@ export async function handleLoginVerify(request, env) {
     .bind(newCounter, rpID, credRow.id)
     .run();
 
-  const effectiveRole = resolveEffectiveRole(credRow.handle, credRow.role, env);
+  const effectiveRole = await resolveEffectiveRoleWithEmail(
+    credRow.handle,
+    credRow.role,
+    env,
+    credRow.email_lookup,
+  );
   const session = await createSession(env, credRow.user_id);
   return jsonResponse(
     {
@@ -1199,6 +1539,7 @@ export async function handleLoginVerify(request, env) {
         handle: credRow.handle,
         displayName: credRow.display_name,
         role: effectiveRole,
+        emailVerified: Boolean(credRow.email_verified_at),
       },
       credentialId: credRow.id,
     },
@@ -1254,8 +1595,16 @@ export async function handleMe(request, env) {
     ok: true,
     status: 200,
     authenticated: Boolean(user),
+    emailVerificationRequired: isEmailVerificationRequired(env, request.url),
+    emailProviderConfigured: isEmailProviderConfigured(env, request.url),
     user: user
-      ? { id: user.id, handle: user.handle, displayName: user.display_name, role: user.role }
+      ? {
+          id: user.id,
+          handle: user.handle,
+          displayName: user.display_name,
+          role: user.role,
+          emailVerified: Boolean(user.email_verified_at),
+        }
       : null,
   });
 }
@@ -1803,7 +2152,7 @@ export async function handleRecoveryVerify(request, env) {
   }
 
   const userRow = await env.DB.prepare(
-    "SELECT id, handle, display_name, passkey_user_id, role FROM users WHERE handle = ?",
+    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at FROM users WHERE handle = ?",
   )
     .bind(handle)
     .first();
@@ -1842,7 +2191,12 @@ export async function handleRecoveryVerify(request, env) {
   )
     .bind(userRow.id)
     .first();
-  const effectiveRole = resolveEffectiveRole(userRow.handle, userRow.role, env);
+  const effectiveRole = await resolveEffectiveRoleWithEmail(
+    userRow.handle,
+    userRow.role,
+    env,
+    userRow.email_lookup,
+  );
 
   return jsonResponse(
     {
@@ -1856,6 +2210,594 @@ export async function handleRecoveryVerify(request, env) {
         handle: userRow.handle,
         displayName: userRow.display_name,
         role: effectiveRole,
+        emailVerified: Boolean(userRow.email_verified_at),
+      },
+    },
+    200,
+    { "Set-Cookie": buildSessionCookie(session.token) },
+  );
+}
+
+export async function handleEmailRegisterStart(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  const ip = clientIp(request);
+  const ipRate = await checkEdgeRateLimit(env, "RL_AUTH", `email_reg_ip:${ip}`, 20, 60_000);
+  if (!ipRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many email verification requests." },
+      429,
+      { "Retry-After": String(ipRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+  const handle = String(body.handle ?? "").trim().toLowerCase();
+  if (!HANDLE_RE.test(handle)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        error: "Invalid handle. Use 2-32 lowercase letters, digits, '-' or '_', starting with alphanumeric.",
+      },
+      400,
+    );
+  }
+  const normalizedEmail = normalizeEmail(body.email);
+  if (!normalizedEmail) {
+    return jsonResponse(
+      { ok: false, status: 400, code: "INVALID_EMAIL", error: "Enter a valid email address." },
+      400,
+    );
+  }
+
+  if (!isEmailProviderConfigured(env, request.url)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_PROVIDER_UNCONFIGURED",
+        error: "Outbound email verification is not configured on this server.",
+      },
+      503,
+    );
+  }
+
+  const existingHandle = await env.DB.prepare("SELECT id FROM users WHERE handle = ?")
+    .bind(handle)
+    .first();
+  if (existingHandle) {
+    return jsonResponse({ ok: false, status: 409, error: "Handle is already registered." }, 409);
+  }
+
+  const emailLookup = await computeEmailLookup(normalizedEmail, env);
+  const emailRate = await checkEdgeRateLimit(env, "RL_AUTH", `email_reg_addr:${emailLookup}`, 5, 300_000);
+  if (!emailRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many verification emails requested for this address." },
+      429,
+      { "Retry-After": String(emailRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const existingByEmail = await env.DB.prepare("SELECT id FROM users WHERE email_lookup = ?")
+    .bind(emailLookup)
+    .first();
+  if (existingByEmail) {
+    return jsonResponse({
+      ok: true,
+      status: 200,
+      sent: true,
+      handle,
+      expiresInSeconds: Math.floor(EMAIL_TOKEN_TTL_MS / 1000),
+      message: "If that address is available, a 6-digit verification code and magic link have been sent.",
+    });
+  }
+
+  const { emailSalt, emailHash } = await createSaltedEmailRecord(normalizedEmail, env);
+  const code = generateSixDigitCode();
+  const magicToken = generateMagicToken();
+  const codeHash = await sha256Hex(code);
+  const magicHash = await sha256Hex(magicToken);
+  const tokenId = crypto.randomUUID();
+  const expiresAt = Date.now() + EMAIL_TOKEN_TTL_MS;
+
+  await env.DB.prepare(
+    "DELETE FROM email_tokens WHERE purpose = 'register' AND (email_lookup = ? OR expires_at <= ?)",
+  )
+    .bind(emailLookup, Date.now())
+    .run();
+
+  await env.DB.prepare(
+    "INSERT INTO email_tokens (id, purpose, handle, email_lookup, email_salt, email_hash, code_hash, magic_hash, max_attempts, expires_at) VALUES (?, 'register', ?, ?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(
+      tokenId,
+      handle,
+      emailLookup,
+      emailSalt,
+      emailHash,
+      codeHash,
+      magicHash,
+      MAX_EMAIL_TOKEN_ATTEMPTS,
+      expiresAt,
+    )
+    .run();
+
+  const { expectedOrigin } = getRpContext(request, env);
+  const magicUrl = `${expectedOrigin}/?emailVerifyToken=${encodeURIComponent(magicToken)}&handle=${encodeURIComponent(handle)}#auth`;
+  const mailRes = await sendAuthEmail(env, {
+    to: normalizedEmail,
+    purpose: "register",
+    code,
+    magicUrl,
+    handle,
+    requestUrl: request.url,
+  });
+  if (!mailRes.ok) {
+    await env.DB.prepare("DELETE FROM email_tokens WHERE id = ?").bind(tokenId).run().catch(() => {});
+    return jsonResponse(
+      {
+        ok: false,
+        status: mailRes.status || 502,
+        code: mailRes.code || "EMAIL_DELIVERY_FAILED",
+        error: mailRes.error || "Failed to send verification email.",
+      },
+      mailRes.status || 502,
+    );
+  }
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    sent: true,
+    mode: mailRes.mode,
+    handle,
+    expiresInSeconds: Math.floor(EMAIL_TOKEN_TTL_MS / 1000),
+    ...(mailRes.devCode ? { devCode: mailRes.devCode, devMagicUrl: mailRes.devMagicUrl } : {}),
+    message: "Verification code and magic link sent.",
+  });
+}
+
+export async function handleEmailRegisterVerify(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  const ip = clientIp(request);
+  const ipRate = await checkEdgeRateLimit(env, "RL_AUTH", `email_regv_ip:${ip}`, 30, 60_000);
+  if (!ipRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many email verification attempts." },
+      429,
+      { "Retry-After": String(ipRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const now = Date.now();
+  const magicToken = typeof body.magicToken === "string" ? body.magicToken.trim() : "";
+  let tokenRow = null;
+
+  if (magicToken) {
+    const magicHash = await sha256Hex(magicToken);
+    tokenRow = await env.DB.prepare(
+      "SELECT * FROM email_tokens WHERE purpose = 'register' AND magic_hash = ? AND consumed_at IS NULL AND expires_at > ? LIMIT 1",
+    )
+      .bind(magicHash, now)
+      .first();
+    if (!tokenRow) {
+      return jsonResponse(
+        { ok: false, status: 400, code: "INVALID_VERIFICATION_TOKEN", error: "Verification link is invalid or expired." },
+        400,
+      );
+    }
+  } else {
+    const handle = String(body.handle ?? "").trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(body.email);
+    const cleanCode = String(body.code ?? "").replace(/\D/g, "");
+    if (!HANDLE_RE.test(handle) || !normalizedEmail || !/^\d{6}$/.test(cleanCode)) {
+      return jsonResponse(
+        { ok: false, status: 400, error: "Valid handle, email address, and 6-digit code are required." },
+        400,
+      );
+    }
+    const emailLookup = await computeEmailLookup(normalizedEmail, env);
+    tokenRow = await env.DB.prepare(
+      "SELECT * FROM email_tokens WHERE purpose = 'register' AND handle = ? AND email_lookup = ? AND consumed_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
+    )
+      .bind(handle, emailLookup, now)
+      .first();
+    if (!tokenRow) {
+      return jsonResponse(
+        { ok: false, status: 401, code: "EMAIL_CODE_INVALID", error: "Invalid or expired verification code." },
+        401,
+      );
+    }
+    if (Number(tokenRow.attempts || 0) >= Number(tokenRow.max_attempts || MAX_EMAIL_TOKEN_ATTEMPTS)) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 429,
+          code: "EMAIL_CODE_LOCKED",
+          error: "Too many failed verification code attempts. Request a new code.",
+        },
+        429,
+      );
+    }
+    const submittedHash = await sha256Hex(cleanCode);
+    const hashValid = timingSafeEqualHex(submittedHash, tokenRow.code_hash);
+    const saltedOk = await verifySaltedEmailHash(normalizedEmail, tokenRow.email_salt, tokenRow.email_hash, env);
+    if (!hashValid || !saltedOk) {
+      const nextAttempts = Number(tokenRow.attempts || 0) + 1;
+      await env.DB.prepare("UPDATE email_tokens SET attempts = attempts + 1 WHERE id = ?")
+        .bind(tokenRow.id)
+        .run();
+      if (nextAttempts >= Number(tokenRow.max_attempts || MAX_EMAIL_TOKEN_ATTEMPTS)) {
+        return jsonResponse(
+          {
+            ok: false,
+            status: 429,
+            code: "EMAIL_CODE_LOCKED",
+            error: "Too many failed verification code attempts. Request a new code.",
+          },
+          429,
+        );
+      }
+      return jsonResponse(
+        { ok: false, status: 401, code: "EMAIL_CODE_INVALID", error: "Invalid verification code." },
+        401,
+      );
+    }
+  }
+
+  const consumed = await env.DB.prepare(
+    "UPDATE email_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL RETURNING id",
+  )
+    .bind(now, tokenRow.id)
+    .first();
+  if (!consumed) {
+    return jsonResponse(
+      { ok: false, status: 400, code: "INVALID_VERIFICATION_TOKEN", error: "Verification token was already used." },
+      400,
+    );
+  }
+
+  const existingByEmail = await env.DB.prepare("SELECT id FROM users WHERE email_lookup = ?")
+    .bind(tokenRow.email_lookup)
+    .first();
+  if (existingByEmail) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 409,
+        code: "EMAIL_ALREADY_REGISTERED",
+        error: "That email address is already linked to an account. Use Passkey Recovery instead.",
+      },
+      409,
+    );
+  }
+
+  const expiresAt = now + EMAIL_TOKEN_TTL_MS;
+  const emailVerificationToken = await signEmailVerificationToken(
+    {
+      cid: tokenRow.id,
+      handle: tokenRow.handle,
+      emailLookup: tokenRow.email_lookup,
+      emailSalt: tokenRow.email_salt,
+      emailHash: tokenRow.email_hash,
+      exp: expiresAt,
+    },
+    env,
+  );
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    verified: true,
+    handle: tokenRow.handle,
+    emailVerificationToken,
+    expiresAt,
+  });
+}
+
+export async function handleEmailRecoveryStart(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  const ip = clientIp(request);
+  const ipRate = await checkEdgeRateLimit(env, "RL_AUTH", `email_rec_ip:${ip}`, 20, 60_000);
+  if (!ipRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many recovery requests." },
+      429,
+      { "Retry-After": String(ipRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const normalizedEmail = normalizeEmail(body.email);
+  if (!normalizedEmail) {
+    return jsonResponse(
+      { ok: false, status: 400, code: "INVALID_EMAIL", error: "Enter a valid email address." },
+      400,
+    );
+  }
+  const rawHandle = typeof body.handle === "string" ? body.handle.trim().toLowerCase() : "";
+  if (rawHandle && !HANDLE_RE.test(rawHandle)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        error: "Invalid handle. Use 2-32 lowercase letters, digits, '-' or '_', starting with alphanumeric.",
+      },
+      400,
+    );
+  }
+
+  if (!isEmailProviderConfigured(env, request.url)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_PROVIDER_UNCONFIGURED",
+        error: "Outbound email recovery is not configured on this server.",
+      },
+      503,
+    );
+  }
+
+  const emailLookup = await computeEmailLookup(normalizedEmail, env);
+  const addrRate = await checkEdgeRateLimit(env, "RL_AUTH", `email_rec_addr:${ip}:${emailLookup}`, 5, 300_000);
+  if (!addrRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many recovery requests for this address." },
+      429,
+      { "Retry-After": String(addrRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const userRow = rawHandle
+    ? await env.DB.prepare(
+        "SELECT id, handle, email_lookup, email_salt, email_hash FROM users WHERE handle = ? AND email_lookup = ?",
+      )
+        .bind(rawHandle, emailLookup)
+        .first()
+    : await env.DB.prepare(
+        "SELECT id, handle, email_lookup, email_salt, email_hash FROM users WHERE email_lookup = ?",
+      )
+        .bind(emailLookup)
+        .first();
+
+  let devFields = {};
+  if (
+    userRow &&
+    userRow.email_salt &&
+    userRow.email_hash &&
+    (await verifySaltedEmailHash(normalizedEmail, userRow.email_salt, userRow.email_hash, env))
+  ) {
+    const code = generateSixDigitCode();
+    const magicToken = generateMagicToken();
+    const codeHash = await sha256Hex(code);
+    const magicHash = await sha256Hex(magicToken);
+    const tokenId = crypto.randomUUID();
+    const expiresAt = Date.now() + EMAIL_TOKEN_TTL_MS;
+
+    await env.DB.prepare(
+      "DELETE FROM email_tokens WHERE purpose = 'recovery' AND (user_id = ? OR expires_at <= ?)",
+    )
+      .bind(userRow.id, Date.now())
+      .run();
+
+    await env.DB.prepare(
+      "INSERT INTO email_tokens (id, purpose, user_id, handle, email_lookup, email_salt, email_hash, code_hash, magic_hash, max_attempts, expires_at) VALUES (?, 'recovery', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(
+        tokenId,
+        userRow.id,
+        userRow.handle,
+        userRow.email_lookup,
+        userRow.email_salt,
+        userRow.email_hash,
+        codeHash,
+        magicHash,
+        MAX_EMAIL_TOKEN_ATTEMPTS,
+        expiresAt,
+      )
+      .run();
+
+    const { expectedOrigin } = getRpContext(request, env);
+    const magicUrl = `${expectedOrigin}/?recoveryToken=${encodeURIComponent(magicToken)}#auth`;
+    const mailRes = await sendAuthEmail(env, {
+      to: normalizedEmail,
+      purpose: "recovery",
+      code,
+      magicUrl,
+      handle: userRow.handle,
+      requestUrl: request.url,
+    });
+    if (!mailRes.ok) {
+      await env.DB.prepare("DELETE FROM email_tokens WHERE id = ?").bind(tokenId).run().catch(() => {});
+    } else if (mailRes.devCode) {
+      devFields = { devCode: mailRes.devCode, devMagicUrl: mailRes.devMagicUrl };
+    }
+  }
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    sent: true,
+    expiresInSeconds: Math.floor(EMAIL_TOKEN_TTL_MS / 1000),
+    ...devFields,
+    message: "If an account matches those details, a 6-digit recovery code and magic link have been sent.",
+  });
+}
+
+export async function handleEmailRecoveryVerify(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  const ip = clientIp(request);
+  const ipRate = await checkEdgeRateLimit(env, "RL_AUTH", `email_recv_ip:${ip}`, 20, 60_000);
+  if (!ipRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many recovery attempts." },
+      429,
+      { "Retry-After": String(ipRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const now = Date.now();
+  const magicToken = typeof body.magicToken === "string" ? body.magicToken.trim() : "";
+  let tokenRow = null;
+
+  if (magicToken) {
+    const magicHash = await sha256Hex(magicToken);
+    tokenRow = await env.DB.prepare(
+      "SELECT * FROM email_tokens WHERE purpose = 'recovery' AND magic_hash = ? AND consumed_at IS NULL AND expires_at > ? LIMIT 1",
+    )
+      .bind(magicHash, now)
+      .first();
+    if (!tokenRow) {
+      return jsonResponse(
+        { ok: false, status: 401, code: "INVALID_RECOVERY_TOKEN", error: "Invalid or expired recovery link." },
+        401,
+      );
+    }
+  } else {
+    const normalizedEmail = normalizeEmail(body.email);
+    const rawHandle = typeof body.handle === "string" ? body.handle.trim().toLowerCase() : "";
+    const cleanCode = String(body.code ?? "").replace(/\D/g, "");
+    if (!normalizedEmail || !/^\d{6}$/.test(cleanCode) || (rawHandle && !HANDLE_RE.test(rawHandle))) {
+      return jsonResponse(
+        { ok: false, status: 400, error: "Valid email address and 6-digit recovery code are required." },
+        400,
+      );
+    }
+    const emailLookup = await computeEmailLookup(normalizedEmail, env);
+    tokenRow = rawHandle
+      ? await env.DB.prepare(
+          "SELECT * FROM email_tokens WHERE purpose = 'recovery' AND handle = ? AND email_lookup = ? AND consumed_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
+        )
+          .bind(rawHandle, emailLookup, now)
+          .first()
+      : await env.DB.prepare(
+          "SELECT * FROM email_tokens WHERE purpose = 'recovery' AND email_lookup = ? AND consumed_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
+        )
+          .bind(emailLookup, now)
+          .first();
+    if (!tokenRow) {
+      return jsonResponse(
+        { ok: false, status: 401, code: "INVALID_RECOVERY_CODE", error: "Invalid or expired recovery code." },
+        401,
+      );
+    }
+    if (Number(tokenRow.attempts || 0) >= Number(tokenRow.max_attempts || MAX_EMAIL_TOKEN_ATTEMPTS)) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 429,
+          code: "EMAIL_CODE_LOCKED",
+          error: "Too many failed recovery code attempts. Request a new recovery email.",
+        },
+        429,
+      );
+    }
+    const submittedHash = await sha256Hex(cleanCode);
+    const hashValid = timingSafeEqualHex(submittedHash, tokenRow.code_hash);
+    const saltedOk = await verifySaltedEmailHash(normalizedEmail, tokenRow.email_salt, tokenRow.email_hash, env);
+    if (!hashValid || !saltedOk) {
+      const nextAttempts = Number(tokenRow.attempts || 0) + 1;
+      await env.DB.prepare("UPDATE email_tokens SET attempts = attempts + 1 WHERE id = ?")
+        .bind(tokenRow.id)
+        .run();
+      if (nextAttempts >= Number(tokenRow.max_attempts || MAX_EMAIL_TOKEN_ATTEMPTS)) {
+        return jsonResponse(
+          {
+            ok: false,
+            status: 429,
+            code: "EMAIL_CODE_LOCKED",
+            error: "Too many failed recovery code attempts. Request a new recovery email.",
+          },
+          429,
+        );
+      }
+      return jsonResponse(
+        { ok: false, status: 401, code: "INVALID_RECOVERY_CODE", error: "Invalid recovery code." },
+        401,
+      );
+    }
+  }
+
+  const consumed = await env.DB.prepare(
+    "UPDATE email_tokens SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL RETURNING id",
+  )
+    .bind(now, tokenRow.id)
+    .first();
+  if (!consumed) {
+    return jsonResponse(
+      { ok: false, status: 401, code: "INVALID_RECOVERY_TOKEN", error: "Recovery token was already used." },
+      401,
+    );
+  }
+
+  const userRow = await env.DB.prepare(
+    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at FROM users WHERE id = ?",
+  )
+    .bind(tokenRow.user_id)
+    .first();
+  if (!userRow) {
+    return jsonResponse({ ok: false, status: 404, error: "Account not found." }, 404);
+  }
+
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userRow.id),
+    env.DB.prepare("DELETE FROM step_up_grants WHERE user_id = ?").bind(userRow.id),
+    env.DB.prepare("UPDATE mcp_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL").bind(userRow.id),
+    env.DB.prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, datetime('now')) WHERE id = ?").bind(userRow.id),
+  ]);
+
+  const session = await createSession(env, userRow.id);
+  const effectiveRole = await resolveEffectiveRoleWithEmail(
+    userRow.handle,
+    userRow.role,
+    env,
+    userRow.email_lookup,
+  );
+
+  return jsonResponse(
+    {
+      ok: true,
+      status: 200,
+      verified: true,
+      recovered: true,
+      method: magicToken ? "email_magic_link" : "email_code",
+      user: {
+        id: userRow.id,
+        handle: userRow.handle,
+        displayName: userRow.display_name,
+        role: effectiveRole,
+        emailVerified: true,
       },
     },
     200,

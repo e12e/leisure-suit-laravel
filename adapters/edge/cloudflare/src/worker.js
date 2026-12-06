@@ -24,6 +24,10 @@ import { handleMainMcpRequest, handleSiteMcpRequest } from "./mcp.js";
 import {
   getSessionUser,
   handleDeletePasskey,
+  handleEmailRecoveryStart,
+  handleEmailRecoveryVerify,
+  handleEmailRegisterStart,
+  handleEmailRegisterVerify,
   handleListPasskeys,
   handleLoginOptions,
   handleLoginVerify,
@@ -37,6 +41,14 @@ import {
   handleStepUpOptions,
   handleStepUpVerify,
 } from "./edge/auth.js";
+import {
+  handleAdminDeleteSite,
+  handleAdminListSites,
+  handleAdminListUsers,
+  handleAdminOverview,
+  handleAdminUpdateSite,
+  handleAdminUpdateUserRole,
+} from "./edge/admin.js";
 import { handleGenerateDraft, handleGenerateImage } from "./edge/ai.js";
 import { handleGetSiteAsset } from "./edge/assets.js";
 import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
@@ -121,6 +133,12 @@ export default {
       return handleSiteMcpRequest(request, env, decHandle, decSlug, authCtx, MCP_ENGINE_CTX);
     }
 
+    if (pathname === "/api/auth/email/register/start" && method === "POST") {
+      return handleEmailRegisterStart(request, env);
+    }
+    if (pathname === "/api/auth/email/register/verify" && method === "POST") {
+      return handleEmailRegisterVerify(request, env);
+    }
     if (pathname === "/api/auth/register/options" && method === "POST") {
       return handleRegisterOptions(request, env);
     }
@@ -153,6 +171,12 @@ export default {
       }
       return handleDeletePasskey(request, env, decodedId);
     }
+    if (pathname === "/api/auth/recovery/email/start" && method === "POST") {
+      return handleEmailRecoveryStart(request, env);
+    }
+    if (pathname === "/api/auth/recovery/email/verify" && method === "POST") {
+      return handleEmailRecoveryVerify(request, env);
+    }
     if (pathname === "/api/auth/recovery/verify" && method === "POST") {
       return handleRecoveryVerify(request, env);
     }
@@ -164,6 +188,38 @@ export default {
     }
     if (pathname === "/api/auth/step-up/verify" && method === "POST") {
       return handleStepUpVerify(request, env);
+    }
+    if (pathname === "/api/admin/overview" && method === "GET") {
+      return handleAdminOverview(request, env);
+    }
+    if (pathname === "/api/admin/users" && method === "GET") {
+      return handleAdminListUsers(request, env);
+    }
+    const adminUserRoleMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
+    if (adminUserRoleMatch && (method === "PATCH" || method === "PUT")) {
+      const decodedId = safeDecodeURIComponent(adminUserRoleMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleAdminUpdateUserRole(request, env, decodedId);
+    }
+    if (pathname === "/api/admin/sites" && method === "GET") {
+      return handleAdminListSites(request, env);
+    }
+    const adminSiteMatch = pathname.match(/^\/api\/admin\/sites\/([^/]+)$/);
+    if (adminSiteMatch && (method === "PATCH" || method === "PUT")) {
+      const decodedId = safeDecodeURIComponent(adminSiteMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleAdminUpdateSite(request, env, decodedId);
+    }
+    if (adminSiteMatch && method === "DELETE") {
+      const decodedId = safeDecodeURIComponent(adminSiteMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleAdminDeleteSite(request, env, decodedId);
     }
     if (pathname === "/api/vault/keys" && method === "GET") {
       return handleListVaultKeys(request, env);
@@ -284,6 +340,7 @@ export default {
       env.DB.prepare("DELETE FROM auth_challenges WHERE expires_at <= ?").bind(now),
       env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
       env.DB.prepare("DELETE FROM step_up_grants WHERE expires_at <= ?").bind(now),
+      env.DB.prepare("DELETE FROM email_tokens WHERE expires_at <= ?").bind(now),
     ];
     if (typeof env.DB.batch === "function") {
       await env.DB.batch(stmts);
