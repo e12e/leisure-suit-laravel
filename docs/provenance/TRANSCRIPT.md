@@ -4808,4 +4808,125 @@ _Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `run_command` x11_
 
 _Tools invoked: `manage_task`, `run_command` x2_
 
+#### Assistant (2026-12-06 21:54 UTC)
+
+Committed and pushed `a12233c` (Waves 1–4) and `360f202` (refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md)) to `origin/main`. Waiting for `edge-tts` audio synthesis to finish before encoding to Opus and uploading to Google Drive.
+
+_Tools invoked: `run_command` x12, `write_file`_
+
+#### Assistant (2026-12-06 21:56 UTC)
+
+Encoded [waves-1-4-complete-2026-12-06.opus](<local-artifact>) (`179.19s`, `1,625,901` bytes). Google Drive upload hit `403 RATE_LIMIT_EXCEEDED`; waiting 25 seconds to retry once and check GitHub Actions status.
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-06 21:56 UTC)
+
+**Audio summary on Google Drive (`antigravity/leisure-suit-laravel/aichat`):**
+- **Opus audio ([waves-1-4-complete-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `179.19s` (`2m 59s`), `1,625,901` bytes, `72.6 kbps`.
+  - Drive URL (private): https://drive.google.com/file/d/1UFqTGgaFARD8xiDHeYRrJNDI6YDmMXrY/view?usp=drivesdk
+
+---
+
+### Implemented Changes (Waves 1–4, Pushed to `main`)
+
+#### 1. Cloudflare Account Verification, `lsl.updraft.work` Cutover, & WAF
+- **Account & bucket verification:** Confirmed `updraft.work` (`zone_id: [REDACTED_HEX_ID]`, `status: active`) is in Cloudflare account `[REDACTED_HEX_ID]` (same as `leisure-suit-laravel-edge`), and verified `Public access via the r2.dev URL is disabled` on `lsl-site-assets`.
+- **Deployed Edge configuration ([wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml)):** Added `routes = [{ pattern = "lsl.updraft.work", custom_domain = true }]`, `workers_dev = false`, and `SPONSOR_URL = "https://github.com/sponsors/e12e"`. Deployed Worker Version ID `[REDACTED_UUID]`.
+- **Live endpoint verification:**
+  - `https://lsl.updraft.work/` -> `HTTP/2 200` (`text/html`, served via Cloudflare)
+  - `https://lsl.updraft.work/api/auth/me` -> `{"ok":true,"status":200,"authenticated":false,"user":null}`
+  - `https://leisure-suit-laravel-edge.incus.workers.dev/` -> `HTTP/2 404` (`workers.dev` closed)
+- **One manual Cloudflare Dashboard step remaining for WAF:** The active API token returned `403 Authentication error` on `GET .../rulesets/phases/http_ratelimit/entrypoint`. In Cloudflare Dashboard -> `updraft.work` -> **Security -> WAF -> Rate limiting rules**, add one Free-tier rule:
+  - **Expression:** `(http.host eq "lsl.updraft.work" and (starts_with(http.request.uri.path, "/api/auth/") or (http.request.method eq "POST" and contains(http.request.uri.path, "/assets"))))`
+  - **Characteristics / Threshold / Action:** By `IP`, `20` requests per `10 seconds` -> `Block` for `10 seconds`
+
+#### 2. GitHub Sponsors (`e12e`)
+- Created [FUNDING.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/FUNDING.yml) (`github: [e12e]`).
+- Updated [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) with primary URL `https://lsl.updraft.work/` and the **Support Hosting & Infrastructure** section.
+- Added configurable sponsor links and updated edge URLs in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) (`<meta name="lsl-edge-url">`, `<meta name="lsl-sponsor-url">`, `#header-sponsor-link`, `#docs-sponsor-link`), [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css), [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), and [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js).
+- Added `isSafeHttpUrl`-validated `sponsorUrl` footer links in [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js) wired to `env.SPONSOR_URL` in [sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js).
+
+#### 3. Self-Hosting Tooling, Server, & Documentation
+- Created [run_racket.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/run_racket.py) and updated [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml) so `mise run` resolves `racket`/`raco` on both Linux/containers (`PATH`) and macOS.
+- Updated [main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt) (prefer `dist/` for `--static-dir` when built, `--listen-ip` CLI flag, `LSL_WORLD` env fallback) and [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt) (`normalize-listen-ip` supporting `0.0.0.0`).
+- Created [Dockerfile](https://github.com/e12e/leisure-suit-laravel/blob/main/Dockerfile), [.dockerignore](`.dockerignore`), and [wrangler.example.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.example.toml) (placeholder IDs and `SPONSOR_URL = ""`).
+- Added local-only browser `IndexedDB` storage notices (`#local-storage-banner` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html)/[app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js) and `#wizard-storage-notice` in [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js)).
+- Created [SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md) detailing the 3-tier storage matrix (Published Static Snapshot vs. Interactive `IndexedDB` vs. Native Racket+SQLite / Own Cloudflare Edge), Caddy/Nginx/`systemd`/Docker examples, and Cloudflare/WAF setup; updated [06-authentication-and-deployment.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/06-authentication-and-deployment.md), [01-installation.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/01-installation.md), [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md), and [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md).
+- Added unit tests in [sponsor-and-selfhosting.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/sponsor-and-selfhosting.test.mjs) and updated [smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs).
+
+---
+
+### Verification, Provenance, & Git Status
+
+- **All local gates passed:**
+  - `mise run build-browser`: exit 0
+  - `mise run test`: `144` tests passed
+  - `mise run test-unit`: `108` passed
+  - `mise run smoke-browser`: passed
+  - `mise run test-gherkin`: `8` scenarios passed
+  - `node scripts/smoke_v2_worlds.mjs`: passed
+  - `node tests/test-stage-smoke.mjs`: passed
+  - `mise run test-edge`: passed
+  - `python3 scripts/check_tutorial_snippets.py`: `19` `#lang lsl` snippets verified across `11` tutorial files
+  - `python3 scripts/check_assets.py`: passed
+  - `mise run check-hygiene`: 0 secrets, 0 forbidden artifacts, 0 host paths across `253` tracked files (`104` commits)
+- **Provenance & Git:** Refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`4811` lines, `34` PRs, `0` verification findings). Pushed commits `a12233c` and `360f202` to `origin/main`; `git status -s` is clean. On GitHub Actions, `Deploy Cloudflare Edge Worker` and `Deploy GitHub Pages Demo` passed on `a12233c`, `Deploy Cloudflare Edge Worker` passed on `360f202`, and `CI` plus `Deploy GitHub Pages Demo` on `360f202` were still completing at the last `gh run list` check.
+- **Queued deferred item:** The 4 live Chrome QA playtests remain ready to run once Chrome remote debugging (`chrome://inspect/#remote-debugging` -> Allow) is enabled.
+
+_Tools invoked: `run_command` x4, `update_steps`_
+
+### Turn 84 — User (2026-12-06 22:23 UTC)
+
+Do we have a way to go from local Browser storage to shared storage - allowing allowing someone to start an app locally, fiddle with it, enter some data manually (say, for a wiki), and then decide they want to host it in a way where they have shared storage (either cloud or local hosting or whatever).
+
+#### Assistant (2026-12-06 22:24 UTC)
+
+Synthesizing `en-GB-SoniaNeural` audio summary for browser-to-shared-storage promotion paths (`task-6016`). Waiting for synthesis to finish before encoding to Opus and uploading to Google Drive.
+
+_Tools invoked: `read_file` x3, `run_command` x2, `exit_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-06 22:27 UTC)
+
+**Audio summary on Google Drive (`antigravity/leisure-suit-laravel/aichat`):**
+- **Opus audio ([browser-to-shared-storage-2026-12-06.opus](<local-artifact>)):**
+  - Verified via `ffprobe`: `opus`, `48000 Hz`, mono, `130.57s` (`2m 11s`), `1,178,272` bytes, `72.2 kbps`.
+  - Drive URL (private): https://drive.google.com/file/d/14cVKYzyZS_4mSJbo6QX0LbF5Mw1Wteic/view?usp=drivesdk
+
+---
+
+### Promoting Local Browser Storage (`IndexedDB`) to Shared Storage
+
+**Short answer:** Yes for Cloudflare Edge shared storage (hosted or self-hosted) and for read-only static HTML archives; **not yet** for importing browser JSON directly into the native Racket + SQLite server.
+
+1. **Browser `IndexedDB` -> Cloudflare Workers + D1 (works today):**
+   - **Started on an Edge origin (`https://lsl.updraft.work/` or your own Cloudflare Worker) while signed out:** Your manual wiki/app edits live in local `IndexedDB`. Whenever you are ready to share/persist them, register or sign in with a Passkey and click **Publish Site** in **Build** ([publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js)). That pushes the live `IndexedDB` state and `lslSource` directly to shared D1 (`sites`, `site_records`, `site_relations`, `site_revisions`) at `/u/<handle>/<slug>`.
+   - **Started on GitHub Pages or a local static host (`dist/`):** Open **Settings -> Save Data -> Export JSON** to download your snapshot file, open your Edge Worker URL, use **Import JSON**, sign in with a Passkey, and click **Publish Site**.
+
+2. **Browser `IndexedDB` -> Read-Only Static HTML Hosting (works today):**
+   - In **Build**, clicking **Download Static Archive (No Key Needed)** ([publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js#L18-L68)) packages your current `IndexedDB` wiki entries into a standalone static HTML + PWA ZIP for GitHub Pages, Cloudflare Pages, Neocities, Nginx, or S3.
+
+3. **Browser `IndexedDB` -> Native Racket + SQLite Server (current gap):**
+   - `ServerApiTransport.importState` in [transport.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js#L500-L512) intentionally returns `501` (`State import is only available in LOCAL ES6 + IndexedDB mode; the server owns SQLite state`), and [artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt#L427-L435) currently exposes `route:list`, `migrate`, `tinker`, and `serve` without a snapshot `import` or `export` command.
+   - Internally, [db.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/db.rkt) already persists and loads serialized `world-state` via `save-world-state!` and `load-world-state`. Adding `artisan import <snapshot.json> --db <path>` and `artisan export --db <path>` (plus documenting the browser -> SQLite / D1 promotion flow in [SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md)) would let anyone fiddle locally in a browser, export JSON, and immediately seed a local SQLite or Docker instance.
+
+Let me know if you want me to implement `artisan import` / `artisan export` and add that promotion walkthrough to [SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md).
+
+Repository status: `git status -s` is clean on `main`.
+
 _Tools invoked: `run_command` x5_
+
+### Turn 85 — User (2026-12-06 22:32 UTC)
+
+I'd like some help with setting up the last Cloudflare changes. I would like to implement artisan import/export and work through to self-hosting.
+
+Also we should improve the handling of the GitHub sponsorship. If people fork the project or make their own, they should be able to use our infrastructure to just input the key and have a support link for their own project. That would be a good thing I think. Make it clear that if you do that we don't get any money but that's fine. It's your project. You have fun.
+
+Are we able to allow people to choose any kind of S3 service, not just Amazon, but UpCloud and Scaleway, etc., Hetzner? That would be nice. 
+
+Do we have everything in place for people to recover their access if they lose their key? Maybe magic mail emailed for resetting auth. That is something not only we will need but everyone will need.
+
+We also need some easy way to designate people that have admin access from everyone else and users I think. Right now, for example, with the wiki project, is it so that if anyone logs in they are admin or is that handled?
+
+_Tools invoked: `run_command` x25, `read_file` x33, `exit_plan_mode`, `update_steps` x4, `edit_file` x32, `manage_task` x6, `write_file`_
