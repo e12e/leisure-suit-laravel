@@ -29,7 +29,7 @@ Install Racket user packages and link the repository as the `lsl` collection:
 mise run setup-pkg
 ```
 
-On Linux or CI runners where `racket` and `raco` are on `PATH` (as configured in `.github/workflows/ci.yml`), run `raco pkg install --link --auto --batch --name leisure-suit-laravel .` directly. Verify the installation with `mise run check-tools`.
+On Linux or CI runners where `racket` and `raco` are on `PATH` (as configured in `.github/workflows/ci.yml`), run `raco pkg install --link --auto --batch --name leisure-suit-laravel .` directly. `mise.toml` routes Racket commands through `scripts/run_racket.py`, so `mise run check-tools`, `mise run test`, and `mise run serve` work uniformly on Linux, containers, and macOS. Verify your setup with `mise run check-tools`.
 
 ## Project Structure
 
@@ -40,15 +40,15 @@ The codebase enforces a strict boundary between portable domain logic (`core/`, 
 | `info.rkt` | Declares collection `"lsl"` and dependencies (`base`, `ollama`, `db-lib`, `web-server-lib`) | Racket package metadata |
 | `lang/` | `reader.rkt` delegating `#lang lsl` reading to `core/lsl-compiler.rkt` | Macro-time & `#lang racket/base` |
 | `core/` | Pure `#lang racket/base` compiler, IR, and engine (`lsl-compiler.rkt`, `world.rkt`, `actions.rkt`, `rulebooks.rkt`, `validation.rkt`, `effects.rkt`, `format.rkt`, `strings.rkt`, `parser.rkt`, `search.rkt`, `tracker.rkt`) | Racket v9.3 CS + RacketScript ES6 JS |
-| `examples/` | Complete `#lang lsl` worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`) | Both Racket and RacketScript |
+| `examples/` | Complete `#lang lsl` worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`, `rss-reader.lsl`, `chirper.lsl`) | Both Racket and RacketScript |
 | `adapters/cli/artisan.rkt` | CLI commands: `route:list`, `migrate`, `tinker`, `serve` with `--world <file.lsl>` | Native Racket |
 | `adapters/server/` | SQLite persistence + FTS5 (`db.rkt`), HTTP API (`http.rkt`), server entrypoint (`main.rkt`) | Native Racket |
 | `adapters/browser/` | `entry.rkt` (`#lang racketscript/base`) and modular web UI (`web/{stage,auth,modes,styles}/`) | RacketScript ES6 JS + Browser |
-| `adapters/edge/cloudflare/` | Cloudflare Worker + D1 passkey auth, normalized site records/revisions, and MCP endpoints (`schema.sql`, `src/edge/*`, `src/mcp/*`, `src/worker.js`) | Cloudflare Workers + Node 24 |
+| `adapters/edge/cloudflare/` | Cloudflare Worker + D1 passkey auth, R2 assets, normalized site records/revisions, BYOK deployers, and MCP (`schema.sql`, `src/edge/*`, `src/mcp/*`, `src/worker.js`) | Cloudflare Workers + Node 24 |
 | `adapters/ai/` | Optional `whisper.cpp`, `ollama`, and `say` translator pipeline | Native Racket |
-| `scripts/` | Build, smoke, hygiene, asset budget, and tutorial snippet verification scripts | Python 3, Racket, Node 24 |
+| `scripts/` | Build, portable Racket launcher (`run_racket.py`), smoke, hygiene, asset budget, and tutorial snippet scripts | Python 3, Racket, Node 24 |
 | `tests/` | `rackunit` suites (`test-*.rkt`), Node unit specs (`tests/unit/*.test.mjs`), Gherkin E2E specs (`tests/features/*.feature`), and stage smoke (`test-stage-smoke.mjs`) | Racket + Node 24 |
-| `docs/adr/` | Architecture Decision Records (`0001` through `0014`) | Markdown |
+| `docs/adr/` | Architecture Decision Records (`0001` through `0017`) and [Self-Hosting Guide](../SELF_HOSTING.md) | Markdown |
 
 Rule from `AGENTS.md`: `core/` and `lang/` Phase 0 runtime code must stay strictly `#lang racket/base` portable. Never import `ffi/unsafe`, threads, `db`, or `racket/web-server` into `core/`.
 

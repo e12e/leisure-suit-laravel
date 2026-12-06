@@ -1032,6 +1032,7 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
       hasTrailingSlash: url.pathname.endsWith("/"),
       sitemap,
       blueprint,
+      sponsorUrl: typeof env?.SPONSOR_URL === "string" ? env.SPONSOR_URL.trim() : "",
     }),
   );
 }
@@ -1066,6 +1067,7 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
       allThings: things,
       revisions,
       updatedAt: row.updated_at,
+      sponsorUrl: typeof env?.SPONSOR_URL === "string" ? env.SPONSOR_URL.trim() : "",
     }),
   );
 }

@@ -177,6 +177,20 @@
     min-inline-size: 44px;
     padding-block: 0.25rem;
     padding-inline: 0.55rem;
+    text-decoration: none;
+  }
+
+  @media (max-width: 480px) {
+    .header-sponsor-link .header-btn-label {
+      display: none;
+    }
+  }
+
+  .storage-notice {
+    padding: 0.45rem 0.6rem;
+    border-inline-start: 3px solid var(--accent-cyan);
+    background: var(--bg-inset);
+    border-radius: 4px;
   }
 
   .header-overflow-btn {

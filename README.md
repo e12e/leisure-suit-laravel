@@ -19,11 +19,18 @@ That remark suggested mapping Laravel's web primitives (schemas, relations, rout
 
 ## Live Demo & Deployment Targets
 
-- **Primary Edge App (WebAuthn Passkeys + Multi-Tenant Sites + MCP):** <https://leisure-suit-laravel-edge.incus.workers.dev/>
+- **Primary Edge App (WebAuthn Passkeys + Multi-Tenant Sites + MCP):** <https://lsl.updraft.work/>
 - **GitHub Pages Static Sandbox (Browser IndexedDB):** <https://e12e.github.io/leisure-suit-laravel/>
+- **Self-Hosting Guide (Static / VPS / Docker / Own Cloudflare):** [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md)
 - **Edge Deployment Target Source:** `adapters/edge/cloudflare/` (`.github/workflows/deploy-edge.yml`)
 
-The static GitHub Pages bundle compiles `core/` and all six showcase `#lang lsl` worlds via RacketScript into ES6 JavaScript (`dist/`), persisting state per world in browser `IndexedDB` (`lsl-leftys-db`) with `#world=` / `?world=` and `?site=@handle/slug&mode=browse|adventure` deep-linking plus optional Web Speech push-to-talk / read-aloud controls. On GitHub Pages, `adapters/browser/web/auth.js` displays a notice explaining that passkey accounts require the Cloudflare Workers Edge deployment.
+The static GitHub Pages bundle compiles `core/` and all showcase `#lang lsl` worlds via RacketScript into ES6 JavaScript (`dist/`). Without a backend, mutations stay only inside each visitor's browser `IndexedDB` (`lsl-leftys-db`); see [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) for exporting read-only static HTML snapshots or running permanent shared SQLite/D1 storage outside our infrastructure. On GitHub Pages, `adapters/browser/web/auth.js` displays a notice explaining that passkey accounts require the Cloudflare Workers Edge deployment.
+
+## Support Hosting & Infrastructure
+
+*Leisure Suit Laravel* is free to self-host on your own hardware or Cloudflare account. If you use the hosted demos (`lsl.updraft.work`, Cloudflare D1/R2, CI/CD, and AI tooling), sponsorships help cover domain, cloud, and tooling costs:
+
+- **GitHub Sponsors:** <https://github.com/sponsors/e12e> (also configured in [`.github/FUNDING.yml`](.github/FUNDING.yml))
 
 When deployed via `adapters/edge/cloudflare/` (`wrangler.toml`, `schema.sql`, `src/worker.js`, `src/edge/*`, `src/mcp/*`), the Cloudflare Worker serves the same `dist/` static assets alongside same-origin `@simplewebauthn/server` WebAuthn passkey registration/login (`/api/auth/*`), `HttpOnly; Secure; SameSite=Lax` D1 sessions, multi-tenant site persistence with normalized `site_records`/`site_relations`/`site_revisions` and optimistic `version` `409` checks (`/api/sites/*`, `/api/sites/public/:handle/:slug`), and interactive published pages (`/u/:handle/:slug`, `/u/:handle/:slug/p/:record-slug`).
 
@@ -51,11 +58,12 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 ## Repository Documents
 
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
+- [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — Self-hosting guide (static HTML snapshots vs. local `IndexedDB` vs. Native Racket + SQLite/Docker vs. your own Cloudflare Workers + D1 + R2 + WAF)
 - [`docs/tutorial/README.md`](docs/tutorial/README.md) — 10-chapter handbook (`00-quickstart-wiki.md` through `09-chirper.md`) mapping PHP Laravel (`laravel.com/docs` and the official *Chirper* Bootcamp) to `#lang lsl`, with a 10-minute wiki quickstart (`00-quickstart-wiki.md`), Tiny LinkedIn, RSS Reader (`08-rss-reader.md`), and Chirper (`09-chirper.md`) build guides
 - [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, v3 (Waves A–E), and v4 (Waves 1–6)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0015)
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0017)
 - [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — Apache-2.0 licensing, copyright status disclosure, and third-party dependency attributions
 
 ## Quickstart & Local Toolchain

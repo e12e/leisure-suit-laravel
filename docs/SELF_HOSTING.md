@@ -1,0 +1,190 @@
+# Self-Hosting Leisure Suit Laravel Outside Our Infrastructure
+
+*Leisure Suit Laravel* compiles `#lang lsl` specifications into standalone static assets, a native Racket + SQLite/FTS5 server, or a user-owned Cloudflare Workers + D1 + R2 edge service. None of the self-hosting paths depend on `lsl.updraft.work` or `e12e.github.io`.
+
+---
+
+## Storage and Hosting Matrix
+
+Before choosing a host, understand where wiki pages, posts, and game state live in each mode:
+
+| Mode | Where Edits Are Stored | Visitor Experience | Backend Required |
+| --- | --- | --- | --- |
+| **Published Static Snapshot** (`static-bundle.js` ZIP / Pages / Nginx / S3) | Baked into exported `index.html`, `p/<slug>.html`, `site-snapshot.json`, `source.lsl` | Read-only for visitors (Markdown, `[[wikilinks]]`, backlinks, search, TOC, PWA offline cache). Update by re-exporting. | None |
+| **Interactive Static Browser Bundle** (`dist/` hosted on any static web server) | Per-visitor local browser **`IndexedDB`** (`lsl-leftys-db`) | Read/write inside **that single browser/device only**. Edits do not sync across visitors and are lost if browser storage is cleared (use **Export JSON** or **Download Static ZIP** to keep backups). | None |
+| **Native Racket Server** (`adapters/server/main.rkt` / Docker) | Server-side **SQLite + FTS5** (`--db /data/lsl-world.sqlite`) | Shared persistent multi-visitor database, full HTTP API, `/api/search` FTS5, `/api/mcp`, optional local Ollama/Whisper voice. | Linux / macOS / Docker |
+| **Own Cloudflare Workers Edge** (`adapters/edge/cloudflare/`) | Your own **Cloudflare D1** SQLite + **R2** object bucket (`SITE_ASSETS`) | Multi-tenant WebAuthn Passkeys, shared `/u/:handle/:slug` pages, normalized revisions, BYOK AI/Deploy vault, MCP. | Free Cloudflare account |
+
+---
+
+## Path 1: Static HTML Hosting (Zero Backend)
+
+### Option A — Export a Read-Only Static Wiki from Wizard / Build
+1. Open the app (locally via `mise run serve` or on the sandbox), go to **Build**, paste or edit your `#lang lsl` file, click **Compile & Load**, and author pages in **Browse / Build**.
+2. Click **Download Static Bundle (.zip)** in **Build**. The archive (`adapters/browser/web/static-bundle.js`) emits strictly relative (`./...`) files: `index.html`, `p/<slug>.html`, `site-snapshot.json`, `source.lsl`, `manifest.webmanifest`, `sw.js`, and optional SHA-pinned GitHub Actions workflows.
+3. Unzip onto **any** static host (GitHub Pages, Cloudflare Pages, Neocities, Nginx, Caddy, S3, or any subpath web directory). Visitors read all articles, `[[wikilinks]]`, backlinks, and search offline with zero backend.
+4. To publish updates later, edit your `.lsl` file or saved JSON snapshot, re-export the ZIP, and replace the static directory.
+
+### Option B — Host the Full Interactive Browser App (`dist/`)
+1. Build the static bundle:
+   ```text
+   mise run setup-pkg
+   mise run build-browser
+   ```
+2. Copy the generated `dist/` folder to any static web server (no Node.js or Racket runtime needed in production).
+3. **Important storage caveat:** When `dist/` runs without a server backend, `adapters/browser/web/transport.js` stores mutations only in each visitor's browser `IndexedDB`. Put a note for visitors if they expect shared persistence, or use Path 2 / Path 3 below for a real multi-user database.
+4. To hide or customize the upstream sponsorship link on your own `dist/` host, edit `<meta name="lsl-sponsor-url" content="">` in `adapters/browser/web/index.html` (or built `dist/index.html`) to `""` or your own URL before deploying.
+
+---
+
+## Path 2: Native Racket + SQLite/FTS5 Server (VPS, Homelab, or Docker)
+
+`mise.toml` uses `scripts/run_racket.py`, which resolves `racket` and `raco` from `PATH` on Linux/Docker as well as `/Applications/Racket v9.3/bin/` on macOS.
+
+### Option A — Direct Linux / macOS Host
+1. Install **Racket v9.3 CS**, **Node.js 24**, and **Python 3**.
+2. Install Racket packages and link the repository:
+   ```text
+   raco pkg install --auto --batch --name anaphoric https://github.com/SuzanneSoy/anaphoric.git
+   raco pkg install --auto --batch ollama racketscript-compiler
+   mise run setup-pkg
+   ```
+3. Build `dist/` so `adapters/server/main.rkt` serves compiled ES6 JS automatically on `GET /`:
+   ```text
+   mise run build-browser
+   ```
+4. Start the server for any showcase or custom `.lsl` file:
+   ```text
+   mise run serve -- --world my-wiki.lsl --port 8080 --listen-ip 127.0.0.1 --db /var/lib/lsl/world.sqlite
+   ```
+   - `default-static-dir` automatically selects `dist/` when `dist/index.html` exists (falling back to `adapters/browser/web` if unbuilt).
+   - Keep `--listen-ip 127.0.0.1` when placing Caddy or Nginx in front; use `--listen-ip 0.0.0.0` only on trusted private networks or containers.
+
+#### Example Caddy Reverse Proxy (`/etc/caddy/Caddyfile`)
+```text
+wiki.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+#### Example Nginx Reverse Proxy
+```text
+server {
+    listen 443 ssl http2;
+    server_name wiki.example.com;
+    # configure ssl_certificate / ssl_certificate_key
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+#### Example `systemd` Unit (`/etc/systemd/system/lsl.service`)
+```ini
+[Unit]
+Description=Leisure Suit Laravel Native Server
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/leisure-suit-laravel
+ExecStart=/usr/bin/racket adapters/server/main.rkt --world examples/blog-wiki.lsl --port 8080 --listen-ip 127.0.0.1 --db /var/lib/lsl/world.sqlite --static-dir /opt/leisure-suit-laravel/dist
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+#### Safe SQLite Backup
+```text
+sqlite3 /var/lib/lsl/world.sqlite ".backup '/var/backups/lsl-world-backup.sqlite'"
+```
+
+### Option B — Docker Container
+The root `Dockerfile` installs Racket packages, compiles `dist/`, and launches the native server on port `8080`:
+
+```text
+docker build -t lsl-server .
+docker run -d --name lsl-wiki \
+  -p 8080:8080 \
+  -v lsl-data:/data \
+  -e LSL_WORLD=examples/blog-wiki.lsl \
+  lsl-server
+```
+
+To mount a custom `.lsl` file from the host:
+```text
+docker run -d --name my-lsl-wiki \
+  -p 8080:8080 \
+  -v lsl-data:/data \
+  -v "$(pwd)/my-wiki.lsl:/app/my-wiki.lsl:ro" \
+  -e LSL_WORLD=/app/my-wiki.lsl \
+  lsl-server
+```
+
+---
+
+## Path 3: Your Own Cloudflare Account (Workers + D1 + R2 + WAF)
+
+Do **not** deploy with the repository's committed `adapters/edge/cloudflare/wrangler.toml` unmodified—it points to our live `lsl-edge-db` `database_id` (`f2f89094-83c5-4f66-81a8-d7c4672baf33`) and `lsl-site-assets` bucket. Use `adapters/edge/cloudflare/wrangler.example.toml` as your starting template:
+
+1. **Build browser assets and install Edge Worker dependencies:**
+   ```text
+   python3 scripts/build_browser.py
+   npm --prefix adapters/edge/cloudflare ci
+   ```
+2. **Copy the self-hosting Wrangler template:**
+   ```text
+   cp adapters/edge/cloudflare/wrangler.example.toml adapters/edge/cloudflare/wrangler.toml
+   ```
+3. **Create your own D1 database and R2 bucket:**
+   ```text
+   npx --prefix adapters/edge/cloudflare wrangler login
+   npx --prefix adapters/edge/cloudflare wrangler d1 create my-lsl-edge-db
+   npx --prefix adapters/edge/cloudflare wrangler r2 bucket create my-lsl-site-assets
+   ```
+   Copy the returned `database_id` into `adapters/edge/cloudflare/wrangler.toml`.
+4. **Apply the D1 schema:**
+   ```text
+   npx --prefix adapters/edge/cloudflare wrangler d1 execute my-lsl-edge-db --remote --file adapters/edge/cloudflare/schema.sql
+   ```
+5. **Configure optional BYOK encryption secret (for per-user AI / permanent deploy vault):**
+   Generate a random 32-byte base64 key and store it as a Wrangler secret:
+   ```text
+   npx --prefix adapters/edge/cloudflare wrangler secret put BYOK_MASTER_KEY
+   ```
+6. **Keep spend bounded at \$0/month:**
+   - Ensure the public `r2.dev` bucket URL remains **disabled** so all asset reads flow through Worker quotas and `caches.default`:
+     ```text
+     npx --prefix adapters/edge/cloudflare wrangler r2 bucket dev-url get my-lsl-site-assets
+     ```
+   - `wrangler.example.toml` includes `[triggers] crons = ["15 * * * *"]` (pruning expired `auth_challenges`, `sessions`, and `step_up_grants`) and documents optional quota overrides (`MAX_GLOBAL_ASSETS_BYTES`, `MAX_USER_ASSETS_BYTES`, `MAX_SITE_ASSETS_BYTES`, `MAX_SITE_ASSETS_COUNT`, `MAX_TOTAL_USERS`, `MAX_ACTIVE_CHALLENGES`, `MAX_USER_SITES`).
+   - `SPONSOR_URL = ""` disables the upstream Sponsor link in published `/u/:handle/:slug` SSR pages by default.
+7. **Bind a custom domain and enable Cloudflare Free-tier WAF:**
+   - Zone-level WAF custom rules, WAF Rate Limiting rules, and Worker `caches.default` caching do **not** run on `*.workers.dev`.
+   - Attach a subdomain in a Cloudflare DNS zone on your account inside `wrangler.toml`:
+     ```toml
+     workers_dev = false
+     routes = [{ pattern = "lsl.example.com", custom_domain = true }]
+     ```
+   - Deploy:
+     ```text
+     npx --prefix adapters/edge/cloudflare wrangler deploy
+     ```
+   - In the Cloudflare Dashboard for `example.com` -> **Security -> WAF -> Rate limiting rules**, create one Free-tier rule:
+     - Expression: `(http.host eq "lsl.example.com" and (starts_with(http.request.uri.path, "/api/auth/") or (http.request.method eq "POST" and contains(http.request.uri.path, "/assets"))))`
+     - Threshold: `20` requests per `10 seconds`, Characterize by `IP`, Action: `Block` for `10 seconds`.
+8. **Optional custom-domain alignment:** In `adapters/browser/web/index.html`, set `<meta name="lsl-edge-url" content="https://lsl.example.com">` and `<meta name="lsl-sponsor-url" content="">` before building `dist/`.
+
+---
+
+## Path 4: Publishing Your Own `.lsl` File Without Touching Core Code
+
+You have three ways to ship your own `#lang lsl` application without modifying `adapters/browser/entry.rkt`:
+
+1. **Direct Native / Docker Hosting:** Pass `--world path/to/my-app.lsl` (or `-e LSL_WORLD=...` in Docker).
+2. **Live Spec Studio + Export Static ZIP:** Paste `my-app.lsl` into **Build -> Live #lang lsl Studio**, compile, populate records, and click **Download Static Bundle (.zip)** to get standalone static HTML for any web host.
+3. **Edge Multi-Tenant Publish:** Sign in with a Passkey on your Edge Worker (`Path 3`) and publish directly to `/u/<handle>/<slug>` with Markdown SSR, `[[wikilinks]]`, backlinks, revisions, MCP JSON-RPC, and optional permanent deployers (`GitHub Pages`, `Cloudflare Pages`, `Neocities`).

@@ -51,9 +51,13 @@ Using `@simplewebauthn/server` (`^14.1.0`) with pinned `[COSEALG.ES256, COSEALG.
 
 ### Browser WebAuthn Integration Points
 
-In the current codebase (`8a9fb34`), `adapters/browser/web/index.html` exposes `<div id="auth-slot" class="auth-slot" data-slot="auth"></div>` and `adapters/browser/web/modes.js` exposes `<div id="wizard-publish-slot" ...>` as DOM mount points. As designed in `docs/adr/0007-edge-passkey-auth-cloudflare-d1.md`, browser passkey clients targeting this Worker use native `PublicKeyCredential` APIs (`getClientCapabilities()`, `parseCreationOptionsFromJSON()`, `parseRequestOptionsFromJSON()`, Conditional UI `AbortController`, server-returned `rpId`, and `signalUnknownCredential()` on `404 UNKNOWN_CREDENTIAL`), while keeping static GitHub Pages usable offline via `IndexedDB`.
+In the current codebase, `adapters/browser/web/index.html` exposes `<div id="auth-slot" class="auth-slot" data-slot="auth"></div>` and `adapters/browser/web/modes.js` exposes `<div id="wizard-publish-slot" ...>` as DOM mount points. Browser passkey clients (`adapters/browser/web/auth.js`, `auth/webauthn.js`) use native `PublicKeyCredential` APIs (`getClientCapabilities()`, `parseCreationOptionsFromJSON()`, `parseRequestOptionsFromJSON()`, Conditional UI `AbortController`, server-returned `rpId`, and `signalUnknownCredential()` on `404 UNKNOWN_CREDENTIAL`), while keeping static hosts usable locally via browser `IndexedDB`.
 
-## Deploying Static Sandbox to GitHub Pages
+## Deploying Static Sandbox vs. Permanent Self-Hosting
+
+When hosting `dist/` on static-only infrastructure (such as GitHub Pages, Cloudflare Pages, or Nginx), **mutations are saved only in each visitor's local browser `IndexedDB`** and do not sync across visitors or devices. For shared persistent storage, use either the **Native Racket + SQLite/FTS5 server** or your own **Cloudflare Workers + D1 + R2** deployment. See [docs/SELF_HOSTING.md](../SELF_HOSTING.md) for full self-hosting instructions outside our infrastructure.
+
+### Static GitHub Pages Build (`.github/workflows/pages.yml`)
 
 `.github/workflows/pages.yml` builds and publishes the static `dist/` directory:
 
@@ -61,20 +65,25 @@ In the current codebase (`8a9fb34`), `adapters/browser/web/index.html` exposes `
 2. Runs `raco test tests/`, `python3 scripts/build_browser.py`, and `node scripts/smoke_browser_bundle.mjs`.
 3. Uploads `dist/` via `actions/upload-pages-artifact` and deploys via `actions/deploy-pages`.
 
-Because `build_browser.py` forbids root-absolute asset URLs, `dist/` works directly under a GitHub Pages repository subpath with zero backend services.
+Because `build_browser.py` forbids root-absolute asset URLs, `dist/` works directly under a GitHub Pages repository subpath with zero backend services. Logged-in Edge users can also trigger permanent static deploys to GitHub Pages, Cloudflare Pages, or Neocities (`adapters/edge/cloudflare/src/edge/deploy.js`) or export a self-contained static ZIP directly from **Build** (`adapters/browser/web/static-bundle.js`).
 
-## Deploying Same-Origin Edge Runtime to Cloudflare Workers + D1
+## Deploying Same-Origin Edge Runtime to Your Own Cloudflare Account
 
-`adapters/edge/cloudflare/wrangler.toml` binds both static assets (`directory = "../../../dist"`, `binding = "ASSETS"`, `run_worker_first = ["/api/*", "/u/*"]`) and D1 (`binding = "DB"`, `database_name = "lsl-edge-db"`), with `compatibility_flags = ["nodejs_compat"]`.
+`adapters/edge/cloudflare/wrangler.toml` in this repository is bound to the demo deployment's D1 database (`f2f89094-83c5-4f66-81a8-d7c4672baf33`) and R2 bucket (`lsl-site-assets`), plus an hourly cleanup cron (`[triggers] crons = ["15 * * * *"]`). To self-host on your own Cloudflare account:
 
-Before deploying or running locally against Wrangler:
+1. Start from `adapters/edge/cloudflare/wrangler.example.toml` (`cp adapters/edge/cloudflare/wrangler.example.toml adapters/edge/cloudflare/wrangler.toml`).
+2. Create your own D1 database (`wrangler d1 create`) and R2 bucket (`wrangler r2 bucket create`), set your `database_id` in `wrangler.toml`, and keep public `r2.dev` bucket access disabled (`wrangler r2 bucket dev-url get <bucket>`).
+3. Run the build, install dependencies, apply `schema.sql`, and optionally configure `BYOK_MASTER_KEY` and `SPONSOR_URL`:
 
 ```text
 python3 scripts/build_browser.py
 npm --prefix adapters/edge/cloudflare ci
-npx --prefix adapters/edge/cloudflare wrangler d1 execute lsl-edge-db --remote --file adapters/edge/cloudflare/schema.sql
-mise run dev-edge
+npx --prefix adapters/edge/cloudflare wrangler d1 execute my-lsl-edge-db --remote --file adapters/edge/cloudflare/schema.sql
+npx --prefix adapters/edge/cloudflare wrangler secret put BYOK_MASTER_KEY
+npx --prefix adapters/edge/cloudflare wrangler deploy
 ```
+
+4. For Cloudflare WAF rate limiting and Worker `caches.default` caching, attach a custom domain (`routes = [{ pattern = "lsl.example.com", custom_domain = true }]`, `workers_dev = false`) as documented in [docs/SELF_HOSTING.md](../SELF_HOSTING.md).
 
 Never commit `.env`, `.dev.vars`, or `.wrangler/` state directories; `scripts/check_repo_hygiene.py` flags them automatically.
 

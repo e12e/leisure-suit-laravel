@@ -1,0 +1,110 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import {
+  renderPublicArticleHtml,
+  renderPublicSiteHtml,
+} from "../../adapters/edge/cloudflare/src/edge/render.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "../..");
+
+test("SSR renderPublicSiteHtml and renderPublicArticleHtml support configurable safe sponsorUrl", () => {
+  const sampleRecord = {
+    id: "home-note",
+    kind: "wikipage",
+    name: "Home Note",
+    roomId: "wiki-home",
+    description: "Wiki intro.",
+    properties: {
+      title: "Home Note",
+      slug: "home-note",
+      body: "## Intro\n\nPlain wiki page.",
+      published: true,
+    },
+  };
+
+  const withSponsor = renderPublicSiteHtml({
+    handle: "ada",
+    displayName: "Ada",
+    slug: "notes",
+    title: "Ada Notes",
+    worldTemplate: "blog-wiki",
+    state: { currentRoom: "wiki-home", things: [sampleRecord], log: [] },
+    updatedAt: "2026-12-06T00:00:00Z",
+    sponsorUrl: "https://github.com/sponsors/e12e",
+  });
+  assert.ok(withSponsor.includes('href="https://github.com/sponsors/e12e"'));
+  assert.ok(withSponsor.includes(">Sponsor Hosting</a>"));
+
+  const withoutSponsor = renderPublicSiteHtml({
+    handle: "ada",
+    displayName: "Ada",
+    slug: "notes",
+    title: "Ada Notes",
+    worldTemplate: "blog-wiki",
+    state: { currentRoom: "wiki-home", things: [sampleRecord], log: [] },
+    updatedAt: "2026-12-06T00:00:00Z",
+    sponsorUrl: "",
+  });
+  assert.equal(withoutSponsor.includes("Sponsor Hosting"), false);
+
+  const articleUnsafeSponsor = renderPublicArticleHtml({
+    handle: "ada",
+    displayName: "Ada",
+    slug: "notes",
+    title: "Ada Notes",
+    record: sampleRecord,
+    allThings: [sampleRecord],
+    revisions: [],
+    updatedAt: "2026-12-06T00:00:00Z",
+    sponsorUrl: "javascript:alert(1)",
+  });
+  assert.equal(articleUnsafeSponsor.includes("javascript:alert"), false);
+  assert.equal(articleUnsafeSponsor.includes("Sponsor Hosting"), false);
+
+  const articleSafeSponsor = renderPublicArticleHtml({
+    handle: "ada",
+    displayName: "Ada",
+    slug: "notes",
+    title: "Ada Notes",
+    record: sampleRecord,
+    allThings: [sampleRecord],
+    revisions: [],
+    updatedAt: "2026-12-06T00:00:00Z",
+    sponsorUrl: "https://github.com/sponsors/e12e",
+  });
+  assert.ok(articleSafeSponsor.includes('href="https://github.com/sponsors/e12e"'));
+});
+
+test("Self-hosting artifacts, FUNDING.yml, wrangler.example.toml, and portable Racket launcher exist and are clean", () => {
+  const funding = fs.readFileSync(path.join(repoRoot, ".github/FUNDING.yml"), "utf8");
+  assert.ok(funding.includes("github: [e12e]"));
+
+  const wranglerExample = fs.readFileSync(
+    path.join(repoRoot, "adapters/edge/cloudflare/wrangler.example.toml"),
+    "utf8",
+  );
+  assert.ok(wranglerExample.includes("REPLACE_WITH_YOUR_D1_DATABASE_ID"));
+  assert.ok(wranglerExample.includes('SPONSOR_URL = ""'));
+  assert.equal(wranglerExample.includes("f2f89094-83c5-4f66-81a8-d7c4672baf33"), false);
+
+  const selfHostingDoc = fs.readFileSync(path.join(repoRoot, "docs/SELF_HOSTING.md"), "utf8");
+  assert.ok(selfHostingDoc.includes("IndexedDB"));
+  assert.ok(selfHostingDoc.includes("wrangler.example.toml"));
+
+  const dockerfile = fs.readFileSync(path.join(repoRoot, "Dockerfile"), "utf8");
+  assert.ok(dockerfile.includes("adapters/server/main.rkt"));
+  assert.ok(dockerfile.includes("--listen-ip"));
+
+  const versionOut = execFileSync(
+    "python3",
+    [path.join(repoRoot, "scripts/run_racket.py"), "racket", "--version"],
+    { encoding: "utf8" },
+  );
+  assert.ok(versionOut.includes("Racket"));
+});

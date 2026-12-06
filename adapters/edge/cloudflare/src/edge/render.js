@@ -250,6 +250,7 @@ export function renderPublicSiteHtml({
   hasTrailingSlash = false,
   sitemap = null,
   blueprint = null,
+  sponsorUrl = "",
 }) {
   const things = Array.isArray(state?.things) ? state.things : [];
   const log = Array.isArray(state?.log) ? state.log : [];
@@ -373,9 +374,13 @@ export function renderPublicSiteHtml({
       </nav>
     </details>`;
 
+  const safeSponsor = isSafeHttpUrl(String(sponsorUrl || "").trim())
+    ? ` &middot; <a href="${escapeHtml(String(sponsorUrl).trim())}" target="_blank" rel="noopener noreferrer">Sponsor Hosting</a>`
+    : "";
+
   const footerHtml = renderFooterDrawers({
     devDrawerHtml,
-    footerNoteHtml: `<p>Published via Leisure Suit Laravel Edge &middot; MCP JSON-RPC 2.0: <code>${escapeHtml(mcpHref)}</code></p>`,
+    footerNoteHtml: `<p>Published via Leisure Suit Laravel Edge &middot; MCP JSON-RPC 2.0: <code>${escapeHtml(mcpHref)}</code>${safeSponsor}</p>`,
   });
 
   return renderPageShell({
@@ -396,6 +401,7 @@ export function renderPublicArticleHtml({
   allThings,
   revisions = [],
   updatedAt,
+  sponsorUrl = "",
 }) {
   const encHandle = encodeURIComponent(handle);
   const encSlug = encodeURIComponent(slug);
@@ -472,8 +478,12 @@ export function renderPublicArticleHtml({
     </section>
     ${revisionsHtml}`;
 
+  const safeSponsor = isSafeHttpUrl(String(sponsorUrl || "").trim())
+    ? ` &middot; <a href="${escapeHtml(String(sponsorUrl).trim())}" target="_blank" rel="noopener noreferrer">Sponsor Hosting</a>`
+    : "";
+
   const footerHtml = renderFooterDrawers({
-    footerNoteHtml: `<p>Leisure Suit Laravel Edge &middot; Article: <code>${escapeHtml(record.id)}</code></p>`,
+    footerNoteHtml: `<p>Leisure Suit Laravel Edge &middot; Article: <code>${escapeHtml(record.id)}</code>${safeSponsor}</p>`,
   });
 
   return renderPageShell({

@@ -85,18 +85,26 @@
     (voice-handler state (extract-voice-audio-bytes req))))
 
 (define (default-static-dir)
+  (define dist-dir (simple-form-path (build-path repo-root "dist")))
   (define web-dir (simple-form-path (build-path repo-root "adapters" "browser" "web")))
-  (and (directory-exists? web-dir)
-       (path->string web-dir)))
+  (cond
+    [(and (directory-exists? dist-dir)
+          (file-exists? (build-path dist-dir "index.html")))
+     (path->string dist-dir)]
+    [(directory-exists? web-dir)
+     (path->string web-dir)]
+    [else #f]))
 
 (define (run-server #:spec [spec default-world-spec]
                     #:port [port 8080]
+                    #:listen-ip [listen-ip "127.0.0.1"]
                     #:db [db-path "lsl-world.sqlite"]
                     #:static-dir [static-dir (default-static-dir)]
                     #:ai-intent-fn [ai-intent-fn (make-server-intent-handler)]
                     #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)])
   (start-lsl-server spec
                     #:port port
+                    #:listen-ip listen-ip
                     #:db db-path
                     #:static-dir static-dir
                     #:ai-intent-fn ai-intent-fn
@@ -104,15 +112,20 @@
 
 (module+ main
   (define port-val 8080)
+  (define listen-ip-val "127.0.0.1")
   (define db-val "lsl-world.sqlite")
   (define static-dir-val (default-static-dir))
-  (define world-path-val #f)
+  (define env-world (getenv "LSL_WORLD"))
+  (define world-path-val
+    (and (string? env-world)
+         (not (string=? (str-trim env-world) ""))
+         (str-trim env-world)))
 
   (command-line
    #:program "lsl-server"
    #:once-each
    [("--world") path
-                 "Path to .lsl world file (default: examples/leftys-crud-bar.lsl)"
+                 "Path to .lsl world file (default: LSL_WORLD env or examples/leftys-crud-bar.lsl)"
                  (set! world-path-val path)]
    [("--port" "-p") p
                    "HTTP listen port (default: 8080)"
@@ -120,11 +133,14 @@
                    (unless (and parsed (exact-integer? parsed) (<= 1 parsed 65535))
                      (raise-user-error 'lsl-server "Invalid port: ~a" p))
                    (set! port-val parsed)]
+   [("--listen-ip") ip
+                    "Bind address (default: 127.0.0.1; use 0.0.0.0 for all interfaces)"
+                    (set! listen-ip-val ip)]
    [("--db") path
              "SQLite database path (default: lsl-world.sqlite)"
              (set! db-val path)]
    [("--static-dir") dir
-                     "Optional directory for static assets"
+                     "Optional directory for static assets (default: dist/ if built, else adapters/browser/web)"
                      (set! static-dir-val dir)])
 
   (define spec
@@ -134,5 +150,6 @@
 
   (run-server #:spec spec
               #:port port-val
+              #:listen-ip listen-ip-val
               #:db db-val
               #:static-dir static-dir-val))

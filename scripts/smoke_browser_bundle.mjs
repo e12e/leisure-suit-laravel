@@ -730,7 +730,10 @@ const styleCss = [
 ].join("\n");
 
 assert.equal((indexHtml.match(/<h1\b/g) || []).length, 1, "dist/index.html must contain exactly one <h1>");
-assert.ok(indexHtml.includes('<meta name="lsl-edge-url" content="https://leisure-suit-laravel-edge.incus.workers.dev">'));
+assert.ok(indexHtml.includes('<meta name="lsl-edge-url" content="https://lsl.updraft.work">'));
+assert.ok(indexHtml.includes('<meta name="lsl-sponsor-url" content="https://github.com/sponsors/e12e">'));
+assert.ok(indexHtml.includes('id="header-sponsor-link"'));
+assert.ok(indexHtml.includes('id="local-storage-banner"'));
 assert.ok(indexHtml.includes('<nav class="mode-switcher" aria-label="Interface mode">'));
 assert.ok(indexHtml.includes('<aside id="browse-sitemap-sidebar"'));
 assert.ok(indexHtml.includes('id="auth-slot"'));

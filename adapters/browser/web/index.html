@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#0d111a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="lsl-transport" content="auto">
-  <meta name="lsl-edge-url" content="https://leisure-suit-laravel-edge.incus.workers.dev">
+  <meta name="lsl-edge-url" content="https://lsl.updraft.work">
+  <meta name="lsl-sponsor-url" content="https://github.com/sponsors/e12e">
   <title>Leisure Suit Laravel | #lang lsl</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./assets/pwa-icon.svg" type="image/svg+xml">
@@ -27,6 +28,17 @@
         <span class="header-btn-icon" aria-hidden="true">&#x2315;</span>
         <span class="header-btn-label">Search</span>
       </button>
+      <a
+        id="header-sponsor-link"
+        class="action-btn header-action-btn header-sponsor-link"
+        href="https://github.com/sponsors/e12e"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Sponsor hosting on GitHub"
+      >
+        <span class="header-btn-icon" aria-hidden="true">&hearts;</span>
+        <span class="header-btn-label">Sponsor</span>
+      </a>
       <button
         type="button"
         id="header-overflow-btn"
@@ -244,6 +256,9 @@
 
     <section class="utility-section" aria-label="Save state and world utilities">
       <h3>Save Data</h3>
+      <p id="local-storage-banner" class="hint-text storage-notice" role="status" hidden>
+        Local browser storage (IndexedDB): edits stay in this browser/device. Export JSON, download a Static ZIP in Build, or self-host a server for permanent shared storage.
+      </p>
       <div class="utility-actions" role="group" aria-label="Save state and world utilities">
         <button type="button" id="reset-btn" class="action-btn">Reset World</button>
         <button type="button" id="export-btn" class="action-btn">Export JSON</button>
@@ -294,7 +309,8 @@
           <a id="github-repo-link" href="https://github.com/e12e/leisure-suit-laravel" target="_blank" rel="noopener noreferrer">GitHub Source</a>
           <a id="provenance-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md" target="_blank" rel="noopener noreferrer">Provenance</a>
           <a id="tutorial-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md" target="_blank" rel="noopener noreferrer">Tutorial</a>
-          <a id="edge-sandbox-link" href="https://leisure-suit-laravel-edge.incus.workers.dev/" rel="noopener noreferrer">Open Edge App (Passkeys)</a>
+          <a id="edge-sandbox-link" href="https://lsl.updraft.work/" rel="noopener noreferrer">Open Edge App (Passkeys)</a>
+          <a id="docs-sponsor-link" href="https://github.com/sponsors/e12e" target="_blank" rel="noopener noreferrer">Sponsor Hosting</a>
         </nav>
       </div>
     </details>

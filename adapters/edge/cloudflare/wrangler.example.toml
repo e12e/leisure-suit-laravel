@@ -1,0 +1,44 @@
+# Self-hosting template for deploying Leisure Suit Laravel Edge on your own
+# Cloudflare account (Free plan compatible). Copy to `wrangler.toml`, create
+# your own D1 database + R2 bucket, and replace the placeholder IDs below.
+
+name = "my-lsl-edge"
+main = "src/worker.js"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Keep *.workers.dev enabled only until your Custom Domain + WAF rules are live,
+# then set workers_dev = false so callers cannot bypass your zone WAF.
+# workers_dev = false
+# routes = [{ pattern = "lsl.example.com", custom_domain = true }]
+
+[assets]
+directory = "../../../dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/u/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "my-lsl-edge-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "SITE_ASSETS"
+bucket_name = "my-lsl-site-assets"
+
+[triggers]
+crons = ["15 * * * *"]
+
+[vars]
+SPONSOR_URL = ""
+# Optional WebAuthn origin overrides (derived dynamically from request.url by default):
+# WEBAUTHN_RP_ID = "lsl.example.com"
+# WEBAUTHN_ORIGIN = "https://lsl.example.com"
+# Optional R2/D1 safety quotas (defaults keep free tier bounded at $0/month):
+# MAX_GLOBAL_ASSETS_BYTES = "2147483648"
+# MAX_USER_ASSETS_BYTES = "26214400"
+# MAX_SITE_ASSETS_BYTES = "15728640"
+# MAX_SITE_ASSETS_COUNT = "50"
+# MAX_TOTAL_USERS = "200"
+# MAX_ACTIVE_CHALLENGES = "1000"
+# MAX_USER_SITES = "20"

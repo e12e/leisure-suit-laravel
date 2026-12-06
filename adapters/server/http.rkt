@@ -748,13 +748,27 @@
            (let ([res (dispatch-http-intent state method-str path-str body)])
              (finish-action-response conn res #:include-vocab? #f)))])))
 
+(define (normalize-listen-ip raw)
+  (cond
+    [(not raw) #f]
+    [(string? raw)
+     (let ([trimmed (str-trim raw)])
+       (if (or (string=? trimmed "")
+               (string=? trimmed "0.0.0.0")
+               (string=? trimmed "*"))
+           #f
+           trimmed))]
+    [else #f]))
+
 (define (start-lsl-server spec
                           #:port [port 8080]
+                          #:listen-ip [listen-ip "127.0.0.1"]
                           #:db [db-path "lsl-world.sqlite"]
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
+  (define resolved-listen-ip (normalize-listen-ip listen-ip))
   (define conn (open-world-db db-path spec))
   (define handler
     (make-lsl-handler spec
@@ -769,7 +783,7 @@
                      #:port port
                      #:stateless? #f
                      #:launch-browser? #f
-                     #:listen-ip "127.0.0.1"
+                     #:listen-ip resolved-listen-ip
                      #:servlet-regexp #rx""))
     (lambda ()
       (disconnect conn))))

@@ -2,6 +2,8 @@ name = "leisure-suit-laravel-edge"
 main = "src/worker.js"
 compatibility_date = "2025-04-01"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+routes = [{ pattern = "lsl.updraft.work", custom_domain = true }]
 
 [assets]
 directory = "../../../dist"
@@ -19,3 +21,6 @@ bucket_name = "lsl-site-assets"
 
 [triggers]
 crons = ["15 * * * *"]
+
+[vars]
+SPONSOR_URL = "https://github.com/sponsors/e12e"

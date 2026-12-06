@@ -2,7 +2,7 @@
 
 This handbook documents *Leisure Suit Laravel* (`#lang lsl`) chapter by chapter alongside its conceptual counterparts in standard PHP Laravel (`laravel.com/docs` and the official Laravel Bootcamp). Chapters 01 through 07 cover the Racket v9.3 runtime, the portable `#lang racket/base` core, the browser RacketScript bundle, and the native or edge adapters alongside a progressive Tiny LinkedIn build-along. Chapters 08 and 09 walk step by step through two complete applications: an RSS Reader and a `#lang lsl` rebuild of the official PHP Laravel Bootcamp (*Chirper*).
 
-Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` module verified by `scripts/check_tutorial_snippets.py` against both native Racket (`#lang lsl`) and `racketscript-compiler` (`racks`).
+Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` module verified by `scripts/check_tutorial_snippets.py` against both native Racket (`#lang lsl`) and `racketscript-compiler` (`racks`). For deploying outside our demo infrastructure (static hosts, Linux VPS, Docker, or your own Cloudflare account), see [docs/SELF_HOSTING.md](../SELF_HOSTING.md).
 
 ## Chapter Index
 

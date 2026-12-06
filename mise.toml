@@ -4,27 +4,27 @@ _.file = { path = ".env", redact = true }
 [tasks.check-tools]
 description = "Verify local Racket, RacketScript, Whisper.cpp, and Ollama tooling"
 run = [
-  '"/Applications/Racket v9.3/bin/racket" --version',
-  '"/Applications/Racket v9.3/bin/raco" pkg show --user',
-  'which whisper-cli',
-  'which ollama',
+  'python3 scripts/run_racket.py racket --version',
+  'python3 scripts/run_racket.py raco pkg show --user',
+  'which whisper-cli || true',
+  'which ollama || true',
 ]
 
 [tasks.setup-pkg]
 description = "Link local leisure-suit-laravel directory as the lsl Racket collection"
-run = '"/Applications/Racket v9.3/bin/raco" pkg install --link --auto --batch --name leisure-suit-laravel "{{config_root}}"'
+run = 'python3 scripts/run_racket.py raco pkg install --link --auto --batch --name leisure-suit-laravel "{{config_root}}"'
 
 [tasks.test]
 description = "Run all rackunit tests"
-run = '"/Applications/Racket v9.3/bin/raco" test tests/'
+run = 'python3 scripts/run_racket.py raco test tests/'
 
 [tasks.serve]
 description = "Start the native Racket HTTP + SQLite server for Leftys CRUD Bar"
-run = '"/Applications/Racket v9.3/bin/racket" adapters/server/main.rkt'
+run = 'python3 scripts/run_racket.py racket adapters/server/main.rkt'
 
 [tasks.artisan]
 description = "Run Laravel artisan-style CLI (route:list, migrate, tinker, serve)"
-run = '"/Applications/Racket v9.3/bin/racket" adapters/cli/artisan.rkt'
+run = 'python3 scripts/run_racket.py racket adapters/cli/artisan.rkt'
 
 [tasks.build-browser]
 description = "Compile core and browser entry with RacketScript into dist/"
@@ -52,11 +52,11 @@ run = 'python3 scripts/check_repo_hygiene.py --all-history'
 
 [tasks.voice-smoke]
 description = "Run local voice/NL smoke test (use -- --audio <wav> or --text <str> --no-llm)"
-run = '"/Applications/Racket v9.3/bin/racket" scripts/voice_smoke.rkt'
+run = 'python3 scripts/run_racket.py racket scripts/voice_smoke.rkt'
 
 [tasks.repl]
 description = "Start Racket REPL"
-run = '"/Applications/Racket v9.3/bin/racket"'
+run = 'python3 scripts/run_racket.py racket'
 
 [tasks.export-transcript]
 description = "Export sanitized provenance transcript with merged PR links (pass -- --transcript <path>)"

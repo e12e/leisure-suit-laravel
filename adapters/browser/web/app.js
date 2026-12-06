@@ -37,6 +37,7 @@ import { createSearchModalController } from "./search-modal.js";
 import {
   findAuthUnlockThing,
   installDialogLightDismiss,
+  isSafeHttpUrl,
   slugifyText,
   unlockAuthWithHint,
 } from "./modes/helpers.js";
@@ -192,6 +193,9 @@ const dom = {
   vaultDialogStatus: document.getElementById("vault-dialog-status"),
   vaultCloseBtn: document.getElementById("vault-close-btn"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
+  headerSponsorLink: document.getElementById("header-sponsor-link"),
+  docsSponsorLink: document.getElementById("docs-sponsor-link"),
+  localStorageBanner: document.getElementById("local-storage-banner"),
 };
 
 function clamp(num, min, max) {
@@ -832,6 +836,12 @@ function renderStatusStrip(scene, response) {
       ? "EDGE WORKER (Passkeys Active)"
       : null;
   dom.statusMode.textContent = edgeHost || appState.transport?.modeLabel || "LOCAL SANDBOX";
+  if (dom.localStorageBanner) {
+    const authState = appState.authController?.getState?.();
+    const isEdgeSignedIn = Boolean(authState?.edgeAvailable && authState?.authenticated);
+    const isLocalStorageOnly = appState.transport?.mode === "local" && !isEdgeSignedIn;
+    dom.localStorageBanner.hidden = !isLocalStorageOnly;
+  }
 }
 
 function updateHeaderTheme(worldId, scene) {
@@ -1585,13 +1595,28 @@ async function initApp() {
   applyDocumentGraphicsStyle(loadSavedGraphicsStyle());
   if (dom.edgeSandboxLink) {
     const isSandbox = isStaticSandboxOrigin();
-    const edgeUrl = getConfiguredEdgeUrl() || "https://leisure-suit-laravel-edge.incus.workers.dev/";
+    const edgeUrl = getConfiguredEdgeUrl() || "https://lsl.updraft.work/";
     if (isSandbox) {
       dom.edgeSandboxLink.href = edgeUrl;
       dom.edgeSandboxLink.textContent = "Open Edge App (Passkeys)";
     } else {
       dom.edgeSandboxLink.href = "https://e12e.github.io/leisure-suit-laravel/";
       dom.edgeSandboxLink.textContent = "Open Static Sandbox";
+    }
+  }
+  const sponsorMeta = document.querySelector('meta[name="lsl-sponsor-url"]');
+  const rawSponsorUrl =
+    typeof sponsorMeta?.getAttribute?.("content") === "string"
+      ? sponsorMeta.getAttribute("content").trim()
+      : "";
+  const validSponsorUrl = isSafeHttpUrl(rawSponsorUrl) ? rawSponsorUrl : "";
+  for (const sponsorEl of [dom.headerSponsorLink, dom.docsSponsorLink]) {
+    if (!sponsorEl) continue;
+    if (validSponsorUrl) {
+      sponsorEl.href = validSponsorUrl;
+      sponsorEl.hidden = false;
+    } else {
+      sponsorEl.hidden = true;
     }
   }
   renderVerbButtons();

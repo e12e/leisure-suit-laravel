@@ -157,6 +157,16 @@ export function renderWizardView(ctx) {
   authStatus.textContent = `Auth Guard: ${authenticated ? "authenticated (200)" : "unauthenticated (401 on protected routes)"}`;
   authRow.append(authStatus);
 
+  const authCtrlState = app?.getAuthController?.()?.getState?.();
+  if (!isServer && !(authCtrlState?.edgeAvailable && authCtrlState?.authenticated)) {
+    const storageNotice = doc.createElement("p");
+    storageNotice.id = "wizard-storage-notice";
+    storageNotice.className = "hint-text storage-notice";
+    storageNotice.textContent =
+      "Storage: edits stay in local browser IndexedDB until you export JSON, build a Static HTML ZIP, or publish/self-host on a backend.";
+    topPanel.append(storageNotice);
+  }
+
   if (!authenticated && authItem) {
     const unlockVerb = authItem.unlockVerb || "use";
     const unlockVerbLabel = unlockVerb.charAt(0).toUpperCase() + unlockVerb.slice(1);
@@ -1183,7 +1193,7 @@ export function renderWizardView(ctx) {
     typeof globalThis.location?.origin === "string" &&
     globalThis.location.origin.startsWith("http")
       ? globalThis.location.origin
-      : "https://leisure-suit-laravel-edge.incus.workers.dev";
+      : "https://lsl.updraft.work";
   const mainMcpUrl = `${originUrl}/api/mcp`;
   const authState = app?.getAuthController?.()?.getState?.();
   const activeHandle = authState?.user?.handle || "<handle>";
