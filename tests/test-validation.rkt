@@ -6,6 +6,7 @@
          "../core/validation.rkt"
          "../core/lsl-compiler.rkt"
          "../core/actions.rkt"
+         "../core/parser.rkt"
          "../core/rulebooks.rkt")
 
 (test-case "core/validation tracks required and unique modifiers without breaking base types"
@@ -59,3 +60,34 @@
                     (action 'update 'home-page #f (hasheq 'slug "about"))))
   (check-false (action-result-ok? dup-upd))
   (check-equal? (action-result-status dup-upd) 422))
+
+(test-case "unique number constraint blocks exact vs inexact numeric collisions (200 vs 200.0) with HTTP 422"
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Unique Number Test\".\n"
+     "A Item is a kind of thing.\n"
+     "A Item has a unique number called code.\n"
+     "Shop is a room at \"/shop\".\n"
+     "Gadget is an Item in Shop with code 200.\n"
+     "Widget is an Item in Shop with code 100.\n"
+     "The player starts in Shop.\n"))
+  (define res (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? res) (format "~a" (lsl-compile-result-errors res)))
+  (define s0 (make-initial-state (lsl-compile-result-spec res)))
+
+  (define p-coll (parse-command s0 "update widget code 200.0"))
+  (check-true (parse-ok? p-coll))
+  (define r-coll (execute-action s0 (parse-ok-action p-coll)))
+  (check-false (action-result-ok? r-coll))
+  (check-equal? (action-result-status r-coll) 422)
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing (action-result-state r-coll) 'widget)) 'code)
+                100)
+
+  (define p-ok (parse-command s0 "update widget code 200.5"))
+  (check-true (parse-ok? p-ok))
+  (define r-ok (execute-action s0 (parse-ok-action p-ok)))
+  (check-true (action-result-ok? r-ok))
+  (check-equal? (action-result-status r-ok) 200)
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing (action-result-state r-ok) 'widget)) 'code)
+                200.5))

@@ -22,26 +22,15 @@
  build-sitemap-data)
 
 (define (stable-sort-rules-desc rules)
-  (define (insert r sorted)
-    (cond
-      [(null? sorted) (list r)]
-      [(> (rule-def-priority r) (rule-def-priority (car sorted)))
-       (cons r sorted)]
-      [else
-       (cons (car sorted) (insert r (cdr sorted)))]))
-  (let loop ([rs rules] [acc '()])
-    (if (null? rs)
-        acc
-        (loop (cdr rs) (insert (car rs) acc)))))
+  (safe-merge-sort
+   rules
+   (lambda (a b)
+     (>= (rule-def-priority a) (rule-def-priority b)))))
 
 (define (phase-rules spec phase)
   (define filtered
-    (let loop ([rs (world-spec-rules spec)] [acc '()])
-      (cond
-        [(null? rs) (reverse acc)]
-        [(eq? (rule-def-phase (car rs)) phase)
-         (loop (cdr rs) (cons (car rs) acc))]
-        [else (loop (cdr rs) acc)])))
+    (safe-filter (lambda (r) (eq? (rule-def-phase r) phase))
+                 (world-spec-rules spec)))
   (stable-sort-rules-desc filtered))
 
 ;; ---------------------------------------------------------------------------
@@ -429,30 +418,47 @@
         (values #t status cur-state messages diffs)])]))
 
 (define (run-matching-rules rules cur-state act status messages diffs)
-  (let loop ([rs rules]
-             [st cur-state]
-             [code status]
-             [msgs messages]
-             [ds diffs]
-             [matched? #f])
-    (cond
-      [(null? rs)
-       (values #t code st msgs ds matched?)]
-      [(rule-matches-action? st (car rs) act)
-       (define-values (ok? next-code next-st next-msgs next-ds)
-         (apply-effect st act (rule-def-effect (car rs)) code msgs ds))
-       (if (not ok?)
-           (values #f next-code next-st next-msgs next-ds #t)
-           (loop (cdr rs) next-st next-code next-msgs next-ds #t))]
-      [else
-       (loop (cdr rs) st code msgs ds matched?)])))
+  (define rs rules)
+  (define st cur-state)
+  (define code status)
+  (define msgs messages)
+  (define ds diffs)
+  (define matched? #f)
+  (define refused? #f)
+  (run-iterative
+   (lambda () (and (not refused?) (pair? rs)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (not refused?) (pair? rs))
+         (define r (car rs))
+         (set! rs (cdr rs))
+         (when (rule-matches-action? st r act)
+           (set! matched? #t)
+           (define-values (ok? next-code next-st next-msgs next-ds)
+             (apply-effect st act (rule-def-effect r) code msgs ds))
+           (set! code next-code)
+           (set! st next-st)
+           (set! msgs next-msgs)
+           (set! ds next-ds)
+           (unless ok?
+             (set! refused? #t)))
+         (inner (+ k 1))))))
+  (values (not refused?) code st msgs ds matched?))
 
 (define (find-first-matching-rule rules state act)
-  (let loop ([rs rules])
-    (cond
-      [(null? rs) #f]
-      [(rule-matches-action? state (car rs) act) (car rs)]
-      [else (loop (cdr rs))])))
+  (define rs rules)
+  (define found #f)
+  (run-iterative
+   (lambda () (and (not found) (pair? rs)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (not found) (pair? rs))
+         (define r (car rs))
+         (set! rs (cdr rs))
+         (if (rule-matches-action? state r act)
+             (set! found r)
+             (inner (+ k 1)))))))
+  found)
 
 (define (room-lock-status state room-id)
   (define spec (world-state-spec state))

@@ -5,6 +5,7 @@
  */
 
 import { ROOM_MOTIFS } from "../visuals.js";
+import { generateAiDraft, generateAiImage } from "../auth/vault.js";
 import {
   NIGHT_OWL_DINER_STARTER,
   buildPropFieldInput,
@@ -29,12 +30,18 @@ export function renderWizardView(ctx) {
     return;
   }
   const doc = wizardView.ownerDocument || document;
-  const worldId = app?.getWorldId?.() || "leftys-bar";
+  const rawWorlds = app?.getWorlds?.();
+  const initialBlueprint = app?.getBlueprint?.() || null;
+  const worldId =
+    app?.getWorldId?.() ||
+    initialBlueprint?.worldId ||
+    (Array.isArray(rawWorlds) && rawWorlds[0]?.id) ||
+    "custom";
   const transport = app?.getTransport?.();
   const isServer = transport?.mode === "server";
   const sitemap = app?.getSitemap?.();
   const roomMap = getRoomRouteMap(sitemap, scene);
-  const blueprint = app?.getBlueprint?.() || {
+  const blueprint = initialBlueprint || {
     worldId,
     title: scene.title || worldId,
     intro: scene.intro || "",
@@ -45,16 +52,13 @@ export function renderWizardView(ctx) {
     rules: [],
     lslSource: "",
   };
-  const worlds = app?.getWorlds?.() || [
-    { id: "leftys-bar", title: "Lefty's CRUD Bar" },
-    { id: "blog-wiki", title: "LSL Blog & Wiki" },
-    { id: "tiny-linkedin", title: "Tiny LinkedIn" },
-    { id: "oregon-trail", title: "The Oregon Trail (1848)" },
-    { id: "where-is-larry", title: "Where in the World Is Larry?" },
-  ];
+  const worlds =
+    Array.isArray(rawWorlds) && rawWorlds.length > 0
+      ? rawWorlds
+      : [{ id: worldId, title: scene.title || worldId }];
   const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
   const authenticated = Boolean(scene?.flags?.authenticated);
-  const authItem = findAuthUnlockThing(scene);
+  const authItem = findAuthUnlockThing(scene, blueprint, app?.getLastResponse?.()?.unlockHint);
   const createKinds = getPreferredCreateKinds(scene, blueprint);
   if (!createKinds.some((k) => k.name === wizardState.createKind)) {
     wizardState.createKind = createKinds[0]?.name || "thing";
@@ -89,15 +93,7 @@ export function renderWizardView(ctx) {
 
   const tmplBtns = doc.createElement("div");
   tmplBtns.className = "template-buttons";
-  const starterList = isServer
-    ? [
-        { id: "leftys-bar", title: "Lefty's CRUD Bar" },
-        { id: "blog-wiki", title: "LSL Blog & Wiki" },
-        { id: "tiny-linkedin", title: "Tiny LinkedIn" },
-        { id: "oregon-trail", title: "The Oregon Trail (1848)" },
-        { id: "where-is-larry", title: "Where in the World Is Larry?" },
-      ]
-    : worlds;
+  const starterList = worlds;
 
   for (const w of starterList) {
     const btn = doc.createElement("button");
@@ -162,11 +158,13 @@ export function renderWizardView(ctx) {
   authRow.append(authStatus);
 
   if (!authenticated && authItem) {
+    const unlockVerb = authItem.unlockVerb || "use";
+    const unlockVerbLabel = unlockVerb.charAt(0).toUpperCase() + unlockVerb.slice(1);
     const authBtn = doc.createElement("button");
     authBtn.type = "button";
     authBtn.id = "wizard-auth-btn";
     authBtn.className = "action-btn";
-    authBtn.textContent = `Use ${authItem.name} (Unlock Auth)`;
+    authBtn.textContent = `${unlockVerbLabel} ${authItem.name} (Unlock Auth)`;
     authBtn.addEventListener("click", async () => {
       const currentScene = app?.getScene?.();
       const isVisible =
@@ -182,7 +180,13 @@ export function renderWizardView(ctx) {
           return;
         }
       }
-      const res = await app.runAction("use", authItem.id, null, {}, `USE ${authItem.name}`);
+      const res = await app.runAction(
+        unlockVerb,
+        authItem.id,
+        null,
+        {},
+        `${unlockVerb.toUpperCase()} ${authItem.name}`,
+      );
       wizardState.statusText = res?.messages?.[0] || "Updated auth status.";
       wizardState.statusOk = Boolean(res?.ok);
       wizardState.statusCode = res?.status ?? 200;
@@ -358,7 +362,174 @@ export function renderWizardView(ctx) {
     diagList.append(li);
   }
 
-  editorCol.append(motifRow, specLabel, specTextarea, studioActions, compileStatusEl, diagList);
+  const aiDrawer = doc.createElement("details");
+  aiDrawer.id = "wizard-ai-drawer";
+  aiDrawer.className = "wizard-ai-drawer";
+  const aiSummary = doc.createElement("summary");
+  aiSummary.textContent = "Generate Visuals & Drafts (BYOK AI)";
+  aiDrawer.append(aiSummary);
+
+  const selectedThingForAi = allThings.find((t) => t.id === wizardState.editThingId) || null;
+  const activeVisualPrompt =
+    (typeof scene.room?.visualPrompt === "string" && scene.room.visualPrompt) ||
+    (typeof selectedThingForAi?.visualPrompt === "string" && selectedThingForAi.visualPrompt) ||
+    "";
+
+  const aiBody = doc.createElement("div");
+  aiBody.className = "wizard-ai-body";
+
+  const aiStatus = doc.createElement("p");
+  aiStatus.id = "wizard-ai-status";
+  aiStatus.className = "hint-text";
+  aiStatus.textContent = wizardState.aiStatusText || "";
+
+  const visField = doc.createElement("div");
+  visField.className = "field-group";
+  const visLabel = doc.createElement("label");
+  visLabel.htmlFor = "wizard-ai-visual-prompt";
+  visLabel.textContent = "Room / Entity Visual Prompt (Gemini Image -> asset:<id>)";
+  const visInput = doc.createElement("input");
+  visInput.id = "wizard-ai-visual-prompt";
+  visInput.type = "text";
+  visInput.value = wizardState.aiVisualPrompt ?? activeVisualPrompt;
+  visInput.placeholder = "Describe 16:9 room plate...";
+  visInput.addEventListener("input", () => {
+    wizardState.aiVisualPrompt = visInput.value;
+  });
+  visField.append(visLabel, visInput);
+
+  const visActions = doc.createElement("div");
+  visActions.className = "source-actions";
+  const visModelSelect = doc.createElement("select");
+  visModelSelect.id = "wizard-ai-image-model";
+  visModelSelect.setAttribute("aria-label", "Gemini image model");
+  for (const m of ["gemini-3.1-flash-image", "gemini-3-pro-image"]) {
+    const opt = doc.createElement("option");
+    opt.value = m;
+    opt.textContent = m;
+    visModelSelect.append(opt);
+  }
+  const visBtn = doc.createElement("button");
+  visBtn.type = "button";
+  visBtn.id = "wizard-ai-generate-image-btn";
+  visBtn.className = "action-btn";
+  visBtn.textContent = "Generate Plate";
+  visBtn.addEventListener("click", async () => {
+    const authState = app?.getAuthController?.()?.getState?.();
+    const siteSlug = String(authState?.publish?.slug || "").trim().toLowerCase();
+    const prompt = visInput.value.trim();
+    if (!siteSlug) {
+      aiStatus.className = "dialog-error";
+      aiStatus.textContent = "Publish or select a site slug before generating R2 plate assets.";
+      return;
+    }
+    if (!prompt) {
+      aiStatus.className = "dialog-error";
+      aiStatus.textContent = "Enter a visual prompt first.";
+      return;
+    }
+    visBtn.disabled = true;
+    aiStatus.className = "hint-text";
+    aiStatus.textContent = "Generating raster plate via Gemini...";
+    try {
+      const res = await generateAiImage({
+        siteSlug,
+        roomId: scene.room?.id || "",
+        assetKind: "plate",
+        model: visModelSelect.value,
+        prompt,
+      });
+      if (!res.ok || !res.json?.asset?.id) {
+        aiStatus.className = "dialog-error";
+        aiStatus.textContent = res.error || "Image generation failed.";
+        return;
+      }
+      const activeRoomName = scene.room?.name || "The Room";
+      const snippet = `\nThe backdrop of ${activeRoomName} is "asset:${res.json.asset.id}".\n`;
+      specTextarea.value = `${specTextarea.value}${snippet}`;
+      wizardState.specDraft = specTextarea.value;
+      aiStatus.className = "wizard-status-ok";
+      aiStatus.textContent = `Generated asset:${res.json.asset.id} and staged declaration in editor. Compile & Run Live to apply.`;
+      announce?.(aiStatus.textContent);
+    } finally {
+      visBtn.disabled = false;
+    }
+  });
+  visActions.append(visModelSelect, visBtn);
+
+  const draftField = doc.createElement("div");
+  draftField.className = "field-group";
+  const draftLabel = doc.createElement("label");
+  draftLabel.htmlFor = "wizard-ai-draft-prompt";
+  draftLabel.textContent = "Draft #lang lsl Spec (untrusted editor buffer)";
+  const draftInput = doc.createElement("input");
+  draftInput.id = "wizard-ai-draft-prompt";
+  draftInput.type = "text";
+  draftInput.value = wizardState.aiDraftPrompt || "";
+  draftInput.placeholder = "Describe rooms, items, or rules to draft...";
+  draftInput.addEventListener("input", () => {
+    wizardState.aiDraftPrompt = draftInput.value;
+  });
+  draftField.append(draftLabel, draftInput);
+
+  const draftActions = doc.createElement("div");
+  draftActions.className = "source-actions";
+  const draftProviderSelect = doc.createElement("select");
+  draftProviderSelect.id = "wizard-ai-draft-provider";
+  draftProviderSelect.setAttribute("aria-label", "AI draft provider");
+  for (const [val, label] of [
+    ["gemini", "Gemini (gemini-4-hydrogen)"],
+    ["openrouter", "OpenRouter (claude-3.5-sonnet)"],
+  ]) {
+    const opt = doc.createElement("option");
+    opt.value = val;
+    opt.textContent = label;
+    draftProviderSelect.append(opt);
+  }
+  const draftBtn = doc.createElement("button");
+  draftBtn.type = "button";
+  draftBtn.id = "wizard-ai-generate-draft-btn";
+  draftBtn.className = "action-btn";
+  draftBtn.textContent = "Generate LSL Draft";
+  draftBtn.addEventListener("click", async () => {
+    const prompt = draftInput.value.trim();
+    if (!prompt) {
+      aiStatus.className = "dialog-error";
+      aiStatus.textContent = "Enter a draft prompt first.";
+      return;
+    }
+    const authState = app?.getAuthController?.()?.getState?.();
+    const siteSlug = String(authState?.publish?.slug || "").trim().toLowerCase();
+    draftBtn.disabled = true;
+    aiStatus.className = "hint-text";
+    aiStatus.textContent = "Generating untrusted #lang lsl draft...";
+    try {
+      const res = await generateAiDraft({
+        siteSlug,
+        provider: draftProviderSelect.value,
+        mode: "lsl",
+        prompt,
+      });
+      if (!res.ok || !res.json?.content) {
+        aiStatus.className = "dialog-error";
+        aiStatus.textContent = res.error || "Draft generation failed.";
+        return;
+      }
+      specTextarea.value = res.json.content;
+      wizardState.specDraft = res.json.content;
+      aiStatus.className = "wizard-status-ok";
+      aiStatus.textContent = "Loaded AI draft into editor buffer. Review and click Compile & Run Live.";
+      announce?.(aiStatus.textContent);
+    } finally {
+      draftBtn.disabled = false;
+    }
+  });
+  draftActions.append(draftProviderSelect, draftBtn);
+
+  aiBody.append(visField, visActions, draftField, draftActions, aiStatus);
+  aiDrawer.append(aiBody);
+
+  editorCol.append(motifRow, aiDrawer, specLabel, specTextarea, studioActions, compileStatusEl, diagList);
 
   const previewCol = doc.createElement("div");
   previewCol.className = "studio-preview-col";
@@ -509,8 +680,12 @@ export function renderWizardView(ctx) {
     createForm.append(wrapper);
   }
 
-  const createVerb = resolveCreateVerbForKind(worldId, wizardState.createKind, blueprint);
-  const targetRoomId = defaultTargetRoomForKind(wizardState.createKind, scene);
+  const createVerb =
+    activeKindDef?.primaryVerb ||
+    resolveCreateVerbForKind(worldId, wizardState.createKind, blueprint);
+  const targetRoomId =
+    activeKindDef?.defaultRoomId ||
+    defaultTargetRoomForKind(wizardState.createKind, scene, blueprint);
   const targetRoomInfo = roomMap.get(targetRoomId) || {
     route: scene.room?.route || "/",
   };

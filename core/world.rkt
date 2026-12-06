@@ -11,10 +11,13 @@
  (struct-out kind-def)
  (struct-out relation-def)
  (struct-out hotspot-def)
- (struct-out room-def)
- (struct-out thing-inst)
+ (except-out (struct-out room-def) room-def make-room-def-raw)
+ (rename-out [make-room-def room-def])
+ (except-out (struct-out thing-inst) thing-inst make-thing-inst-raw)
+ (rename-out [make-thing-inst thing-inst])
  (struct-out rule-def)
- (struct-out world-spec)
+ (except-out (struct-out world-spec) world-spec make-world-spec-raw)
+ (rename-out [make-world-spec world-spec])
  (struct-out world-state)
 
  ;; World initialization & queries
@@ -64,10 +67,44 @@
 (struct kind-def (name parent properties) #:transparent)
 (struct relation-def (name from-kind to-kind cardinality) #:transparent)
 (struct hotspot-def (x y w h) #:transparent)
-(struct room-def (id name route description backdrop exits hotspots) #:transparent)
-(struct thing-inst (id kind name room-id owner-id properties description portable?) #:transparent)
+(struct room-def (id name route description backdrop exits hotspots
+                  soundtrack visual-prompt exit-hotspots)
+  #:transparent
+  #:constructor-name make-room-def-raw)
+
+(define (make-room-def id name route description backdrop exits hotspots
+                       [soundtrack #f] [visual-prompt #f] [exit-hotspots (hasheq)])
+  (make-room-def-raw id name route description backdrop exits hotspots
+                     soundtrack visual-prompt exit-hotspots))
+
+(struct thing-inst (id kind name room-id owner-id properties description portable?
+                    visual-prompt)
+  #:transparent
+  #:constructor-name make-thing-inst-raw)
+
+(define (make-thing-inst id kind name room-id owner-id properties description portable?
+                         [visual-prompt #f])
+  (make-thing-inst-raw id kind name room-id owner-id properties description portable?
+                       visual-prompt))
+
 (struct rule-def (id phase verb target-spec condition effect priority) #:transparent)
-(struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags) #:transparent)
+
+(struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags
+                    subtitle default-mode default-scope theme map-title soundtrack status-kinds)
+  #:transparent
+  #:constructor-name make-world-spec-raw)
+
+(define (make-world-spec title intro kinds relations rooms initial-things rules initial-room initial-flags
+                         [subtitle ""]
+                         [default-mode "adventure"]
+                         [default-scope "room"]
+                         [theme "sci"]
+                         [map-title ""]
+                         [soundtrack ""]
+                         [status-kinds '()])
+  (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
+                       subtitle default-mode default-scope theme map-title soundtrack status-kinds))
+
 (struct world-state (spec current-room things relations flags next-id log) #:transparent)
 
 ;; Pure racket/base String & Hash Helpers now live in core/strings.rkt and
@@ -78,17 +115,27 @@
 ;; ---------------------------------------------------------------------------
 
 (define (make-initial-state spec)
-  (define things-hash
-    (let loop ([ts (world-spec-initial-things spec)] [h (hasheq)])
-      (if (null? ts)
-          h
-          (let ([t (car ts)])
-            (loop (cdr ts) (hash-set h (thing-inst-id t) t))))))
-  (define rels-hash
-    (let loop ([rs (world-spec-relations spec)] [h (hasheq)])
-      (if (null? rs)
-          h
-          (loop (cdr rs) (hash-set h (relation-def-name (car rs)) '())))))
+  (define ts (world-spec-initial-things spec))
+  (define things-hash (hasheq))
+  (run-iterative
+   (lambda () (pair? ts))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ts))
+         (define t (car ts))
+         (set! things-hash (hash-set things-hash (thing-inst-id t) t))
+         (set! ts (cdr ts))
+         (inner (+ k 1))))))
+  (define rs (world-spec-relations spec))
+  (define rels-hash (hasheq))
+  (run-iterative
+   (lambda () (pair? rs))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? rs))
+         (set! rels-hash (hash-set rels-hash (relation-def-name (car rs)) '()))
+         (set! rs (cdr rs))
+         (inner (+ k 1))))))
   (define init-flags
     (if (hash? (world-spec-initial-flags spec))
         (world-spec-initial-flags spec)
@@ -110,18 +157,34 @@
   (define rooms (world-spec-rooms spec))
   (if (hash? rooms)
       (hash-ref rooms room-id #f)
-      (let loop ([rs rooms])
-        (cond
-          [(null? rs) #f]
-          [(eq? (room-def-id (car rs)) room-id) (car rs)]
-          [else (loop (cdr rs))]))))
+      (let ([rs rooms]
+            [found #f])
+        (run-iterative
+         (lambda () (and (not found) (pair? rs)))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 32) (not found) (pair? rs))
+               (if (eq? (room-def-id (car rs)) room-id)
+                   (set! found (car rs))
+                   (begin
+                     (set! rs (cdr rs))
+                     (inner (+ k 1))))))))
+        found)))
 
 (define (world-find-room-by-route spec route)
-  (let loop ([rs (world-rooms-list spec)])
-    (cond
-      [(null? rs) #f]
-      [(string=? (room-def-route (car rs)) route) (car rs)]
-      [else (loop (cdr rs))])))
+  (define rs (world-rooms-list spec))
+  (define found #f)
+  (run-iterative
+   (lambda () (and (not found) (pair? rs)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (not found) (pair? rs))
+         (if (string=? (room-def-route (car rs)) route)
+             (set! found (car rs))
+             (begin
+               (set! rs (cdr rs))
+               (inner (+ k 1))))))))
+  found)
 
 (define (world-get-thing state id)
   (hash-ref (world-state-things state) id #f))
@@ -130,25 +193,39 @@
   (hash-map (world-state-things state) (lambda (_k v) v)))
 
 (define (world-room-things state room-id)
-  (let loop ([ts (world-things-list state)] [acc '()])
-    (cond
-      [(null? ts) (reverse acc)]
-      [(and (eq? (thing-inst-room-id (car ts)) room-id)
-            (not (eq? (thing-inst-owner-id (car ts)) 'player)))
-       (loop (cdr ts) (cons (car ts) acc))]
-      [else (loop (cdr ts) acc)])))
+  (define ts (world-things-list state))
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? ts))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ts))
+         (define t (car ts))
+         (set! ts (cdr ts))
+         (when (and (eq? (thing-inst-room-id t) room-id)
+                    (not (eq? (thing-inst-owner-id t) 'player)))
+           (set! acc (cons t acc)))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
 
 (define (world-inventory state)
-  (let loop ([ts (world-things-list state)] [acc '()])
-    (cond
-      [(null? ts) (reverse acc)]
-      [(eq? (thing-inst-owner-id (car ts)) 'player)
-       (loop (cdr ts) (cons (car ts) acc))]
-      [else (loop (cdr ts) acc)])))
+  (define ts (world-things-list state))
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? ts))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ts))
+         (define t (car ts))
+         (set! ts (cdr ts))
+         (when (eq? (thing-inst-owner-id t) 'player)
+           (set! acc (cons t acc)))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
 
 (define (world-visible-things state)
-  (append (world-room-things state (world-state-current-room state))
-          (world-inventory state)))
+  (safe-append (world-room-things state (world-state-current-room state))
+               (world-inventory state)))
 
 (define (world-kinds-list spec)
   (if (hash? (world-spec-kinds spec))
@@ -159,11 +236,19 @@
   (define kinds (world-spec-kinds spec))
   (if (hash? kinds)
       (hash-ref kinds kind-name #f)
-      (let loop ([ks kinds])
-        (cond
-          [(null? ks) #f]
-          [(eq? (kind-def-name (car ks)) kind-name) (car ks)]
-          [else (loop (cdr ks))]))))
+      (let ([ks kinds]
+            [found #f])
+        (run-iterative
+         (lambda () (and (not found) (pair? ks)))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 32) (not found) (pair? ks))
+               (if (eq? (kind-def-name (car ks)) kind-name)
+                   (set! found (car ks))
+                   (begin
+                     (set! ks (cdr ks))
+                     (inner (+ k 1))))))))
+        found)))
 
 (define (world-kind-is-a? spec kind-name target-kind)
   (let loop ([cur kind-name] [depth 0])
@@ -194,12 +279,19 @@
 
 (define (sibling-prop-entries state kind-name)
   (define spec (world-state-spec state))
-  (let loop ([ts (world-things-list state)] [acc '()])
-    (cond
-      [(null? ts) acc]
-      [(world-kind-is-a? spec (thing-inst-kind (car ts)) kind-name)
-       (loop (cdr ts) (cons (cons (thing-inst-id (car ts)) (thing-inst-properties (car ts))) acc))]
-      [else (loop (cdr ts) acc)])))
+  (define ts (world-things-list state))
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? ts))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (pair? ts))
+         (define t (car ts))
+         (set! ts (cdr ts))
+         (when (world-kind-is-a? spec (thing-inst-kind t) kind-name)
+           (set! acc (cons (cons (thing-inst-id t) (thing-inst-properties t)) acc)))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
 
 (define (default-portable-for-kind? spec kind-name)
   (not (or (world-kind-is-a? spec kind-name 'person)
@@ -218,7 +310,7 @@
                (world-state-next-id state)
                (world-state-log state)))
 
-(define (world-create-thing state id kind name room-id owner-id props description portable?)
+(define (world-create-thing state id kind name room-id owner-id props description portable? [visual-prompt #f])
   (define spec (world-state-spec state))
   (define kd (world-kind-def spec kind))
   (cond
@@ -253,14 +345,15 @@
                                          (string=? (hash-ref validated-props 'name "") ""))
                                     (hash-set validated-props 'name final-name)
                                     validated-props)]
-                   [inst (thing-inst final-id
-                                     kind
-                                     final-name
-                                     room-id
-                                     owner-id
-                                     final-props
-                                     (or description "")
-                                     portable?)]
+                   [inst (make-thing-inst final-id
+                                          kind
+                                          final-name
+                                          room-id
+                                          owner-id
+                                          final-props
+                                          (or description "")
+                                          portable?
+                                          visual-prompt)]
                    [new-things (hash-set (world-state-things state) final-id inst)]
                    [new-next-id (if id nid (+ nid 1))]
                    [new-state (world-state spec
@@ -272,7 +365,7 @@
                                            (world-state-log state))])
               (values new-state inst)))])]))
 
-(define (world-update-thing state id updates-hash [new-name #f] [new-desc #f])
+(define (world-update-thing state id updates-hash [new-name #f] [new-desc #f] [new-visual-prompt 'unset])
   (define existing (world-get-thing state id))
   (cond
     [(not existing)
@@ -300,14 +393,17 @@
        [unique-err (values #f unique-err)]
        [else
         (define updated
-          (thing-inst (thing-inst-id existing)
-                      (thing-inst-kind existing)
-                      (or new-name (hash-ref validated 'name (thing-inst-name existing)))
-                      (thing-inst-room-id existing)
-                      (thing-inst-owner-id existing)
-                      validated
-                      (or new-desc (thing-inst-description existing))
-                      (thing-inst-portable? existing)))
+          (make-thing-inst (thing-inst-id existing)
+                           (thing-inst-kind existing)
+                           (or new-name (hash-ref validated 'name (thing-inst-name existing)))
+                           (thing-inst-room-id existing)
+                           (thing-inst-owner-id existing)
+                           validated
+                           (or new-desc (thing-inst-description existing))
+                           (thing-inst-portable? existing)
+                           (if (eq? new-visual-prompt 'unset)
+                               (thing-inst-visual-prompt existing)
+                               new-visual-prompt)))
         (values (world-state spec
                              (world-state-current-room state)
                              (hash-set (world-state-things state) id updated)
@@ -318,12 +414,7 @@
                 updated)])]))
 
 (define (filter-pairs-without-id pairs id)
-  (let loop ([ps pairs] [acc '()])
-    (cond
-      [(null? ps) (reverse acc)]
-      [(or (eq? (caar ps) id) (eq? (cdar ps) id))
-       (loop (cdr ps) acc)]
-      [else (loop (cdr ps) (cons (car ps) acc))])))
+  (safe-filter (lambda (p) (not (or (eq? (car p) id) (eq? (cdr p) id)))) pairs))
 
 (define (world-delete-thing state id)
   (define existing (world-get-thing state id))
@@ -333,13 +424,18 @@
     [else
      (define new-things (hash-remove (world-state-things state) id))
      (define new-rels
-       (let loop ([rs (hasheq->alist (world-state-relations state))] [acc (hasheq)])
-         (if (null? rs)
-             acc
-             (loop (cdr rs)
-                   (hash-set acc
-                             (caar rs)
-                             (filter-pairs-without-id (cdar rs) id))))))
+       (let ([rs (hasheq->alist (world-state-relations state))]
+             [acc (hasheq)])
+         (run-iterative
+          (lambda () (pair? rs))
+          (lambda ()
+            (let inner ([k 0])
+              (when (and (< k 16) (pair? rs))
+                (define r (car rs))
+                (set! rs (cdr rs))
+                (set! acc (hash-set acc (car r) (filter-pairs-without-id (cdr r) id)))
+                (inner (+ k 1))))))
+         acc))
      (values (world-state (world-state-spec state)
                           (world-state-current-room state)
                           new-things
@@ -353,14 +449,15 @@
   (define existing (world-get-thing state id))
   (if (not existing)
       #f
-      (let ([updated (thing-inst (thing-inst-id existing)
-                                 (thing-inst-kind existing)
-                                 (thing-inst-name existing)
-                                 new-room-id
-                                 new-owner-id
-                                 (thing-inst-properties existing)
-                                 (thing-inst-description existing)
-                                 (thing-inst-portable? existing))])
+      (let ([updated (make-thing-inst (thing-inst-id existing)
+                                      (thing-inst-kind existing)
+                                      (thing-inst-name existing)
+                                      new-room-id
+                                      new-owner-id
+                                      (thing-inst-properties existing)
+                                      (thing-inst-description existing)
+                                      (thing-inst-portable? existing)
+                                      (thing-inst-visual-prompt existing))])
         (world-state (world-state-spec state)
                      (world-state-current-room state)
                      (hash-set (world-state-things state) id updated)
@@ -380,25 +477,49 @@
           [else (loop (cdr rs))]))))
 
 (define (pair-member? pairs a b)
-  (let loop ([ps pairs])
-    (cond
-      [(null? ps) #f]
-      [(and (eq? (caar ps) a) (eq? (cdar ps) b)) #t]
-      [else (loop (cdr ps))])))
+  (define ps pairs)
+  (define found #f)
+  (run-iterative
+   (lambda () (and (not found) (pair? ps)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (not found) (pair? ps))
+         (if (and (eq? (caar ps) a) (eq? (cdar ps) b))
+             (set! found #t)
+             (begin
+               (set! ps (cdr ps))
+               (inner (+ k 1))))))))
+  found)
 
 (define (has-from? pairs a)
-  (let loop ([ps pairs])
-    (cond
-      [(null? ps) #f]
-      [(eq? (caar ps) a) #t]
-      [else (loop (cdr ps))])))
+  (define ps pairs)
+  (define found #f)
+  (run-iterative
+   (lambda () (and (not found) (pair? ps)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (not found) (pair? ps))
+         (if (eq? (caar ps) a)
+             (set! found #t)
+             (begin
+               (set! ps (cdr ps))
+               (inner (+ k 1))))))))
+  found)
 
 (define (has-to? pairs b)
-  (let loop ([ps pairs])
-    (cond
-      [(null? ps) #f]
-      [(eq? (cdar ps) b) #t]
-      [else (loop (cdr ps))])))
+  (define ps pairs)
+  (define found #f)
+  (run-iterative
+   (lambda () (and (not found) (pair? ps)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (not found) (pair? ps))
+         (if (eq? (cdar ps) b)
+             (set! found #t)
+             (begin
+               (set! ps (cdr ps))
+               (inner (+ k 1))))))))
+  found)
 
 (define (world-relate state rel-name from-id to-id)
   (define spec (world-state-spec state))
@@ -429,7 +550,7 @@
              (has-from? current-pairs from-id))
         (values #f "Relation cardinality violated: source already has a target.")]
        [else
-        (define next-pairs (append current-pairs (list (cons from-id to-id))))
+        (define next-pairs (safe-append current-pairs (list (cons from-id to-id))))
         (values (world-state spec
                              (world-state-current-room state)
                              (world-state-things state)
@@ -442,12 +563,8 @@
 (define (world-unrelate state rel-name from-id to-id)
   (define current-pairs (hash-ref (world-state-relations state) rel-name '()))
   (define next-pairs
-    (let loop ([ps current-pairs] [acc '()])
-      (cond
-        [(null? ps) (reverse acc)]
-        [(and (eq? (caar ps) from-id) (eq? (cdar ps) to-id))
-         (loop (cdr ps) acc)]
-        [else (loop (cdr ps) (cons (car ps) acc))])))
+    (safe-filter (lambda (p) (not (and (eq? (car p) from-id) (eq? (cdr p) to-id))))
+                 current-pairs))
   (world-state (world-state-spec state)
                (world-state-current-room state)
                (world-state-things state)
@@ -458,19 +575,33 @@
 
 (define (world-related-to state rel-name from-id)
   (define pairs (hash-ref (world-state-relations state) rel-name '()))
-  (let loop ([ps pairs] [acc '()])
-    (cond
-      [(null? ps) (reverse acc)]
-      [(eq? (caar ps) from-id) (loop (cdr ps) (cons (cdar ps) acc))]
-      [else (loop (cdr ps) acc)])))
+  (define ps pairs)
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? ps))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ps))
+         (when (eq? (caar ps) from-id)
+           (set! acc (cons (cdar ps) acc)))
+         (set! ps (cdr ps))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
 
 (define (world-related-from state rel-name to-id)
   (define pairs (hash-ref (world-state-relations state) rel-name '()))
-  (let loop ([ps pairs] [acc '()])
-    (cond
-      [(null? ps) (reverse acc)]
-      [(eq? (cdar ps) to-id) (loop (cdr ps) (cons (caar ps) acc))]
-      [else (loop (cdr ps) acc)])))
+  (define ps pairs)
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? ps))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ps))
+         (when (eq? (cdar ps) to-id)
+           (set! acc (cons (caar ps) acc)))
+         (set! ps (cdr ps))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
 
 (define (world-flag state key [default #f])
   (hash-ref (world-state-flags state) key default))
@@ -526,20 +657,31 @@
 ;; ---------------------------------------------------------------------------
 
 (define (props->string-hash props)
-  (let loop ([ps (hasheq->alist props)] [acc (hash)])
-    (if (null? ps)
-        acc
-        (loop (cdr ps) (hash-set acc (symbol->string (caar ps)) (cdar ps))))))
+  (define ps (hasheq->alist props))
+  (define acc (hash))
+  (run-iterative
+   (lambda () (pair? ps))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ps))
+         (set! acc (hash-set acc (symbol->string (caar ps)) (cdar ps)))
+         (set! ps (cdr ps))
+         (inner (+ k 1))))))
+  acc)
 
 (define (string-hash->props h)
-  (let loop ([ps (hash-map h cons)] [acc (hasheq)])
-    (if (null? ps)
-        acc
-        (let ([k (caar ps)])
-          (loop (cdr ps)
-                (hash-set acc
-                          (if (symbol? k) k (string->symbol k))
-                          (cdar ps)))))))
+  (define ps (hash-map h cons))
+  (define acc (hasheq))
+  (run-iterative
+   (lambda () (pair? ps))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ps))
+         (define key (caar ps))
+         (set! acc (hash-set acc (if (symbol? key) key (string->symbol key)) (cdar ps)))
+         (set! ps (cdr ps))
+         (inner (+ k 1))))))
+  acc)
 
 (define (thing->data t)
   (hash "id" (symbol->string (thing-inst-id t))
@@ -549,7 +691,8 @@
         "ownerId" (if (thing-inst-owner-id t) (symbol->string (thing-inst-owner-id t)) #f)
         "properties" (props->string-hash (thing-inst-properties t))
         "description" (thing-inst-description t)
-        "portable" (thing-inst-portable? t)))
+        "portable" (thing-inst-portable? t)
+        "visualPrompt" (thing-inst-visual-prompt t)))
 
 (define (data->thing d)
   (define (as-sym v)
@@ -558,36 +701,51 @@
       [(symbol? v) v]
       [(string? v) (if (string=? v "") #f (string->symbol v))]
       [else #f]))
-  (thing-inst (as-sym (hash-ref d "id" #f))
-              (as-sym (hash-ref d "kind" "thing"))
-              (hash-ref d "name" "")
-              (as-sym (hash-ref d "roomId" #f))
-              (as-sym (hash-ref d "ownerId" #f))
-              (string-hash->props (hash-ref d "properties" (hash)))
-              (hash-ref d "description" "")
-              (if (hash-ref d "portable" #t) #t #f)))
+  (make-thing-inst (as-sym (hash-ref d "id" #f))
+                   (as-sym (hash-ref d "kind" "thing"))
+                   (hash-ref d "name" "")
+                   (as-sym (hash-ref d "roomId" #f))
+                   (as-sym (hash-ref d "ownerId" #f))
+                   (string-hash->props (hash-ref d "properties" (hash)))
+                   (hash-ref d "description" "")
+                   (if (hash-ref d "portable" #t) #t #f)
+                   (hash-ref d "visualPrompt" #f)))
 
 (define (world-state->data state)
   (define things-data
-    (map thing->data (world-things-list state)))
+    (safe-map thing->data (world-things-list state)))
   (define rels-data
-    (let loop ([rs (hasheq->alist (world-state-relations state))] [acc (hash)])
-      (if (null? rs)
-          acc
-          (let ([rname (symbol->string (caar rs))]
-                [pairs (map (lambda (p)
-                              (list (symbol->string (car p))
-                                    (symbol->string (cdr p))))
-                            (cdar rs))])
-            (loop (cdr rs) (hash-set acc rname pairs))))))
+    (let ([rs (hasheq->alist (world-state-relations state))]
+          [acc (hash)])
+      (run-iterative
+       (lambda () (pair? rs))
+       (lambda ()
+         (let inner ([k 0])
+           (when (and (< k 16) (pair? rs))
+             (define rname (symbol->string (caar rs)))
+             (define pairs
+               (safe-map (lambda (p)
+                           (list (symbol->string (car p))
+                                 (symbol->string (cdr p))))
+                         (cdar rs)))
+             (set! acc (hash-set acc rname pairs))
+             (set! rs (cdr rs))
+             (inner (+ k 1))))))
+      acc))
   (define clean-flags (hash-remove (world-state-flags state) '__revisions))
   (define flags-data (props->string-hash clean-flags))
   (define revs-data
-    (let loop ([rs (hasheq->alist (world-all-revisions state))] [acc (hash)])
-      (if (null? rs)
-          acc
-          (loop (cdr rs)
-                (hash-set acc (symbol->string (caar rs)) (cdar rs))))))
+    (let ([rs (hasheq->alist (world-all-revisions state))]
+          [acc (hash)])
+      (run-iterative
+       (lambda () (pair? rs))
+       (lambda ()
+         (let inner ([k 0])
+           (when (and (< k 16) (pair? rs))
+             (set! acc (hash-set acc (symbol->string (caar rs)) (cdar rs)))
+             (set! rs (cdr rs))
+             (inner (+ k 1))))))
+      acc))
   (hash "currentRoom" (symbol->string (world-state-current-room state))
         "things" things-data
         "relations" rels-data
@@ -601,30 +759,51 @@
     (let ([r (hash-ref data "currentRoom" #f)])
       (if (string? r) (string->symbol r) (world-spec-initial-room spec))))
   (define things-hash
-    (let loop ([ts (hash-ref data "things" '())] [acc (hasheq)])
-      (if (null? ts)
-          acc
-          (let ([inst (data->thing (car ts))])
-            (loop (cdr ts) (hash-set acc (thing-inst-id inst) inst))))))
+    (let ([ts (hash-ref data "things" '())]
+          [acc (hasheq)])
+      (run-iterative
+       (lambda () (pair? ts))
+       (lambda ()
+         (let inner ([k 0])
+           (when (and (< k 16) (pair? ts))
+             (define inst (data->thing (car ts)))
+             (set! acc (hash-set acc (thing-inst-id inst) inst))
+             (set! ts (cdr ts))
+             (inner (+ k 1))))))
+      acc))
   (define rels-hash
-    (let loop ([rs (hash-map (hash-ref data "relations" (hash)) cons)] [acc (hasheq)])
-      (if (null? rs)
-          acc
-          (let ([rname (if (symbol? (caar rs)) (caar rs) (string->symbol (caar rs)))]
-                [pairs (map (lambda (pair-list)
-                              (cons (string->symbol (car pair-list))
-                                    (string->symbol (cadr pair-list))))
-                            (cdar rs))])
-            (loop (cdr rs) (hash-set acc rname pairs))))))
+    (let ([rs (hash-map (hash-ref data "relations" (hash)) cons)]
+          [acc (hasheq)])
+      (run-iterative
+       (lambda () (pair? rs))
+       (lambda ()
+         (let inner ([k 0])
+           (when (and (< k 16) (pair? rs))
+             (define rname (if (symbol? (caar rs)) (caar rs) (string->symbol (caar rs))))
+             (define pairs
+               (safe-map (lambda (pair-list)
+                           (cons (string->symbol (car pair-list))
+                                 (string->symbol (cadr pair-list))))
+                         (cdar rs)))
+             (set! acc (hash-set acc rname pairs))
+             (set! rs (cdr rs))
+             (inner (+ k 1))))))
+      acc))
   (define base-flags (string-hash->props (hash-ref data "flags" (hash))))
   (define raw-revs (hash-ref data "revisions" #f))
   (define revs-hash
     (if (hash? raw-revs)
-        (let loop ([rs (hash-map raw-revs cons)] [acc (hasheq)])
-          (if (null? rs)
-              acc
-              (let ([k (if (symbol? (caar rs)) (caar rs) (string->symbol (caar rs)))])
-                (loop (cdr rs) (hash-set acc k (cdar rs))))))
+        (let ([rs (hash-map raw-revs cons)] [acc (hasheq)])
+          (run-iterative
+           (lambda () (pair? rs))
+           (lambda ()
+             (let inner ([k 0])
+               (when (and (< k 16) (pair? rs))
+                 (define key (if (symbol? (caar rs)) (caar rs) (string->symbol (caar rs))))
+                 (set! acc (hash-set acc key (cdar rs)))
+                 (set! rs (cdr rs))
+                 (inner (+ k 1))))))
+          acc)
         #f))
   (define flags-hash
     (if (and revs-hash (> (hash-count revs-hash) 0))

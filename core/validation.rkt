@@ -313,7 +313,9 @@
                           [(string? peer-raw) (unique-comparable-str peer-raw)]
                           [(number? peer-raw) peer-raw]
                           [else #f]))
-                      (if (equal? val-key peer-key)
+                      (if (if (and (number? val-key) (number? peer-key))
+                              (= val-key peer-key)
+                              (equal? val-key peer-key))
                           (caar ps)
                           (loop-peers (cdr ps)))]))))
           (if collision

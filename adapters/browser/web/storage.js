@@ -9,7 +9,7 @@ export const STORE_NAME = "saves";
 export const OUTBOX_STORE = "outbox";
 export const SITE_META_STORE = "site_meta";
 export const RECORD_KEY = "current";
-export const DEFAULT_WORLD_ID = "leftys-bar";
+export const DEFAULT_WORLD_ID = "default";
 
 const memoryFallback = new Map();
 

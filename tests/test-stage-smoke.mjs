@@ -8,7 +8,6 @@ import {
   DEFAULT_STAGE_HEIGHT,
   DEFAULT_GRAPHICS_STYLE,
   GRAPHICS_STYLES,
-  ROOM_ID_ALIASES,
   ROOM_MOTIFS,
   PROP_ICONS,
   hasManifestRoom,
@@ -407,8 +406,13 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   assert.deepEqual(staticHs, { x: 72, y: 78, w: 14, h: 12 });
   const dynamicHs = computeHotspotOverlayRect({ id: "drink-1" }, {}, 1);
   assert.deepEqual(dynamicHs, { x: 49, y: 56, w: 11, h: 12 });
-  assert.equal(computeExitHotspotRect("west", 0, "back-alley").label, "Door -> Bar");
-  assert.equal(computeExitHotspotRect("south", 0, "unknown-room").x, 4);
+  assert.equal(
+    computeExitHotspotRect("west", 0, {
+      west: { x: 3, y: 32, w: 11, h: 46, label: "Door -> Bar" },
+    }).label,
+    "Door -> Bar",
+  );
+  assert.equal(computeExitHotspotRect("south", 0, null).x, 4);
 
   for (const [presetName, effectCfg] of Object.entries(manifest.effects)) {
     const initial = createParticles(effectCfg, 1280, 720, createSeededRng(42));
@@ -628,7 +632,7 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
     "contact-rolodex": "rolodex",
     "cv-studio": "cv",
   };
-  assert.deepEqual(ROOM_ID_ALIASES, expectedAliases);
+  assert.deepEqual(manifest.roomAliases, expectedAliases);
   for (const [lslId, manifestId] of Object.entries(expectedAliases)) {
     assert.equal(resolveRoomConfig(manifest, lslId).id, manifestId);
     assert.equal(resolveRoomConfig(manifest, { id: lslId }).id, manifestId);

@@ -155,3 +155,131 @@ test("readerModal opens content entity with Markdown wikilinks, backlinks, and i
   assert.equal(actionCalls[0][1], "page-1");
   assert.equal(actionCalls[0][3].body, "## Updated Body");
 });
+
+test("readerModal preserves unsaved edits on 401, surfaces 1-tap unlockHint, and delegates redlinks without Wizard ejection", async () => {
+  const doc = makeMiniDom();
+  const dialogEl = doc.createElement("dialog");
+  const titleEl = doc.createElement("h2");
+  const bodyEl = doc.createElement("div");
+  const closeBtnEl = doc.createElement("button");
+  dialogEl.append(titleEl, bodyEl, closeBtnEl);
+
+  let authenticated = false;
+  const actionCalls = [];
+  const missingCalls = [];
+  const page1 = {
+    id: "note-1",
+    kind: "memo",
+    name: "Note One",
+    roomId: "study",
+    isContent: true,
+    properties: { title: "Note One", slug: "note-one", body: "See [[missing-glossary|Missing Glossary]]." },
+  };
+  const brassKey = {
+    id: "brass-key",
+    kind: "thing",
+    name: "Brass Key",
+    roomId: "study",
+    isContent: false,
+  };
+  const makeScene = () => ({
+    room: { id: "study", name: "Study", route: "/study" },
+    things: [page1, brassKey],
+    inventory: [],
+    allThings: [page1, brassKey],
+    flags: { authenticated },
+    revisions: {},
+    kinds: {
+      memo: {
+        name: "memo",
+        properties: [
+          { name: "title", type: "text" },
+          { name: "body", type: "markdown" },
+        ],
+      },
+    },
+  });
+
+  const ctrl = createReaderModalController({
+    dialogEl,
+    titleEl,
+    bodyEl,
+    closeBtnEl,
+    onCreateMissing: (targetName, sourceThing) => {
+      missingCalls.push({ targetName, sourceThingId: sourceThing?.id });
+    },
+    app: {
+      getScene: makeScene,
+      getBlueprint: () => ({
+        rules: [
+          {
+            verb: "use",
+            targetSpec: "brass-key",
+            effect: ["seq", ["set-flag", "authenticated", true], ["say", "Unlocked."]],
+          },
+        ],
+      }),
+      runAction: async (verb, direct, indirect, payload) => {
+        actionCalls.push({ verb, direct, indirect, payload });
+        if (verb === "use" && direct === "brass-key") {
+          authenticated = true;
+          return { ok: true, status: 200, messages: ["Unlocked with Brass Key."], scene: makeScene() };
+        }
+        if (verb === "update" && !authenticated) {
+          return {
+            ok: false,
+            status: 401,
+            messages: ["Brass Key required."],
+            unlockHint: { thingId: "brass-key", name: "Brass Key", verb: "use" },
+            scene: makeScene(),
+          };
+        }
+        if (verb === "update" && authenticated) {
+          page1.properties = { ...page1.properties, ...payload };
+          return { ok: true, status: 200, messages: ["Saved revision."], scene: makeScene() };
+        }
+        return { ok: true, status: 200, messages: [], scene: makeScene() };
+      },
+    },
+  });
+
+  // Missing wikilink delegates to onCreateMissing rather than Wizard ejection text
+  ctrl.openThing(page1, makeScene());
+  const missingLink = bodyEl.querySelector(".wikilink-missing");
+  assert.ok(missingLink, "Expected missing wikilink in reader modal");
+  await missingLink.dispatch("click");
+  assert.deepEqual(missingCalls, [{ targetName: "missing-glossary", sourceThingId: "note-1" }]);
+  assert.equal(bodyEl.textContent.includes("Switch to Wizard"), false);
+
+  // Edit mode + 401 preserves unsaved title/body and renders 1-tap Brass Key unlock button
+  ctrl.openThing(page1, makeScene(), { editMode: true });
+  const titleInput = bodyEl.querySelector("#reader-edit-title");
+  const bodyInput = bodyEl.querySelector("#reader-edit-body");
+  titleInput.value = "Preserved Draft Title";
+  bodyInput.value = "Preserved Draft Body";
+
+  const editForm = bodyEl.querySelector("#reader-edit-form");
+  await editForm.dispatch("submit");
+
+  // Re-rendered form must preserve user edits!
+  assert.equal(bodyEl.querySelector("#reader-edit-title").value, "Preserved Draft Title");
+  assert.equal(bodyEl.querySelector("#reader-edit-body").value, "Preserved Draft Body");
+
+  const unlockBtn = bodyEl
+    .querySelectorAll("button")
+    .find((b) => /brass key|unlock/i.test(b.textContent));
+  assert.ok(unlockBtn, "Expected inline 1-tap unlock button inside #reader-dialog");
+  await unlockBtn.dispatch("click");
+
+  assert.equal(authenticated, true);
+  assert.equal(
+    actionCalls.some((c) => c.verb === "use" && c.direct === "brass-key"),
+    true,
+  );
+  // Draft stays preserved until saved
+  assert.equal(bodyEl.querySelector("#reader-edit-title").value, "Preserved Draft Title");
+
+  await bodyEl.querySelector("#reader-edit-form").dispatch("submit");
+  assert.equal(page1.properties.title, "Preserved Draft Title");
+  assert.equal(page1.properties.body, "Preserved Draft Body");
+});

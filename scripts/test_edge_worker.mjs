@@ -1376,6 +1376,42 @@ async function main() {
     assert.equal(readUrl.searchParams.get("mode"), "browse");
     assert.ok(pubWikiHtml.text.includes("/u/ada_lovelace/ada-manual/p/rulebook-lifecycle"));
 
+    // Feature #18: instant search, room tabs, prose-only cards, clean header, collapsed drawers, external pub-wiki.js
+    assert.match(pubWikiHtml.text, /<input[^>]+type="search"[^>]+id="pub-search-input"/i);
+    assert.match(pubWikiHtml.text, /<script[^>]+src="\/pub-wiki\.js"[^>]+defer/i);
+    assert.match(pubWikiHtml.text, /<(button|a)[^>]+data-filter="all"[^>]*>[\s\S]*?All/i);
+    assert.equal(/<details\b[^>]*\bopen\b/i.test(pubWikiHtml.text), false);
+    const manualHeaderMatch = pubWikiHtml.text.match(/<header\b[^>]*>([\s\S]*?)<\/header>/i);
+    assert.ok(manualHeaderMatch);
+    assert.equal(manualHeaderMatch[1].includes("View JSON Snapshot"), false);
+    assert.equal(manualHeaderMatch[1].includes("MCP Endpoint"), false);
+    assert.equal(manualHeaderMatch[1].includes("Open World in Adventure Sandbox"), false);
+    const manualGridStart = pubWikiHtml.text.indexOf('id="pub-records-grid"');
+    assert.ok(manualGridStart !== -1);
+    const manualGridSlice = pubWikiHtml.text.slice(manualGridStart, pubWikiHtml.text.indexOf("</section>", manualGridStart));
+    assert.equal(manualGridSlice.includes("<strong>slug:</strong>"), false);
+    assert.equal(manualGridSlice.includes("<strong>published:</strong>"), false);
+    assert.equal(manualGridSlice.includes("## Updated Wiki"), false);
+
+    // Feature #18: bundled template manifest defaultMode (leftys-bar -> adventure, blog-wiki -> browse)
+    const createBar = await callJson(env, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: adaCookie,
+      body: { slug: "ada-bar-bundled", world_template: "leftys-bar", published: true },
+    });
+    assert.equal(createBar.status, 201);
+    const barManifestRes = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-bar-bundled/manifest.webmanifest");
+    assert.equal(barManifestRes.status, 200);
+    assert.equal(new URL(barManifestRes.json.start_url, ORIGIN).searchParams.get("mode"), "adventure");
+
+    const rulebookArticleHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual/p/rulebook-lifecycle", {
+      headers: { accept: "text/html" },
+    });
+    assert.equal(rulebookArticleHtml.status, 200);
+    assert.match(rulebookArticleHtml.text, /(?:max-width|max-inline-size)\s*:\s*65ch/i);
+    assert.ok(rulebookArticleHtml.text.includes("On This Page (1)"));
+    assert.ok(rulebookArticleHtml.text.includes('href="#updated-wiki"'));
+
     const articleHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual/p/routing-guide", {
       headers: { accept: "text/html" },
     });
@@ -1431,6 +1467,1185 @@ async function main() {
       .bind("legacy-site-2")
       .first();
     assert.ok(Number(migratedRec?.cnt || 0) >= 1, "Legacy site row must lazily populate site_records");
+
+    // 6. Track C1-C2: Step-up WebAuthn, BYOK Vault, AI Proxy, R2 SITE_ASSETS, and pre-M5 lazy migration
+    {
+      const createTestR2 = () => {
+        const objects = new Map();
+        return {
+          _objects: objects,
+          async put(key, value, opts = {}) {
+            const bytes =
+              value instanceof Uint8Array
+                ? new Uint8Array(value)
+                : new Uint8Array(await new Response(value).arrayBuffer());
+            objects.set(key, {
+              key,
+              bytes,
+              httpMetadata: opts.httpMetadata || {},
+              customMetadata: opts.customMetadata || {},
+            });
+            return { key, size: bytes.byteLength };
+          },
+          async get(key) {
+            const entry = objects.get(key);
+            if (!entry) return null;
+            return {
+              key: entry.key,
+              size: entry.bytes.byteLength,
+              httpMetadata: entry.httpMetadata,
+              body: new ReadableStream({
+                start(controller) {
+                  controller.enqueue(entry.bytes);
+                  controller.close();
+                },
+              }),
+            };
+          },
+          async delete(key) {
+            objects.delete(key);
+          },
+        };
+      };
+
+      const r2 = createTestR2();
+      const MASTER_KEY = "lsl-edge-master-key-00000000000000000000001";
+      const GEMINI_KEY = "lsl-test-gemini-secret-0000000000009x2a";
+      const OPENROUTER_KEY = "lsl-test-openrouter-secret-000000008888";
+
+      const envWithVault = { ...env, SITE_ASSETS: r2, BYOK_MASTER_KEY: MASTER_KEY };
+      const envNoMaster = { ...env, SITE_ASSETS: r2 };
+      const envShortMaster = { ...env, SITE_ASSETS: r2, BYOK_MASTER_KEY: "dG9vLXNob3J0" };
+
+      // 6a. Step-up options requires session (401) and valid scope (400)
+      const unauthStepUp = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        body: { scope: "vault_write" },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(unauthStepUp.status, 401);
+
+      const badScopeStepUp = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { scope: "admin" },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(badScopeStepUp.status, 400);
+
+      // 6b. Step-up uv: false rejected with 400 and writes zero grants
+      const stepUpOptsUvFalse = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { scope: "vault_write" },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(stepUpOptsUvFalse.status, 200);
+      assert.equal(stepUpOptsUvFalse.json.options.userVerification, "required");
+      const uvFalseResp = adaAuth.createAuthenticationResponse(stepUpOptsUvFalse.json.options, {
+        origin: ORIGIN,
+        rpId: RP_ID,
+        uv: false,
+      });
+      const uvFalseVerify = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie: adaCookie,
+        body: {
+          challengeId: stepUpOptsUvFalse.json.challengeId,
+          scope: "vault_write",
+          response: uvFalseResp,
+        },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(uvFalseVerify.status, 400);
+
+      // 6c. Cross-origin step-up rejected (400/403)
+      const stepUpOptsXo = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { scope: "vault_write" },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(stepUpOptsXo.status, 200);
+      const xoResp = adaAuth.createAuthenticationResponse(stepUpOptsXo.json.options, {
+        origin: "https://evil.example",
+        rpId: RP_ID,
+        uv: true,
+      });
+      const xoVerify = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie: adaCookie,
+        body: {
+          challengeId: stepUpOptsXo.json.challengeId,
+          scope: "vault_write",
+          response: xoResp,
+        },
+        headers: { origin: "https://evil.example" },
+      });
+      assert.ok(xoVerify.status === 400 || xoVerify.status === 403);
+
+      // 6d. Valid step-up increments counter, hashes grant, sets lsl_stepup cookie + X-LSL-StepUp header
+      const beforeCred = await db
+        .prepare("SELECT counter FROM passkey_credentials WHERE id = ?")
+        .bind(adaAuth.credentialId)
+        .first();
+      const stepUpOpts = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { scope: "vault_write" },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(stepUpOpts.status, 200);
+
+      // Cross-user probe with Ada's challengeId + Bob's credential must NOT consume Ada's challenge
+      const bobStealStepUpAssertion = bobAuth.createAuthenticationResponse(stepUpOpts.json.options, {
+        origin: ORIGIN,
+        rpId: RP_ID,
+        uv: true,
+      });
+      const bobStealStepUpRes = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie: bobCookie,
+        body: {
+          challengeId: stepUpOpts.json.challengeId,
+          scope: "vault_write",
+          response: bobStealStepUpAssertion,
+        },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(bobStealStepUpRes.status, 403);
+
+      // Cross-user probe with unknown credential ID + Ada's challengeId must also NOT consume Ada's challenge
+      const bobUnknownCredProbe = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie: bobCookie,
+        body: {
+          challengeId: stepUpOpts.json.challengeId,
+          scope: "vault_write",
+          response: { ...bobStealStepUpAssertion, id: "unknown-cred-probe-id" },
+        },
+        headers: { origin: ORIGIN },
+      });
+      assert.ok(bobUnknownCredProbe.status === 403 || bobUnknownCredProbe.status === 404);
+
+      const stepUpAssertion = adaAuth.createAuthenticationResponse(stepUpOpts.json.options, {
+        origin: ORIGIN,
+        rpId: RP_ID,
+        uv: true,
+      });
+      const stepUpVerify = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie: adaCookie,
+        body: {
+          challengeId: stepUpOpts.json.challengeId,
+          scope: "vault_write",
+          response: stepUpAssertion,
+        },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(stepUpVerify.status, 200);
+      assert.equal(stepUpVerify.json.verified, true);
+      assert.equal(stepUpVerify.json.scope, "vault_write");
+      const grantToken = stepUpVerify.json.grantToken || stepUpVerify.response.headers.get("x-lsl-stepup");
+      assert.ok(grantToken, "Expected grantToken on step-up verify");
+      const setStepCookie = stepUpVerify.response.headers.get("set-cookie") || "";
+      assert.match(setStepCookie, /lsl_stepup=[^;]+/);
+      assert.match(setStepCookie, /\bMax-Age=120\b/i);
+      const afterCred = await db
+        .prepare("SELECT counter FROM passkey_credentials WHERE id = ?")
+        .bind(adaAuth.credentialId)
+        .first();
+      assert.ok(Number(afterCred.counter) > Number(beforeCred.counter));
+
+      // Replay of same step-up challenge must fail with 400
+      const replayStepUp = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie: adaCookie,
+        body: {
+          challengeId: stepUpOpts.json.challengeId,
+          scope: "vault_write",
+          response: stepUpAssertion,
+        },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(replayStepUp.status, 400);
+
+      // 6e. Passive lsl_session without grant -> 403 STEP_UP_REQUIRED on vault write & deploy
+      const passiveVault = await callJson(envWithVault, ORIGIN, "/api/vault/keys/gemini", {
+        method: "PUT",
+        cookie: adaCookie,
+        body: { apiKey: GEMINI_KEY },
+      });
+      assert.equal(passiveVault.status, 403);
+      assert.equal(passiveVault.json.code, "STEP_UP_REQUIRED");
+
+      const passiveDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/neocities", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { sitename: "adamanual" },
+      });
+      assert.equal(passiveDeploy.status, 403);
+      assert.equal(passiveDeploy.json.code, "STEP_UP_REQUIRED");
+
+      // Wrong-scope grant (vault_write used on deploy) -> 403 STEP_UP_REQUIRED
+      const wrongScopeDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/neocities", {
+        method: "POST",
+        cookie: adaCookie,
+        headers: { "x-lsl-stepup": grantToken },
+        body: { sitename: "adamanual" },
+      });
+      assert.equal(wrongScopeDeploy.status, 403);
+      assert.equal(wrongScopeDeploy.json.code, "STEP_UP_REQUIRED");
+
+      // 6f. Fail-closed 503 when BYOK_MASTER_KEY is unset or < 32 bytes
+      const listNoMaster = await callJson(envNoMaster, ORIGIN, "/api/vault/keys", { cookie: adaCookie });
+      assert.equal(listNoMaster.status, 200);
+      assert.equal(listNoMaster.json.masterConfigured, false);
+
+      const putNoMaster = await callJson(envNoMaster, ORIGIN, "/api/vault/keys/gemini", {
+        method: "PUT",
+        cookie: adaCookie,
+        headers: { "x-lsl-stepup": grantToken },
+        body: { apiKey: GEMINI_KEY },
+      });
+      assert.equal(putNoMaster.status, 503);
+
+      const putShortMaster = await callJson(envShortMaster, ORIGIN, "/api/vault/keys/gemini", {
+        method: "PUT",
+        cookie: adaCookie,
+        headers: { "x-lsl-stepup": grantToken },
+        body: { apiKey: GEMINI_KEY },
+      });
+      assert.equal(putShortMaster.status, 503);
+
+      // 6g. Store Gemini & OpenRouter keys in BYOK vault, verify write-only masking & rotation
+      const putGem = await callJson(envWithVault, ORIGIN, "/api/vault/keys/gemini", {
+        method: "PUT",
+        cookie: adaCookie,
+        headers: { "x-lsl-stepup": grantToken },
+        body: { apiKey: GEMINI_KEY },
+      });
+      assert.equal(putGem.status, 200);
+      assert.equal(putGem.text.includes(GEMINI_KEY), false);
+
+      const putOr = await callJson(envWithVault, ORIGIN, "/api/vault/keys/openrouter", {
+        method: "PUT",
+        cookie: adaCookie,
+        headers: { "x-lsl-stepup": grantToken },
+        body: { apiKey: OPENROUTER_KEY },
+      });
+      assert.equal(putOr.status, 200);
+
+      const listKeys = await callJson(envWithVault, ORIGIN, "/api/vault/keys", { cookie: adaCookie });
+      assert.equal(listKeys.status, 200);
+      assert.equal(listKeys.json.masterConfigured, true);
+      assert.equal(listKeys.json.keys.length, 2);
+      assert.equal(listKeys.text.includes(GEMINI_KEY), false);
+      assert.equal(listKeys.text.includes(OPENROUTER_KEY), false);
+
+      // 6h. AI Proxy (Gemini image & draft, OpenRouter draft, SSRF/model/SVG/size/scrubbing, R2 serving)
+      const VALID_PNG = Uint8Array.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+        0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+        0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+        0x42, 0x60, 0x82,
+      ]);
+
+      const ssrfImg = await callJson(envWithVault, ORIGIN, "/api/ai/generate-image", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { siteSlug: "ada-manual", model: "gemini-3.1-flash-image", prompt: "Desk", baseUrl: "https://169.254.169.254/" },
+      });
+      assert.equal(ssrfImg.status, 400);
+
+      const lyriaImg = await callJson(envWithVault, ORIGIN, "/api/ai/generate-image", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { siteSlug: "ada-manual", model: "lyria-3.5", prompt: "Music" },
+      });
+      assert.equal(lyriaImg.status, 400);
+
+      const audioRoute = await callJson(envWithVault, ORIGIN, "/api/ai/generate-audio", {
+        method: "POST",
+        cookie: adaCookie,
+        body: { siteSlug: "ada-manual", model: "lyria-3.5", prompt: "Music" },
+      });
+      assert.equal(audioRoute.status, 404);
+
+      // Cross-origin rejected on AI & deploy routes
+      const xoDraft = await callJson(envWithVault, ORIGIN, "/api/ai/generate-draft", {
+        method: "POST",
+        cookie: adaCookie,
+        headers: { origin: "https://evil.example" },
+        body: { provider: "gemini", model: "gemini-4-hydrogen", prompt: "Hi" },
+      });
+      assert.equal(xoDraft.status, 403);
+
+      const xoDeployRoute = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/neocities", {
+        method: "POST",
+        cookie: adaCookie,
+        headers: { origin: "https://evil.example" },
+        body: { sitename: "adamanual" },
+      });
+      assert.equal(xoDeployRoute.status, 403);
+
+      const origFetch = globalThis.fetch;
+      let fetchMode = "png";
+      let polyglotPayload = null;
+      globalThis.fetch = async (input) => {
+        const reqUrl = new URL(typeof input === "string" ? input : input.url);
+        if (fetchMode === "png" && reqUrl.hostname === "generativelanguage.googleapis.com") {
+          return new Response(
+            JSON.stringify({
+              id: "int-1",
+              status: "completed",
+              outputs: [{ type: "image", mime_type: "image/png", data: Buffer.from(VALID_PNG).toString("base64") }],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (fetchMode === "svg") {
+          return new Response(
+            JSON.stringify({
+              id: "int-2",
+              status: "completed",
+              outputs: [
+                {
+                  type: "image",
+                  mime_type: "image/png",
+                  data: Buffer.from("<svg><script>alert(1)</script></svg>").toString("base64"),
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (fetchMode === "polyglot" && polyglotPayload) {
+          return new Response(
+            JSON.stringify({
+              id: "int-poly",
+              status: "completed",
+              outputs: [
+                {
+                  type: "image",
+                  mime_type: "image/png",
+                  data: Buffer.from(polyglotPayload).toString("base64"),
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (fetchMode === "draft-or" && reqUrl.hostname === "openrouter.ai") {
+          return new Response(
+            JSON.stringify({
+              id: "cmpl-1",
+              model: "anthropic/claude-3.5-sonnet",
+              choices: [{ index: 0, message: { role: "assistant", content: "## OpenRouter Draft" } }],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (fetchMode === "draft-or-json-prefix" && reqUrl.hostname === "openrouter.ai") {
+          return new Response(
+            JSON.stringify({
+              error: "x".repeat(460) + OPENROUTER_KEY.slice(0, 15),
+            }),
+            { status: 500, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response("not found", { status: 404 });
+      };
+
+      try {
+        const imgOk = await callJson(envWithVault, ORIGIN, "/api/ai/generate-image", {
+          method: "POST",
+          cookie: adaCookie,
+          body: { siteSlug: "ada-manual", roomId: "editorial-desk", model: "gemini-3.1-flash-image", prompt: "Desk" },
+        });
+        assert.equal(imgOk.status, 200);
+        assert.equal(imgOk.json.asset.mimeType, "image/png");
+        assert.equal(r2._objects.size, 1);
+
+        const assetRes = await worker.fetch(new Request(`${ORIGIN}${imgOk.json.asset.url}`), envWithVault);
+        assert.equal(assetRes.status, 200);
+        assert.equal(assetRes.headers.get("content-type"), "image/png");
+        assert.equal(assetRes.headers.get("x-content-type-options"), "nosniff");
+        assert.match(assetRes.headers.get("cache-control") || "", /immutable/i);
+
+        const crossAsset = await worker.fetch(
+          new Request(`${ORIGIN}/u/ada_lovelace/ada-bar-bundled/assets/${imgOk.json.asset.id}`),
+          envWithVault,
+        );
+        assert.equal(crossAsset.status, 404);
+
+        fetchMode = "svg";
+        const svgRejected = await callJson(envWithVault, ORIGIN, "/api/ai/generate-image", {
+          method: "POST",
+          cookie: adaCookie,
+          body: { siteSlug: "ada-manual", model: "gemini-3.1-flash-image", prompt: "SVG" },
+        });
+        assert.equal(svgRejected.status, 422);
+
+        fetchMode = "polyglot";
+        const pngTextPayload = Buffer.from("Comment\0<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
+        const pngTextChunk = new Uint8Array(12 + pngTextPayload.length);
+        new DataView(pngTextChunk.buffer).setUint32(0, pngTextPayload.length, false);
+        pngTextChunk.set(Buffer.from("tEXt"), 4);
+        pngTextChunk.set(pngTextPayload, 8);
+        const pngTextWithIdat = Uint8Array.from([
+          ...VALID_PNG.slice(0, 33),
+          ...pngTextChunk,
+          ...VALID_PNG.slice(33),
+        ]);
+        const pngNoIdat = Uint8Array.from([...VALID_PNG.slice(0, 33), ...VALID_PNG.slice(55)]);
+        const webpXmpSvg = Uint8Array.from([
+          0x52, 0x49, 0x46, 0x46, 0x3e, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+          0x56, 0x50, 0x38, 0x4c, 0x06, 0x00, 0x00, 0x00, 0x2f, 0, 0, 0, 0, 0,
+          0x58, 0x4d, 0x50, 0x20, 0x24, 0x00, 0x00, 0x00,
+          ...Buffer.from("<svg><script>alert(1)</script></svg>"),
+        ]);
+        const webpOddNoPad = Uint8Array.from([
+          0x52, 0x49, 0x46, 0x46, 0x11, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+          0x56, 0x50, 0x38, 0x4c, 0x05, 0x00, 0x00, 0x00, 0x2f, 0, 0, 0, 0,
+        ]);
+        const jpegComSvg = Uint8Array.from([
+          0xff, 0xd8, 0xff, 0xfe, 0x00, 0x26,
+          ...Buffer.from("<svg><script>alert(1)</script></svg>"),
+          0xff, 0xd9,
+        ]);
+        const jpegSosSvg = Uint8Array.from([
+          0xff, 0xd8, 0xff, 0xda, 0x00, 0x04, 0x00, 0x00,
+          ...Buffer.from("<svg><script>alert(1)</script></svg>"),
+          0xff, 0xd9,
+        ]);
+        for (const badBytes of [
+          Uint8Array.from([...VALID_PNG.slice(0, 8), ...Buffer.from("<svg><script>alert(1)</script></svg>")]),
+          Uint8Array.from([0xff, 0xd8, 0xff, ...Buffer.from("<html><script>alert(1)</script></html>")]),
+          Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0x20, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, ...Buffer.from("<svg></svg>")]),
+          VALID_PNG.slice(0, 8),
+          pngTextWithIdat,
+          pngNoIdat,
+          webpXmpSvg,
+          webpOddNoPad,
+          jpegComSvg,
+          jpegSosSvg,
+        ]) {
+          polyglotPayload = badBytes;
+          const polyRes = await callJson(envWithVault, ORIGIN, "/api/ai/generate-image", {
+            method: "POST",
+            cookie: adaCookie,
+            body: { siteSlug: "ada-manual", model: "gemini-3.1-flash-image", prompt: "Polyglot" },
+          });
+          assert.equal(polyRes.status, 422);
+          assert.equal(r2._objects.size, 1);
+        }
+
+        fetchMode = "draft-or";
+        const draftOr = await callJson(envWithVault, ORIGIN, "/api/ai/generate-draft", {
+          method: "POST",
+          cookie: adaCookie,
+          body: { provider: "openrouter", model: "anthropic/claude-3.5-sonnet", prompt: "Write draft" },
+        });
+        assert.equal(draftOr.status, 200);
+        assert.ok(draftOr.json.content.includes("OpenRouter Draft"));
+
+        fetchMode = "draft-or-json-prefix";
+        const draftOrJsonPrefix = await callJson(envWithVault, ORIGIN, "/api/ai/generate-draft", {
+          method: "POST",
+          cookie: adaCookie,
+          body: { provider: "openrouter", model: "anthropic/claude-3.5-sonnet", prompt: "Write draft" },
+        });
+        assert.equal(draftOrJsonPrefix.status, 502);
+        assert.equal(draftOrJsonPrefix.text.includes("lsl-test-openr"), false);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+
+      // 6i. Pre-M5 D1 lazy migration test (auth_challenges missing 'step_up' & Track C tables absent)
+      const cutIdx = schemaSql.indexOf("CREATE TABLE IF NOT EXISTS user_secrets");
+      const baseSchemaSql = cutIdx === -1 ? schemaSql : schemaSql.slice(0, cutIdx);
+      const preM5SchemaSql = baseSchemaSql.replace(
+        "CHECK (ceremony IN ('registration', 'authentication', 'step_up'))",
+        "CHECK (ceremony IN ('registration', 'authentication'))",
+      );
+      const legacyDb = createD1Shim(preM5SchemaSql);
+      const legacyEnv = { ...envWithVault, DB: legacyDb };
+      const legRegOpts = await callJson(legacyEnv, ORIGIN, "/api/auth/register/options", {
+        method: "POST",
+        body: { handle: "legacy_ada" },
+      });
+      assert.equal(legRegOpts.status, 200);
+      const legAuth = createVirtualAuthenticator(0);
+      const legRegVer = await callJson(legacyEnv, ORIGIN, "/api/auth/register/verify", {
+        method: "POST",
+        body: {
+          challengeId: legRegOpts.json.challengeId,
+          response: legAuth.createRegistrationResponse(legRegOpts.json.options, { origin: ORIGIN, rpId: RP_ID }),
+        },
+      });
+      assert.equal(legRegVer.status, 200);
+      const legCookie = legRegVer.response.headers.get("set-cookie").split(";")[0];
+      const legStepOpts = await callJson(legacyEnv, ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        cookie: legCookie,
+        body: { scope: "vault_write" },
+        headers: { origin: ORIGIN },
+      });
+      assert.equal(legStepOpts.status, 200, "Pre-M5 DB must lazily migrate auth_challenges for step_up");
+      const legacyTables = legacyDb._sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((r) => r.name);
+      assert.ok(legacyTables.includes("step_up_grants"));
+      assert.ok(legacyTables.includes("user_secrets"));
+      assert.ok(legacyTables.includes("site_assets"));
+      assert.ok(legacyTables.includes("site_deployments"));
+
+      // 6j. Track C3: Permanent Deployers (GitHub Pages, Cloudflare Pages, Neocities) + GET /deployments + F24-T2-01 + F24-T2-03
+      {
+        const GH_PAGES_KEY = "ghp_test_pages_token_0000000000001111";
+        const CF_PAGES_KEY = "lsl-cf-pages-token-0000000000002222";
+        const NEO_KEY = "lsl-neocities-api-key-00000000003333";
+
+        const mintGrant = async (scope) => {
+          const opts = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/options", {
+            method: "POST",
+            cookie: adaCookie,
+            body: { scope },
+            headers: { origin: ORIGIN },
+          });
+          assert.equal(opts.status, 200);
+          const assertion = adaAuth.createAuthenticationResponse(opts.json.options, {
+            origin: ORIGIN,
+            rpId: RP_ID,
+            uv: true,
+          });
+          const ver = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+            method: "POST",
+            cookie: adaCookie,
+            body: { challengeId: opts.json.challengeId, scope, response: assertion },
+            headers: { origin: ORIGIN },
+          });
+          assert.equal(ver.status, 200);
+          return ver.json.grantToken;
+        };
+
+        // F24-T2-01: Invalid owner/repo/accountId/projectName/sitename rejected 400 BEFORE vault lookup & 0 outbound fetches
+        let outboundDuringInvalid = 0;
+        const origFetchPre = globalThis.fetch;
+        globalThis.fetch = async () => {
+          outboundDuringInvalid += 1;
+          return new Response("{}", { status: 200 });
+        };
+        try {
+          const dg = await mintGrant("deploy");
+          for (const [ep, payload] of [
+            ["/api/sites/ada-manual/deploy/github-pages", { owner: "ada", repo: "../evil" }],
+            ["/api/sites/ada-manual/deploy/github-pages", { owner: "../evil", repo: "gazette" }],
+            ["/api/sites/ada-manual/deploy/cloudflare-pages", { accountId: "../evil", projectName: "p1" }],
+            ["/api/sites/ada-manual/deploy/cloudflare-pages", { accountId: "acc1", projectName: "../evil" }],
+            ["/api/sites/ada-manual/deploy/neocities", { sitename: "../evil" }],
+          ]) {
+            const badParam = await callJson(envWithVault, ORIGIN, ep, {
+              method: "POST",
+              cookie: adaCookie,
+              headers: { "x-lsl-stepup": dg, origin: ORIGIN },
+              body: payload,
+            });
+            assert.equal(badParam.status, 400, `Expected 400 pre-vault for ${ep} ${JSON.stringify(payload)}`);
+          }
+          assert.equal(outboundDuringInvalid, 0);
+
+          // 503 MASTER_KEY_UNCONFIGURED & 412 VAULT_KEY_MISSING
+          const noMasterDeploy = await callJson(envNoMaster, ORIGIN, "/api/sites/ada-manual/deploy/neocities", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": dg, origin: ORIGIN },
+            body: { sitename: "adagazette" },
+          });
+          assert.equal(noMasterDeploy.status, 503);
+
+          const missingKeyDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/neocities", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": dg, origin: ORIGIN },
+            body: { sitename: "adagazette" },
+          });
+          assert.equal(missingKeyDeploy.status, 412);
+          assert.equal(missingKeyDeploy.json.code, "VAULT_KEY_MISSING");
+        } finally {
+          globalThis.fetch = origFetchPre;
+        }
+
+        // Vault deploy keys
+        const vg = await mintGrant("vault_write");
+        for (const [prov, key, meta] of [
+          ["github_pages", GH_PAGES_KEY, { owner: "ada", repo: "gazette", branch: "main" }],
+          ["cloudflare_pages", CF_PAGES_KEY, { accountId: "cf-acct-1", projectName: "ada-gazette" }],
+          ["neocities", NEO_KEY, { sitename: "adagazette" }],
+        ]) {
+          const putRes = await callJson(envWithVault, ORIGIN, `/api/vault/keys/${prov}`, {
+            method: "PUT",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": vg, origin: ORIGIN },
+            body: { apiKey: key, metadata: meta },
+          });
+          assert.equal(putRes.status, 200);
+        }
+
+        // Deploy success for GitHub Pages (Git Data API + workflows + R2 asset), Cloudflare Pages (FormData), Neocities (FormData without workflows)
+        const deployGrant = await mintGrant("deploy");
+        const ghBlobs = new Map();
+        const ghCommittedPaths = new Map();
+        let cfFormHasIndex = false;
+        let cfFormHasAsset = false;
+        let neoFormHasIndex = false;
+        let neoFormHasWorkflow = false;
+        let forceNeoFail = false;
+
+        globalThis.fetch = async (input, init = {}) => {
+          const reqUrl = new URL(typeof input === "string" ? input : input.url);
+          const reqMethod = (init.method || "GET").toUpperCase();
+          if (reqUrl.hostname === "api.github.com") {
+            const authHdr = init.headers?.authorization || init.headers?.Authorization || "";
+            assert.equal(authHdr, `Bearer ${GH_PAGES_KEY}`);
+            if (reqUrl.pathname.endsWith("/git/ref/heads/main") && reqMethod === "GET") {
+              return new Response(JSON.stringify({ object: { sha: "basecommit001" } }), { status: 200 });
+            }
+            if (reqUrl.pathname.endsWith("/git/commits/basecommit001") && reqMethod === "GET") {
+              return new Response(JSON.stringify({ sha: "basecommit001", tree: { sha: "basetree001" } }), { status: 200 });
+            }
+            if (reqUrl.pathname.endsWith("/git/blobs") && reqMethod === "POST") {
+              const payload = JSON.parse(init.body);
+              const sha = `blob_${ghBlobs.size + 1}`;
+              ghBlobs.set(sha, payload);
+              return new Response(JSON.stringify({ sha }), { status: 201 });
+            }
+            if (reqUrl.pathname.endsWith("/git/trees") && reqMethod === "POST") {
+              const payload = JSON.parse(init.body);
+              for (const item of payload.tree || []) {
+                const blob = ghBlobs.get(item.sha);
+                const text = blob?.encoding === "base64"
+                  ? Buffer.from(blob.content, "base64")
+                  : String(blob?.content || item.content || "");
+                ghCommittedPaths.set(item.path, text);
+              }
+              return new Response(JSON.stringify({ sha: "newtree001" }), { status: 201 });
+            }
+            if (reqUrl.pathname.endsWith("/git/commits") && reqMethod === "POST") {
+              return new Response(JSON.stringify({ sha: "newcommit001" }), { status: 201 });
+            }
+            if (reqUrl.pathname.includes("/git/refs/heads/") && reqMethod === "PATCH") {
+              return new Response(JSON.stringify({ object: { sha: "newcommit001" } }), { status: 200 });
+            }
+            if (reqUrl.pathname.endsWith("/pages") && reqMethod === "POST") {
+              return new Response(JSON.stringify({ html_url: "https://ada.github.io/gazette/" }), { status: 201 });
+            }
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          }
+          if (reqUrl.hostname === "api.cloudflare.com") {
+            assert.match(reqUrl.pathname, /\/accounts\/cf-acct-1\/pages\/projects\/ada-gazette\/deployments$/);
+            const fd = init.body;
+            assert.ok(fd instanceof FormData, "Cloudflare Pages deploy must send FormData");
+            const manifestRaw = fd.get("manifest");
+            assert.ok(typeof manifestRaw === "string");
+            const manifestMap = JSON.parse(manifestRaw);
+            cfFormHasIndex = Object.hasOwn(manifestMap, "/index.html");
+            cfFormHasAsset = Object.keys(manifestMap).some((k) => k.startsWith("/assets/generated-"));
+            return new Response(
+              JSON.stringify({ success: true, result: { id: "cf-dep-99", url: "https://ada-gazette.pages.dev" } }),
+              { status: 200 },
+            );
+          }
+          if (reqUrl.hostname === "neocities.org") {
+            if (forceNeoFail) {
+              return new Response(
+                JSON.stringify({ result: "error", message: `Invalid key ${NEO_KEY} prefix=${NEO_KEY.slice(0, 12)}` }),
+                { status: 500, headers: { "content-type": "application/json" } },
+              );
+            }
+            const fd = init.body;
+            assert.ok(fd instanceof FormData, "Neocities deploy must send FormData");
+            neoFormHasIndex = fd.has("index.html");
+            neoFormHasWorkflow = fd.has(".github/workflows/pages.yml");
+            return new Response(JSON.stringify({ result: "success", message: "uploaded" }), { status: 200 });
+          }
+          return new Response("not found", { status: 404 });
+        };
+
+        try {
+          const ghDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/github-pages", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+            body: { includeCloudflareWorkflow: true, cloudflareProjectName: "ada-gazette" },
+          });
+          assert.equal(ghDeploy.status, 200, `GH deploy failed: ${ghDeploy.text}`);
+          assert.equal(ghDeploy.json.deployment.destinationUrl, "https://ada.github.io/gazette/");
+          assert.equal(ghDeploy.json.deployment.status, "succeeded");
+          assert.ok(ghCommittedPaths.has("index.html"));
+          assert.ok(ghCommittedPaths.has(".github/workflows/pages.yml"));
+          assert.ok(ghCommittedPaths.has(".github/workflows/deploy-cloudflare.yml"));
+          assert.ok(
+            [...ghCommittedPaths.keys()].some((k) => k.startsWith("assets/generated-") && k.endsWith(".png")),
+            "Expected R2 generated asset bundled into GitHub Pages deployment",
+          );
+
+          const cfDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+            body: {},
+          });
+          assert.equal(cfDeploy.status, 200, `CF deploy failed: ${cfDeploy.text}`);
+          assert.equal(cfDeploy.json.deployment.destinationUrl, "https://ada-gazette.pages.dev");
+          assert.equal(cfFormHasIndex, true);
+          assert.equal(cfFormHasAsset, true);
+
+          const neoDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/neocities", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+            body: {},
+          });
+          assert.equal(neoDeploy.status, 200, `Neocities deploy failed: ${neoDeploy.text}`);
+          assert.equal(neoDeploy.json.deployment.destinationUrl, "https://adagazette.neocities.org");
+          assert.equal(neoFormHasIndex, true);
+          assert.equal(neoFormHasWorkflow, false, "Neocities bundle must omit GitHub workflows");
+
+          // Verify last_used_at updated
+          const usedRow = await envWithVault.DB.prepare(
+            "SELECT last_used_at FROM user_secrets WHERE provider = 'neocities'",
+          ).first();
+          assert.ok(usedRow?.last_used_at, "Expected user_secrets.last_used_at updated after deploy");
+
+          // F24-T2-03: Upstream failure records status='failed' with secret scrubbed from HTTP response & DB detail
+          forceNeoFail = true;
+          const failNeo = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/neocities", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+            body: {},
+          });
+          assert.equal(failNeo.status, 502);
+          assert.equal(failNeo.text.includes(NEO_KEY), false);
+          assert.equal(failNeo.text.includes(NEO_KEY.slice(0, 12)), false);
+
+          // GET /api/sites/:slug/deployments (401, 403, 200 ordered list)
+          const unauthHist = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deployments");
+          assert.equal(unauthHist.status, 401);
+          const bobHist = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deployments", {
+            cookie: bobCookie,
+          });
+          assert.equal(bobHist.status, 403);
+          const adaHist = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deployments", {
+            cookie: adaCookie,
+          });
+          assert.equal(adaHist.status, 200);
+          assert.ok(Array.isArray(adaHist.json.deployments));
+          assert.equal(adaHist.json.deployments.length, 4);
+          assert.equal(adaHist.json.deployments[0].status, "failed");
+          assert.equal(adaHist.json.deployments[0].detail.includes(NEO_KEY), false);
+
+          // SCRUB-02: Non-trailing >= 8-char secret prefix inside JSON + 500-char boundary scrubbing
+          const CF_ENCODED_KEY = "lsl-cf+enc/test=token0000000000004444";
+          const putEncodedCf = await callJson(envWithVault, ORIGIN, "/api/vault/keys/cloudflare_pages", {
+            method: "PUT",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": vg, origin: ORIGIN },
+            body: { apiKey: CF_ENCODED_KEY, metadata: { accountId: "cf-acct-1", projectName: "ada-gazette" } },
+          });
+          assert.equal(putEncodedCf.status, 200);
+
+          const rawPrefix = CF_ENCODED_KEY.slice(0, 10);
+          const encPrefix = encodeURIComponent(CF_ENCODED_KEY).slice(0, 10);
+          let cfFailVariant = "non-trailing";
+          globalThis.fetch = async (input) => {
+            const reqUrl = new URL(typeof input === "string" ? input : input.url);
+            if (reqUrl.hostname === "api.cloudflare.com") {
+              if (cfFailVariant === "non-trailing") {
+                return new Response(
+                  JSON.stringify({
+                    success: false,
+                    errors: [{ message: `${"x".repeat(380)}${rawPrefix}`, code: 1000 }],
+                  }),
+                  { status: 500, headers: { "content-type": "application/json" } },
+                );
+              }
+              return new Response(
+                `${"y".repeat(492)}${encPrefix}TAIL`,
+                { status: 500, headers: { "content-type": "text/plain" } },
+              );
+            }
+            if (reqUrl.hostname === "api.github.com") {
+              if (reqUrl.pathname.endsWith("/git/ref/heads/main")) {
+                return new Response(JSON.stringify({ object: { sha: "basecommit001" } }), { status: 200 });
+              }
+              if (reqUrl.pathname.endsWith("/git/commits/basecommit001")) {
+                return new Response(JSON.stringify({ sha: "basecommit001", tree: { sha: "basetree001" } }), { status: 200 });
+              }
+              if (reqUrl.pathname.endsWith("/git/blobs")) {
+                return new Response(JSON.stringify({ sha: "blob_dotted" }), { status: 201 });
+              }
+              if (reqUrl.pathname.endsWith("/git/trees")) {
+                return new Response(JSON.stringify({ sha: "newtree002" }), { status: 201 });
+              }
+              if (reqUrl.pathname.endsWith("/git/commits")) {
+                return new Response(JSON.stringify({ sha: "newcommit002" }), { status: 201 });
+              }
+              if (reqUrl.pathname.includes("/git/refs/heads/")) {
+                return new Response(JSON.stringify({ object: { sha: "newcommit002" } }), { status: 200 });
+              }
+              if (reqUrl.pathname.endsWith("/pages")) {
+                return new Response(JSON.stringify({ html_url: "https://ada.github.io/" }), { status: 201 });
+              }
+              return new Response(JSON.stringify({ ok: true }), { status: 200 });
+            }
+            return new Response("not found", { status: 404 });
+          };
+
+          const cfFailNonTrailing = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+            body: {},
+          });
+          assert.equal(cfFailNonTrailing.status, 502);
+          assert.equal(cfFailNonTrailing.text.includes(rawPrefix), false, "Non-trailing secret prefix leaked in HTTP 502");
+          assert.equal(
+            cfFailNonTrailing.json.deployment.detail.includes(rawPrefix),
+            false,
+            "Non-trailing secret prefix leaked in site_deployments.detail",
+          );
+
+          cfFailVariant = "boundary";
+          const cfFailBoundary = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+            body: {},
+          });
+          assert.equal(cfFailBoundary.status, 502);
+          assert.equal(cfFailBoundary.text.includes(encPrefix), false, "Encoded secret prefix leaked at 500-char boundary");
+          assert.equal(
+            cfFailBoundary.json.deployment.detail.includes(encPrefix),
+            false,
+            "Encoded secret prefix leaked in site_deployments.detail at 500-char boundary",
+          );
+
+          // Reviewer Minor #1: github-pages with dotted repo (ada.github.io) and includeCloudflareWorkflow: false must succeed (200)
+          const dottedRepoDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/github-pages", {
+            method: "POST",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+            body: { owner: "ada", repo: "ada.github.io", includeCloudflareWorkflow: false },
+          });
+          assert.equal(
+            dottedRepoDeploy.status,
+            200,
+            `Expected 200 for dotted github.io repo with includeCloudflareWorkflow=false, got ${dottedRepoDeploy.status}: ${dottedRepoDeploy.text}`,
+          );
+          assert.equal(dottedRepoDeploy.json.deployment.status, "succeeded");
+        } finally {
+          globalThis.fetch = origFetchPre;
+        }
+
+        // SCRUB-03: Secret with first URL-encodable char at index >= 8 sharing 8-char anchor between raw and encodeURIComponent forms
+        {
+          const SCRUB03_KEY = "abcdefgh+XYZ9876543210UVWXYZ1234567890";
+          const putScrub03 = await callJson(envWithVault, ORIGIN, "/api/vault/keys/cloudflare_pages", {
+            method: "PUT",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": vg, origin: ORIGIN },
+            body: { apiKey: SCRUB03_KEY, metadata: { accountId: "cf-acct-1", projectName: "ada-gazette" } },
+          });
+          assert.equal(putScrub03.status, 200);
+
+          let scrub03Variant = "json";
+          globalThis.fetch = async (input) => {
+            const reqUrl = new URL(typeof input === "string" ? input : input.url);
+            if (reqUrl.hostname === "api.cloudflare.com") {
+              if (scrub03Variant === "json") {
+                return new Response(
+                  JSON.stringify({
+                    errors: [{ message: "bad token abcdefgh%2BXYZ9876543210UVWXYZ123456789" }],
+                  }),
+                  { status: 500, headers: { "content-type": "application/json" } },
+                );
+              }
+              return new Response(
+                `${"z".repeat(490)}abcdefgh%2BXYZ9876543210UVWXYZ123456789`,
+                { status: 500, headers: { "content-type": "text/plain" } },
+              );
+            }
+            return new Response("not found", { status: 404 });
+          };
+
+          try {
+            const resJson = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
+              method: "POST",
+              cookie: adaCookie,
+              headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+              body: {},
+            });
+            assert.equal(resJson.status, 502);
+            assert.equal(resJson.text.includes("%2BXYZ"), false, "SCRUB-03: %2BXYZ leaked in HTTP 502 response");
+            assert.equal(resJson.text.includes("XYZ9876543210"), false, "SCRUB-03: XYZ9876543210 leaked in HTTP 502 response");
+            assert.equal(
+              resJson.json.deployment.detail.includes("%2BXYZ"),
+              false,
+              "SCRUB-03: %2BXYZ leaked in site_deployments.detail",
+            );
+            assert.equal(
+              resJson.json.deployment.detail.includes("XYZ9876543210"),
+              false,
+              "SCRUB-03: XYZ9876543210 leaked in site_deployments.detail",
+            );
+
+            scrub03Variant = "boundary500";
+            const resBoundary = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
+              method: "POST",
+              cookie: adaCookie,
+              headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+              body: {},
+            });
+            assert.equal(resBoundary.status, 502);
+            assert.equal(
+              resBoundary.text.includes("%2BXYZ"),
+              false,
+              "SCRUB-03: %2BXYZ leaked across 500-char boundary in HTTP 502 response",
+            );
+            assert.equal(
+              resBoundary.text.includes("XYZ9876543210"),
+              false,
+              "SCRUB-03: XYZ9876543210 leaked across 500-char boundary in HTTP 502 response",
+            );
+            assert.equal(
+              resBoundary.json.deployment.detail.includes("%2BXYZ"),
+              false,
+              "SCRUB-03: %2BXYZ leaked across 500-char boundary in site_deployments.detail",
+            );
+            assert.equal(
+              resBoundary.json.deployment.detail.includes("XYZ9876543210"),
+              false,
+              "SCRUB-03: XYZ9876543210 leaked across 500-char boundary in site_deployments.detail",
+            );
+            const dbScrubRows = await envWithVault.DB.prepare(
+              "SELECT detail FROM site_deployments WHERE id IN (?, ?)",
+            )
+              .bind(resJson.json.deployment.id, resBoundary.json.deployment.id)
+              .all();
+            for (const row of dbScrubRows?.results || []) {
+              assert.equal(String(row.detail || "").includes("%2BXYZ"), false);
+              assert.equal(String(row.detail || "").includes("XYZ9876543210"), false);
+            }
+          } finally {
+            globalThis.fetch = origFetchPre;
+          }
+        }
+
+        // SCRUB-04-OVERLAP-LT8: Self-overlapping < 8-char anchor must not skip subsequent true prefix start
+        {
+          const SCRUB04_KEY = "aaaaaaaa+XYZ9876543210UVWXYZ1234567890";
+          const putScrub04 = await callJson(envWithVault, ORIGIN, "/api/vault/keys/cloudflare_pages", {
+            method: "PUT",
+            cookie: adaCookie,
+            headers: { "x-lsl-stepup": vg, origin: ORIGIN },
+            body: { apiKey: SCRUB04_KEY, metadata: { accountId: "cf-acct-1", projectName: "ada-gazette" } },
+          });
+          assert.equal(putScrub04.status, 200);
+
+          let scrub04Variant = "raw";
+          globalThis.fetch = async (input) => {
+            const reqUrl = new URL(typeof input === "string" ? input : input.url);
+            if (reqUrl.hostname === "api.cloudflare.com") {
+              if (scrub04Variant === "raw") {
+                return new Response(
+                  "bad token aaaaaaaaaa+XYZ9876543210UVWXYZ",
+                  { status: 500, headers: { "content-type": "text/plain" } },
+                );
+              }
+              return new Response(
+                "bad token aaaaaaaaaa%2BXYZ9876543210UVWXYZ",
+                { status: 500, headers: { "content-type": "text/plain" } },
+              );
+            }
+            return new Response("not found", { status: 404 });
+          };
+
+          try {
+            const resRaw = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
+              method: "POST",
+              cookie: adaCookie,
+              headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+              body: {},
+            });
+            assert.equal(resRaw.status, 502);
+            assert.equal(
+              resRaw.text.includes("XYZ9876543210"),
+              false,
+              "SCRUB-04-OVERLAP-LT8: XYZ9876543210 leaked in HTTP 502 response (raw)",
+            );
+            assert.equal(
+              resRaw.json.deployment.detail.includes("XYZ9876543210"),
+              false,
+              "SCRUB-04-OVERLAP-LT8: XYZ9876543210 leaked in site_deployments.detail (raw)",
+            );
+
+            scrub04Variant = "encoded";
+            const resEnc = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
+              method: "POST",
+              cookie: adaCookie,
+              headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+              body: {},
+            });
+            assert.equal(resEnc.status, 502);
+            assert.equal(
+              resEnc.text.includes("XYZ9876543210"),
+              false,
+              "SCRUB-04-OVERLAP-LT8: XYZ9876543210 leaked in HTTP 502 response (encoded)",
+            );
+            assert.equal(
+              resEnc.text.includes("%2BXYZ"),
+              false,
+              "SCRUB-04-OVERLAP-LT8: %2BXYZ leaked in HTTP 502 response (encoded)",
+            );
+            assert.equal(
+              resEnc.json.deployment.detail.includes("XYZ9876543210"),
+              false,
+              "SCRUB-04-OVERLAP-LT8: XYZ9876543210 leaked in site_deployments.detail (encoded)",
+            );
+
+            const dbScrub04Rows = await envWithVault.DB.prepare(
+              "SELECT detail FROM site_deployments WHERE id IN (?, ?)",
+            )
+              .bind(resRaw.json.deployment.id, resEnc.json.deployment.id)
+              .all();
+            for (const row of dbScrub04Rows?.results || []) {
+              assert.equal(String(row.detail || "").includes("XYZ9876543210"), false);
+              assert.equal(String(row.detail || "").includes("%2BXYZ"), false);
+            }
+          } finally {
+            globalThis.fetch = origFetchPre;
+          }
+        }
+
+        // SCRUB-R4-BEARER-PATTERN-ORDER: scrubSecretPrefixes must run BEFORE scrubSecrets so generic SCRUB_PATTERNS (Bearer, sk-, AIza) do not destroy the 8-char anchor before prefix matching
+        {
+          const mintUserGrant = async (cookie, auth, scope) => {
+            const opts = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/options", {
+              method: "POST",
+              cookie,
+              body: { scope },
+              headers: { origin: ORIGIN },
+            });
+            assert.equal(opts.status, 200);
+            const assertion = auth.createAuthenticationResponse(opts.json.options, {
+              origin: ORIGIN,
+              rpId: RP_ID,
+              uv: true,
+            });
+            const ver = await callJson(envWithVault, ORIGIN, "/api/auth/step-up/verify", {
+              method: "POST",
+              cookie,
+              body: { challengeId: opts.json.challengeId, scope, response: assertion },
+              headers: { origin: ORIGIN },
+            });
+            assert.equal(ver.status, 200);
+            return ver.json.grantToken;
+          };
+
+          const bobSiteRes = await callJson(envWithVault, ORIGIN, "/api/sites", {
+            method: "POST",
+            cookie: bobCookie,
+            headers: { origin: ORIGIN },
+            body: { slug: "bob-scrub-r4", title: "Bob Scrub R4", world_template: "blog-wiki" },
+          });
+          assert.equal(bobSiteRes.status, 201);
+
+          const bobVaultGrant = await mintUserGrant(bobCookie, bobAuth, "vault_write");
+          const bobDeployGrant = await mintUserGrant(bobCookie, bobAuth, "deploy");
+
+          const cases = [
+            {
+              label: "bearer-colon",
+              secret: "aaaaaaaa:XYZ9876543210SecretSuffix999",
+              upstreamBody: "Authorization header Bearer aaaaaaaa:XYZ9876543210",
+            },
+            {
+              label: "sk-plus",
+              secret: "sk-1234567890ab+XYZ9876543210Suffix999",
+              upstreamBody: "bad token sk-1234567890ab+XYZ9876543210",
+            },
+            {
+              label: "aiza-encoded-plus",
+              secret: "AIzaSy12345678+XYZ9876543210Suffix999",
+              upstreamBody: "bad token AIzaSy12345678%2BXYZ9876543210",
+            },
+          ];
+
+          for (const testCase of cases) {
+            const putKeyRes = await callJson(envWithVault, ORIGIN, "/api/vault/keys/cloudflare_pages", {
+              method: "PUT",
+              cookie: bobCookie,
+              headers: { "x-lsl-stepup": bobVaultGrant, origin: ORIGIN },
+              body: {
+                apiKey: testCase.secret,
+                metadata: { accountId: "cf-acct-r4", projectName: "bob-scrub-r4" },
+              },
+            });
+            assert.equal(putKeyRes.status, 200);
+
+            globalThis.fetch = async (input) => {
+              const reqUrl = new URL(typeof input === "string" ? input : input.url);
+              if (reqUrl.hostname === "api.cloudflare.com") {
+                return new Response(testCase.upstreamBody, {
+                  status: 500,
+                  headers: { "content-type": "text/plain" },
+                });
+              }
+              return new Response("not found", { status: 404 });
+            };
+
+            try {
+              const depRes = await callJson(envWithVault, ORIGIN, "/api/sites/bob-scrub-r4/deploy/cloudflare-pages", {
+                method: "POST",
+                cookie: bobCookie,
+                headers: { "x-lsl-stepup": bobDeployGrant, origin: ORIGIN },
+                body: {},
+              });
+              assert.equal(depRes.status, 502, `SCRUB-R4 (${testCase.label}) expected 502, got ${depRes.status}: ${depRes.text}`);
+              assert.equal(
+                depRes.text.includes("XYZ9876543210"),
+                false,
+                `SCRUB-R4 (${testCase.label}): XYZ9876543210 leaked in HTTP 502 response: ${depRes.text}`,
+              );
+              assert.equal(
+                String(depRes.json?.deployment?.detail || "").includes("XYZ9876543210"),
+                false,
+                `SCRUB-R4 (${testCase.label}): XYZ9876543210 leaked in deployment.detail`,
+              );
+              const dbRow = await envWithVault.DB.prepare("SELECT detail FROM site_deployments WHERE id = ?")
+                .bind(depRes.json.deployment.id)
+                .first();
+              assert.equal(
+                String(dbRow?.detail || "").includes("XYZ9876543210"),
+                false,
+                `SCRUB-R4 (${testCase.label}): XYZ9876543210 leaked in D1 site_deployments.detail`,
+              );
+            } finally {
+              globalThis.fetch = origFetchPre;
+            }
+          }
+        }
+      }
+    }
   }
 
   console.log("[ok] edge worker WebAuthn, D1 shim, normalized records/revisions, interactive wiki routes, MCP tools, and security tests passed");

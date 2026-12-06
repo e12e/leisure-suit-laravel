@@ -4,7 +4,8 @@
          "../core/world.rkt"
          "../core/actions.rkt"
          "../core/rulebooks.rkt"
-         "../core/search.rkt")
+         "../core/search.rkt"
+         (prefix-in blog: "../examples/blog-wiki.lsl"))
 
 ;; ---------------------------------------------------------------------------
 ;; Search Test World Fixture
@@ -226,4 +227,88 @@
     (execute-action s0 (action 'search "compiler" #f (hasheq 'kind 'drink))))
   (check-true (action-result-ok? filtered-res))
   (check-true (str-contains? (car (action-result-messages filtered-res)) "House Ale"))
-  (check-false (str-contains? (car (action-result-messages filtered-res)) "Ada Vance")))
+  (check-false (str-contains? (car (action-result-messages filtered-res)) "Ada Vance"))
+
+  ;; Structured results array on action-result
+  (define res-list (action-result-results hit-res))
+  (check-true (list? res-list))
+  (check-equal? (length res-list) 1)
+  (define r0 (car res-list))
+  (check-equal? (hash-ref r0 "id") "post-welcome")
+  (check-equal? (hash-ref r0 "kind") "post")
+  (check-equal? (hash-ref r0 "title") "Hello v2")
+  (check-equal? (hash-ref r0 "slug") "post-welcome")
+  (check-equal? (hash-ref r0 "roomId") "posts-desk")
+  (check-true (str-contains? (str-downcase (hash-ref r0 "snippet")) "racket full-text"))
+  (check-false (hash-ref r0 "isContent"))
+
+  ;; Inventory item returns roomId = #f in structured results
+  (define inv-res (execute-action s0 (action 'search "inventory" #f (hasheq))))
+  (check-true (action-result-ok? inv-res))
+  (define inv-items (action-result-results inv-res))
+  (check-equal? (length inv-items) 1)
+  (check-equal? (hash-ref (car inv-items) "id") "id-card")
+  (check-false (hash-ref (car inv-items) "roomId")))
+
+(test-case "search-world scales cleanly to 5,000 things in a single room"
+  (define thing-kd (kind-def 'thing #f '()))
+  (define lobby (room-def 'lobby "Lobby" "/lobby" "Main room." "" (hasheq) (hasheq)))
+  (define things
+    (for/list ([i (in-range 1 5001)])
+      (thing-inst (string->symbol (format "t~a" i))
+                  'thing
+                  (format "T~a" i)
+                  'lobby
+                  #f
+                  (hasheq)
+                  ""
+                  #t)))
+  (define spec
+    (world-spec "Scale 5000" "" (list thing-kd) '() (list lobby) things '() 'lobby (hasheq)))
+  (define st (make-initial-state spec))
+  (define exact-hits (search-world st "T5000"))
+  (check-equal? (length exact-hits) 1)
+  (check-equal? (search-hit-id (car exact-hits)) 't5000)
+  (define broad-hits (search-world st "T"))
+  (check-equal? (length broad-hits) 5000))
+
+(test-case "search-world strips markdown sigils in body snippets (blog-wiki packaging and >200-char body)"
+  (define blog-state (blog:make-world-state))
+  (define blog-hits (search-world blog-state "packaging"))
+  (check-true (>= (length blog-hits) 1))
+  (define blog-snip (search-hit-snippet (car blog-hits)))
+  (check-true (str-contains? (str-downcase blog-snip) "packaging"))
+  (for ([sigil (in-list '("**" "[[" "]]" "`" "##" "~~"))])
+    (check-false (str-contains? blog-snip sigil)
+                 (format "Blog snippet leaked sigil ~a: ~a" sigil blog-snip)))
+
+  (define thing-kd (kind-def 'thing #f '()))
+  (define page-kd
+    (kind-def 'page 'thing
+              (list (prop-def 'title 'text "")
+                    (prop-def 'body 'text ""))))
+  (define desk (room-def 'desk "Desk" "/desk" "Editorial desk." "" (hasheq) (hasheq)))
+  (define padding (make-string 210 #\a))
+  (define md-body
+    (string-append
+     "## Intro Heading\n\n"
+     padding "\n\n"
+     "> quote intro\n\n"
+     "```racket\n(define hidden-fence-sigil **not-prose**)\n```\n\n"
+     "See **bold packaging** and `inline code`, [[wasm-bundle-roadmap|WASM Bundle Roadmap]], "
+     "![diagram alt](https://example.org/d.png), and ~~deprecated old~~."))
+  (define md-page
+    (thing-inst 'md-page 'page "Markdown Page" 'desk #f
+                (hasheq 'title "Markdown Page" 'body md-body)
+                "Markdown page." #f))
+  (define spec
+    (world-spec "Markdown Search" "" (list thing-kd page-kd) '() (list desk) (list md-page) '() 'desk (hasheq)))
+  (define st (make-initial-state spec))
+  (define hits (search-world st "packaging"))
+  (check-equal? (length hits) 1)
+  (define snip (search-hit-snippet (car hits)))
+  (check-true (str-contains? (str-downcase snip) "bold packaging"))
+  (check-false (str-contains? snip "hidden-fence-sigil"))
+  (for ([sigil (in-list '("**" "[[" "]]" "`" "##" "~~"))])
+    (check-false (str-contains? snip sigil)
+                 (format "Body snippet leaked sigil ~a: ~a" sigil snip))))

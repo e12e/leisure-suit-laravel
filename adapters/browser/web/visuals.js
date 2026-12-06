@@ -57,7 +57,7 @@ export const PROP_ICONS = Object.freeze([
 ]);
 
 const MOTIF_ALIASES = Object.freeze({
-  alley: ["alley", "dumpster", "brick", "back-alley", "loading", "fire-escape", "courtyard"],
+  alley: ["alley", "dumpster", "brick", "loading", "fire-escape", "courtyard"],
   bar: ["bar", "pub", "tavern", "lounge", "saloon", "lefty", "speakeasy", "taproom"],
   vip: ["vip", "penthouse", "velvet", "upstairs", "balcony", "skyline", "club"],
   diner: ["diner", "cafe", "coffee", "kitchen", "restaurant", "booth", "counter", "bakery"],
@@ -92,7 +92,7 @@ const ICON_KEYWORDS = Object.freeze([
   ["phone", ["phone", "payphone", "pager", "handset", "intercom", "radio"]],
   ["briefcase", ["briefcase", "portfolio", "experience", "resume", "cv", "bag", "satchel", "suitcase"]],
   ["book", ["book", "manual", "ledger", "notebook", "diary", "journal", "catalog", "rolodex"]],
-  ["map", ["map", "sitemap", "yellow-pages", "directory", "blueprint", "chart", "atlas"]],
+  ["map", ["map", "sitemap", "directory", "blueprint", "chart", "atlas"]],
   ["lamp", ["lamp", "neon", "light", "lantern", "chandelier", "beacon"]],
   ["desk", ["desk", "table", "counter", "booth", "workbench", "stool", "chair"]],
   ["door", ["door", "gate", "hatch", "portal", "exit", "stairs", "elevator"]],
@@ -490,7 +490,8 @@ export function buildProceduralRoomConfig(roomOrScene, manifest = null, explicit
 
   const baseSci = resolveMotifPalette(motif, "sci");
   const svgFallback =
-    manifest?.rooms?.[manifest?.defaultRoom || "back-alley"]?.svgFallback || "./assets/alley.svg";
+    (manifest?.defaultRoom ? manifest?.rooms?.[manifest.defaultRoom]?.svgFallback : null) ||
+    "./assets/alley.svg";
 
   return {
     id,

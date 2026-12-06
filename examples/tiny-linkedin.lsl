@@ -1,7 +1,14 @@
 #lang lsl
 
 Title is "Tiny LinkedIn".
+Subtitle is "Tiny LinkedIn — Contacts, WebPages & CV Directory".
 Intro is "Welcome to Tiny LinkedIn. Browse /lobby, /rolodex, and /cv, or consult The Yellow Pages to inspect contacts, webpages, and CV experiences.".
+Default mode is "browse".
+Default scope is "all".
+Theme is "sci".
+Map title is "Yellow Pages".
+Soundtrack is "rolodex-synth".
+Status shows Contact and Experience.
 
 # Domain Models & Properties
 A Contact is a kind of person.
@@ -21,19 +28,26 @@ Endorsement relates one Contact to various Experiences.
 Networking Lobby is a room at "/lobby".
 The description of Networking Lobby is "A bright atrium with a directory board, business card rack, and links to the Contact Rolodex and CV Studio.".
 The backdrop of Networking Lobby is "lobby.svg".
+The visual prompt of Networking Lobby is "Retro-modern 1980s neon atrium with directory board and business card rack, clean sci-fi illustration.".
+The exit east of Networking Lobby is at 87, 34 size 11 by 40.
+The exit north of Networking Lobby is at 42, 12 size 16 by 16.
 
 Contact Rolodex is a room at "/rolodex".
 Contact Rolodex is east of Networking Lobby.
 The description of Contact Rolodex is "An indexed directory room filled with developer profiles, company cards, and technical webpages.".
 The backdrop of Contact Rolodex is "rolodex.svg".
+The visual prompt of Contact Rolodex is "Indexed desktop rolodex room with crisp profile cards and terminal screens, clean sci-fi illustration.".
+The exit west of Contact Rolodex is at 3, 34 size 11 by 40.
 
 CV Studio is a room at "/cv".
 CV Studio is north of Networking Lobby.
 The description of CV Studio is "A quiet portfolio studio displaying career milestones, engineering roles, and endorsed technical skills.".
 The backdrop of CV Studio is "cv.svg".
+The visual prompt of CV Studio is "Minimalist career portfolio studio with illuminated timeline plaques, clean sci-fi illustration.".
+The exit south of CV Studio is at 42, 84 size 16 by 14.
 
 # Initial Things & Hotspots
-The Yellow Pages is a thing in Networking Lobby.
+The Yellow Pages is a map in Networking Lobby.
 The description of The Yellow Pages is "Directory index: /lobby (Networking Lobby), /rolodex (Contact Rolodex, east), and /cv (CV Studio, north).".
 The hotspot of The Yellow Pages is at 14, 58 size 14 by 14.
 

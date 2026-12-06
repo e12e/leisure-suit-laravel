@@ -21,36 +21,44 @@ function makeNoiseBuffer(ctx, durationSec = 0.4) {
   return buf;
 }
 
-function getRoomTrackFallback(worldId, roomId) {
-  if (roomId === "back-alley") {
-    return "alley-vice";
-  }
-  if (roomId === "leftys-bar") {
-    return "leftys-lounge";
-  }
-  if (roomId === "vip-lounge") {
-    return "vip-velvet";
-  }
-  if (worldId === "blog-wiki") {
-    return "space-editorial";
-  }
-  if (worldId === "tiny-linkedin") {
-    return "rolodex-synth";
-  }
-  if (worldId === "oregon-trail") {
-    return "space-editorial";
-  }
-  if (worldId === "where-is-larry") {
-    return "la-midnight-rain";
-  }
-  return "leftys-lounge";
-}
-
 function normalizeSoundtrackList(raw) {
   if (!Array.isArray(raw)) {
     return [];
   }
   return raw.filter((item) => item && typeof item === "object" && item.id);
+}
+
+function resolveAutoSongId(mod, app, detail = null) {
+  const scene = detail?.scene || (typeof app?.getScene === "function" ? app.getScene() : null);
+  const worldId =
+    detail?.worldId || (typeof app?.getWorldId === "function" ? app.getWorldId() : "default");
+  const roomId = scene?.room?.id || "";
+
+  const roomTrack =
+    typeof scene?.room?.soundtrack === "string" && scene.room.soundtrack.trim()
+      ? scene.room.soundtrack.trim()
+      : "";
+  if (roomTrack) {
+    return roomTrack;
+  }
+
+  const worldTrack =
+    typeof scene?.soundtrack === "string" && scene.soundtrack.trim()
+      ? scene.soundtrack.trim()
+      : "";
+  if (worldTrack) {
+    return worldTrack;
+  }
+
+  const transportState = app?.getTransport?.()?.state || null;
+  if (typeof mod?.soundtrackForRoom === "function") {
+    const resolved = mod.soundtrackForRoom(transportState || worldId, roomId);
+    if (typeof resolved === "string" && resolved.trim()) {
+      return resolved.trim();
+    }
+  }
+
+  return scene?.theme === "noir" ? "la-midnight-rain" : "leftys-lounge";
 }
 
 export function initTrackerControls(app) {
@@ -724,17 +732,10 @@ export function initTrackerControls(app) {
     }
 
     const mod = await ensureJsEntry();
-    const scene = typeof app?.getScene === "function" ? app.getScene() : null;
-    const worldId =
-      typeof app?.getWorldId === "function" ? app.getWorldId() : "leftys-bar";
-    const roomId = scene?.room?.id || "back-alley";
 
     let songId = modeValue;
     if (modeValue === "auto") {
-      songId =
-        typeof mod?.soundtrackForRoom === "function"
-          ? mod.soundtrackForRoom(worldId, roomId)
-          : getRoomTrackFallback(worldId, roomId);
+      songId = resolveAutoSongId(mod, app);
     }
 
     if (typeof mod?.getSoundtrack === "function") {
@@ -947,13 +948,8 @@ export function initTrackerControls(app) {
       return;
     }
     const detail = event?.detail || {};
-    const worldId = detail.worldId || "leftys-bar";
-    const roomId = detail.scene?.room?.id || "back-alley";
     const mod = await ensureJsEntry();
-    const nextSongId =
-      typeof mod?.soundtrackForRoom === "function"
-        ? mod.soundtrackForRoom(worldId, roomId)
-        : getRoomTrackFallback(worldId, roomId);
+    const nextSongId = resolveAutoSongId(mod, app, detail);
     if (activeSongData?.id === nextSongId) {
       return;
     }

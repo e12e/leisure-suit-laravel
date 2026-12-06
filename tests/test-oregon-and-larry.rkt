@@ -25,11 +25,22 @@
 (define (spec->comparable s)
   (list (world-spec-title s)
         (world-spec-intro s)
+        (world-spec-subtitle s)
+        (world-spec-default-mode s)
+        (world-spec-default-scope s)
+        (world-spec-theme s)
+        (world-spec-map-title s)
+        (world-spec-soundtrack s)
+        (world-spec-status-kinds s)
         (map kind-def-name (world-spec-kinds s))
         (map relation-def-name (world-spec-relations s))
         (map room-def-id (world-spec-rooms s))
         (map room-def-route (world-spec-rooms s))
+        (map room-def-soundtrack (world-spec-rooms s))
+        (map room-def-visual-prompt (world-spec-rooms s))
+        (map room-def-exit-hotspots (world-spec-rooms s))
         (map thing-inst-id (world-spec-initial-things s))
+        (map thing-inst-kind (world-spec-initial-things s))
         (length (world-spec-rules s))
         (world-spec-initial-room s)
         (world-spec-initial-flags s)))
@@ -47,12 +58,17 @@
 (test-case "Oregon Trail (1848): checkpoints, WagonCargo relation, and Willamette Valley arrival"
   (define s0 (oregon:make-world-state))
   (check-equal? (world-state-current-room s0) 'independence-outpost)
-  (check-equal? (soundtrack-for-room "oregon-trail" "independence-outpost") "space-editorial")
+  (check-equal? (soundtrack-for-room oregon:world-spec 'independence-outpost) "space-editorial")
+  (check-equal? (world-spec-theme oregon:world-spec) "parchment")
+  (check-equal? (world-spec-map-title oregon:world-spec) "Trail Map")
+  (check-equal? (thing-inst-kind (world-get-thing s0 'trail-map)) 'map)
 
   ;; Blocked west exit & supply creation before outfitting wagon
   (define block-kansas (run-cmd s0 "west"))
   (check-false (action-result-ok? block-kansas))
   (check-equal? (action-result-status block-kansas) 401)
+  (check-equal? (action-result-unlock-hint block-kansas)
+                (hash "thingId" "oxen-yoke" "name" "Oxen Yoke" "verb" "use"))
 
   (define block-supply
     (execute-action s0 (action 'create 'supply #f
@@ -106,7 +122,10 @@
 (test-case "Where in the World Is Larry?: geography chain, CaseDossier relation, and Oslo capture"
   (define s0 (larryhunt:make-world-state))
   (check-equal? (world-state-current-room s0) 'detective-hq)
-  (check-equal? (soundtrack-for-room "where-is-larry" "paris-cafe") "la-midnight-rain")
+  (check-equal? (soundtrack-for-room larryhunt:world-spec 'paris-cafe) "la-midnight-rain")
+  (check-equal? (world-spec-theme larryhunt:world-spec) "noir")
+  (check-equal? (world-spec-map-title larryhunt:world-spec) "World Atlas")
+  (check-equal? (thing-inst-kind (world-get-thing s0 'world-atlas)) 'map)
 
   (define block-clue
     (execute-action s0 (action 'create 'clue #f

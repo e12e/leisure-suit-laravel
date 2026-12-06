@@ -9,6 +9,7 @@
 
   .stage-panel {
     grid-column: 1 / 2;
+    min-inline-size: 0;
   }
 
   .transcript-panel {
@@ -17,12 +18,21 @@
     display: flex;
     flex-direction: column;
     max-block-size: 760px;
+    min-inline-size: 0;
   }
 
   .controls-panel {
     grid-column: 1 / 2;
     display: grid;
     gap: 0.75rem;
+    min-inline-size: 0;
+  }
+
+  .controls-panel > *,
+  .scumm-grid > *,
+  .lists-column > *,
+  .sub-panel {
+    min-inline-size: 0;
   }
 
   .stage-frame {
@@ -71,10 +81,10 @@
 
   .hotspot-btn {
     position: absolute;
-    inset-inline-start: var(--hx, 0%);
-    inset-block-start: var(--hy, 0%);
-    inline-size: var(--hw, 10%);
-    block-size: var(--hh, 12%);
+    inset-inline-start: clamp(0px, var(--hx, 0%), calc(100% - max(var(--hw, 10%), 44px)));
+    inset-block-start: clamp(0px, var(--hy, 0%), calc(100% - max(var(--hh, 12%), 44px)));
+    inline-size: min(100%, max(var(--hw, 10%), 44px));
+    block-size: min(100%, max(var(--hh, 12%), 44px));
     min-inline-size: 44px;
     min-block-size: 44px;
     background: transparent;
@@ -119,11 +129,62 @@
     color: var(--text-primary);
     border: 1px solid rgba(255, 190, 85, 0.75);
     white-space: nowrap;
+    transform: translate(var(--tag-x, 0px), var(--tag-y, 0px));
   }
 
   .exit-hotspot .hotspot-tag {
     border-color: rgba(125, 211, 252, 0.85);
     color: var(--accent-cyan);
+  }
+
+  .hotspot-align-start {
+    justify-content: flex-start;
+  }
+
+  .hotspot-align-end {
+    justify-content: flex-end;
+  }
+
+  .hotspot-align-top {
+    align-items: flex-start;
+  }
+
+  .adventure-unlock-banner {
+    margin-block-start: 0.55rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 5px;
+    border: 1px solid var(--accent-amber);
+    background: rgba(255, 190, 85, 0.12);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+  }
+
+  .mobile-verb-summary {
+    display: none;
+    min-block-size: 44px;
+    padding-block: 0.35rem;
+    padding-inline: 0.65rem;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    align-items: center;
+    justify-content: space-between;
+    margin-block-end: 0.45rem;
+  }
+
+  @media (max-width: 640px) {
+    .mobile-verb-summary {
+      display: flex;
+    }
   }
 
   :root[data-graphics-style="noir"] .hotspot-btn {
@@ -300,6 +361,7 @@
   .parser-form {
     display: grid;
     gap: 0.35rem;
+    min-inline-size: 0;
   }
 
   .parser-form label {
@@ -316,6 +378,8 @@
     display: flex;
     align-items: center;
     gap: 0.45rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     background: var(--bg-inset);
     border: 2px solid var(--border-strong);
     border-radius: 4px;

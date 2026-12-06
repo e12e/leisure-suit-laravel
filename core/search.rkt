@@ -1,6 +1,7 @@
 #lang racket/base
 
-(require "world.rkt")
+(require "world.rkt"
+         "format.rkt")
 
 (provide
  (struct-out search-hit)
@@ -33,22 +34,16 @@
     [(number? v) (number->string v)]
     [(boolean? v) (if v "true" "false")]
     [(symbol? v) (symbol->string v)]
-    [(list? v) (str-join (map prop-val->text v) " ")]
+    [(list? v) (str-join (safe-map prop-val->text v) " ")]
     [(not v) ""]
     [else (format "~a" v)]))
 
 (define (sort-prop-pairs pairs)
-  (define (insert p sorted)
-    (cond
-      [(null? sorted) (list p)]
-      [(string<=? (symbol->string (car p))
-                  (symbol->string (caar sorted)))
-       (cons p sorted)]
-      [else (cons (car sorted) (insert p (cdr sorted)))]))
-  (let loop ([ps pairs] [acc '()])
-    (if (null? ps)
-        acc
-        (loop (cdr ps) (insert (car ps) acc)))))
+  (safe-merge-sort
+   pairs
+   (lambda (a b)
+     (string<=? (symbol->string (car a))
+                (symbol->string (car b))))))
 
 (define (matches-kind-filter? spec t filter-sym)
   (if (not filter-sym)
@@ -85,17 +80,9 @@
 (define (find-substring-ci haystack needle)
   (define h-lower (str-downcase haystack))
   (define n-lower (str-downcase needle))
-  (define hlen (string-length h-lower))
-  (define nlen (string-length n-lower))
-  (cond
-    [(= nlen 0) #f]
-    [(> nlen hlen) #f]
-    [else
-     (let loop ([i 0])
-       (cond
-         [(> (+ i nlen) hlen) #f]
-         [(string=? (substring h-lower i (+ i nlen)) n-lower) i]
-         [else (loop (+ i 1))]))]))
+  (if (= (string-length n-lower) 0)
+      #f
+      (bounded-find-substr h-lower n-lower 0)))
 
 (define (find-best-match-span text query-lower terms)
   (define full-idx (find-substring-ci text query-lower))
@@ -140,7 +127,7 @@
           (reverse acc)
           (let ([txt (str-trim (prop-val->text (cdar ps)))])
             (loop (cdr ps) (if (string=? txt "") acc (cons txt acc)))))))
-  (append ordered-texts rest-texts))
+  (safe-append ordered-texts rest-texts))
 
 (define (pick-best-prop-text prop-texts query-lower terms)
   (define phrase-hit
@@ -177,7 +164,7 @@
     [else title]))
 
 (define (build-snippet source-text query-lower terms)
-  (define text (str-trim source-text))
+  (define text (markdown->plain-text (if (string? source-text) source-text "")))
   (define len (string-length text))
   (cond
     [(= len 0) ""]
@@ -198,7 +185,24 @@
                        slice
                        (if (< end len) "..." ""))])]))
 
-(define (score-thing spec t query-lower terms)
+(define (build-rooms-lookup spec)
+  (define rooms (world-spec-rooms spec))
+  (if (hash? rooms)
+      rooms
+      (let ([rs rooms]
+            [acc (hasheq)])
+        (run-iterative
+         (lambda () (pair? rs))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 32) (pair? rs))
+               (define r (car rs))
+               (set! rs (cdr rs))
+               (set! acc (hash-set acc (room-def-id r) r))
+               (inner (+ k 1))))))
+        acc)))
+
+(define (score-thing spec rooms-map t query-lower terms)
   (define props (thing-inst-properties t))
   (define title-prop (hash-ref props 'title #f))
   (define title
@@ -212,7 +216,7 @@
   (define rid (thing-inst-room-id t))
   (define room-text
     (if rid
-        (let ([r (world-room spec rid)])
+        (let ([r (hash-ref rooms-map rid #f)])
           (if r
               (string-append (symbol->string rid) " "
                              (room-def-name r) " "
@@ -257,20 +261,15 @@
         (search-hit id-sym kind-sym title rid score snippet))))
 
 (define (sort-hits hits)
-  (define (insert h sorted)
-    (cond
-      [(null? sorted) (list h)]
-      [(> (search-hit-score h) (search-hit-score (car sorted)))
-       (cons h sorted)]
-      [(and (= (search-hit-score h) (search-hit-score (car sorted)))
-            (string<=? (symbol->string (search-hit-id h))
-                       (symbol->string (search-hit-id (car sorted)))))
-       (cons h sorted)]
-      [else (cons (car sorted) (insert h (cdr sorted)))]))
-  (let loop ([hs hits] [acc '()])
-    (if (null? hs)
-        acc
-        (loop (cdr hs) (insert (car hs) acc)))))
+  (safe-merge-sort
+   hits
+   (lambda (a b)
+     (define sa (search-hit-score a))
+     (define sb (search-hit-score b))
+     (or (> sa sb)
+         (and (= sa sb)
+              (string<=? (symbol->string (search-hit-id a))
+                         (symbol->string (search-hit-id b))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Search Entry Point
@@ -288,14 +287,20 @@
     [(or (string=? query-lower "") (null? terms)) '()]
     [else
      (define spec (world-state-spec state))
+     (define rooms-map (build-rooms-lookup spec))
      (define filter-sym (as-search-sym kind-filter))
-     (define hits
-       (let loop ([ts (world-things-list state)] [acc '()])
-         (cond
-           [(null? ts) acc]
-           [(not (matches-kind-filter? spec (car ts) filter-sym))
-            (loop (cdr ts) acc)]
-           [else
-            (define hit (score-thing spec (car ts) query-lower terms))
-            (loop (cdr ts) (if hit (cons hit acc) acc))])))
-     (sort-hits hits)]))
+     (define ts (world-things-list state))
+     (define hits-rev '())
+     (run-iterative
+      (lambda () (pair? ts))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 16) (pair? ts))
+            (define t (car ts))
+            (set! ts (cdr ts))
+            (when (matches-kind-filter? spec t filter-sym)
+              (define hit (score-thing spec rooms-map t query-lower terms))
+              (when hit
+                (set! hits-rev (cons hit hits-rev))))
+            (inner (+ k 1))))))
+     (sort-hits (safe-reverse hits-rev))]))

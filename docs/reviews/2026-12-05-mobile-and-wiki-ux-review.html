@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Critical UX Review: Mobile Interaction, Swipe Navigation &amp; Wiki Workflows</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --surface-muted: #f1f4f8;
+      --ink: #111318;
+      --ink-muted: #4b5563;
+      --border: #d1d5db;
+      --cobalt: #1d4ed8;
+      --emerald: #047857;
+      --amber: #b45309;
+      --coral: #be123c;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0d12;
+        --surface: #12151e;
+        --surface-muted: #191d29;
+        --ink: #f3f4f6;
+        --ink-muted: #9ca3af;
+        --border: #2c3345;
+        --cobalt: #60a5fa;
+        --emerald: #34d399;
+        --amber: #fbbf24;
+        --coral: #fb7185;
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: max(1.25rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(3rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+    }
+
+    header, nav.toc, main, footer {
+      max-inline-size: 72ch;
+      margin-inline: auto;
+    }
+
+    header {
+      border-block-end: 2px solid var(--ink);
+      padding-block-end: 1rem;
+      margin-block-end: 1.5rem;
+    }
+
+    .kicker {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin: 0 0 0.35rem;
+    }
+
+    h1 {
+      font-size: clamp(1.5rem, 3.2vw, 2.1rem);
+      line-height: 1.2;
+      margin: 0 0 0.5rem;
+      text-wrap: balance;
+    }
+
+    .meta {
+      color: var(--ink-muted);
+      font-size: 0.9rem;
+      margin: 0;
+    }
+
+    nav.toc {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.9rem 1.1rem;
+      margin-block-end: 2rem;
+    }
+
+    nav.toc h2 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      margin: 0 0 0.5rem;
+    }
+
+    nav.toc ol {
+      margin: 0;
+      padding-inline-start: 1.25rem;
+      display: grid;
+      gap: 0.25rem;
+    }
+
+    nav.toc a {
+      color: var(--cobalt);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    nav.toc a:hover, nav.toc a:focus-visible {
+      text-decoration: underline;
+    }
+
+    h2 {
+      font-size: 1.35rem;
+      margin: 2.25rem 0 0.75rem;
+      padding-block-end: 0.35rem;
+      border-block-end: 1px solid var(--border);
+      text-wrap: balance;
+    }
+
+    h3 {
+      font-size: 1.05rem;
+      margin: 1.4rem 0 0.45rem;
+    }
+
+    p, li {
+      text-wrap: pretty;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+      background: var(--surface-muted);
+      padding: 0.12rem 0.35rem;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
+    }
+
+    .callout {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-inline-start: 4px solid var(--amber);
+      border-radius: 6px;
+      padding: 0.9rem 1rem;
+      margin: 1rem 0;
+    }
+
+    .callout.good {
+      border-inline-start-color: var(--emerald);
+    }
+
+    .callout.bad {
+      border-inline-start-color: var(--coral);
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin: 0 0 0.35rem;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      margin: 1rem 0 1.5rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+
+    table {
+      inline-size: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+
+    th, td {
+      padding: 0.6rem 0.75rem;
+      text-align: start;
+      border-block-end: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-muted);
+      font-weight: 700;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    tr:last-child td { border-block-end: 0; }
+
+    .badge {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.1rem 0.4rem;
+      border-radius: 4px;
+      border: 1px solid currentColor;
+      white-space: nowrap;
+    }
+
+    .badge-fail { color: var(--coral); }
+    .badge-warn { color: var(--amber); }
+    .badge-ok { color: var(--emerald); }
+    .badge-act { color: var(--cobalt); }
+
+    .budget-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      margin: 1rem 0 1.5rem;
+      display: grid;
+      gap: 0.85rem;
+    }
+
+    .budget-row {
+      display: grid;
+      gap: 0.35rem;
+    }
+
+    .budget-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.88rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+    }
+
+    .budget-bar {
+      display: flex;
+      block-size: 28px;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .seg {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-inline: 0.35rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .seg-chrome { background: var(--coral); color: #ffffff; }
+    .seg-content { background: var(--emerald); color: #052e16; }
+    .seg-tab { background: var(--cobalt); color: #ffffff; }
+
+    .wireframe-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+      gap: 1rem;
+      margin: 1rem 0;
+    }
+
+    .wireframe-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.9rem;
+    }
+
+    .wireframe-box h4 {
+      margin: 0 0 0.5rem;
+      font-size: 0.95rem;
+      color: var(--cobalt);
+    }
+
+    footer {
+      margin-block-start: 3rem;
+      padding-block-start: 1rem;
+      border-block-start: 1px solid var(--border);
+      color: var(--ink-muted);
+      font-size: 0.85rem;
+    }
+
+    @media print {
+      body { padding: 0; background: #ffffff; color: #000000; }
+      nav.toc, .table-wrap, .callout, .budget-card, .wireframe-box { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="kicker">Leisure Suit Laravel · Architecture &amp; UX Audit</p>
+    <h1>Critical Review: Mobile Interaction, Horizontal Navigation, and Wiki Workflows</h1>
+    <p class="meta">Date: 2026-12-05 · Target Revision: <code>main</code> (<code>c692372</code>) · Lenses: Magpie Architect Canon &amp; Modern Web Guidance</p>
+  </header>
+
+  <nav class="toc" aria-label="Review contents">
+    <h2>Contents</h2>
+    <ol>
+      <li><a href="#verdict">Executive Verdict</a></li>
+      <li><a href="#mobile-budget">Mobile Viewport Budget (390x844)</a></li>
+      <li><a href="#horizontal-nav">Horizontal Swipe Between Modes vs. Wiki Drill-Down</a></li>
+      <li><a href="#browse-audit">Why Browse Site Fails as a Wiki</a></li>
+      <li><a href="#adventure-audit">Why Adventure Mode Fails for Wiki Authoring</a></li>
+      <li><a href="#redesign">Concrete Redesign Blueprint &amp; Roadmap</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <section id="verdict">
+      <h2>1. Executive Verdict</h2>
+      <div class="callout good">
+        <p class="callout-title">What Holds Structural Weight</p>
+        <p>One portable <code>#lang lsl</code> core compiles cleanly across native Racket, browser ES6, and Cloudflare Workers. Touch targets (<code>44px</code>), safe-area insets, <code>1rem</code> coarse-pointer inputs, PWA offline caching, IndexedDB outbox queuing, HTTP <code>409</code> 3-way merge, and core wiki semantics (<code>Markdown</code>, <code>[[wikilinks]]</code>, redlinks, backlinks, revisions, unique slugs) already exist underneath.</p>
+      </div>
+      <div class="callout bad">
+        <p class="callout-title">Core Failure</p>
+        <p>On a phone, half the vertical viewport is lost to stacked header bars before user content appears. <strong>Browse Site</strong> feels like a database debug view: it dumps raw unformatted Markdown into cards, hides wiki pages behind adventure room boundaries, and has no way to create pages without leaving Browse. <strong>Adventure Mode</strong> is ill-suited to wiki tasks: <code>CREATE</code> silently ejects to Wizard, <code>SEARCH</code> is missing on <code>LSL Blog &amp; Wiki</code>, and editing rejects unauthenticated saves only after the user finishes typing.</p>
+      </div>
+    </section>
+
+    <section id="mobile-budget">
+      <h2>2. Mobile Viewport Budget (<code>390x844</code> Phone)</h2>
+      <p>The recent mobile pass added collapse toggles (<code>#mobile-audio-toggle</code>, <code>#mobile-header-toggle</code>), preventing horizontal page blowout. However, the uncollapsed primary header still leaves under half the screen for the actual stage or article canvas.</p>
+
+      <div class="budget-card" aria-label="Viewport allocation comparison">
+        <div class="budget-row">
+          <div class="budget-label">
+            <span>Current Main App (390x844, folded drawers)</span>
+            <span>~460px Chrome / ~384px Canvas (45%)</span>
+          </div>
+          <div class="budget-bar">
+            <div class="seg seg-chrome" style="flex: 55;">Header + Wrapped Controls (~460px)</div>
+            <div class="seg seg-content" style="flex: 45;">Canvas (~384px)</div>
+          </div>
+        </div>
+        <div class="budget-row">
+          <div class="budget-label">
+            <span>Target Magpie Shell (Rule 2: Canvas First)</span>
+            <span>~108px Chrome / ~736px Canvas (87%)</span>
+          </div>
+          <div class="budget-bar">
+            <div class="seg seg-chrome" style="flex: 7;">Top (52)</div>
+            <div class="seg seg-content" style="flex: 86;">Reading / Stage Canvas (~736px)</div>
+            <div class="seg seg-tab" style="flex: 7;">Tabs (56)</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Observed Behavior on <code>390px</code></th>
+              <th>Rule / Standard</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>.accessible-audio-bar</code> + <code>.top-header</code></td>
+              <td><code>#mobile-audio-toggle</code> panel + title/subtitle + <code>World</code> picker (with redundant <code>Selects active .lsl app</code> hint) + <code>Graphics</code> picker + wrapped <code>.mode-switcher</code> + Map, Auth notice, PWA pill, Details button stack across ~6 rows.</td>
+              <td><span class="badge badge-fail">Canon Rule 2</span> &lt; 80% canvas.<br><span class="badge badge-fail">Canon Rule 5/7</span> Redundant hint text.</td>
+            </tr>
+            <tr>
+              <td><code>.mode-switcher</code></td>
+              <td>Three multi-word buttons wrap onto two rows inside <code>.header-controls</code>.</td>
+              <td><span class="badge badge-warn">MWG Tabs</span> Must stay on one row.</td>
+            </tr>
+            <tr>
+              <td>Mobile stage hotspots (<code>styles/modes.css</code>)</td>
+              <td><code>.hotspot-btn:not(.exit-hotspot) .hotspot-tag { display: none; }</code> at <code>&lt;= 640px</code> hides labels until focus/tap, leaving unlabelled dashed rectangles.</td>
+              <td><span class="badge badge-fail">Canon Rule 5</span> Invisible signifiers.</td>
+            </tr>
+            <tr>
+              <td>SSR Published Pages (<code>edge/render.js</code>)</td>
+              <td>Uncollapsed 6-control audio bar plus 5 equal-weight links (mixing Reader, Adventure, Sandbox, JSON, MCP) sit above all published prose.</td>
+              <td><span class="badge badge-fail">Canon Rule 1/2</span> Developer chrome leaks into reader UX.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="horizontal-nav">
+      <h2>3. Horizontal Scroll / Swipe Between Modes vs. Wiki Drill-Down</h2>
+      <p>Swiping horizontally to switch views is the right directional model for mobile. It replaces a multi-row top header with a predictable spatial track anchored by a single-row <strong>bottom tab bar</strong> (<code>Wiki</code> · <code>Adventure</code> · <code>Build</code>). Two axes must be kept cleanly separated so gestures do not conflict:</p>
+
+      <div class="wireframe-grid">
+        <div class="wireframe-box">
+          <h4>Axis 1: Peer Mode Paging</h4>
+          <ul>
+            <li>CSS horizontal grid with <code>scroll-snap-type: x mandatory</code>, <code>scroll-snap-stop: always</code>, and <code>overscroll-behavior-x: none</code>.</li>
+            <li>Sync bottom tab state via <code>scrollsnapchange</code> + <code>IntersectionObserver</code> fallback (Safari/Firefox).</li>
+            <li>Set <code>inert</code> on off-screen panes so keyboard and screen-reader navigation never leak.</li>
+          </ul>
+        </div>
+        <div class="wireframe-box">
+          <h4>Axis 2: Wiki Drill-Down Stack</h4>
+          <ul>
+            <li>Do not nest a second horizontal card carousel inside Wiki mode.</li>
+            <li>Use hierarchical drill-down (Index &rarr; Article &rarr; Linked Article) with real <code>&lt;a href&gt;</code> links, <code>history.pushState</code>, and an explicit Back button.</li>
+            <li>Apply <code>overscroll-behavior-x: contain</code> to <code>&lt;pre&gt;&lt;code&gt;</code> blocks and keep range sliders out of swipe tracks.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout">
+        <p class="callout-title">OS Edge-Swipe Caveat (iOS Safari / Android)</p>
+        <p>Mobile browsers reserve screen-edge swipes for OS history back/forward even with <code>overscroll-behavior-x: none</code>. Lateral swipe works well as a direct gesture across the center of the viewport, while an explicit bottom tab bar and explicit drill-down Back button remain mandatory for reliability and accessibility.</p>
+      </div>
+    </section>
+
+    <section id="browse-audit">
+      <h2>4. Why "Browse Site" Fails as a Wiki</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Failure</th>
+              <th>Source Evidence</th>
+              <th>Impact on User</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Raw Markdown dumped into directory cards</td>
+              <td><code>modes/browse.js:93-98</code> assigns <code>bodyP.textContent = String(props.body || props.summary)</code>.</td>
+              <td>Users see unformatted <code>## Headings</code> and raw <code>[[rulebook-lifecycle|...]]</code> syntax instead of readable snippets.</td>
+            </tr>
+            <tr>
+              <td>Database debug UI instead of wiki typography</td>
+              <td><code>modes/browse.js:20-202</code> prints cyan-bordered cards with <code>Slug:</code>, <code>id:rulebook-reference</code>, <code>Inspect in Adventure</code>, <code>Edit in Wizard</code>.</td>
+              <td>Feels like an admin CRUD table rather than an encyclopedia or knowledge base (Canon Rule 7 violation).</td>
+            </tr>
+            <tr>
+              <td>Room-scoped default hides the Wiki</td>
+              <td><code>modes/browse.js:790</code> defaults to <code>scope === "room"</code>; <code>blog-wiki.lsl</code> opens on <code>/site</code> (2 Posts, 0 WikiPages).</td>
+              <td>Users think the site has no wiki pages unless they tap <code>All site records (8)</code> or scroll past cards to the mobile footer sidebar.</td>
+            </tr>
+            <tr>
+              <td>No "New Page" button &amp; Wizard ejection</td>
+              <td><code>modes/browse.js:354-360, 816-829</code>: missing redlinks and empty routes push users to <code>Wizard / Build Site</code>.</td>
+              <td>Clicking a redlink drops you onto templates, passkeys, and a 14-row Racket/LSL compiler editor over 1,000 px above the form.</td>
+            </tr>
+            <tr>
+              <td>Broken history &amp; persistent search chrome</td>
+              <td><code>modes/browse.js:204-442, 479-657</code> never calls <code>history.pushState</code>; search box stays above opened articles.</td>
+              <td>Browser Back leaves the site instead of going back to the previous article; reading requires scrolling past search chrome.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="adventure-audit">
+      <h2>5. Why "Adventure Mode" Fails for Wiki Add, Edit &amp; Search</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Task</th>
+              <th>Current Code Behavior</th>
+              <th>Friction / Failure</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Add Text</strong> (<code>CREATE</code>)</td>
+              <td><code>app.js:372-373</code> intercepts <code>CREATE</code> click and calls <code>setMode("wizard")</code>.</td>
+              <td>Silently ejects out of Adventure into the dense Wizard/Compiler tab; parser <code>create</code> fails with <code>401</code> unless badge is unlocked first.</td>
+            </tr>
+            <tr>
+              <td><strong>Edit Text</strong> (<code>EDIT</code>)</td>
+              <td><code>reader-modal.js:82-148</code> renders editable fields even while unauthenticated, then fails on submit with <code>HTTP 401</code>.</td>
+              <td>User types an entire revision only to have it rejected with no inline <code>Unlock Author Badge</code> button inside the modal.</td>
+            </tr>
+            <tr>
+              <td><strong>Search</strong> (<code>SEARCH</code>)</td>
+              <td><code>verbs.js:41-43</code> omits <code>SEARCH</code> verb for <code>blog-wiki</code>; text parser dumps plain text into <code>#transcript</code> below controls.</td>
+              <td>No search button in Adventure SCUMM bar on Blog &amp; Wiki; transcript output on mobile sits below controls with zero clickable links.</td>
+            </tr>
+            <tr>
+              <td><strong>Scale &amp; Purpose</strong></td>
+              <td><code>verbs.js:54-80</code> groups >6 room objects into <code>Archive Shelf (+N)</code> popup; <code>blog-wiki.lsl</code> has 1 puzzle lock and no quest loop.</td>
+              <td>Spatial hotspots break past a handful of pages, and locking editing behind a desk badge annoys writers without creating an interesting game.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="redesign">
+      <h2>6. Concrete Redesign Blueprint &amp; Prioritized Roadmap</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Phase</th>
+              <th>Work Items</th>
+              <th>Key Deliverable / Criteria</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge badge-act">P0 · Wiki Core</span></td>
+              <td>Refactor <code>browse.js</code>, <code>verbs.js</code>, <code>reader-modal.js</code>, <code>app.js</code>.</td>
+              <td>Render clean plain-prose excerpts on directory cards (zero raw Markdown); default <code>blog-wiki</code> to All Pages index; add persistent <code>+ New Page</code> and inline redlink creation sheet inside Wiki; enable <code>SEARCH</code> verb for content worlds with an in-world Card Catalog dialog; add 1-tap <code>Unlock Author Badge</code> inside <code>401</code> edit dialogs; wire <code>history.pushState</code> per article slug.</td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-act">P1 · Mobile Pager</span></td>
+              <td>Slim header in <code>index.html</code> + bottom tab bar &amp; CSS scroll-snap pager in <code>app.js</code> / <code>styles/*.css</code>.</td>
+              <td>Single-row <code>&lt;= 52px</code> header (<code>Title</code> + <code>Search</code> + <code>⋯</code> overflow sheet); fixed <code>56px</code> bottom tabs (<code>Wiki</code> / <code>Adventure</code> / <code>Build</code>) with horizontal swipe via <code>scrollsnapchange</code> + <code>inert</code>; canvas content starts at ~52px; non-obscuring hotspot labels on phones.</td>
+            </tr>
+            <tr>
+              <td><span class="badge badge-ok">P2 · Cohesion</span></td>
+              <td>Default landing mode per world + SSR wiki controls in <code>edge/render.js</code> + optional guided editorial quest.</td>
+              <td>Content/directory worlds open in Wiki mode by default while keeping 1-tap/swipe access to Adventure; <code>/u/:handle/:slug</code> gains live search filtering and category pills; Adventure mode offers an optional interactive contributor tour (<code>Ada</code>) instead of blocking edits silently.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Leisure Suit Laravel · Mobile &amp; Wiki UX Review (2026-12-05) · Reference Markdown: <code>docs/reviews/2026-12-05-mobile-and-wiki-ux-review.md</code></p>
+  </footer>
+</body>
+</html>

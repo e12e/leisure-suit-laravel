@@ -1,46 +1,89 @@
 /**
  * Edge SSR HTML Renderer for /u/:handle/:slug and /u/:handle/:slug/p/:record-slug.
  * Defaults to interactive Browse/Wiki Reader view with one-click Adventure/Reader links,
- * safe Markdown, wikilinks, backlinks, revisions summary, and strict CSP (external /pub-audio.js).
+ * clean prose excerpts, live search/room filters, 65ch article measure, TOC, backlinks,
+ * revisions summary, and strict CSP (external /pub-audio.js + /pub-wiki.js).
  */
 
-import { computeBacklinks, renderMarkdown } from "../../../../browser/web/modes/markdown.js";
-import { escapeHtml } from "./security.js";
+import { markdownExcerpt, markdownToc } from "../../../../../dist/js-entry.js";
+import { computeBacklinks, normalizeLookupKey, renderMarkdown } from "../../../../browser/web/modes/markdown.js";
+import { isSafeHttpUrl, isSafeMailto } from "../../../../browser/web/modes/helpers.js";
+import { escapeHtml, safeDecodeURIComponent } from "./security.js";
 
 const BASE_CSS = `
   :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
   *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0;
-    padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(3rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+    padding: max(0.6rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(2.5rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
     background: #121018;
     color: #f2ece4;
     line-height: 1.55;
     overflow-wrap: break-word;
   }
   main, header, footer { max-width: 56rem; margin: 0 auto; }
-  header { border-bottom: 1px solid #3c3148; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+  header { border-bottom: 1px solid #3c3148; padding-bottom: 0.65rem; margin-bottom: 0.85rem; }
   footer { border-top: 1px solid #3c3148; margin-top: 2rem; padding-top: 1rem; color: #cbbba8; font-size: 0.88rem; }
   h1, h2, h3 { text-wrap: balance; }
+  header h1 { margin: 0.1rem 0 0.25rem; font-size: clamp(1.25rem, 4.5vw, 1.75rem); line-height: 1.2; }
   p, li { text-wrap: pretty; }
-  .meta { color: #cbbba8; font-size: 0.92rem; }
-  .actions, .audio-bar { display: flex; gap: 0.55rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
-  .actions a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0.35rem 0.65rem; border: 1px solid #594b69; border-radius: 0.35rem; background: #1c1824; text-decoration: none; font-weight: 600; }
-  .audio-bar { background: #1a1622; border: 1px solid #3c3148; border-radius: 0.45rem; padding: 0.55rem 0.75rem; margin-bottom: 1rem; }
+  .meta { color: #cbbba8; font-size: 0.9rem; margin: 0.2rem 0; }
+  .header-intro { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .actions, .audio-bar { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 0.55rem; }
+  .actions a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0.35rem 0.65rem; border: 1px solid #594b69; border-radius: 0.35rem; background: #1c1824; text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+  .pub-controls { margin-bottom: 1rem; }
+  #pub-search-input { width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; background: #1c1824; color: #f2ece4; border: 1px solid #594b69; border-radius: 0.4rem; font: inherit; font-size: 1rem; }
+  .pub-tabs { display: flex; gap: 0.45rem; overflow-x: auto; scroll-padding-inline: 0.5rem; padding-block: 0.25rem; margin-top: 0.55rem; scrollbar-width: thin; }
+  .pub-tab { position: relative; flex: none; min-height: 44px; min-width: 44px; padding: 0.4rem 0.75rem; background: #1c1824; color: #f2ece4; border: 1px solid #594b69; border-radius: 0.4rem; font: inherit; font-size: 0.9rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+  .pub-tab[aria-pressed="true"] { color: #f6b24d; border-color: #f6b24d; }
+  .pub-tab[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 0.4rem 0; border-block-end: 3px solid #f6b24d; }
+  .pub-pill { display: inline-block; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid #594b69; background: #262033; font-size: 0.78rem; color: #f2ece4; }
+  .pub-pill-draft { border-color: #f6b24d; color: #f6b24d; }
+  .pub-drawer { background: #1a1622; border: 1px solid #3c3148; border-radius: 0.45rem; padding: 0.4rem 0.75rem; margin-bottom: 0.85rem; }
+  .pub-drawer > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: #f2ece4; list-style-position: inside; }
+  .audio-bar { background: #1a1622; border: 1px solid #3c3148; border-radius: 0.45rem; padding: 0.55rem 0.75rem; margin-bottom: 0.5rem; }
   .audio-bar button, .audio-bar select { background: #262033; color: #f2ece4; border: 1px solid #594b69; border-radius: 0.35rem; padding: 0.45rem 0.7rem; font: inherit; min-height: 44px; min-width: 44px; cursor: pointer; max-width: 100%; }
-  .audio-bar button:focus-visible, .audio-bar select:focus-visible, a:focus-visible { outline: 2px solid #f6b24d; outline-offset: 2px; }
+  .audio-bar button:focus-visible, .audio-bar select:focus-visible, .pub-tab:focus-visible, #pub-search-input:focus-visible, .pub-drawer > summary:focus-visible, a:focus-visible { outline: 2px solid #f6b24d; outline-offset: 2px; }
   a { color: #f6b24d; overflow-wrap: anywhere; }
-  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
-  .card { background: #1c1824; border: 1px solid #3c3148; border-radius: 0.5rem; padding: 1rem; min-width: 0; }
-  .prose pre { background: #191522; padding: 0.75rem; border-radius: 0.35rem; overflow-x: auto; max-width: 100%; }
+  .grid { display: grid; gap: 0.85rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+  .card { background: #1c1824; border: 1px solid #3c3148; border-radius: 0.5rem; padding: 0.9rem 1rem; min-width: 0; }
+  .card h3 { margin: 0 0 0.25rem; font-size: 1.05rem; }
+  .card .excerpt { margin: 0.4rem 0 0; color: #e2d8cc; font-size: 0.94rem; }
+  .article-prose, .prose { max-inline-size: 65ch; }
+  .prose pre { background: #191522; padding: 0.75rem; border-radius: 0.35rem; overflow-x: auto; max-width: 100%; overscroll-behavior-x: contain; }
   .prose blockquote { border-left: 3px solid #f6b24d; margin: 0.6rem 0; padding-left: 0.85rem; color: #cbbba8; }
+  .toc-list { margin: 0.35rem 0 0.5rem; padding-inline-start: 1.25rem; }
+  .toc-level-2 { margin-inline-start: 0.75rem; }
+  .toc-level-3 { margin-inline-start: 1.5rem; }
   code { background: #262033; padding: 0.1rem 0.35rem; border-radius: 0.25rem; overflow-wrap: anywhere; }
   .wikilink-missing { color: #f87171; text-decoration-style: dashed; }
   .skip-link { position: absolute; left: -9999px; }
   .skip-link:focus { position: static; display: inline-block; margin-bottom: 0.75rem; background: #f6b24d; color: #121018; padding: 0.35rem 0.7rem; border-radius: 0.3rem; font-weight: 700; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   @media (pointer: coarse) { .audio-bar select { font-size: 1rem; } }
-  @media (max-width: 600px) { .actions a { flex: 1 1 auto; justify-content: center; } .kbd-hint { display: none; } }
+  @media (max-width: 600px) { .actions a { flex: 1 1 0; justify-content: center; text-align: center; font-size: 0.84rem; padding: 0.3rem 0.45rem; } .kbd-hint { display: none; } }
 `;
+
+export function resolveDefaultSiteMode(blueprint, state = null) {
+  if (blueprint?.defaultMode === "browse") {
+    return "browse";
+  }
+  if (
+    Array.isArray(blueprint?.createKinds) &&
+    blueprint.createKinds.some((k) => Boolean(k?.isContent))
+  ) {
+    return "browse";
+  }
+  if (
+    !blueprint &&
+    Array.isArray(state?.things) &&
+    state.things.some((t) => Boolean(t?.isContent || t?.properties?.body))
+  ) {
+    return "browse";
+  }
+  return "adventure";
+}
 
 function renderAudioBar() {
   return `<div class="audio-bar" role="region" aria-label="Accessible audio and voice navigation">
@@ -60,8 +103,84 @@ function renderAudioBar() {
   </div>`;
 }
 
-function rewriteWikiHrefs(html, baseSitePath) {
-  return html.replace(/href="#wiki\/([^"]+)"/g, (_m, slug) => `href="${baseSitePath}/p/${slug}"`);
+function renderFooterDrawers({ devDrawerHtml = "", footerNoteHtml = "" } = {}) {
+  return `<footer>
+    <details class="pub-drawer pub-audio-drawer">
+      <summary>Audio &amp; Voice Controls</summary>
+      ${renderAudioBar()}
+    </details>
+    ${devDrawerHtml}
+    ${footerNoteHtml}
+  </footer>`;
+}
+
+function renderPageShell({ pageTitle, baseSitePath, headerHtml, mainHtml, footerHtml }) {
+  const mcpHref = `${baseSitePath}/mcp`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0c15" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>${escapeHtml(pageTitle)}</title>
+  <link rel="manifest" href="${escapeHtml(`${baseSitePath}/manifest.webmanifest`)}" />
+  <link rel="icon" href="/assets/pwa-icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/assets/pwa-icon-192.png" />
+  <link rel="mcp" href="${escapeHtml(mcpHref)}" />
+  <style>${BASE_CSS}</style>
+</head>
+<body>
+  <a href="#site-main" class="skip-link">Skip to main content</a>
+  ${headerHtml}
+  <main id="site-main" tabindex="-1">
+    ${mainHtml}
+  </main>
+  ${footerHtml}
+  <script src="/pub-audio.js" defer></script>
+  <script src="/pub-wiki.js" defer></script>
+</body>
+</html>`;
+}
+
+function unescapeHtmlEntities(text) {
+  return String(text || "")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function safeRecordPathSegment(rawSlug, fallbackId = "record") {
+  const str = String(rawSlug || "").trim();
+  if (
+    !str ||
+    str === "." ||
+    str === ".." ||
+    /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(str)
+  ) {
+    const fallback = normalizeLookupKey(fallbackId) || normalizeLookupKey(str) || "record";
+    return encodeURIComponent(fallback);
+  }
+  return encodeURIComponent(str);
+}
+
+function rewriteWikiHrefs(html, baseSitePath, allThings = []) {
+  return html.replace(/href="#wiki\/([^"]+)"/g, (_m, rawAttrSlug) => {
+    const unescaped = unescapeHtmlEntities(rawAttrSlug);
+    const decoded = safeDecodeURIComponent(unescaped) ?? unescaped;
+    const matched = Array.isArray(allThings)
+      ? allThings.find(
+          (t) =>
+            t &&
+            (String(t.properties?.slug || "") === decoded || String(t.id || "") === decoded),
+        )
+      : null;
+    const candidate = matched ? String(matched.properties?.slug || matched.id || "") : decoded;
+    const safeSeg = safeRecordPathSegment(candidate, matched?.id || decoded);
+    return `href="${escapeHtml(`${baseSitePath}/p/${safeSeg}`)}"`;
+  });
 }
 
 function recordSlugFor(item) {
@@ -70,6 +189,50 @@ function recordSlugFor(item) {
 
 function recordTitleFor(item) {
   return String(item?.properties?.title || item?.properties?.role || item?.name || item?.id || "Record");
+}
+
+function buildFilterRooms(sitemap, blueprint, things) {
+  const sourceRooms =
+    Array.isArray(sitemap?.rooms) && sitemap.rooms.length > 0
+      ? sitemap.rooms
+      : Array.isArray(blueprint?.routes) && blueprint.routes.length > 0
+        ? blueprint.routes
+        : [];
+  const seen = new Map();
+  for (const rm of sourceRooms) {
+    if (!rm || !rm.id) continue;
+    const key = String(rm.id).trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.set(key, {
+      key,
+      name: String(rm.name || rm.id),
+      route: String(rm.route || ""),
+    });
+  }
+  for (const item of things) {
+    const rawRoom = String(item?.roomId || "inventory").trim();
+    const key = rawRoom.toLowerCase();
+    if (key && !seen.has(key)) {
+      seen.set(key, { key, name: rawRoom, route: "" });
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function renderCardSafeLinks(props) {
+  if (!props || typeof props !== "object") return "";
+  const links = [];
+  for (const field of ["website", "url"]) {
+    if (isSafeHttpUrl(props[field])) {
+      const href = String(props[field]).trim();
+      links.push(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(href)}</a>`);
+    }
+  }
+  if (isSafeMailto(props.email)) {
+    const email = String(props.email).trim();
+    links.push(`<a href="${escapeHtml(`mailto:${email}`)}">${escapeHtml(email)}</a>`);
+  }
+  return links.length ? `<p class="meta">${links.join(" &middot; ")}</p>` : "";
 }
 
 export function renderPublicSiteHtml({
@@ -86,7 +249,8 @@ export function renderPublicSiteHtml({
 }) {
   const things = Array.isArray(state?.things) ? state.things : [];
   const log = Array.isArray(state?.log) ? state.log : [];
-  const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
+  const filterRooms = buildFilterRooms(sitemap, blueprint, things);
+  const roomNameByKey = new Map(filterRooms.map((rm) => [rm.key, rm.name]));
   const encHandle = encodeURIComponent(handle);
   const encSlug = encodeURIComponent(slug);
   const siteParam = `@${handle}/${slug}`;
@@ -97,108 +261,126 @@ export function renderPublicSiteHtml({
   const openReaderHref = `/?site=${encodeURIComponent(siteParam)}&mode=browse`;
   const jsonHref = `?format=json`;
   const mcpHref = `${baseSitePath}/mcp`;
+  const defaultMode = resolveDefaultSiteMode(blueprint, state);
 
-  const introText = blueprint?.intro ? `<p class="meta">${escapeHtml(blueprint.intro)}</p>` : "";
-  const roomsHtml = rooms.length
-    ? `<section aria-labelledby="site-rooms-heading"><h2 id="site-rooms-heading">Routes &amp; Rooms (${rooms.length})</h2><ul>${rooms
+  const introText = blueprint?.intro
+    ? `<p class="meta header-intro">${escapeHtml(blueprint.intro)}</p>`
+    : "";
+  const consumerLinksHtml =
+    defaultMode === "adventure"
+      ? `<a href="${escapeHtml(playAdventureHref)}">Play in Adventure</a>
+      <a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>`
+      : `<a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>
+      <a href="${escapeHtml(playAdventureHref)}">Play in Adventure</a>`;
+
+  const headerHtml = `<header>
+    <p class="meta">@${escapeHtml(handle)} (${escapeHtml(displayName)})</p>
+    <h1>${escapeHtml(title)}</h1>
+    ${introText}
+    <nav class="actions" aria-label="Site actions">
+      ${consumerLinksHtml}
+    </nav>
+  </header>`;
+
+  const tabsHtml = `<div class="pub-tabs" role="group" aria-label="Filter records by room">
+      <button type="button" class="pub-tab is-active" data-filter="all" data-room="all" aria-pressed="true">All (${things.length})</button>
+      ${filterRooms
         .map(
           (rm) =>
-            `<li><code>${escapeHtml(rm.route || "/")}</code> — <strong>${escapeHtml(
-              rm.name || rm.id,
-            )}</strong>${rm.description ? `: ${escapeHtml(rm.description)}` : ""}</li>`,
+            `<button type="button" class="pub-tab" data-filter="${escapeHtml(rm.key)}" data-room="${escapeHtml(rm.key)}" aria-pressed="false">${escapeHtml(rm.name)}${
+              rm.route ? ` <code class="route-badge">${escapeHtml(rm.route)}</code>` : ""
+            }</button>`,
         )
-        .join("")}</ul></section>`
-    : "";
+        .join("")}
+    </div>`;
 
   const cardsHtml = things.length
     ? things
         .map((item) => {
           const recSlug = recordSlugFor(item);
-          const articleHref = `${baseSitePath}/p/${encodeURIComponent(recSlug)}`;
-          const rawBody = String(item?.properties?.body || item?.properties?.summary || "");
-          const renderedMd = rawBody
-            ? `<div class="prose">${rewriteWikiHrefs(renderMarkdown(rawBody, things), baseSitePath)}</div>`
-            : "";
-          const props =
-            item?.properties && typeof item.properties === "object"
-              ? Object.entries(item.properties)
-                  .filter(([k]) => k !== "body" && k !== "summary")
-                  .map(
-                    ([k, v]) =>
-                      `<li><strong>${escapeHtml(k)}:</strong> ${escapeHtml(
-                        typeof v === "object" ? JSON.stringify(v) : v,
-                      )}</li>`,
-                  )
-                  .join("")
-              : "";
-          return `<article class="card">
+          const articleHref = `${baseSitePath}/p/${safeRecordPathSegment(recSlug, item?.id || "record")}`;
+          const roomKey = String(item?.roomId || "inventory").trim().toLowerCase();
+          const roomLabel = roomNameByKey.get(roomKey) || String(item?.roomId || "inventory");
+          const kindKey = String(item?.kind || "thing").trim().toLowerCase();
+          const props = item?.properties && typeof item.properties === "object" ? item.properties : {};
+          const rawProse = String(
+            props.body || props.summary || props.notes || item?.description || "",
+          );
+          const excerpt = rawProse ? markdownExcerpt(rawProse, 160) : "";
+          const fullPlainProse = rawProse ? markdownExcerpt(rawProse, 2000) : "";
+          const searchBlob = [
+            recordTitleFor(item),
+            item?.kind,
+            roomLabel,
+            item?.description,
+            fullPlainProse,
+          ]
+            .filter(Boolean)
+            .join(" ");
+          const isDraft = props.published === false;
+          const safeLinksHtml = renderCardSafeLinks(props);
+
+          return `<article class="card" data-room="${escapeHtml(roomKey)}" data-kind="${escapeHtml(kindKey)}" data-search="${escapeHtml(searchBlob)}">
   <h3><a href="${escapeHtml(articleHref)}">${escapeHtml(recordTitleFor(item))}</a></h3>
-  <p class="meta">Kind: <code>${escapeHtml(item?.kind || "thing")}</code> | Room: <code>${escapeHtml(
-            item?.roomId || "inventory",
-          )}</code></p>
-  ${item?.description ? `<p>${escapeHtml(item.description)}</p>` : ""}
-  ${renderedMd}
-  ${props ? `<ul>${props}</ul>` : ""}
+  <p class="meta"><span class="pub-pill">${escapeHtml(item?.kind || "thing")}</span> &middot; <span>${escapeHtml(roomLabel)}</span>${
+            isDraft ? ' &middot; <span class="pub-pill pub-pill-draft">Draft</span>' : ""
+          }</p>
+  ${excerpt ? `<p class="excerpt">${escapeHtml(excerpt)}</p>` : ""}
+  ${safeLinksHtml}
 </article>`;
         })
         .join("\n")
     : `<p class="empty">No records published in this site yet.</p>`;
 
   const logHtml = log.length
-    ? `<section aria-labelledby="site-log-heading"><h2 id="site-log-heading">Activity Log</h2><ul>${log
+    ? `<details class="pub-drawer pub-log-drawer">
+      <summary>Activity Log (${log.length})</summary>
+      <ul>${log
         .slice(-10)
         .map((entry) => `<li>${escapeHtml(entry)}</li>`)
-        .join("")}</ul></section>`
+        .join("")}</ul>
+    </details>`
     : "";
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0c15" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>${escapeHtml(title)} — @${escapeHtml(handle)}</title>
-  <link rel="manifest" href="${escapeHtml(`${baseSitePath}/manifest.webmanifest`)}" />
-  <link rel="icon" href="/assets/pwa-icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/assets/pwa-icon-192.png" />
-  <link rel="mcp" href="${escapeHtml(mcpHref)}" />
-  <style>${BASE_CSS}</style>
-</head>
-<body>
-  <a href="#site-main" class="skip-link">Skip to main content</a>
-  ${renderAudioBar()}
-  <header>
-    <p class="meta">@${escapeHtml(handle)} (${escapeHtml(displayName)}) &middot; ${escapeHtml(baseSitePath)}</p>
-    <h1>${escapeHtml(title)}</h1>
-    ${introText}
-    <p class="meta">Template: <code>${escapeHtml(worldTemplate)}</code> &middot; Current Room: <code>${escapeHtml(
-      state?.currentRoom || "",
-    )}</code> &middot; Updated: ${escapeHtml(updatedAt)}</p>
-    <nav class="actions" aria-label="Site actions and machine endpoints">
-      <a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>
-      <a href="${escapeHtml(playAdventureHref)}">Play in Adventure</a>
-      <a href="${escapeHtml(templateSandboxHref)}">Open World in Adventure Sandbox</a>
-      <a href="${escapeHtml(jsonHref)}">View JSON Snapshot</a>
-      <a href="${escapeHtml(mcpHref)}">MCP Endpoint</a>
-    </nav>
-  </header>
-  <main id="site-main" tabindex="-1">
-    ${roomsHtml}
+  const mainHtml = `<section class="pub-controls" aria-label="Search and filter records">
+      <label for="pub-search-input" class="sr-only">Search records</label>
+      <input type="search" id="pub-search-input" name="q" placeholder="Search records..." autocomplete="off" />
+      <p id="pub-search-status" class="sr-only" role="status" aria-live="polite"></p>
+      ${tabsHtml}
+    </section>
     <section aria-labelledby="site-records-heading">
-      <h2 id="site-records-heading">Published Records (${things.length})</h2>
+      <h2 id="site-records-heading">Published Records (<span id="pub-records-count">${things.length}</span>)</h2>
       <div class="grid" id="pub-records-grid">
         ${cardsHtml}
       </div>
+      <p id="pub-search-empty" class="empty" hidden>No matching records.</p>
     </section>
-    ${logHtml}
-  </main>
-  <footer>
-    <p>Published via Leisure Suit Laravel Edge &middot; MCP JSON-RPC 2.0: <code>${escapeHtml(mcpHref)}</code></p>
-  </footer>
-  <script src="/pub-audio.js" defer></script>
-</body>
-</html>`;
+    ${logHtml}`;
+
+  const devDrawerHtml = `<details class="pub-drawer pub-dev-drawer">
+      <summary>Developer &amp; Machine Endpoints</summary>
+      <p class="meta">Template: <code>${escapeHtml(worldTemplate)}</code> &middot; Current Room: <code>${escapeHtml(
+        state?.currentRoom || "",
+      )}</code> &middot; Updated: ${escapeHtml(updatedAt)}</p>
+      <nav class="actions" aria-label="Developer and machine endpoints">
+        <a href="${escapeHtml(templateSandboxHref)}">Open World in Adventure Sandbox</a>
+        <a href="${escapeHtml(jsonHref)}">View JSON Snapshot</a>
+        <a href="${escapeHtml(mcpHref)}">MCP Endpoint</a>
+      </nav>
+    </details>`;
+
+  const footerHtml = renderFooterDrawers({
+    devDrawerHtml,
+    footerNoteHtml: `<p>Published via Leisure Suit Laravel Edge &middot; MCP JSON-RPC 2.0: <code>${escapeHtml(mcpHref)}</code></p>`,
+  });
+
+  return renderPageShell({
+    pageTitle: `${title} — @${handle}`,
+    baseSitePath,
+    headerHtml,
+    mainHtml,
+    footerHtml,
+  });
 }
 
 export function renderPublicArticleHtml({
@@ -218,61 +400,83 @@ export function renderPublicArticleHtml({
   const backlinksMap = computeBacklinks(allThings);
   const inbound = backlinksMap.get(record.id) || [];
   const rawBody = String(record?.properties?.body || record?.properties?.summary || record?.description || "");
-  const renderedMd = rewriteWikiHrefs(renderMarkdown(rawBody, allThings), baseSitePath);
+  const renderedMd = rewriteWikiHrefs(renderMarkdown(rawBody, allThings), baseSitePath, allThings);
   const recTitle = recordTitleFor(record);
+  const tocEntries = (markdownToc(rawBody) || []).filter(
+    (entry) => entry && entry.level >= 1 && entry.level <= 3,
+  );
+
+  const tocHtml = tocEntries.length
+    ? `<details class="pub-drawer article-toc">
+      <summary>On This Page (${tocEntries.length})</summary>
+      <nav aria-label="On this page">
+        <ul class="toc-list">
+          ${tocEntries
+            .map(
+              (entry) =>
+                `<li class="toc-level-${Number(entry.level)}"><a href="#${escapeHtml(entry.anchor)}">${escapeHtml(entry.text)}</a></li>`,
+            )
+            .join("")}
+        </ul>
+      </nav>
+    </details>`
+    : "";
 
   const backlinksHtml = inbound.length
     ? `<ul>${inbound
         .map(
           (ref) =>
-            `<li><a href="${escapeHtml(`${baseSitePath}/p/${encodeURIComponent(ref.slug || ref.id)}`)}">${escapeHtml(
+            `<li><a href="${escapeHtml(`${baseSitePath}/p/${safeRecordPathSegment(ref.slug || ref.id, ref.id)}`)}">${escapeHtml(
               ref.title || ref.name,
             )}</a></li>`,
         )
         .join("")}</ul>`
     : `<p class="meta">No backlinks yet.</p>`;
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0c15" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>${escapeHtml(recTitle)} — ${escapeHtml(title)}</title>
-  <link rel="manifest" href="${escapeHtml(`${baseSitePath}/manifest.webmanifest`)}" />
-  <link rel="icon" href="/assets/pwa-icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/assets/pwa-icon-192.png" />
-  <link rel="mcp" href="${escapeHtml(`${baseSitePath}/mcp`)}" />
-  <style>${BASE_CSS}</style>
-</head>
-<body>
-  <a href="#site-main" class="skip-link">Skip to main content</a>
-  ${renderAudioBar()}
-  <header>
+  const revisionsHtml = revisions.length
+    ? `<details class="pub-drawer article-revisions">
+      <summary>Revision History (${revisions.length})</summary>
+      <ul>${revisions
+        .slice(-10)
+        .map(
+          (rev, idx) =>
+            `<li>Revision ${escapeHtml(String(rev?.version ?? idx + 1))}${
+              rev?.timestamp ? ` &middot; ${escapeHtml(String(rev.timestamp))}` : ""
+            }</li>`,
+        )
+        .join("")}</ul>
+    </details>`
+    : "";
+
+  const headerHtml = `<header>
     <p class="meta"><a href="${escapeHtml(baseSitePath)}">&larr; ${escapeHtml(title)}</a> &middot; @${escapeHtml(handle)} (${escapeHtml(displayName)})</p>
     <h1>${escapeHtml(recTitle)}</h1>
-    <p class="meta">Kind: <code>${escapeHtml(record.kind)}</code> &middot; Slug: <code>${escapeHtml(
-      recordSlugFor(record),
-    )}</code> &middot; Revisions: ${revisions.length} &middot; Updated: ${escapeHtml(updatedAt)}</p>
+    <p class="meta">Kind: <code>${escapeHtml(record.kind)}</code> &middot; Revisions: ${revisions.length} &middot; Updated: ${escapeHtml(updatedAt)}</p>
     <nav class="actions" aria-label="Article actions">
       <a href="${escapeHtml(`/?site=${encodeURIComponent(siteParam)}&mode=browse`)}">Open in Reader App</a>
       <a href="${escapeHtml(`/?site=${encodeURIComponent(siteParam)}&mode=adventure`)}">Play in Adventure</a>
     </nav>
-  </header>
-  <main id="site-main" tabindex="-1">
-    <article class="card prose">
+  </header>`;
+
+  const mainHtml = `${tocHtml}
+    <article class="card prose article-prose">
       ${renderedMd || `<p>${escapeHtml(record.description || "Empty page.")}</p>`}
     </article>
     <section aria-labelledby="article-backlinks-heading">
       <h2 id="article-backlinks-heading">Backlinks (${inbound.length})</h2>
       ${backlinksHtml}
     </section>
-  </main>
-  <footer>
-    <p>Leisure Suit Laravel Edge &middot; Article: <code>${escapeHtml(record.id)}</code></p>
-  </footer>
-  <script src="/pub-audio.js" defer></script>
-</body>
-</html>`;
+    ${revisionsHtml}`;
+
+  const footerHtml = renderFooterDrawers({
+    footerNoteHtml: `<p>Leisure Suit Laravel Edge &middot; Article: <code>${escapeHtml(record.id)}</code></p>`,
+  });
+
+  return renderPageShell({
+    pageTitle: `${recTitle} — ${title}`,
+    baseSitePath,
+    headerHtml,
+    mainHtml,
+    footerHtml,
+  });
 }

@@ -15,6 +15,11 @@ import {
   toolContent,
 } from "./protocol.js";
 
+function resolveDefaultWorldId(engine) {
+  const worlds = typeof engine?.listWorlds === "function" ? engine.listWorlds() : [];
+  return (Array.isArray(worlds) && worlds[0]?.id) || "custom";
+}
+
 export function mainToolDefinitions() {
   return [
     {
@@ -30,7 +35,7 @@ export function mainToolDefinitions() {
         properties: {
           worldId: {
             type: "string",
-            description: "World ID (leftys-bar, blog-wiki, tiny-linkedin, oregon-trail, where-is-larry).",
+            description: "World ID (see list_worlds).",
           },
         },
         additionalProperties: false,
@@ -250,14 +255,14 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       return mcpJsonResponse(rpcResult(id, toolContent({ worlds: engine.listWorlds() })));
     }
     if (toolName === "get_world_scene") {
-      const worldId = String(args.worldId || "leftys-bar");
+      const worldId = String(args.worldId || resolveDefaultWorldId(engine));
       const st = engine.initWorld(worldId);
       return mcpJsonResponse(
         rpcResult(id, toolContent({ worldId, scene: engine.getScene(st), sitemap: engine.getSitemap(st), vocabulary: engine.getVocabulary(st) })),
       );
     }
     if (toolName === "inspect_lsl_spec") {
-      const worldId = String(args.worldId || "leftys-bar");
+      const worldId = String(args.worldId || resolveDefaultWorldId(engine));
       return mcpJsonResponse(rpcResult(id, toolContent({ worldId, blueprint: engine.getBlueprint(worldId) })));
     }
     if (toolName === "compile_lsl_spec") {
@@ -270,7 +275,7 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       const st =
         typeof args.lslSource === "string" && args.lslSource.trim()
           ? engine.initCustomWorld(args.lslSource, "custom")
-          : engine.initWorld(String(args.worldId || "leftys-bar"));
+          : engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
       const hits = engine.searchWorld(st, query, kind);
       return mcpJsonResponse(rpcResult(id, toolContent({ query, count: hits.length, hits })));
     }
@@ -281,7 +286,7 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       } else if (typeof args.lslSource === "string" && args.lslSource.trim()) {
         st = engine.initCustomWorld(args.lslSource, "custom");
       } else {
-        st = engine.initWorld(String(args.worldId || "leftys-bar"));
+        st = engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
       }
       const res =
         typeof args.command === "string" && args.command.trim()
@@ -323,7 +328,9 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       if (!gate.ok) return mcpJsonResponse(rpcError(id, gate.code, gate.message));
       const user = authCtx.user;
       const hasLsl = typeof args.lslSource === "string" && args.lslSource.trim().length > 0;
-      const worldTemplate = engine.normalizeWorldTemplate(args.worldTemplate) || (hasLsl ? "custom" : "leftys-bar");
+      const worldTemplate =
+        engine.normalizeWorldTemplate(args.worldTemplate) ||
+        (hasLsl ? "custom" : resolveDefaultWorldId(engine));
       if (worldTemplate === "custom" && !hasLsl) return mcpJsonResponse(rpcError(id, -32602, "Custom sites require lslSource."));
 
       let compiled = null;

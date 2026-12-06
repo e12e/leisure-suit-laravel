@@ -10,9 +10,12 @@ import {
   NIGHT_OWL_DINER_STARTER,
   normalizeMode,
   readModeFromLocation,
+  readWikiSlugFromLocation,
   writeModeToLocation,
+  writeWikiLocation,
   isSafeHttpUrl,
   isSafeMailto,
+  slugifyText,
 } from "./modes/helpers.js";
 import { renderBrowseView } from "./modes/browse.js";
 import { renderWizardView } from "./modes/wizard.js";
@@ -21,20 +24,26 @@ import {
   renderMarkdownDom,
   extractWikilinks,
   computeBacklinks,
+  slugifyHeadingAnchor,
 } from "./modes/markdown.js";
+
+export const MODE_ORDER = ["browse", "adventure", "wizard"];
 
 export {
   VALID_MODES,
   NIGHT_OWL_DINER_STARTER,
   normalizeMode,
   readModeFromLocation,
+  readWikiSlugFromLocation,
   writeModeToLocation,
+  writeWikiLocation,
   isSafeHttpUrl,
   isSafeMailto,
   renderMarkdown,
   renderMarkdownDom,
   extractWikilinks,
   computeBacklinks,
+  slugifyHeadingAnchor,
 };
 
 export function createModesController(options = {}) {
@@ -44,6 +53,7 @@ export function createModesController(options = {}) {
     browseContentEl = null,
     browseSidebarEl = null,
     wizardView = null,
+    pagerEl = null,
     modeButtons = [],
     mapController = null,
     app = null,
@@ -51,22 +61,68 @@ export function createModesController(options = {}) {
     onWorldSwitch = null,
     onAnnounce = null,
     onWizardRender = null,
+    onOpenCompose = null,
   } = options;
 
   let currentMode = normalizeMode(options.initialMode ?? readModeFromLocation());
+  let programmaticTargetMode = null;
+  let programmaticTimer = null;
+  let programmaticRafId = null;
+  let programmaticScrollGen = 0;
+  let maxHistorySeq = 0;
+  let historySeq = 0;
+
+  function allocHistorySeq() {
+    maxHistorySeq += 1;
+    historySeq = maxHistorySeq;
+    return historySeq;
+  }
+
+  function cloneArticleStack(stack) {
+    return Array.isArray(stack) ? stack.map((entry) => ({ ...entry })) : [];
+  }
+
+  function clearProgrammaticTimers() {
+    if (programmaticTimer) {
+      clearTimeout(programmaticTimer);
+      programmaticTimer = null;
+    }
+    if (programmaticRafId !== null && typeof globalThis.cancelAnimationFrame === "function") {
+      globalThis.cancelAnimationFrame(programmaticRafId);
+      programmaticRafId = null;
+    }
+  }
+
   const browseState = {
-    scope: "room",
+    scope: null,
+    roomFilter: "",
+    filterQuery: "",
     selectedThingId: "",
     inlineEdit: false,
+    inlineDraftValues: {},
+    inlineUnlockHint: null,
     readerStatus: "",
     readerOk: true,
+    lastTriggerThingId: "",
+    historyDepth: 0,
+    articleStack: [],
+    directorySeq: 0,
+    hasDirectoryBehind: true,
+    initialWikiSeeded: false,
+    pendingFocusTarget: "",
   };
   const searchState = {
     query: "",
     kind: "",
+    submittedQuery: "",
+    submittedKind: "",
+    pendingQuery: "",
+    pendingKind: "",
+    requestSeq: 0,
     active: false,
     hits: [],
     error: "",
+    unlockHint: null,
   };
   const wizardState = {
     createKind: "",
@@ -90,20 +146,114 @@ export function createModesController(options = {}) {
     }
   }
 
+  function updatePaneInert(pane, isActive) {
+    if (!pane) return;
+    pane.hidden = false;
+    pane.inert = !isActive;
+    if (typeof pane.setAttribute === "function" && typeof pane.removeAttribute === "function") {
+      if (isActive) {
+        pane.removeAttribute("inert");
+      } else {
+        pane.setAttribute("inert", "");
+      }
+    }
+  }
+
   function updateModeVisibility() {
-    if (adventureView) {
-      adventureView.hidden = currentMode !== "adventure";
-    }
-    if (browseView) {
-      browseView.hidden = currentMode !== "browse";
-    }
-    if (wizardView) {
-      wizardView.hidden = currentMode !== "wizard";
-    }
+    updatePaneInert(adventureView, currentMode === "adventure");
+    updatePaneInert(browseView, currentMode === "browse");
+    updatePaneInert(wizardView, currentMode === "wizard");
     for (const btn of modeButtons) {
       if (!btn) continue;
       const btnMode = btn.dataset?.mode;
-      btn.setAttribute("aria-pressed", String(btnMode === currentMode));
+      const isSelected = btnMode === currentMode;
+      btn.setAttribute("aria-selected", String(isSelected));
+      btn.tabIndex = isSelected ? 0 : -1;
+    }
+  }
+
+  function syncPagerScroll(mode, { instant = false } = {}) {
+    if (!pagerEl || typeof pagerEl.scrollTo !== "function") {
+      return;
+    }
+    const width = Number(pagerEl.clientWidth) || 0;
+    if (width <= 0) {
+      return;
+    }
+    const idx = MODE_ORDER.indexOf(mode);
+    if (idx < 0) {
+      return;
+    }
+    const targetLeft = idx * width;
+    const curLeft = Number(pagerEl.scrollLeft) || 0;
+    const wasProgrammatic = programmaticTargetMode !== null;
+
+    clearProgrammaticTimers();
+
+    if (!wasProgrammatic && Math.abs(curLeft - targetLeft) <= 2) {
+      return;
+    }
+
+    programmaticScrollGen += 1;
+    const gen = programmaticScrollGen;
+    programmaticTargetMode = mode;
+    const nearTarget = Math.abs(curLeft - targetLeft) <= 4;
+
+    if (!instant) {
+      if (wasProgrammatic && nearTarget) {
+        const nudge =
+          targetLeft === 0
+            ? 1
+            : Math.abs(curLeft - (targetLeft + 1)) < 0.5
+              ? targetLeft - 1
+              : targetLeft + 1;
+        pagerEl.scrollTo({ left: nudge, behavior: "auto" });
+      }
+      pagerEl.scrollTo({ left: targetLeft, behavior: "auto" });
+      if (wasProgrammatic && typeof globalThis.requestAnimationFrame === "function") {
+        programmaticRafId = globalThis.requestAnimationFrame(() => {
+          programmaticRafId = null;
+          if (gen !== programmaticScrollGen || programmaticTargetMode !== mode) {
+            return;
+          }
+          pagerEl.scrollTo({ left: targetLeft, behavior: "auto" });
+        });
+      }
+      const timeoutMs = wasProgrammatic && Math.abs(curLeft - targetLeft) <= 2 ? 200 : 850;
+      programmaticTimer = setTimeout(() => {
+        if (gen === programmaticScrollGen) {
+          programmaticTargetMode = null;
+          programmaticTimer = null;
+        }
+      }, timeoutMs);
+    } else {
+      if (wasProgrammatic && typeof globalThis.requestAnimationFrame === "function") {
+        if (nearTarget) {
+          const nudge =
+            targetLeft === 0
+              ? 1
+              : Math.abs(curLeft - (targetLeft + 1)) < 0.5
+                ? targetLeft - 1
+                : targetLeft + 1;
+          pagerEl.scrollTo({ left: nudge, behavior: "auto" });
+        }
+        pagerEl.scrollTo({ left: targetLeft, behavior: "auto" });
+        programmaticRafId = globalThis.requestAnimationFrame(() => {
+          programmaticRafId = null;
+          if (gen !== programmaticScrollGen || programmaticTargetMode !== mode) {
+            return;
+          }
+          pagerEl.scrollTo({ left: targetLeft, behavior: "instant" });
+        });
+      } else {
+        pagerEl.scrollTo({ left: targetLeft, behavior: "instant" });
+      }
+      programmaticTimer = setTimeout(() => {
+        if (gen === programmaticScrollGen) {
+          programmaticTargetMode = null;
+          programmaticTimer = null;
+        }
+      }, 150);
     }
   }
 
@@ -140,6 +290,146 @@ export function createModesController(options = {}) {
     return setMode("wizard");
   }
 
+  function openComposeModal(opts = {}) {
+    if (typeof onOpenCompose === "function") {
+      return onOpenCompose(opts);
+    }
+    if (typeof app?.openCompose === "function") {
+      return app.openCompose(opts);
+    }
+    return prefillWizardCreate(opts.kind, opts);
+  }
+
+  function openArticle(thingOrId, opts = {}) {
+    const scene = app?.getScene?.() || {};
+    const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
+    const target =
+      typeof thingOrId === "string"
+        ? allThings.find((t) => t.id === thingOrId || t.properties?.slug === thingOrId)
+        : thingOrId;
+    if (!target) {
+      return false;
+    }
+    const slug = String(target.properties?.slug || target.id);
+    const worldId = app?.getWorldId?.() || "";
+    browseState.lastTriggerThingId = opts.triggerThingId || browseState.lastTriggerThingId || target.id;
+    browseState.selectedThingId = target.id;
+    browseState.inlineEdit = Boolean(opts.editMode);
+    browseState.inlineDraftValues = {};
+    browseState.inlineUnlockHint = null;
+    browseState.readerStatus = "";
+    browseState.readerOk = true;
+    browseState.pendingFocusTarget = "article";
+    if (opts.pushHistory !== false) {
+      if (browseState.articleStack.at(-1)?.thingId !== target.id) {
+        if (browseState.articleStack.length === 0) {
+          browseState.hasDirectoryBehind = true;
+          browseState.directorySeq = historySeq;
+        }
+        const seq = allocHistorySeq();
+        browseState.articleStack.push({
+          thingId: target.id,
+          slug,
+          depth: browseState.articleStack.length + 1,
+          entrySeq: seq,
+        });
+        browseState.historyDepth = browseState.articleStack.length;
+        writeWikiLocation(slug, {
+          push: true,
+          worldId,
+          stateObj: {
+            mode: "browse",
+            worldId,
+            wikiSlug: slug,
+            thingId: target.id,
+            depth: browseState.historyDepth,
+            seq,
+            directorySeq: browseState.directorySeq,
+            hasDirectoryBehind: browseState.hasDirectoryBehind,
+            articleStack: cloneArticleStack(browseState.articleStack),
+          },
+        });
+      }
+    }
+    renderActiveMode();
+    return true;
+  }
+
+  function goBackFromArticle() {
+    const worldId = app?.getWorldId?.() || "";
+    const historyObj = globalThis.window?.history;
+    if (browseState.articleStack.length >= 2) {
+      const targetEntry = browseState.articleStack[browseState.articleStack.length - 2];
+      const delta = targetEntry.entrySeq - historySeq;
+      if (delta === -1 && typeof historyObj?.back === "function") {
+        historyObj.back();
+        return;
+      }
+      if (delta < -1 && typeof historyObj?.go === "function") {
+        historyObj.go(delta);
+        return;
+      }
+      if (delta <= -1 && typeof historyObj?.back === "function") {
+        historyObj.back();
+        return;
+      }
+      browseState.articleStack.pop();
+      browseState.selectedThingId = targetEntry.thingId;
+      browseState.historyDepth = browseState.articleStack.length;
+      browseState.inlineEdit = false;
+      browseState.inlineDraftValues = {};
+      browseState.inlineUnlockHint = null;
+      browseState.readerStatus = "";
+      browseState.pendingFocusTarget = "article";
+      writeWikiLocation(targetEntry.slug, { push: false, worldId });
+      renderActiveMode();
+      return;
+    }
+
+    if (browseState.hasDirectoryBehind) {
+      const delta = browseState.directorySeq - historySeq;
+      if (delta === -1 && typeof historyObj?.back === "function") {
+        historyObj.back();
+        return;
+      }
+      if (delta < -1 && typeof historyObj?.go === "function") {
+        historyObj.go(delta);
+        return;
+      }
+      if (delta <= -1 && typeof historyObj?.back === "function") {
+        historyObj.back();
+        return;
+      }
+    }
+
+    browseState.selectedThingId = "";
+    browseState.inlineEdit = false;
+    browseState.inlineDraftValues = {};
+    browseState.inlineUnlockHint = null;
+    browseState.readerStatus = "";
+    browseState.pendingFocusTarget = "index";
+    browseState.articleStack = [];
+    browseState.historyDepth = 0;
+    browseState.hasDirectoryBehind = true;
+    const seq = allocHistorySeq();
+    browseState.directorySeq = seq;
+    writeWikiLocation("", {
+      push: true,
+      worldId,
+      stateObj: {
+        mode: "browse",
+        worldId,
+        wikiSlug: "",
+        depth: 0,
+        seq,
+        directorySeq: seq,
+        hasDirectoryBehind: true,
+        articleStack: [],
+      },
+    });
+    renderActiveMode();
+  }
+
   const sharedCtx = {
     adventureView,
     browseView,
@@ -158,6 +448,9 @@ export function createModesController(options = {}) {
     inspectThingInAdventure,
     openThingInWizard,
     prefillWizardCreate,
+    openComposeModal,
+    openArticle,
+    goBackFromArticle,
   };
 
   function renderActiveMode() {
@@ -169,10 +462,73 @@ export function createModesController(options = {}) {
     }
   }
 
-  async function setMode(nextMode, opts = {}) {
-    const normalized = normalizeMode(nextMode);
+  function commitModeState(normalized, opts = {}) {
+    const prevMode = currentMode;
     currentMode = normalized;
-    writeModeToLocation(normalized);
+    if (!opts.fromPopstate) {
+      const worldId = app?.getWorldId?.() || "";
+      const activeThing = browseState.selectedThingId
+        ? (app?.getScene?.()?.allThings || []).find((t) => t.id === browseState.selectedThingId)
+        : null;
+      const activeSlug = browseState.selectedThingId
+        ? String(activeThing?.properties?.slug || browseState.selectedThingId)
+        : "";
+      const hasOpenArticle = Boolean(browseState.selectedThingId && activeSlug);
+      const leavingOpenArticle =
+        prevMode === "browse" && normalized !== "browse" && hasOpenArticle;
+      const returningToOpenArticle =
+        prevMode !== "browse" && normalized === "browse" && hasOpenArticle;
+      if (leavingOpenArticle || returningToOpenArticle) {
+        const seq = allocHistorySeq();
+        writeModeToLocation(normalized, {
+          push: true,
+          ...(returningToOpenArticle ? { wikiSlug: activeSlug } : {}),
+          stateObj: {
+            mode: normalized,
+            worldId,
+            ...(returningToOpenArticle
+              ? {
+                  wikiSlug: activeSlug,
+                  thingId: browseState.selectedThingId,
+                  depth: browseState.historyDepth,
+                }
+              : {}),
+            seq,
+            directorySeq: browseState.directorySeq,
+            hasDirectoryBehind: browseState.hasDirectoryBehind,
+            articleStack: cloneArticleStack(browseState.articleStack),
+          },
+        });
+      } else {
+        const nextWikiSlug =
+          normalized === "browse"
+            ? hasOpenArticle
+              ? activeSlug
+              : browseState.initialWikiSeeded
+                ? ""
+                : undefined
+            : undefined;
+        writeModeToLocation(normalized, {
+          push: false,
+          wikiSlug: nextWikiSlug,
+          stateObj: {
+            mode: normalized,
+            worldId,
+            ...(hasOpenArticle && normalized === "browse"
+              ? {
+                  wikiSlug: activeSlug,
+                  thingId: browseState.selectedThingId,
+                  depth: browseState.historyDepth,
+                }
+              : {}),
+            seq: historySeq,
+            directorySeq: browseState.directorySeq,
+            hasDirectoryBehind: browseState.hasDirectoryBehind,
+            articleStack: cloneArticleStack(browseState.articleStack),
+          },
+        });
+      }
+    }
     renderActiveMode();
     if (typeof onModeChange === "function") {
       onModeChange(normalized);
@@ -180,25 +536,216 @@ export function createModesController(options = {}) {
     if (!opts.silent) {
       const label =
         normalized === "browse"
-          ? "Browse Site mode"
+          ? "Wiki mode"
           : normalized === "wizard"
-            ? "Wizard / Build Site mode"
+            ? "Build Site mode"
             : "Adventure mode";
       announce(`Switched to ${label}.`);
+    }
+  }
+
+  async function setMode(nextMode, opts = {}) {
+    const normalized = normalizeMode(nextMode);
+    commitModeState(normalized, opts);
+    if (!opts.fromScroll) {
+      const isDesktop =
+        typeof globalThis.window?.matchMedia === "function" &&
+        globalThis.window.matchMedia("(min-width: 901px)").matches;
+      syncPagerScroll(normalized, { instant: Boolean(opts.instant || isDesktop) });
     }
     return normalized;
   }
 
-  function resetSearchState() {
+  function handleSnapCommit(targetPane) {
+    if (!targetPane) return;
+    const snappedMode = targetPane.dataset?.mode;
+    if (!snappedMode || !VALID_MODES.includes(snappedMode)) {
+      return;
+    }
+    if (programmaticTargetMode && snappedMode !== programmaticTargetMode) {
+      return;
+    }
+    if (snappedMode === programmaticTargetMode) {
+      programmaticTargetMode = null;
+      clearProgrammaticTimers();
+    }
+    if (snappedMode !== currentMode) {
+      commitModeState(snappedMode, { fromScroll: true });
+    }
+  }
+
+  if (pagerEl && typeof pagerEl.addEventListener === "function") {
+    pagerEl.addEventListener("scrollsnapchange", (ev) => {
+      handleSnapCommit(ev?.snapTargetInline);
+    });
+    pagerEl.addEventListener("scrollend", () => {
+      if (!programmaticTargetMode) return;
+      const idx = MODE_ORDER.indexOf(programmaticTargetMode);
+      const width = Number(pagerEl.clientWidth) || 0;
+      if (idx >= 0 && width > 0) {
+        const targetLeft = idx * width;
+        if (Math.abs((Number(pagerEl.scrollLeft) || 0) - targetLeft) <= 2) {
+          programmaticTargetMode = null;
+          clearProgrammaticTimers();
+        }
+      }
+    });
+    const supportsSnapEvents =
+      typeof globalThis.HTMLElement === "function" &&
+      "onscrollsnapchange" in globalThis.HTMLElement.prototype;
+    if (!supportsSnapEvents && typeof globalThis.IntersectionObserver === "function") {
+      const observer = new globalThis.IntersectionObserver(
+        (entries) => {
+          let bestEntry = null;
+          for (const entry of entries) {
+            if (
+              entry.intersectionRatio >= 0.9 &&
+              (!bestEntry || entry.intersectionRatio > bestEntry.intersectionRatio)
+            ) {
+              bestEntry = entry;
+            }
+          }
+          if (bestEntry) {
+            handleSnapCommit(bestEntry.target);
+          }
+        },
+        { root: pagerEl, threshold: [0.9, 1.0] },
+      );
+      for (const pane of [browseView, adventureView, wizardView]) {
+        if (pane) observer.observe(pane);
+      }
+    }
+    if (typeof globalThis.ResizeObserver === "function") {
+      const ro = new globalThis.ResizeObserver(() => {
+        syncPagerScroll(currentMode, { instant: true });
+      });
+      ro.observe(pagerEl);
+    }
+  }
+
+  if (typeof globalThis.window?.addEventListener === "function") {
+    globalThis.window.addEventListener("popstate", (ev) => {
+      const popState = ev?.state || null;
+      const slug = readWikiSlugFromLocation() || popState?.wikiSlug || "";
+      const urlMode = readModeFromLocation({ allowNull: true });
+      const scene = app?.getScene?.() || {};
+      const targetMode = normalizeMode(popState?.mode || urlMode || scene?.defaultMode || currentMode);
+      const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
+      browseState.inlineEdit = false;
+      browseState.inlineDraftValues = {};
+      browseState.inlineUnlockHint = null;
+      browseState.readerStatus = "";
+      if (typeof popState?.seq === "number") {
+        historySeq = popState.seq;
+        if (historySeq > maxHistorySeq) {
+          maxHistorySeq = historySeq;
+        }
+      }
+      if (typeof popState?.directorySeq === "number") {
+        browseState.directorySeq = popState.directorySeq;
+      }
+      if (typeof popState?.hasDirectoryBehind === "boolean") {
+        browseState.hasDirectoryBehind = popState.hasDirectoryBehind;
+      }
+      if (slug) {
+        const match = allThings.find(
+          (t) =>
+            t.id === slug ||
+            t.properties?.slug === slug ||
+            slugifyText(t.properties?.title || t.name) === slug,
+        );
+        const resolvedThingId = match?.id || popState?.thingId || "";
+        browseState.selectedThingId = resolvedThingId;
+        if (Array.isArray(popState?.articleStack) && popState.articleStack.length > 0) {
+          browseState.articleStack = cloneArticleStack(popState.articleStack);
+        } else if (resolvedThingId) {
+          const stackIdx = browseState.articleStack.findIndex(
+            (e) => e.thingId === resolvedThingId || e.slug === slug,
+          );
+          if (stackIdx >= 0) {
+            browseState.articleStack = browseState.articleStack.slice(0, stackIdx + 1);
+            if (typeof popState?.seq !== "number") {
+              historySeq = browseState.articleStack[stackIdx].entrySeq ?? historySeq;
+            }
+          } else {
+            browseState.articleStack = [
+              {
+                thingId: resolvedThingId,
+                slug,
+                depth: Number(popState?.depth ?? 0),
+                entrySeq: typeof popState?.seq === "number" ? popState.seq : 0,
+              },
+            ];
+          }
+        }
+        browseState.historyDepth = Math.max(
+          0,
+          Number(popState?.depth ?? (browseState.articleStack.length || browseState.historyDepth - 1)),
+        );
+        browseState.pendingFocusTarget = "article";
+      } else {
+        browseState.selectedThingId = "";
+        browseState.articleStack = [];
+        browseState.historyDepth = Math.max(0, Number(popState?.depth ?? 0));
+        browseState.hasDirectoryBehind = true;
+        if (typeof popState?.seq === "number") {
+          browseState.directorySeq = popState.seq;
+        } else {
+          historySeq = browseState.directorySeq;
+        }
+        browseState.pendingFocusTarget = targetMode === "browse" ? "index" : "";
+      }
+      if (targetMode !== currentMode) {
+        void setMode(targetMode, { silent: true, fromPopstate: true, instant: true });
+      } else if (currentMode === "browse") {
+        renderBrowseView(sharedCtx);
+      }
+    });
+  }
+
+  function resetSearchState(scene = null, blueprint = null) {
+    const hadWiki = Boolean(browseState.selectedThingId || readWikiSlugFromLocation());
+    searchState.requestSeq = (searchState.requestSeq || 0) + 1;
     searchState.query = "";
     searchState.kind = "";
+    searchState.submittedQuery = "";
+    searchState.submittedKind = "";
+    searchState.pendingQuery = "";
+    searchState.pendingKind = "";
     searchState.active = false;
     searchState.hits = [];
     searchState.error = "";
-    browseState.scope = "room";
+    searchState.unlockHint = null;
+    const activeScene = scene || app?.getScene?.() || null;
+    const activeBp = blueprint || app?.getBlueprint?.() || null;
+    browseState.scope = activeScene?.defaultScope || activeBp?.defaultScope || null;
+    browseState.roomFilter = "";
+    browseState.filterQuery = "";
     browseState.selectedThingId = "";
     browseState.inlineEdit = false;
+    browseState.inlineDraftValues = {};
+    browseState.inlineUnlockHint = null;
     browseState.readerStatus = "";
+    browseState.historyDepth = 0;
+    browseState.articleStack = [];
+    browseState.directorySeq = historySeq;
+    browseState.hasDirectoryBehind = true;
+    browseState.initialWikiSeeded = true;
+    browseState.pendingFocusTarget = "";
+    if (hadWiki) {
+      writeModeToLocation(currentMode, {
+        push: false,
+        wikiSlug: "",
+        stateObj: {
+          mode: currentMode,
+          worldId: app?.getWorldId?.() || "",
+          seq: historySeq,
+          directorySeq: browseState.directorySeq,
+          hasDirectoryBehind: true,
+          articleStack: [],
+        },
+      });
+    }
     wizardState.createKind = "";
     wizardState.createPrefill = null;
     wizardState.editThingId = "";
@@ -209,12 +756,35 @@ export function createModesController(options = {}) {
     wizardState.compileStatusText = "";
   }
 
+  const orderedButtons = MODE_ORDER.map((m) =>
+    modeButtons.find((b) => b?.dataset?.mode === m),
+  ).filter(Boolean);
+
   for (const btn of modeButtons) {
     if (!btn) continue;
     btn.addEventListener("click", () => {
       const targetMode = btn.dataset?.mode;
       if (targetMode) {
         setMode(targetMode);
+      }
+    });
+    btn.addEventListener("keydown", (ev) => {
+      if (!orderedButtons.length) return;
+      const curIdx = orderedButtons.indexOf(btn);
+      if (curIdx < 0) return;
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight") nextIdx = (curIdx + 1) % orderedButtons.length;
+      else if (ev.key === "ArrowLeft") nextIdx = (curIdx - 1 + orderedButtons.length) % orderedButtons.length;
+      else if (ev.key === "Home") nextIdx = 0;
+      else if (ev.key === "End") nextIdx = orderedButtons.length - 1;
+      if (nextIdx >= 0) {
+        ev.preventDefault?.();
+        const nextBtn = orderedButtons[nextIdx];
+        const nextMode = nextBtn?.dataset?.mode;
+        if (nextMode) {
+          void setMode(nextMode);
+          nextBtn.focus?.();
+        }
       }
     });
   }
@@ -224,6 +794,8 @@ export function createModesController(options = {}) {
   return {
     getMode: () => currentMode,
     setMode,
+    openArticle,
+    goBackFromArticle,
     renderActiveMode,
     renderBrowseView: () => renderBrowseView(sharedCtx),
     renderWizardView: () => renderWizardView(sharedCtx),

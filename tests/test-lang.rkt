@@ -188,3 +188,47 @@
   (check-not-false r-report-exam)
   (check-equal? (rule-def-effect r-report-exam)
                 '(say "The bar ledger confirms this drink belongs to the active schema.")))
+
+(test-case "reader round-trips extended world-spec, room-def, and thing-inst fields"
+  (define src-text
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Reader Ext\".\n"
+     "Subtitle is \"Sub\".\n"
+     "Default mode is \"browse\".\n"
+     "Default scope is \"all\".\n"
+     "Theme is \"parchment\".\n"
+     "Map title is \"Atlas\".\n"
+     "Soundtrack is \"space-editorial\".\n"
+     "Status shows Note.\n"
+     "A Note is a kind of content.\n"
+     "A Note has a text called title.\n"
+     "Hall is a room at \"/hall\".\n"
+     "Vault is a room at \"/vault\".\n"
+     "Vault is north of Hall.\n"
+     "The soundtrack of Hall is \"leftys-lounge\".\n"
+     "The visual prompt of Hall is \"Candlelit hall\".\n"
+     "The exit north of Hall is at 40, 10 size 20 by 15.\n"
+     "The Atlas is a map in Hall with visual prompt \"Folded parchment map\".\n"))
+  (define stx (read-syntax 'reader-ext (open-input-string src-text)))
+  (define parent-ns (current-namespace))
+  (define ns (make-base-namespace))
+  (define spec
+    (parameterize ([current-namespace ns])
+      (namespace-attach-module parent-ns "../core/world.rkt")
+      (eval stx)
+      (dynamic-require ''lsl-world 'world-spec)))
+  (check-equal? (world-spec-subtitle spec) "Sub")
+  (check-equal? (world-spec-default-mode spec) "browse")
+  (check-equal? (world-spec-default-scope spec) "all")
+  (check-equal? (world-spec-theme spec) "parchment")
+  (check-equal? (world-spec-map-title spec) "Atlas")
+  (check-equal? (world-spec-soundtrack spec) "space-editorial")
+  (check-equal? (world-spec-status-kinds spec) '(note))
+  (define hall (world-room spec 'hall))
+  (check-equal? (room-def-soundtrack hall) "leftys-lounge")
+  (check-equal? (room-def-visual-prompt hall) "Candlelit hall")
+  (check-equal? (hash-ref (room-def-exit-hotspots hall) 'north) (hotspot-def 40 10 20 15))
+  (define atlas (car (world-spec-initial-things spec)))
+  (check-equal? (thing-inst-kind atlas) 'map)
+  (check-equal? (thing-inst-visual-prompt atlas) "Folded parchment map"))

@@ -18,6 +18,8 @@
 (define-runtime-path bar-lsl-path "../examples/leftys-crud-bar.lsl")
 (define-runtime-path blog-lsl-path "../examples/blog-wiki.lsl")
 (define-runtime-path linkedin-lsl-path "../examples/tiny-linkedin.lsl")
+(define-runtime-path oregon-lsl-path "../examples/oregon-trail.lsl")
+(define-runtime-path larry-lsl-path "../examples/where-in-the-world-is-larry.lsl")
 
 (define (run-cmd state text)
   (define parsed (parse-command state text))
@@ -56,7 +58,17 @@
   (define s0 (bar:make-world-state))
   (define bar-map (world-get-thing s0 'bar-map))
   (check-not-false bar-map)
-  (check-equal? (thing-inst-kind bar-map) 'thing)
+  (check-equal? (thing-inst-kind bar-map) 'map)
+  (check-true (world-kind-is-a? bar:world-spec 'map 'thing))
+  (check-equal? (world-spec-subtitle bar:world-spec) "Sierra AGI/SCI + RESTful CRUD Adventure")
+  (check-equal? (world-spec-default-mode bar:world-spec) "adventure")
+  (check-equal? (world-spec-default-scope bar:world-spec) "room")
+  (check-equal? (world-spec-theme bar:world-spec) "sci")
+  (check-equal? (world-spec-map-title bar:world-spec) "Bar Map")
+  (check-equal? (world-spec-soundtrack bar:world-spec) "leftys-lounge")
+  (check-equal? (world-spec-status-kinds bar:world-spec) '(guest drink))
+  (check-equal? (room-def-soundtrack alley) "alley-vice")
+  (check-equal? (hash-ref (room-def-exit-hotspots alley) 'west) (hotspot-def 3 32 11 46))
   (check-equal? (thing-inst-room-id bar-map) 'back-alley)
   (check-true (thing-inst-portable? bar-map))
   (check-true (string-contains? (thing-inst-description bar-map) "/alley"))
@@ -128,6 +140,13 @@
   (define wiki1 (world-get-thing s0 'rulebook-reference))
   (define draft1 (world-get-thing s0 'wasm-roadmap-draft))
   (check-not-false toc)
+  (check-equal? (thing-inst-kind toc) 'map)
+  (check-equal? (world-spec-default-mode blog:world-spec) "browse")
+  (check-equal? (world-spec-default-scope blog:world-spec) "all")
+  (check-equal? (world-spec-theme blog:world-spec) "editorial")
+  (check-equal? (world-spec-map-title blog:world-spec) "Table of Contents")
+  (check-equal? (world-spec-status-kinds blog:world-spec) '(post wikipage))
+  (check-equal? (hash-ref (room-def-exit-hotspots site-room) 'east) (hotspot-def 87 34 11 40))
   (check-not-false badge)
   (check-not-false ada)
   (check-false (thing-inst-portable? ada))
@@ -235,7 +254,87 @@
                           "DELETE"
                           (string-append "/wiki/wikipages/" (symbol->string created-wiki-id))))
   (check-true (action-result-ok? r-delete-wiki))
-  (check-equal? (action-result-status r-delete-wiki) 200))
+  (check-equal? (action-result-status r-delete-wiki) 200)
+
+  ;; Guided editorial loop (Feature #19): redlink in wasm-roadmap-draft + Ada quest progression
+  (define draft-body (hash-ref (thing-inst-properties draft1) 'body))
+  (check-true (string-contains? draft-body "[[Portable Compiler Notes]]"))
+  (check-true (string-contains? draft-body "[[WASM Target Notes]]"))
+
+  ;; Optionality: creating a WikiPage after badge unlock works without talking to Ada first
+  (define r-opt-create
+    (dispatch-http-intent s-auth
+                          "POST"
+                          "/wiki/wikipages"
+                          (hasheq 'title "Direct Optional Page"
+                                  'slug "direct-optional-page"
+                                  'body "Created without Ada dialogue."
+                                  'published #t)))
+  (check-true (action-result-ok? r-opt-create))
+  (check-equal? (action-result-status r-opt-create) 201)
+
+  ;; Post-auth Ada guidance -> redlink resolution -> draft publish -> serialization -> unpublish
+  (define r-talk-mid (run-cmd s-auth "talk to ada"))
+  (check-true (action-result-ok? r-talk-mid))
+  (define mid-msg (car (action-result-messages r-talk-mid)))
+  (check-true (string-contains? mid-msg "/drafts"))
+  (check-true (string-contains? (string-downcase mid-msg) "redlink"))
+
+  (define r-resolve-redlink
+    (dispatch-http-intent (action-result-state r-talk-mid)
+                          "POST"
+                          "/wiki/wikipages"
+                          (hasheq 'title "WASM Target Notes"
+                                  'slug "wasm-target-notes"
+                                  'body "Target notes for WASM packaging."
+                                  'published #t)))
+  (check-true (action-result-ok? r-resolve-redlink))
+  (check-true (world-flag (action-result-state r-resolve-redlink) 'redlink-resolved #f))
+  (check-false (world-flag (action-result-state r-resolve-redlink) 'draft-published #f))
+
+  ;; Duplicate slug 422 refusal must not alter quest flags
+  (define r-dup-422
+    (dispatch-http-intent s-auth
+                          "POST"
+                          "/wiki/wikipages"
+                          (hasheq 'title "Duplicate"
+                                  'slug "rulebook-lifecycle"
+                                  'body "Duplicate slug."
+                                  'published #t)))
+  (check-false (action-result-ok? r-dup-422))
+  (check-equal? (action-result-status r-dup-422) 422)
+  (check-false (world-flag (action-result-state r-dup-422) 'redlink-resolved #f))
+
+  (define r-publish-draft
+    (dispatch-http-intent (action-result-state r-resolve-redlink)
+                          "PUT"
+                          "/drafts/posts/wasm-roadmap-draft"
+                          (hasheq 'published #t)))
+  (check-true (action-result-ok? r-publish-draft))
+  (define s-quest-done (action-result-state r-publish-draft))
+  (check-true (world-flag s-quest-done 'redlink-resolved #f))
+  (check-true (world-flag s-quest-done 'draft-published #f))
+
+  (define r-talk-done (run-cmd s-quest-done "talk to ada"))
+  (check-true (action-result-ok? r-talk-done))
+  (define done-msg (car (action-result-messages r-talk-done)))
+  (check-true (string-contains? done-msg "published live"))
+  (check-not-equal? done-msg mid-msg)
+
+  ;; Serialization round-trip preserves quest flags and completion dialogue
+  (define saved-data (world-state->data s-quest-done))
+  (define restored-state (data->world-state blog:world-spec saved-data))
+  (define r-talk-restored (run-cmd restored-state "talk to ada"))
+  (check-equal? (car (action-result-messages r-talk-restored)) done-msg)
+
+  ;; Unpublishing reverts draft-published
+  (define r-unpublish-draft
+    (dispatch-http-intent restored-state
+                          "PUT"
+                          "/drafts/posts/wasm-roadmap-draft"
+                          (hasheq 'published #f)))
+  (check-true (action-result-ok? r-unpublish-draft))
+  (check-false (world-flag (action-result-state r-unpublish-draft) 'draft-published #f)))
 
 ;; ---------------------------------------------------------------------------
 ;; 3. Tiny LinkedIn Example
@@ -287,6 +386,13 @@
   (check-equal? (world-state-current-room s0) 'networking-lobby)
   (check-true (world-flag s0 'authenticated #f))
   (check-not-false (world-get-thing s0 'yellow-pages))
+  (check-equal? (thing-inst-kind (world-get-thing s0 'yellow-pages)) 'map)
+  (check-equal? (world-spec-default-mode linkedin:world-spec) "browse")
+  (check-equal? (world-spec-default-scope linkedin:world-spec) "all")
+  (check-equal? (world-spec-theme linkedin:world-spec) "sci")
+  (check-equal? (world-spec-map-title linkedin:world-spec) "Yellow Pages")
+  (check-equal? (world-spec-status-kinds linkedin:world-spec) '(contact experience))
+  (check-equal? (hash-ref (room-def-exit-hotspots lobby) 'east) (hotspot-def 87 34 11 40))
   (check-not-false (world-get-thing s0 'grace-hopper))
   (check-not-false (world-get-thing s0 'racket-manifesto))
   (check-not-false (world-get-thing s0 'elena-vance))
@@ -392,7 +498,7 @@
 ;; 4. RacketScript (`racks`) Portability Check Across All 3 Examples
 ;; ---------------------------------------------------------------------------
 
-(test-case "all 3 v2 .lsl examples compile cleanly via RacketScript (racks)"
+(test-case "all 5 .lsl examples compile cleanly via RacketScript (racks)"
   (define racks-exe (find-racks-exe))
   (check-not-false racks-exe "Could not locate racks executable")
   (define tmp-root (make-temporary-file "lsl-v2-racks-~a" 'directory))
@@ -401,7 +507,9 @@
     (lambda ()
       (for ([entry (in-list (list (list "bar" bar-lsl-path "leftys-crud-bar.lsl.js")
                                   (list "blog" blog-lsl-path "blog-wiki.lsl.js")
-                                  (list "linkedin" linkedin-lsl-path "tiny-linkedin.lsl.js")))])
+                                  (list "linkedin" linkedin-lsl-path "tiny-linkedin.lsl.js")
+                                  (list "oregon" oregon-lsl-path "oregon-trail.lsl.js")
+                                  (list "larry" larry-lsl-path "where-in-the-world-is-larry.lsl.js")))])
         (define sub (car entry))
         (define lsl-file (cadr entry))
         (define js-name (caddr entry))

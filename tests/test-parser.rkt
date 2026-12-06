@@ -537,3 +537,44 @@
                 (parse-ok (action 'update 'house-ale #f (hasheq 'price 15))))
   (check-equal? (parse-command s0 "edit \"House Ale\" \"Reserve Ale\"")
                 (parse-ok (action 'update 'house-ale #f (hasheq 'name "Reserve Ale")))))
+
+(test-case "update numeric property coercion handles decimals, negatives, zero, and rejects non-numbers"
+  (define s-bar (world-set-current-room (make-initial-state (make-parser-test-spec)) 'bar))
+
+  (define p1 (parse-command s-bar "update house-ale price 4.99"))
+  (check-equal? p1 (parse-ok (action 'update 'house-ale #f (hasheq 'price 4.99))))
+  (define r1 (default-carry-out s-bar (parse-ok-action p1)))
+  (check-true (action-result-ok? r1))
+  (check-equal? (action-result-status r1) 200)
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing (action-result-state r1) 'house-ale)) 'price)
+                4.99)
+
+  (define p2 (parse-command (action-result-state r1) "update house-ale price -0.25"))
+  (check-equal? p2 (parse-ok (action 'update 'house-ale #f (hasheq 'price -0.25))))
+  (define r2 (default-carry-out (action-result-state r1) (parse-ok-action p2)))
+  (check-equal? (action-result-status r2) 200)
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing (action-result-state r2) 'house-ale)) 'price)
+                -0.25)
+
+  (define p3 (parse-command (action-result-state r2) "update house-ale price 4"))
+  (check-equal? p3 (parse-ok (action 'update 'house-ale #f (hasheq 'price 4))))
+  (define r3 (default-carry-out (action-result-state r2) (parse-ok-action p3)))
+  (check-equal? (action-result-status r3) 200)
+
+  (define p4 (parse-command (action-result-state r3) "update house-ale price -0"))
+  (check-equal? p4 (parse-ok (action 'update 'house-ale #f (hasheq 'price 0))))
+  (define r4 (default-carry-out (action-result-state r3) (parse-ok-action p4)))
+  (check-equal? (action-result-status r4) 200)
+
+  (define p5 (parse-command (action-result-state r4) "update house-ale price 0.0"))
+  (check-true (parse-ok? p5))
+  (define v5 (hash-ref (action-payload (parse-ok-action p5)) 'price))
+  (check-true (and (number? v5) (= v5 0)))
+  (define r5 (default-carry-out (action-result-state r4) (parse-ok-action p5)))
+  (check-equal? (action-result-status r5) 200)
+
+  (define p-bad (parse-command (action-result-state r5) "update house-ale price notanumber"))
+  (check-equal? p-bad (parse-ok (action 'update 'house-ale #f (hasheq 'price "notanumber"))))
+  (define r-bad (default-carry-out (action-result-state r5) (parse-ok-action p-bad)))
+  (check-false (action-result-ok? r-bad))
+  (check-equal? (action-result-status r-bad) 422))

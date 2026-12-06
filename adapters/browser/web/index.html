@@ -7,37 +7,218 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="lsl-transport" content="auto">
   <meta name="lsl-edge-url" content="https://leisure-suit-laravel-edge.incus.workers.dev">
-  <title>Lefty's CRUD Bar | Leisure Suit Laravel</title>
+  <title>Leisure Suit Laravel | #lang lsl</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./assets/bar.svg" type="image/svg+xml">
+  <link rel="icon" href="./assets/pwa-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/pwa-icon-192.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
-  <div class="accessible-audio-bar" role="region" aria-label="Accessible audio and voice controls">
-    <button type="button" id="mobile-audio-toggle" class="action-btn mobile-only-toggle" aria-expanded="false" aria-controls="speech-controls-slot">Audio &amp; Voice</button>
-    <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
-  </div>
 
   <header class="top-header">
-    <div class="header-top-row">
-      <div class="title-row">
-        <h1 id="app-title">Lefty's CRUD Bar</h1>
-        <p id="app-subtitle" class="subtitle">Sierra AGI/SCI + RESTful CRUD Adventure</p>
+    <div class="title-row">
+      <h1 id="app-title">Leisure Suit Laravel</h1>
+      <p id="app-subtitle" class="subtitle">Interactive #lang lsl Web Application</p>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" id="header-search-btn" class="action-btn header-action-btn" aria-label="Search">
+        <span class="header-btn-icon" aria-hidden="true">&#x2315;</span>
+        <span class="header-btn-label">Search</span>
+      </button>
+      <button
+        type="button"
+        id="header-overflow-btn"
+        class="action-btn header-action-btn header-overflow-btn"
+        aria-label="More options and settings"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+      >&#x22ef;</button>
+    </div>
+  </header>
+
+  <main id="main-content" class="main-shell" tabindex="-1">
+    <div id="mode-pager" class="mode-pager" aria-label="Workspace modes">
+      <div id="browse-view" class="browse-layout mode-pane" data-mode="browse" inert>
+        <div id="browse-content" class="browse-main"></div>
+        <aside id="browse-sitemap-sidebar" class="panel browse-sidebar" aria-label="Sitemap and table of contents"></aside>
       </div>
 
-      <div class="header-controls">
+      <div id="adventure-view" class="game-layout mode-pane" data-mode="adventure">
+        <section aria-labelledby="stage-heading" class="panel stage-panel">
+          <div class="section-bar">
+            <h2 id="stage-heading">Loading Room...</h2>
+            <span id="room-route-caption" class="route-pill">/</span>
+          </div>
+          <p id="stage-description" class="visually-hidden">Interactive #lang lsl stage viewport.</p>
+
+          <div class="stage-frame" id="stage-frame">
+            <img
+              id="room-backdrop"
+              src="./assets/alley.svg"
+              alt="Interactive #lang lsl room backdrop."
+              width="800"
+              height="450"
+              fetchpriority="high"
+            >
+            <div id="hotspot-layer" class="hotspot-layer"></div>
+            <div id="player-marker" class="player-marker" aria-hidden="true" style="--px: 50%; --py: 82%;">
+              <svg viewBox="0 0 32 48" width="32" height="48" aria-hidden="true">
+                <rect x="11" y="2" width="10" height="5" rx="2" fill="#231915"/>
+                <circle cx="16" cy="10" r="5" fill="#f3c6a5"/>
+                <polygon points="10,16 22,16 24,33 8,33" fill="#f5f3ec" stroke="#2c2e3e" stroke-width="1.5"/>
+                <polygon points="14,16 18,16 16,24" fill="#c9364e"/>
+                <rect x="10" y="33" width="5" height="11" fill="#e6e2d8"/>
+                <rect x="17" y="33" width="5" height="11" fill="#e6e2d8"/>
+                <rect x="9" y="43" width="6" height="4" rx="1" fill="#181820"/>
+                <rect x="17" y="43" width="6" height="4" rx="1" fill="#181820"/>
+              </svg>
+            </div>
+          </div>
+
+          <div id="adventure-unlock-banner" class="adventure-unlock-banner" role="status" hidden></div>
+        </section>
+
+        <section aria-labelledby="transcript-heading" class="panel transcript-panel">
+          <div class="section-bar">
+            <h2 id="transcript-heading">Turn Transcript</h2>
+          </div>
+          <ol id="transcript" class="transcript-list"></ol>
+        </section>
+
+        <section aria-labelledby="controls-heading" class="panel controls-panel">
+          <div class="section-bar">
+            <h2 id="controls-heading">SCUMM Controls &amp; Command Parser</h2>
+          </div>
+
+          <div class="sentence-bar">
+            <span id="sentence-preview" class="sentence-preview">EXAMINE ...</span>
+            <button type="button" id="execute-sentence-btn" class="action-btn primary-btn">Execute</button>
+          </div>
+
+          <div id="order-panel" class="order-panel" hidden>
+            <label for="order-drink-name">Item name</label>
+            <input id="order-drink-name" type="text" value="House Special" autocomplete="off">
+            <button type="button" id="order-submit-btn" class="action-btn primary-btn">Order</button>
+          </div>
+
+          <div class="scumm-grid">
+            <div class="verb-column">
+              <details id="mobile-verb-drawer" class="mobile-verb-drawer" open>
+                <summary class="mobile-verb-summary">SCUMM Verbs</summary>
+                <div id="verb-grid" class="verb-grid" role="group" aria-label="SCUMM Verbs"></div>
+              </details>
+            </div>
+
+            <div class="lists-column">
+              <div class="sub-panel">
+                <h3>Visible Objects</h3>
+                <ul id="room-objects-list" class="chip-list"></ul>
+              </div>
+              <div class="sub-panel">
+                <h3>Inventory</h3>
+                <ul id="inventory-list" class="chip-list"></ul>
+              </div>
+              <div class="sub-panel">
+                <h3>Exits</h3>
+                <ul id="exits-list" class="chip-list"></ul>
+              </div>
+            </div>
+          </div>
+
+          <form id="parser-form" class="parser-form">
+            <label for="parser-input">Command parser</label>
+            <span id="parser-hint" class="hint-text">
+              Type a command (for example: look, inventory, map, search, or go north) or use Up/Down for history.
+            </span>
+            <div class="parser-row">
+              <span class="prompt-glyph" aria-hidden="true">&gt;</span>
+              <input
+                id="parser-input"
+                type="text"
+                aria-describedby="parser-hint"
+                autocomplete="off"
+                spellcheck="false"
+              >
+              <button type="submit" id="parser-submit-btn" class="action-btn primary-btn">Send</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <div id="wizard-view" class="wizard-layout mode-pane" data-mode="wizard" inert></div>
+    </div>
+
+    <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <div id="sr-alert" class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true"></div>
+  </main>
+
+  <nav class="mode-switcher" aria-label="Interface mode">
+    <div class="mode-tabs" role="tablist" aria-label="Interface modes">
+      <button
+        type="button"
+        role="tab"
+        id="mode-browse-btn"
+        class="action-btn mode-btn"
+        data-mode="browse"
+        aria-selected="false"
+        tabindex="-1"
+        title="Read and search pages and records"
+      >
+        <svg class="mode-tab-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+          <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3H9v14H4.5A1.5 1.5 0 0 1 3 15.5v-11Zm8-1.5h4.5A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5H11V3Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+        <span class="mode-tab-label">Wiki</span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        id="mode-adventure-btn"
+        class="action-btn mode-btn"
+        data-mode="adventure"
+        aria-selected="true"
+        tabindex="0"
+        title="Play the world as a Sierra/SCUMM adventure stage"
+      >
+        <svg class="mode-tab-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+          <rect x="2.5" y="4" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <circle cx="10" cy="9.5" r="2.2" fill="currentColor"/>
+        </svg>
+        <span class="mode-tab-label">Adventure</span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        id="mode-wizard-btn"
+        class="action-btn mode-btn"
+        data-mode="wizard"
+        aria-selected="false"
+        tabindex="-1"
+        title="Edit #lang lsl specs and inspect routes"
+      >
+        <svg class="mode-tab-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+          <path d="M6.5 6 3 10l3.5 4M13.5 6 17 10l-3.5 4M11 4.5 9 15.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span class="mode-tab-label">Build</span>
+      </button>
+    </div>
+  </nav>
+
+  <dialog id="utility-dialog" class="utility-dialog" closedby="any" aria-labelledby="utility-dialog-title">
+    <div class="dialog-header">
+      <h2 id="utility-dialog-title">Workspace &amp; Settings</h2>
+      <button type="button" id="utility-close-btn" class="action-btn dialog-close-btn" aria-label="Close settings" autofocus>Close</button>
+    </div>
+
+    <section class="utility-section" aria-label="World and display">
+      <h3>World &amp; Display</h3>
+      <div class="utility-row">
         <div class="world-picker" title="Switch which #lang lsl world or application is loaded">
           <label for="world-select">World</label>
-          <select id="world-select" name="world" aria-describedby="world-picker-note">
-            <option value="leftys-bar">Lefty's CRUD Bar</option>
-            <option value="blog-wiki">LSL Blog &amp; Wiki</option>
-            <option value="tiny-linkedin">Tiny LinkedIn</option>
-            <option value="oregon-trail">The Oregon Trail (1848)</option>
-            <option value="where-is-larry">Where in the World Is Larry?</option>
-          </select>
-          <span id="world-picker-note" class="hint-text">Selects active .lsl app</span>
+          <select id="world-select" name="world"></select>
         </div>
 
         <div class="graphics-picker">
@@ -48,173 +229,100 @@
           </select>
         </div>
 
-        <nav class="mode-switcher" aria-label="Interface mode">
-          <button type="button" id="mode-adventure-btn" class="action-btn mode-btn" data-mode="adventure" aria-pressed="true" title="Play the world as a Sierra/SCUMM adventure game">Adventure</button>
-          <button type="button" id="mode-browse-btn" class="action-btn mode-btn" data-mode="browse" aria-pressed="false" title="Browse routes, pages, and search the same live world as a website">Browse Site</button>
-          <button type="button" id="mode-wizard-btn" class="action-btn mode-btn" data-mode="wizard" aria-pressed="false" title="Edit #lang lsl specs, create/update records, and inspect routes on the active world">Wizard / Build Site</button>
-        </nav>
+        <button type="button" id="open-map-btn" class="action-btn">Site Map</button>
+      </div>
+    </section>
 
-        <button type="button" id="open-map-btn" class="action-btn">Bar Map</button>
+    <section class="utility-section" aria-label="Account and offline sync">
+      <h3>Account &amp; Sync</h3>
+      <div class="utility-row">
         <div id="auth-slot" class="auth-slot" data-slot="auth"></div>
+        <button type="button" id="vault-open-btn" class="action-btn">BYOK Vault &amp; Keys</button>
         <div id="pwa-status-slot" class="pwa-slot" data-slot="pwa"></div>
-        <button type="button" id="mobile-header-toggle" class="action-btn mobile-only-toggle" aria-expanded="false" aria-controls="header-secondary-drawer">Details</button>
       </div>
-    </div>
+    </section>
 
-    <div id="header-secondary-drawer" class="header-secondary-drawer">
-    <div class="header-discovery-row" aria-label="Project documentation and deployment links">
-      <span class="discovery-note">Switching modes preserves your active world state.</span>
-      <nav class="discovery-links" aria-label="External project links">
-        <a id="github-repo-link" href="https://github.com/e12e/leisure-suit-laravel" target="_blank" rel="noopener noreferrer">GitHub Source</a>
-        <a id="provenance-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md" target="_blank" rel="noopener noreferrer">Provenance</a>
-        <a id="tutorial-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md" target="_blank" rel="noopener noreferrer">Tutorial</a>
-        <a id="edge-sandbox-link" href="https://leisure-suit-laravel-edge.incus.workers.dev/" rel="noopener noreferrer">Open Edge App (Passkeys)</a>
-      </nav>
-    </div>
-
-    <dl class="status-strip" aria-label="World status">
-      <div class="status-item">
-        <dt>Route</dt>
-        <dd id="status-route" class="status-badge">GET /alley</dd>
+    <section class="utility-section" aria-label="Save state and world utilities">
+      <h3>Save Data</h3>
+      <div class="utility-actions" role="group" aria-label="Save state and world utilities">
+        <button type="button" id="reset-btn" class="action-btn">Reset World</button>
+        <button type="button" id="export-btn" class="action-btn">Export JSON</button>
+        <button type="button" id="import-btn" class="action-btn">Import JSON</button>
       </div>
-      <div class="status-item">
-        <dt>Auth</dt>
-        <dd id="status-auth" class="status-badge" data-auth="false">AUTH: false</dd>
+    </section>
+
+    <section class="utility-section" aria-label="Audio and voice controls">
+      <h3>Audio &amp; Voice</h3>
+      <div class="accessible-audio-bar" role="region" aria-label="Accessible audio and voice controls">
+        <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
       </div>
-      <div class="status-item">
-        <dt>Ledger</dt>
-        <dd id="status-ledger" class="status-badge">Guests: 1 | Tab: 0</dd>
+    </section>
+
+    <section class="utility-section" aria-label="Music and MOD tracker">
+      <h3>Music &amp; MOD Tracker</h3>
+      <div id="music-controls-slot" class="music-slot" data-slot="music" aria-label="80s chiptune and MOD tracker controls"></div>
+    </section>
+
+    <details id="header-secondary-drawer" class="header-secondary-drawer">
+      <summary>Session Status &amp; Docs</summary>
+      <dl class="status-strip" aria-label="World status">
+        <div class="status-item">
+          <dt>Route</dt>
+          <dd id="status-route" class="status-badge">GET /</dd>
+        </div>
+        <div class="status-item">
+          <dt>Auth</dt>
+          <dd id="status-auth" class="status-badge" data-auth="false">AUTH: false</dd>
+        </div>
+        <div class="status-item">
+          <dt>Ledger</dt>
+          <dd id="status-ledger" class="status-badge">Records: 0 | Kinds: 0</dd>
+        </div>
+        <div class="status-item">
+          <dt>Last HTTP</dt>
+          <dd id="status-http" class="status-badge" data-status-kind="ok">HTTP 200</dd>
+        </div>
+        <div class="status-item">
+          <dt>Mode</dt>
+          <dd id="status-mode" class="status-badge">PROBING...</dd>
+        </div>
+      </dl>
+
+      <div class="header-discovery-row" aria-label="Project documentation and deployment links">
+        <span class="discovery-note">Switching modes preserves your active world state.</span>
+        <nav class="discovery-links" aria-label="External project links">
+          <a id="github-repo-link" href="https://github.com/e12e/leisure-suit-laravel" target="_blank" rel="noopener noreferrer">GitHub Source</a>
+          <a id="provenance-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md" target="_blank" rel="noopener noreferrer">Provenance</a>
+          <a id="tutorial-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md" target="_blank" rel="noopener noreferrer">Tutorial</a>
+          <a id="edge-sandbox-link" href="https://leisure-suit-laravel-edge.incus.workers.dev/" rel="noopener noreferrer">Open Edge App (Passkeys)</a>
+        </nav>
       </div>
-      <div class="status-item">
-        <dt>Last HTTP</dt>
-        <dd id="status-http" class="status-badge" data-status-kind="ok">HTTP 200</dd>
-      </div>
-      <div class="status-item">
-        <dt>Mode</dt>
-        <dd id="status-mode" class="status-badge">PROBING...</dd>
-      </div>
-    </dl>
+    </details>
+  </dialog>
+
+  <dialog id="quick-search-dialog" class="quick-search-dialog" closedby="any" aria-labelledby="quick-search-dialog-title">
+    <div class="dialog-header">
+      <h2 id="quick-search-dialog-title">Quick Search</h2>
+      <button type="button" id="quick-search-close-btn" class="action-btn dialog-close-btn" aria-label="Close search">Close</button>
     </div>
-  </header>
+    <div id="quick-search-body" class="quick-search-body"></div>
+  </dialog>
 
-  <main id="main-content" tabindex="-1">
-    <div id="adventure-view" class="game-layout">
-      <section aria-labelledby="stage-heading" class="panel stage-panel">
-        <div class="section-bar">
-          <h2 id="stage-heading">The Back Alley</h2>
-          <span id="room-route-caption" class="route-pill">/alley</span>
-        </div>
-        <p id="stage-description" class="visually-hidden">The Back Alley: damp brick alley behind Lefty's Bar with a dumpster and glowing bar door.</p>
-
-        <div class="stage-frame" id="stage-frame">
-          <img
-            id="room-backdrop"
-            src="./assets/alley.svg"
-            alt="The Back Alley: damp brick alley behind Lefty's Bar with a dumpster and glowing bar door."
-            width="800"
-            height="450"
-            fetchpriority="high"
-          >
-          <div id="hotspot-layer" class="hotspot-layer"></div>
-          <div id="player-marker" class="player-marker" aria-hidden="true" style="--px: 50%; --py: 82%;">
-            <svg viewBox="0 0 32 48" width="32" height="48" aria-hidden="true">
-              <rect x="11" y="2" width="10" height="5" rx="2" fill="#231915"/>
-              <circle cx="16" cy="10" r="5" fill="#f3c6a5"/>
-              <polygon points="10,16 22,16 24,33 8,33" fill="#f5f3ec" stroke="#2c2e3e" stroke-width="1.5"/>
-              <polygon points="14,16 18,16 16,24" fill="#c9364e"/>
-              <rect x="10" y="33" width="5" height="11" fill="#e6e2d8"/>
-              <rect x="17" y="33" width="5" height="11" fill="#e6e2d8"/>
-              <rect x="9" y="43" width="6" height="4" rx="1" fill="#181820"/>
-              <rect x="17" y="43" width="6" height="4" rx="1" fill="#181820"/>
-            </svg>
-          </div>
-        </div>
-      </section>
-
-      <section aria-labelledby="transcript-heading" class="panel transcript-panel">
-        <div class="section-bar">
-          <h2 id="transcript-heading">Turn Transcript</h2>
-        </div>
-        <ol id="transcript" class="transcript-list"></ol>
-      </section>
-
-      <section aria-labelledby="controls-heading" class="panel controls-panel">
-        <div class="section-bar">
-          <h2 id="controls-heading">SCUMM Controls &amp; Command Parser</h2>
-        </div>
-
-        <div class="sentence-bar">
-          <span id="sentence-preview" class="sentence-preview">EXAMINE ...</span>
-          <button type="button" id="execute-sentence-btn" class="action-btn primary-btn">Execute</button>
-        </div>
-
-        <div id="order-panel" class="order-panel" hidden>
-          <label for="order-drink-name">Drink name</label>
-          <input id="order-drink-name" type="text" value="Gin Fizz" autocomplete="off">
-          <button type="button" id="order-submit-btn" class="action-btn primary-btn">Order Drink</button>
-        </div>
-
-        <div class="scumm-grid">
-          <div class="verb-column">
-            <h3>SCUMM Verbs</h3>
-            <div id="verb-grid" class="verb-grid" role="group" aria-label="SCUMM Verbs"></div>
-          </div>
-
-          <div class="lists-column">
-            <div class="sub-panel">
-              <h3>Visible Objects</h3>
-              <ul id="room-objects-list" class="chip-list"></ul>
-            </div>
-            <div class="sub-panel">
-              <h3>Inventory</h3>
-              <ul id="inventory-list" class="chip-list"></ul>
-            </div>
-            <div class="sub-panel">
-              <h3>Exits</h3>
-              <ul id="exits-list" class="chip-list"></ul>
-            </div>
-          </div>
-        </div>
-
-        <form id="parser-form" class="parser-form">
-          <label for="parser-input">Command parser</label>
-          <span id="parser-hint" class="hint-text">
-            Type a command (for example: look, take id card, use id card, west, map, search bourbon) or use Up/Down for history.
-          </span>
-          <div class="parser-row">
-            <span class="prompt-glyph" aria-hidden="true">&gt;</span>
-            <input
-              id="parser-input"
-              type="text"
-              aria-describedby="parser-hint"
-              autocomplete="off"
-              spellcheck="false"
-            >
-            <button type="submit" id="parser-submit-btn" class="action-btn primary-btn">Send</button>
-          </div>
-        </form>
-      </section>
+  <dialog id="compose-dialog" class="compose-dialog" closedby="any" aria-labelledby="compose-dialog-title">
+    <div class="dialog-header">
+      <h2 id="compose-dialog-title">Create Record</h2>
+      <button type="button" id="compose-close-btn" class="action-btn dialog-close-btn" aria-label="Close composer">Close</button>
     </div>
+    <div id="compose-dialog-body" class="compose-dialog-body"></div>
+  </dialog>
 
-    <div id="browse-view" class="browse-layout" hidden>
-      <div id="browse-content" class="browse-main"></div>
-      <aside id="browse-sitemap-sidebar" class="panel browse-sidebar" aria-label="Sitemap and table of contents"></aside>
+  <dialog id="hotspot-action-dialog" class="hotspot-action-dialog" closedby="any" aria-labelledby="hotspot-action-title">
+    <div class="dialog-header">
+      <h2 id="hotspot-action-title">Item Actions</h2>
+      <button type="button" id="hotspot-action-close-btn" class="action-btn dialog-close-btn" aria-label="Close actions" autofocus>Close</button>
     </div>
-
-    <div id="wizard-view" class="wizard-layout" hidden></div>
-
-    <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
-    <div id="sr-alert" class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true"></div>
-  </main>
-
-  <footer class="bottom-footer">
-    <div class="utility-actions" role="group" aria-label="Save state and world utilities">
-      <button type="button" id="reset-btn" class="action-btn">Reset World</button>
-      <button type="button" id="export-btn" class="action-btn">Export JSON</button>
-      <button type="button" id="import-btn" class="action-btn">Import JSON</button>
-    </div>
-    <div id="music-controls-slot" class="music-slot" data-slot="music" aria-label="80s chiptune and MOD tracker controls"></div>
-  </footer>
+    <div id="hotspot-action-body" class="hotspot-action-body"></div>
+  </dialog>
 
   <dialog id="import-dialog" aria-labelledby="import-dialog-title">
     <div class="dialog-header">
@@ -238,7 +346,7 @@
 
   <dialog id="map-dialog" class="map-dialog" aria-labelledby="map-dialog-title">
     <div class="dialog-header">
-      <h2 id="map-dialog-title">Bar Map</h2>
+      <h2 id="map-dialog-title">Site Map</h2>
       <button type="button" id="map-close-btn" class="action-btn dialog-close-btn" aria-label="Close map" autofocus>Close</button>
     </div>
     <p id="map-dialog-subtitle" class="dialog-copy"></p>
@@ -312,6 +420,18 @@
       <button type="button" id="conflict-close-btn" class="action-btn dialog-close-btn" aria-label="Close sync conflict dialog" autofocus>Close</button>
     </div>
     <div id="conflict-dialog-body" class="conflict-dialog-body"></div>
+  </dialog>
+
+  <dialog id="vault-dialog" class="vault-dialog" closedby="any" aria-labelledby="vault-dialog-title">
+    <div class="dialog-header">
+      <h2 id="vault-dialog-title">BYOK AI &amp; Deploy Vault</h2>
+      <button type="button" id="vault-close-btn" class="action-btn dialog-close-btn" aria-label="Close BYOK vault dialog" autofocus>Close</button>
+    </div>
+    <p class="dialog-copy">
+      API keys and deploy tokens are encrypted server-side on write and never stored in browser storage. Every write requires passkey verification.
+    </p>
+    <p id="vault-dialog-status" class="dialog-error" role="status"></p>
+    <div id="vault-dialog-body" class="vault-dialog-body"></div>
   </dialog>
 
   <script type="module" src="./app.js"></script>

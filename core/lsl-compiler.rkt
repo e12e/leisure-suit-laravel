@@ -148,122 +148,246 @@
     [else (tok 'WORD w line col)]))
 
 ;; ---------------------------------------------------------------------------
-;; Lexer (Tracks Exact 1-Based Line & Column)
+;; Lexer (Tracks Exact 1-Based Line & Column; O(log N) Stack-Safe)
 ;; ---------------------------------------------------------------------------
 
 (define (lex-lsl src add-err!)
   (define len (string-length src))
-  (let loop ([i 0] [line 1] [col 1] [acc '()])
-    (cond
-      [(>= i len) (reverse acc)]
-      [else
-       (define ch (string-ref src i))
-       (cond
-         ;; Newline
-         [(char=? ch #\newline)
-          (loop (+ i 1) (+ line 1) 1 acc)]
-         ;; Whitespace
-         [(char-whitespace? ch)
-          (loop (+ i 1) line (+ col 1) acc)]
-         ;; # Comment to end of line
-         [(char=? ch #\#)
-          (let skip ([j (+ i 1)])
+  (define i 0)
+  (define line 1)
+  (define col 1)
+  (define acc '())
+  (define aborted? #f)
+
+  (define (lex-string!)
+    (define str-line line)
+    (define str-col col)
+    (define j (+ i 1))
+    (define sl line)
+    (define sc (+ col 1))
+    (define span-start j)
+    (define chunks '())
+    (define str-done? #f)
+    (run-iterative
+     (lambda () (and (not aborted?) (not str-done?)))
+     (lambda ()
+       (let sinner ([k 0])
+         (when (and (< k 32) (not aborted?) (not str-done?))
+           (cond
+             [(>= j len)
+              (add-err! str-line str-col "Unterminated string literal.")
+              (set! aborted? #t)]
+             [else
+              (define c2 (string-ref src j))
+              (cond
+                [(char=? c2 #\")
+                 (when (> j span-start)
+                   (set! chunks (cons (substring src span-start j) chunks)))
+                 (define str (safe-string-append (safe-reverse chunks)))
+                 (set! acc (cons (tok 'STRING str str-line str-col) acc))
+                 (set! i (+ j 1))
+                 (set! line sl)
+                 (set! col (+ sc 1))
+                 (set! str-done? #t)]
+                [(and (char=? c2 #\\) (< (+ j 1) len))
+                 (when (> j span-start)
+                   (set! chunks (cons (substring src span-start j) chunks)))
+                 (define nxt (string-ref src (+ j 1)))
+                 (define esc-str
+                   (cond
+                     [(char=? nxt #\n) "\n"]
+                     [(char=? nxt #\r) "\r"]
+                     [(char=? nxt #\t) "\t"]
+                     [(char=? nxt #\") "\""]
+                     [(char=? nxt #\\) "\\"]
+                     [else (substring src (+ j 1) (+ j 2))]))
+                 (set! chunks (cons esc-str chunks))
+                 (if (char=? nxt #\newline)
+                     (begin
+                       (set! sl (+ sl 1))
+                       (set! sc 1))
+                     (set! sc (+ sc 2)))
+                 (set! j (+ j 2))
+                 (set! span-start j)
+                 (sinner (+ k 1))]
+                [(char=? c2 #\newline)
+                 (set! j (+ j 1))
+                 (set! sl (+ sl 1))
+                 (set! sc 1)
+                 (sinner (+ k 1))]
+                [else
+                 (set! j (+ j 1))
+                 (set! sc (+ sc 1))
+                 (sinner (+ k 1))])]))))))
+
+  (define (advance-word-tail k0)
+    (define k k0)
+    (run-iterative
+     (lambda () (and (< k len) (word-tail-char? (string-ref src k))))
+     (lambda ()
+       (let winner ([m 0])
+         (when (and (< m 32) (< k len) (word-tail-char? (string-ref src k)))
+           (set! k (+ k 1))
+           (winner (+ m 1))))))
+    k)
+
+  (define (advance-digits k0)
+    (define k k0)
+    (run-iterative
+     (lambda () (and (< k len) (char-numeric? (string-ref src k))))
+     (lambda ()
+       (let ninner ([m 0])
+         (when (and (< m 32) (< k len) (char-numeric? (string-ref src k)))
+           (set! k (+ k 1))
+           (ninner (+ m 1))))))
+    k)
+
+  (run-iterative
+   (lambda () (and (not aborted?) (< i len)))
+   (lambda ()
+     (let inner ([step 0])
+       (when (and (< step 16) (not aborted?) (< i len))
+         (define ch (string-ref src i))
+         (cond
+           ;; Newline
+           [(char=? ch #\newline)
+            (set! i (+ i 1))
+            (set! line (+ line 1))
+            (set! col 1)
+            (inner (+ step 1))]
+           ;; Non-newline whitespace
+           [(char-whitespace? ch)
+            (define j (+ i 1))
+            (run-iterative
+             (lambda ()
+               (and (< j len)
+                    (let ([c (string-ref src j)])
+                      (and (char-whitespace? c) (not (char=? c #\newline))))))
+             (lambda ()
+               (let ws-inner ([m 0])
+                 (when (and (< m 32)
+                            (< j len)
+                            (let ([c (string-ref src j)])
+                              (and (char-whitespace? c) (not (char=? c #\newline)))))
+                   (set! j (+ j 1))
+                   (ws-inner (+ m 1))))))
+            (set! col (+ col (- j i)))
+            (set! i j)
+            (inner (+ step 1))]
+           ;; # Comment to end of line
+           [(char=? ch #\#)
+            (define nl (bounded-find-char src #\newline (+ i 1) len))
             (cond
-              [(>= j len) (loop j line (+ col (- j i)) acc)]
-              [(char=? (string-ref src j) #\newline)
-               (loop (+ j 1) (+ line 1) 1 acc)]
-              [else (skip (+ j 1))]))]
-         ;; Single-character punctuation
-         [(char=? ch #\.)
-          (loop (+ i 1) line (+ col 1) (cons (tok 'DOT "." line col) acc))]
-         [(char=? ch #\:)
-          (loop (+ i 1) line (+ col 1) (cons (tok 'COLON ":" line col) acc))]
-         [(char=? ch #\,)
-          (loop (+ i 1) line (+ col 1) (cons (tok 'COMMA "," line col) acc))]
-         ;; Quoted String literal
-         [(char=? ch #\")
-          (let sloop ([j (+ i 1)] [sl line] [sc (+ col 1)] [chars '()])
-            (cond
-              [(>= j len)
-               (add-err! line col "Unterminated string literal.")
-               #f]
+              [nl
+               (set! i (+ nl 1))
+               (set! line (+ line 1))
+               (set! col 1)]
               [else
-               (define c2 (string-ref src j))
-               (cond
-                 [(char=? c2 #\")
-                  (define str (list->string (reverse chars)))
-                  (loop (+ j 1) sl (+ sc 1) (cons (tok 'STRING str line col) acc))]
-                 [(and (char=? c2 #\\) (< (+ j 1) len))
-                  (define nxt (string-ref src (+ j 1)))
-                  (define esc
-                    (cond
-                      [(char=? nxt #\n) #\newline]
-                      [(char=? nxt #\r) #\return]
-                      [(char=? nxt #\t) #\tab]
-                      [(char=? nxt #\") #\"]
-                      [(char=? nxt #\\) #\\]
-                      [else nxt]))
-                  (define next-line (if (char=? nxt #\newline) (+ sl 1) sl))
-                  (define next-col (if (char=? nxt #\newline) 1 (+ sc 2)))
-                  (sloop (+ j 2) next-line next-col (cons esc chars))]
-                 [(char=? c2 #\newline)
-                  (sloop (+ j 1) (+ sl 1) 1 (cons c2 chars))]
-                 [else
-                  (sloop (+ j 1) sl (+ sc 1) (cons c2 chars))])]))]
-         ;; Number literal (optional leading '-' before digit, optional '.digits')
-         [(or (char-numeric? ch)
-              (and (char=? ch #\-)
-                   (< (+ i 1) len)
-                   (char-numeric? (string-ref src (+ i 1)))))
-          (define neg? (char=? ch #\-))
-          (define j0 (if neg? (+ i 1) i))
-          (let nloop ([j j0])
+               (set! col (+ col (- len i)))
+               (set! i len)])
+            (inner (+ step 1))]
+           ;; Single-character punctuation
+           [(char=? ch #\.)
+            (set! acc (cons (tok 'DOT "." line col) acc))
+            (set! i (+ i 1))
+            (set! col (+ col 1))
+            (inner (+ step 1))]
+           [(char=? ch #\:)
+            (set! acc (cons (tok 'COLON ":" line col) acc))
+            (set! i (+ i 1))
+            (set! col (+ col 1))
+            (inner (+ step 1))]
+           [(char=? ch #\,)
+            (set! acc (cons (tok 'COMMA "," line col) acc))
+            (set! i (+ i 1))
+            (set! col (+ col 1))
+            (inner (+ step 1))]
+           ;; Quoted String literal
+           [(char=? ch #\")
+            (lex-string!)
+            (inner (+ step 1))]
+           ;; Number literal (optional leading '-' before digit, optional '.digits')
+           [(or (char-numeric? ch)
+                (and (char=? ch #\-)
+                     (< (+ i 1) len)
+                     (char-numeric? (string-ref src (+ i 1)))))
+            (define neg? (char=? ch #\-))
+            (define j0 (if neg? (+ i 1) i))
+            (define j (advance-digits j0))
+            (define j-end
+              (if (and (< (+ j 1) len)
+                       (char=? (string-ref src j) #\.)
+                       (char-numeric? (string-ref src (+ j 1))))
+                  (advance-digits (+ j 1))
+                  j))
             (cond
-              [(and (< j len) (char-numeric? (string-ref src j)))
-               (nloop (+ j 1))]
+              [(and (not neg?)
+                    (< j-end len)
+                    (= j-end j)
+                    (word-tail-char? (string-ref src j-end)))
+               (define k (advance-word-tail j-end))
+               (define word (substring src i k))
+               (set! acc (cons (classify-word-token word line col) acc))
+               (set! col (+ col (- k i)))
+               (set! i k)]
               [else
-               ;; Optional fractional part only if '.' followed immediately by digit
-               (define j-end
-                 (if (and (< (+ j 1) len)
-                          (char=? (string-ref src j) #\.)
-                          (char-numeric? (string-ref src (+ j 1))))
-                     (let floop ([k (+ j 1)])
-                       (if (and (< k len) (char-numeric? (string-ref src k)))
-                           (floop (+ k 1))
-                           k))
-                     j))
-               ;; If immediately followed by word-tail (e.g. "2nd"), fall back to word when not negative
+               (define raw-num (substring src i j-end))
+               (define num (parse-lsl-number raw-num))
                (cond
-                 [(and (not neg?)
-                       (< j-end len)
-                       (= j-end j)
-                       (word-tail-char? (string-ref src j-end)))
-                  (let wloop ([k j-end])
-                    (if (and (< k len) (word-tail-char? (string-ref src k)))
-                        (wloop (+ k 1))
-                        (let ([word (substring src i k)])
-                          (loop k line (+ col (- k i))
-                                (cons (classify-word-token word line col) acc)))))]
+                 [num
+                  (set! acc (cons (tok 'NUMBER num line col) acc))
+                  (set! col (+ col (- j-end i)))
+                  (set! i j-end)]
                  [else
-                  (define raw-num (substring src i j-end))
-                  (define num (string->number raw-num))
-                  (if num
-                      (loop j-end line (+ col (- j-end i))
-                            (cons (tok 'NUMBER num line col) acc))
-                      (begin
-                        (add-err! line col (string-append "Invalid number literal: " raw-num))
-                        #f))])]))]
-         ;; Word or keyword
-         [(word-start-char? ch)
-          (let wloop ([j (+ i 1)])
-            (if (and (< j len) (word-tail-char? (string-ref src j)))
-                (wloop (+ j 1))
-                (let ([word (substring src i j)])
-                  (loop j line (+ col (- j i))
-                        (cons (classify-word-token word line col) acc)))))]
-         [else
-          (add-err! line col (string-append "Unexpected character '" (make-string 1 ch) "'."))
-          #f])])))
+                  (add-err! line col (string-append "Invalid number literal: " raw-num))
+                  (set! aborted? #t)])])
+            (inner (+ step 1))]
+           ;; Word or keyword
+           [(word-start-char? ch)
+            (define j (advance-word-tail (+ i 1)))
+            (define word (substring src i j))
+            (set! acc (cons (classify-word-token word line col) acc))
+            (set! col (+ col (- j i)))
+            (set! i j)
+            (inner (+ step 1))]
+           [else
+            (add-err! line col (string-append "Unexpected character '" (make-string 1 ch) "'."))
+            (set! aborted? #t)])))))
+
+  (if aborted? #f (safe-reverse acc)))
+
+;; ---------------------------------------------------------------------------
+;; Deterministic Compile-Time Standard Library Fragments (Zero Runtime IO)
+;; ---------------------------------------------------------------------------
+
+(define stdlib-include-fragments
+  (list
+   (cons "wiki"
+         (string-append
+          "A WikiPage is a kind of content.\n"
+          "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
+          "Carry out creating a WikiPage: create a WikiPage and say \"Added a new WikiPage to the archive.\".\n"
+          "Carry out updating a WikiPage: record revision and say \"Saved new revision of [title of target].\".\n"
+          "Carry out deleting a WikiPage: delete target and say \"Removed WikiPage from the archive.\".\n"))
+   (cons "directory"
+         (string-append
+          "A Contact is a kind of person.\n"
+          "A Contact has a text called name and a text called headline and a text called company and a text called website and a text called email.\n"
+          "A WebPage is a kind of thing.\n"
+          "A WebPage has a text called title and a text called url and a text called summary.\n"
+          "Connection relates various Contacts to various Contacts.\n"
+          "Carry out creating a Contact: create a Contact and say \"Added Contact to the directory.\".\n"
+          "Carry out creating a WebPage: create a WebPage and say \"Indexed WebPage bookmark.\".\n"
+          "Carry out deleting a Contact: delete target and say \"Removed Contact from the directory.\".\n"
+          "Carry out deleting a WebPage: delete target and say \"Removed WebPage bookmark.\".\n"))
+   (cons "adventure"
+         (string-append
+          "Default mode is \"adventure\".\n"
+          "A KeyItem is a kind of thing.\n"
+          "A KeyItem has a text called purpose.\n"
+          "A Clue is a kind of thing.\n"
+          "A Clue has a text called summary.\n"
+          "Instead of using a KeyItem: set authenticated to true and say \"You use [name of target]. Access is now unlocked.\".\n"))))
 
 ;; ---------------------------------------------------------------------------
 ;; Cursor & Recursive-Descent Parser
@@ -284,10 +408,19 @@
     (null? (vector-ref cur 0)))
 
   (define (eof-loc)
-    (let loop ([ts tokens] [last-line 1] [last-col 1])
-      (if (null? ts)
-          (values last-line last-col)
-          (loop (cdr ts) (tok-line (car ts)) (tok-col (car ts))))))
+    (define ts tokens)
+    (define last-line 1)
+    (define last-col 1)
+    (run-iterative
+     (lambda () (pair? ts))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 32) (pair? ts))
+           (set! last-line (tok-line (car ts)))
+           (set! last-col (tok-col (car ts)))
+           (set! ts (cdr ts))
+           (inner (+ k 1))))))
+    (values last-line last-col))
 
   (define (fail-at t msg)
     (if t
@@ -320,6 +453,13 @@
   (define (peek-is? type [offset 0])
     (define t (peek offset))
     (and t (eq? (tok-type t) type)))
+
+  (define (peek-word? offset str)
+    (define t (peek offset))
+    (and t (eq? (tok-type t) 'WORD) (string=? (tok-val t) str)))
+
+  (define valid-exit-dirs
+    '(north south east west in out up down northeast northwest southeast southwest))
 
   (define (token-wordlike? t)
     (and t (memq (tok-type t) '(WORD))))
@@ -392,6 +532,61 @@
            (and s
                 (expect! 'DOT "Expected '.' after Intro statement.")
                 (list 'intro-stmt st-tok (tok-val s))))))
+
+  (define (parse-string-stmt! stmt-tag label [allowed-vals #f])
+    (define st-tok (consume!))
+    (and (expect! 'IS (string-append "Expected 'is' after '" label "'."))
+         (let ([s (expect! 'STRING (string-append "Expected quoted string after '" label " is'."))])
+           (and s
+                (or (not allowed-vals)
+                    (member (tok-val s) allowed-vals)
+                    (fail-at s (string-append label " must be one of: " (str-join allowed-vals ", ") ".")))
+                (expect! 'DOT (string-append "Expected '.' after " label " statement."))
+                (list stmt-tag st-tok (tok-val s))))))
+
+  (define (parse-two-word-string-stmt! stmt-tag label [allowed-vals #f])
+    (define st-tok (consume!))
+    (consume!)
+    (and (expect! 'IS (string-append "Expected 'is' after '" label "'."))
+         (let ([s (expect! 'STRING (string-append "Expected quoted string after '" label " is'."))])
+           (and s
+                (or (not allowed-vals)
+                    (member (tok-val s) allowed-vals)
+                    (fail-at s (string-append label " must be one of: " (str-join allowed-vals ", ") ".")))
+                (expect! 'DOT (string-append "Expected '.' after " label " statement."))
+                (list stmt-tag st-tok (tok-val s))))))
+
+  (define (parse-status-shows!)
+    (define st-tok (consume!))
+    (consume!) ; shows
+    (define k1 (parse-name!))
+    (and k1
+         (if (peek-is? 'AND)
+             (begin
+               (consume!)
+               (let ([k2 (parse-name!)])
+                 (and k2
+                      (expect! 'DOT "Status shows supports at most two kinds and must end with '.'.")
+                      (list 'status-shows-stmt st-tok (list k1 k2)))))
+             (and (expect! 'DOT "Expected '.' after Status shows statement.")
+                  (list 'status-shows-stmt st-tok (list k1))))))
+
+  (define (parse-include-stmt!)
+    (define st-tok (consume!))
+    (define str-tok (expect! 'STRING "Expected quoted library name after 'Include'."))
+    (and str-tok
+         (expect! 'DOT "Expected '.' after Include statement.")
+         (let* ([inc-name (tok-val str-tok)]
+                [entry (assoc inc-name stdlib-include-fragments)])
+           (if (not entry)
+               (fail-at str-tok
+                        (string-append "Unknown Include library \""
+                                       inc-name
+                                       "\" (expected \"wiki\", \"directory\", or \"adventure\")."))
+               (let* ([frag-tokens (lex-lsl (cdr entry) add-err!)]
+                      [frag-ast (and frag-tokens (parse-tokens frag-tokens add-err!))])
+                 (and frag-ast
+                      (list 'include-stmt st-tok inc-name frag-ast)))))))
 
   (define (parse-prop-spec!)
     (and (consume-indef!)
@@ -467,7 +662,13 @@
 
   (define (parse-prop-assign!)
     (define st-tok (consume!)) ; THE_CAP
-    (define ktok (consume!))  ; WORD | DESCRIPTION | BACKDROP | TYPE
+    (define pname
+      (if (and (peek-word? 0 "visual") (peek-word? 1 "prompt"))
+          (begin
+            (consume!)
+            (consume!)
+            "visual-prompt")
+          (prop-name-str (consume!))))
     (and (expect! 'OF "Expected 'of' in property assignment.")
          (let ([twords (parse-ref-name!)])
            (and twords
@@ -475,7 +676,35 @@
                 (let-values ([(val ok?) (parse-literal!)])
                   (and ok?
                        (expect! 'DOT "Expected '.' after property assignment.")
-                       (list 'prop-assign-stmt st-tok (prop-name-str ktok) twords val)))))))
+                       (list 'prop-assign-stmt st-tok pname twords val)))))))
+
+  (define (parse-exit-hotspot-stmt!)
+    (define st-tok (consume!)) ; THE_CAP
+    (consume!)                 ; "exit"
+    (define dtok (consume!))   ; direction token
+    (define dir-sym (normalize-id (prop-name-str dtok)))
+    (and (or (memq dir-sym valid-exit-dirs)
+             (fail-at dtok (string-append "Unknown exit direction '" (prop-name-str dtok) "'.")))
+         (expect! 'OF "Expected 'of' after exit direction.")
+         (let ([rwords (parse-ref-name!)])
+           (and rwords
+                (expect! 'IS "Expected 'is' in exit hotspot.")
+                (expect! 'AT "Expected 'at' in exit hotspot.")
+                (let ([x (expect! 'NUMBER "Expected x coordinate.")])
+                  (and x
+                       (expect! 'COMMA "Expected ',' between x and y.")
+                       (let ([y (expect! 'NUMBER "Expected y coordinate.")])
+                         (and y
+                              (expect! 'SIZE "Expected 'size' in exit hotspot.")
+                              (let ([w (expect! 'NUMBER "Expected width number.")])
+                                (and w
+                                     (expect! 'BY "Expected 'by' between width and height.")
+                                     (let ([h (expect! 'NUMBER "Expected height number.")])
+                                       (and h
+                                            (expect! 'DOT "Expected '.' after exit hotspot.")
+                                            (list 'exit-hotspot-stmt st-tok dir-sym rwords
+                                                  (tok-val x) (tok-val y)
+                                                  (tok-val w) (tok-val h))))))))))))))
 
   (define (parse-hotspot-stmt!)
     (define st-tok (consume!)) ; THE_CAP
@@ -559,15 +788,23 @@
                        (list 'room-exit-stmt ctok base-words (tok-val ctok) target-words #t)))))))
 
   (define (parse-prop-init!)
-    (define ktok (peek))
     (cond
-      [(not (token-prop-name? ktok))
-       (fail-at ktok "Expected property name after 'with' or 'and'.")]
-      [else
+      [(and (peek-word? 0 "visual") (peek-word? 1 "prompt"))
+       (consume!)
        (consume!)
        (when (peek-is? 'IS) (consume!))
        (let-values ([(val ok?) (parse-literal!)])
-         (and ok? (cons (prop-name-str ktok) val)))]))
+         (and ok? (cons "visual-prompt" val)))]
+      [else
+       (define ktok (peek))
+       (cond
+         [(not (token-prop-name? ktok))
+          (fail-at ktok "Expected property name after 'with' or 'and'.")]
+         [else
+          (consume!)
+          (when (peek-is? 'IS) (consume!))
+          (let-values ([(val ok?) (parse-literal!)])
+            (and ok? (cons (prop-name-str ktok) val)))])]))
 
   (define (parse-thing-decl-after-is st-tok subj-words)
     (and (consume-indef!)
@@ -806,6 +1043,36 @@
       [(not t0) #f]
       [(eq? (tok-type t0) 'TITLE) (parse-title-stmt!)]
       [(eq? (tok-type t0) 'INTRO) (parse-intro-stmt!)]
+      [(and (peek-word? 0 "Subtitle")
+            (peek-is? 'IS 1)
+            (not (peek-is? 'A 2))
+            (not (peek-is? 'AN 2))
+            (not (peek-is? 'CARDINAL 2)))
+       (parse-string-stmt! 'subtitle-stmt "Subtitle")]
+      [(and (peek-word? 0 "Default") (peek-word? 1 "mode"))
+       (parse-two-word-string-stmt! 'default-mode-stmt "Default mode" '("adventure" "browse"))]
+      [(and (peek-word? 0 "Default") (peek-word? 1 "scope"))
+       (parse-two-word-string-stmt! 'default-scope-stmt "Default scope" '("room" "all"))]
+      [(and (peek-word? 0 "Theme")
+            (peek-is? 'IS 1)
+            (not (peek-is? 'A 2))
+            (not (peek-is? 'AN 2))
+            (not (peek-is? 'CARDINAL 2)))
+       (parse-string-stmt! 'theme-stmt "Theme" '("sci" "noir" "parchment" "editorial"))]
+      [(and (peek-word? 0 "Map") (peek-word? 1 "title"))
+       (parse-two-word-string-stmt! 'map-title-stmt "Map title")]
+      [(and (peek-word? 0 "Soundtrack")
+            (peek-is? 'IS 1)
+            (not (peek-is? 'A 2))
+            (not (peek-is? 'AN 2))
+            (not (peek-is? 'CARDINAL 2)))
+       (parse-string-stmt! 'soundtrack-stmt "Soundtrack")]
+      [(and (peek-word? 0 "Status") (peek-word? 1 "shows"))
+       (parse-status-shows!)]
+      [(and (peek-word? 0 "Include")
+            (not (peek-is? 'IS 1))
+            (not (peek-is? 'RELATES 1)))
+       (parse-include-stmt!)]
       [(memq (tok-type t0) '(BEFORE CHECK INSTEAD CARRY REPORT)) (parse-rule-stmt!)]
       [(memq (tok-type t0) '(A_CAP AN_CAP)) (parse-a-decl!)]
       [(eq? (tok-type t0) 'CARDINAL) (parse-room-exit-dir-first!)]
@@ -817,6 +1084,16 @@
             (peek-is? 'HOTSPOT 1)
             (peek-is? 'OF 2))
        (parse-hotspot-stmt!)]
+      [(and (eq? (tok-type t0) 'THE_CAP)
+            (peek-word? 1 "exit")
+            (or (peek-is? 'CARDINAL 2) (peek-is? 'IN 2) (peek-is? 'OUT 2) (peek-is? 'WORD 2))
+            (peek-is? 'OF 3))
+       (parse-exit-hotspot-stmt!)]
+      [(and (eq? (tok-type t0) 'THE_CAP)
+            (peek-word? 1 "visual")
+            (peek-word? 2 "prompt")
+            (peek-is? 'OF 3))
+       (parse-prop-assign!)]
       [(and (eq? (tok-type t0) 'THE_CAP)
             (token-prop-name? (peek 1))
             (peek-is? 'OF 2))
@@ -845,14 +1122,20 @@
          [else
           (fail-at (peek after-idx) "Expected 'is' or 'relates' in statement.")])]))
 
-  (let loop ([acc '()])
-    (cond
-      [(at-eof?) (reverse acc)]
-      [else
-       (define st (parse-next-stmt!))
-       (if st
-           (loop (cons st acc))
-           #f)])))
+  (define acc '())
+  (define failed? #f)
+  (run-iterative
+   (lambda () (and (not failed?) (not (at-eof?))))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (not failed?) (not (at-eof?)))
+         (define st (parse-next-stmt!))
+         (if st
+             (begin
+               (set! acc (cons st acc))
+               (inner (+ k 1)))
+             (set! failed? #t))))))
+  (if failed? #f (safe-reverse acc)))
 
 (define (tok-val->str t)
   (define v (tok-val t))
@@ -867,23 +1150,56 @@
 ;; Multi-Pass Semantics & World Spec Builder (Pure Functional Collector)
 ;; ---------------------------------------------------------------------------
 
+(define (merge-kind-prop-defs existing new-props)
+  (define (replace-or-append acc pd)
+    (define pname (prop-def-name pd))
+    (define found? #f)
+    (define updated
+      (map (lambda (cur)
+             (if (eq? (prop-def-name cur) pname)
+                 (begin (set! found? #t) pd)
+                 cur))
+           acc))
+    (if found? updated (append updated (list pd))))
+  (let loop ([ps new-props] [acc existing])
+    (if (null? ps)
+        acc
+        (loop (cdr ps) (replace-or-append acc (car ps))))))
+
 (define (compile-ast stmts add-err!)
   (define title-val "")
   (define intro-val "")
+  (define subtitle-val "")
+  (define default-mode-val "adventure")
+  (define default-scope-val #f)
+  (define theme-val "sci")
+  (define map-title-val "")
+  (define soundtrack-val "")
+  (define status-kinds-raw #f)
+  (define user-set-subtitle? #f)
+  (define user-set-default-mode? #f)
+  (define user-set-default-scope? #f)
+  (define user-set-theme? #f)
+  (define user-set-map-title? #f)
+  (define user-set-soundtrack? #f)
+  (define user-set-status-kinds? #f)
+  (define seen-includes '())
   (define kinds-hash (hasheq))
-  (define kind-order '())
+  (define kind-order-rev '())
   (define kind-props-hash (hasheq))
-  (define relations-raw '())
+  (define relations-raw-rev '())
   (define rooms-hash (hasheq))
-  (define room-order '())
-  (define exits-raw '())
+  (define room-order-rev '())
+  (define exits-raw-rev '())
   (define things-hash (hasheq))
-  (define thing-order '())
-  (define prop-assigns-raw '())
-  (define hotspots-raw '())
+  (define thing-order-rev '())
+  (define prop-assigns-raw-rev '())
+  (define hotspots-raw-rev '())
+  (define exit-hotspots-raw-rev '())
   (define initial-room #f)
   (define initial-flags (hasheq))
-  (define rules-raw '())
+  (define user-rules-raw-rev '())
+  (define include-rules-raw-rev '())
 
   (define (fail-tok t msg)
     (if t
@@ -893,7 +1209,7 @@
 
   (define (reg-kind! kname parent st-tok)
     (unless (hash-has-key? kinds-hash kname)
-      (set! kind-order (append kind-order (list kname))))
+      (set! kind-order-rev (cons kname kind-order-rev)))
     (set! kinds-hash (hash-set kinds-hash kname (cons parent st-tok))))
 
   ;; Built-in root kinds
@@ -901,109 +1217,175 @@
   (reg-kind! 'content 'thing #f)
   (reg-kind! 'person 'thing #f)
   (reg-kind! 'scenery 'thing #f)
+  (reg-kind! 'map 'thing #f)
 
-  ;; Pass 1: Collect statements
-  (define pass1-ok?
-    (let loop ([rest stmts])
-      (cond
-        [(null? rest) #t]
-        [else
-         (define stmt (car rest))
-         (define tag (car stmt))
-         (cond
-           [(eq? tag 'title-stmt)
-            (set! title-val (list-ref stmt 2))
-            (loop (cdr rest))]
-           [(eq? tag 'intro-stmt)
-            (set! intro-val (list-ref stmt 2))
-            (loop (cdr rest))]
-           [(eq? tag 'kind-decl)
-            (reg-kind! (words->id (list-ref stmt 2))
-                       (words->id (list-ref stmt 3))
-                       (list-ref stmt 1))
-            (loop (cdr rest))]
-           [(eq? tag 'has-decl)
-            (define kname (words->id (list-ref stmt 2)))
-            (define new-props
-              (map (lambda (ps)
-                     (define base-type (list-ref ps 1))
-                     (define pname (normalize-id (list-ref ps 2)))
-                     (define req? (and (> (length ps) 3) (list-ref ps 3)))
-                     (define uniq? (and (> (length ps) 4) (list-ref ps 4)))
-                     (define stored-type (make-prop-type base-type req? uniq?))
-                     (prop-def pname stored-type (default-for-prop-type base-type)))
-                   (list-ref stmt 3)))
-            (set! kind-props-hash
-                  (hash-set kind-props-hash
-                            kname
-                            (append (hash-ref kind-props-hash kname '()) new-props)))
-            (loop (cdr rest))]
-           [(eq? tag 'relation-decl)
-            (set! relations-raw (append relations-raw (list stmt)))
-            (loop (cdr rest))]
-           [(eq? tag 'room-decl)
-            (define rid (words->id (list-ref stmt 2)))
-            (define rname (words->display (list-ref stmt 2)))
-            (define rroute (or (list-ref stmt 3) (string-append "/" (symbol->string rid))))
-            (unless (hash-has-key? rooms-hash rid)
-              (set! room-order (append room-order (list rid))))
-            ;; #(name route desc backdrop exits-alist hotspots-alist tok)
-            (set! rooms-hash (hash-set rooms-hash rid (vector rname rroute "" "" '() '() (list-ref stmt 1))))
-            (loop (cdr rest))]
-           [(eq? tag 'room-exit-stmt)
-            ;; (list 'room-exit-stmt tok src-or-base dir dst-or-target dir-first?)
-            (define st-tok (list-ref stmt 1))
-            (define w1 (words->id (list-ref stmt 2)))
-            (define dir (list-ref stmt 3))
-            (define w2 (words->id (list-ref stmt 4)))
-            (define dir-first? (list-ref stmt 5))
-            (if dir-first?
-                (set! exits-raw (append exits-raw (list (list w1 dir w2 st-tok))))
-                (set! exits-raw (append exits-raw (list (list w2 dir w1 st-tok)))))
-            (loop (cdr rest))]
-           [(eq? tag 'prop-assign-stmt)
-            (set! prop-assigns-raw
-                  (append prop-assigns-raw
-                          (list (list (words->id (list-ref stmt 3))
-                                      (normalize-id (list-ref stmt 2))
-                                      (list-ref stmt 4)
-                                      (list-ref stmt 1)))))
-            (loop (cdr rest))]
-           [(eq? tag 'hotspot-stmt)
-            (set! hotspots-raw
-                  (append hotspots-raw
-                          (list (list (words->id (list-ref stmt 2))
-                                      (list-ref stmt 3)
-                                      (list-ref stmt 4)
-                                      (list-ref stmt 5)
-                                      (list-ref stmt 6)
-                                      (list-ref stmt 1)))))
-            (loop (cdr rest))]
-           [(eq? tag 'thing-decl)
-            (define tid (words->id (list-ref stmt 2)))
-            (define tname (words->display (list-ref stmt 2)))
-            (define kname (words->id (list-ref stmt 3)))
-            (define rid (and (list-ref stmt 4) (words->id (list-ref stmt 4))))
-            (define prop-inits
-              (map (lambda (p) (cons (normalize-id (car p)) (cdr p)))
-                   (list-ref stmt 5)))
-            (unless (hash-has-key? things-hash tid)
-              (set! thing-order (append thing-order (list tid))))
-            ;; #(kind name room-id props-alist desc portable-ov tok)
-            (set! things-hash (hash-set things-hash tid (vector kname tname rid prop-inits "" 'unset (list-ref stmt 1))))
-            (loop (cdr rest))]
-           [(eq? tag 'player-start-room)
-            (set! initial-room (words->id (list-ref stmt 2)))
-            (loop (cdr rest))]
-           [(eq? tag 'player-start-flag)
-            (define val (list-ref stmt 2))
-            (define flag-sym (normalize-id (list-ref stmt 3)))
-            (set! initial-flags (hash-set initial-flags flag-sym val))
-            (loop (cdr rest))]
-           [(eq? tag 'rule-stmt)
-            (set! rules-raw (append rules-raw (list stmt)))
-            (loop (cdr rest))]
-           [else (loop (cdr rest))])])))
+  ;; Pass 1: Apply Include stdlib fragments as baseline defaults first, then user statements
+  ;; (preserving user has-decl modifiers and world properties regardless of statement order).
+  (define (walk-includes! stmt-list)
+    (define cur stmt-list)
+    (run-iterative
+     (lambda () (pair? cur))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) (pair? cur))
+           (define stmt (car cur))
+           (set! cur (cdr cur))
+           (when (eq? (car stmt) 'include-stmt)
+             (define inc-name (list-ref stmt 2))
+             (define frag-stmts (list-ref stmt 3))
+             (unless (member inc-name seen-includes)
+               (set! seen-includes (cons inc-name seen-includes))
+               (walk-includes! frag-stmts)
+               (walk-stmts! frag-stmts #t)))
+           (inner (+ k 1)))))))
+
+  (define (walk-stmts! stmt-list in-include?)
+    (define cur stmt-list)
+    (run-iterative
+     (lambda () (pair? cur))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) (pair? cur))
+           (define stmt (car cur))
+           (set! cur (cdr cur))
+           (define tag (car stmt))
+           (cond
+             [(eq? tag 'include-stmt) (void)]
+             [(eq? tag 'title-stmt)
+              (set! title-val (list-ref stmt 2))]
+             [(eq? tag 'intro-stmt)
+              (set! intro-val (list-ref stmt 2))]
+             [(eq? tag 'subtitle-stmt)
+              (when (or (not in-include?) (not user-set-subtitle?))
+                (set! subtitle-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-subtitle? #t)))]
+             [(eq? tag 'default-mode-stmt)
+              (when (or (not in-include?) (not user-set-default-mode?))
+                (set! default-mode-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-default-mode? #t)))]
+             [(eq? tag 'default-scope-stmt)
+              (when (or (not in-include?) (not user-set-default-scope?))
+                (set! default-scope-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-default-scope? #t)))]
+             [(eq? tag 'theme-stmt)
+              (when (or (not in-include?) (not user-set-theme?))
+                (set! theme-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-theme? #t)))]
+             [(eq? tag 'map-title-stmt)
+              (when (or (not in-include?) (not user-set-map-title?))
+                (set! map-title-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-map-title? #t)))]
+             [(eq? tag 'soundtrack-stmt)
+              (when (or (not in-include?) (not user-set-soundtrack?))
+                (set! soundtrack-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-soundtrack? #t)))]
+             [(eq? tag 'status-shows-stmt)
+              (when (or (not in-include?) (not user-set-status-kinds?))
+                (set! status-kinds-raw (list (list-ref stmt 1) (list-ref stmt 2)))
+                (unless in-include? (set! user-set-status-kinds? #t)))]
+             [(eq? tag 'kind-decl)
+              (reg-kind! (words->id (list-ref stmt 2))
+                         (words->id (list-ref stmt 3))
+                         (list-ref stmt 1))]
+             [(eq? tag 'has-decl)
+              (define kname (words->id (list-ref stmt 2)))
+              (define new-props
+                (map (lambda (ps)
+                       (define base-type (list-ref ps 1))
+                       (define pname (normalize-id (list-ref ps 2)))
+                       (define req? (and (> (length ps) 3) (list-ref ps 3)))
+                       (define uniq? (and (> (length ps) 4) (list-ref ps 4)))
+                       (define stored-type (make-prop-type base-type req? uniq?))
+                       (prop-def pname stored-type (default-for-prop-type base-type)))
+                     (list-ref stmt 3)))
+              (set! kind-props-hash
+                    (hash-set kind-props-hash
+                              kname
+                              (merge-kind-prop-defs (hash-ref kind-props-hash kname '()) new-props)))]
+             [(eq? tag 'relation-decl)
+              (set! relations-raw-rev (cons stmt relations-raw-rev))]
+             [(eq? tag 'room-decl)
+              (define rid (words->id (list-ref stmt 2)))
+              (define rname (words->display (list-ref stmt 2)))
+              (define rroute (or (list-ref stmt 3) (string-append "/" (symbol->string rid))))
+              (unless (hash-has-key? rooms-hash rid)
+                (set! room-order-rev (cons rid room-order-rev)))
+              ;; #(name route desc backdrop exits-alist hotspots-alist tok soundtrack visual-prompt exit-hotspots-alist)
+              (set! rooms-hash (hash-set rooms-hash rid (vector rname rroute "" "" '() '() (list-ref stmt 1) #f #f '())))]
+             [(eq? tag 'room-exit-stmt)
+              (define st-tok (list-ref stmt 1))
+              (define w1 (words->id (list-ref stmt 2)))
+              (define dir (list-ref stmt 3))
+              (define w2 (words->id (list-ref stmt 4)))
+              (define dir-first? (list-ref stmt 5))
+              (if dir-first?
+                  (set! exits-raw-rev (cons (list w1 dir w2 st-tok) exits-raw-rev))
+                  (set! exits-raw-rev (cons (list w2 dir w1 st-tok) exits-raw-rev)))]
+             [(eq? tag 'prop-assign-stmt)
+              (set! prop-assigns-raw-rev
+                    (cons (list (words->id (list-ref stmt 3))
+                                (normalize-id (list-ref stmt 2))
+                                (list-ref stmt 4)
+                                (list-ref stmt 1))
+                          prop-assigns-raw-rev))]
+             [(eq? tag 'hotspot-stmt)
+              (set! hotspots-raw-rev
+                    (cons (list (words->id (list-ref stmt 2))
+                                (list-ref stmt 3)
+                                (list-ref stmt 4)
+                                (list-ref stmt 5)
+                                (list-ref stmt 6)
+                                (list-ref stmt 1))
+                          hotspots-raw-rev))]
+             [(eq? tag 'exit-hotspot-stmt)
+              (set! exit-hotspots-raw-rev
+                    (cons (list (list-ref stmt 2)
+                                (words->id (list-ref stmt 3))
+                                (list-ref stmt 4)
+                                (list-ref stmt 5)
+                                (list-ref stmt 6)
+                                (list-ref stmt 7)
+                                (list-ref stmt 1))
+                          exit-hotspots-raw-rev))]
+             [(eq? tag 'thing-decl)
+              (define tid (words->id (list-ref stmt 2)))
+              (define tname (words->display (list-ref stmt 2)))
+              (define kname (words->id (list-ref stmt 3)))
+              (define rid (and (list-ref stmt 4) (words->id (list-ref stmt 4))))
+              (define prop-inits
+                (map (lambda (p) (cons (normalize-id (car p)) (cdr p)))
+                     (list-ref stmt 5)))
+              (unless (hash-has-key? things-hash tid)
+                (set! thing-order-rev (cons tid thing-order-rev)))
+              ;; #(kind name room-id props-alist desc portable-ov tok visual-prompt)
+              (set! things-hash (hash-set things-hash tid (vector kname tname rid prop-inits "" 'unset (list-ref stmt 1) #f)))]
+             [(eq? tag 'player-start-room)
+              (set! initial-room (words->id (list-ref stmt 2)))]
+             [(eq? tag 'player-start-flag)
+              (define val (list-ref stmt 2))
+              (define flag-sym (normalize-id (list-ref stmt 3)))
+              (set! initial-flags (hash-set initial-flags flag-sym val))]
+             [(eq? tag 'rule-stmt)
+              (if in-include?
+                  (set! include-rules-raw-rev (cons stmt include-rules-raw-rev))
+                  (set! user-rules-raw-rev (cons stmt user-rules-raw-rev)))]
+             [else (void)])
+           (inner (+ k 1))))))
+    #t)
+
+  (walk-includes! stmts)
+  (define pass1-ok? (walk-stmts! stmts #f))
+  (define kind-order (safe-reverse kind-order-rev))
+  (define relations-raw (safe-reverse relations-raw-rev))
+  (define room-order (safe-reverse room-order-rev))
+  (define exits-raw (safe-reverse exits-raw-rev))
+  (define prop-assigns-raw (safe-reverse prop-assigns-raw-rev))
+  (define hotspots-raw (safe-reverse hotspots-raw-rev))
+  (define exit-hotspots-raw (safe-reverse exit-hotspots-raw-rev))
+  (define thing-order (safe-reverse thing-order-rev))
+  (define rules-raw
+    (safe-append (safe-reverse user-rules-raw-rev)
+                 (safe-reverse include-rules-raw-rev)))
 
   (define (resolve-kind words tok)
     (define raw (words->id words))
@@ -1016,133 +1398,187 @@
            (fail-tok tok (string-append "Unknown kind: " (words->display words))))]))
 
   (define (pass-2-kinds!)
-    (define kp-ok?
-      (let loop ([pairs (hasheq->alist kind-props-hash)])
-        (cond
-          [(null? pairs) #t]
-          [(not (hash-has-key? kinds-hash (caar pairs)))
-           (fail-tok #f (string-append "Properties declared for unknown kind: "
-                                       (symbol->string (caar pairs))))]
-          [else (loop (cdr pairs))])))
+    (define kp-ok? #t)
+    (define pairs (hasheq->alist kind-props-hash))
+    (run-iterative
+     (lambda () (and kp-ok? (pair? pairs)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) kp-ok? (pair? pairs))
+           (define p (car pairs))
+           (set! pairs (cdr pairs))
+           (unless (hash-has-key? kinds-hash (car p))
+             (fail-tok #f (string-append "Properties declared for unknown kind: "
+                                         (symbol->string (car p))))
+             (set! kp-ok? #f))
+           (inner (+ k 1))))))
     (and kp-ok?
-         (let loop ([ks kind-order] [acc '()])
-           (cond
-             [(null? ks) (reverse acc)]
-             [else
-              (define kn (car ks))
-              (define entry (hash-ref kinds-hash kn))
-              (define parent (car entry))
-              (cond
-                [(and parent (not (hash-has-key? kinds-hash parent)))
-                 (fail-tok (cdr entry)
-                           (string-append "Unknown parent kind '"
-                                          (symbol->string parent)
-                                          "' for kind '"
-                                          (symbol->string kn) "'"))]
-                [else
-                 (loop (cdr ks)
-                       (cons (kind-def kn parent (hash-ref kind-props-hash kn '())) acc))])]))))
+         (let ([ks kind-order]
+               [acc '()]
+               [ok? #t])
+           (run-iterative
+            (lambda () (and ok? (pair? ks)))
+            (lambda ()
+              (let inner ([k 0])
+                (when (and (< k 16) ok? (pair? ks))
+                  (define kn (car ks))
+                  (set! ks (cdr ks))
+                  (define entry (hash-ref kinds-hash kn))
+                  (define parent (car entry))
+                  (cond
+                    [(and parent (not (hash-has-key? kinds-hash parent)))
+                     (fail-tok (cdr entry)
+                               (string-append "Unknown parent kind '"
+                                              (symbol->string parent)
+                                              "' for kind '"
+                                              (symbol->string kn) "'"))
+                     (set! ok? #f)]
+                    [else
+                     (set! acc (cons (kind-def kn parent (hash-ref kind-props-hash kn '())) acc))
+                     (inner (+ k 1))])))))
+           (and ok? (safe-reverse acc)))))
 
   (define (pass-3-relations!)
-    (let loop ([rs relations-raw] [acc '()])
-      (cond
-        [(null? rs) (reverse acc)]
-        [else
-         (define r (car rs))
-         (define rtok (list-ref r 1))
-         (define rname (words->id (list-ref r 2)))
-         (define c1 (list-ref r 3))
-         (define k1 (resolve-kind (list-ref r 4) rtok))
-         (define c2 (list-ref r 5))
-         (define k2 (resolve-kind (list-ref r 6) rtok))
-         (define card
+    (define rs relations-raw)
+    (define acc '())
+    (define ok? #t)
+    (run-iterative
+     (lambda () (and ok? (pair? rs)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) ok? (pair? rs))
+           (define r (car rs))
+           (set! rs (cdr rs))
+           (define rtok (list-ref r 1))
+           (define rname (words->id (list-ref r 2)))
+           (define c1 (list-ref r 3))
+           (define k1 (resolve-kind (list-ref r 4) rtok))
+           (define c2 (list-ref r 5))
+           (define k2 (resolve-kind (list-ref r 6) rtok))
+           (define card
+             (cond
+               [(and (equal? c1 "one") (equal? c2 "one")) 'one-to-one]
+               [(and (equal? c1 "one") (equal? c2 "various")) 'one-to-many]
+               [(and (equal? c1 "various") (equal? c2 "one")) 'many-to-one]
+               [(and (equal? c1 "various") (equal? c2 "various")) 'many-to-many]
+               [else
+                (fail-tok rtok "Invalid relation cardinality (expected 'one' or 'various').")]))
            (cond
-             [(and (equal? c1 "one") (equal? c2 "one")) 'one-to-one]
-             [(and (equal? c1 "one") (equal? c2 "various")) 'one-to-many]
-             [(and (equal? c1 "various") (equal? c2 "one")) 'many-to-one]
-             [(and (equal? c1 "various") (equal? c2 "various")) 'many-to-many]
-             [else
-              (fail-tok rtok "Invalid relation cardinality (expected 'one' or 'various').")]))
-         (if (and k1 k2 card)
-             (loop (cdr rs) (cons (relation-def rname k1 k2 card) acc))
-             #f)])))
+             [(and k1 k2 card)
+              (set! acc (cons (relation-def rname k1 k2 card) acc))
+              (inner (+ k 1))]
+             [else (set! ok? #f)])))))
+    (and ok? (safe-reverse acc)))
 
   (define (pass-4-prop-assigns! compile-spec)
-    (let loop-pa ([pas prop-assigns-raw])
-      (cond
-        [(null? pas) #t]
-        [else
-         (define pa (car pas))
-         (define tid (list-ref pa 0))
-         (define key-sym (list-ref pa 1))
-         (define val (list-ref pa 2))
-         (define ptok (list-ref pa 3))
-         (cond
-           [(hash-has-key? rooms-hash tid)
-            (define vec (hash-ref rooms-hash tid))
-            (cond
-              [(eq? key-sym 'description)
-               (if (string? val)
-                   (begin (vector-set! vec 2 val) (loop-pa (cdr pas)))
-                   (fail-tok ptok "Room description must be text."))]
-              [(eq? key-sym 'backdrop)
-               (if (string? val)
-                   (begin (vector-set! vec 3 val) (loop-pa (cdr pas)))
-                   (fail-tok ptok "Room backdrop must be text."))]
-              [(eq? key-sym 'motif)
-               (if (string? val)
-                   (begin
-                     (vector-set! vec 3 (if (str-prefix? val "motif:") val (string-append "motif:" val)))
-                     (loop-pa (cdr pas)))
-                   (fail-tok ptok "Room motif must be text."))]
-              [(eq? key-sym 'route)
-               (if (string? val)
-                   (begin (vector-set! vec 1 val) (loop-pa (cdr pas)))
-                   (fail-tok ptok "Room route must be text."))]
-              [else
-               (fail-tok ptok (string-append "Unknown room property: "
-                                             (symbol->string key-sym)))])]
-           [(hash-has-key? things-hash tid)
-            (define vec (hash-ref things-hash tid))
-            (define kprops (world-kind-properties compile-spec (vector-ref vec 0)))
-            (define has-kprop? (ormap (lambda (pd) (eq? (prop-def-name pd) key-sym)) kprops))
-            (cond
-              [(and (eq? key-sym 'description) (not has-kprop?))
-               (if (string? val)
-                   (begin (vector-set! vec 4 val) (loop-pa (cdr pas)))
-                   (fail-tok ptok "Thing description must be text."))]
-              [(and (eq? key-sym 'portable) (not has-kprop?))
-               (if (boolean? val)
-                   (begin (vector-set! vec 5 val) (loop-pa (cdr pas)))
-                   (fail-tok ptok "Thing portable must be boolean."))]
-              [else
-               (when (and (eq? key-sym 'name) (string? val))
-                 (vector-set! vec 1 val))
-               (vector-set! vec 3 (append (vector-ref vec 3) (list (cons key-sym val))))
-               (loop-pa (cdr pas))])]
-           [(eq? tid 'player)
-            (set! initial-flags (hash-set initial-flags key-sym val))
-            (loop-pa (cdr pas))]
-           [else
-            (fail-tok ptok (string-append "Unknown property target: "
-                                          (symbol->string tid)))])])))
+    (define pas prop-assigns-raw)
+    (define ok? #t)
+    (run-iterative
+     (lambda () (and ok? (pair? pas)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) ok? (pair? pas))
+           (define pa (car pas))
+           (set! pas (cdr pas))
+           (define tid (list-ref pa 0))
+           (define key-sym (list-ref pa 1))
+           (define val (list-ref pa 2))
+           (define ptok (list-ref pa 3))
+           (cond
+             [(hash-has-key? rooms-hash tid)
+              (define vec (hash-ref rooms-hash tid))
+              (cond
+                [(eq? key-sym 'description)
+                 (if (string? val)
+                     (begin (vector-set! vec 2 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Room description must be text.") (set! ok? #f)))]
+                [(eq? key-sym 'backdrop)
+                 (if (string? val)
+                     (begin (vector-set! vec 3 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Room backdrop must be text.") (set! ok? #f)))]
+                [(eq? key-sym 'motif)
+                 (if (string? val)
+                     (begin
+                       (vector-set! vec 3 (if (str-prefix? val "motif:") val (string-append "motif:" val)))
+                       (inner (+ k 1)))
+                     (begin (fail-tok ptok "Room motif must be text.") (set! ok? #f)))]
+                [(eq? key-sym 'route)
+                 (if (string? val)
+                     (begin (vector-set! vec 1 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Room route must be text.") (set! ok? #f)))]
+                [(eq? key-sym 'soundtrack)
+                 (if (string? val)
+                     (begin (vector-set! vec 7 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Room soundtrack must be text.") (set! ok? #f)))]
+                [(eq? key-sym 'visual-prompt)
+                 (if (string? val)
+                     (begin (vector-set! vec 8 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Room visual prompt must be text.") (set! ok? #f)))]
+                [else
+                 (fail-tok ptok (string-append "Unknown room property: "
+                                               (symbol->string key-sym)))
+                 (set! ok? #f)])]
+             [(hash-has-key? things-hash tid)
+              (define vec (hash-ref things-hash tid))
+              (define kprops (world-kind-properties compile-spec (vector-ref vec 0)))
+              (define has-kprop? (ormap (lambda (pd) (eq? (prop-def-name pd) key-sym)) kprops))
+              (cond
+                [(and (eq? key-sym 'description) (not has-kprop?))
+                 (if (string? val)
+                     (begin (vector-set! vec 4 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Thing description must be text.") (set! ok? #f)))]
+                [(and (eq? key-sym 'portable) (not has-kprop?))
+                 (if (boolean? val)
+                     (begin (vector-set! vec 5 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Thing portable must be boolean.") (set! ok? #f)))]
+                [(and (eq? key-sym 'visual-prompt) (not has-kprop?))
+                 (if (string? val)
+                     (begin (vector-set! vec 7 val) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Thing visual prompt must be text.") (set! ok? #f)))]
+                [else
+                 (when (and (eq? key-sym 'name) (string? val))
+                   (vector-set! vec 1 val))
+                 (vector-set! vec 3 (append (vector-ref vec 3) (list (cons key-sym val))))
+                 (inner (+ k 1))])]
+             [(eq? tid 'player)
+              (set! initial-flags (hash-set initial-flags key-sym val))
+              (inner (+ k 1))]
+             [else
+              (fail-tok ptok (string-append "Unknown property target: "
+                                            (symbol->string tid)))
+              (set! ok? #f)])))))
+    ok?)
+
+  (define (valid-hotspot-bounds? x y w h)
+    (and (number? x) (number? y) (number? w) (number? h)
+         (>= x 0) (<= x 100)
+         (>= y 0) (<= y 100)
+         (> w 0) (<= w 100)
+         (> h 0) (<= h 100)
+         (<= (+ x w) 100)
+         (<= (+ y h) 100)))
 
   (define (pass-5-exits-and-hotspots!)
-    (define ex-ok?
-      (let loop-ex ([exs exits-raw])
-        (cond
-          [(null? exs) #t]
-          [else
+    (define ex-ok? #t)
+    (define exs exits-raw)
+    (run-iterative
+     (lambda () (and ex-ok? (pair? exs)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) ex-ok? (pair? exs))
            (define ex (car exs))
+           (set! exs (cdr exs))
            (define src-id (list-ref ex 0))
            (define dir (list-ref ex 1))
            (define dst-id (list-ref ex 2))
            (define etok (list-ref ex 3))
            (cond
              [(not (hash-has-key? rooms-hash src-id))
-              (fail-tok etok (string-append "Unknown room in exit: " (symbol->string src-id)))]
+              (fail-tok etok (string-append "Unknown room in exit: " (symbol->string src-id)))
+              (set! ex-ok? #f)]
              [(not (hash-has-key? rooms-hash dst-id))
-              (fail-tok etok (string-append "Unknown room in exit: " (symbol->string dst-id)))]
+              (fail-tok etok (string-append "Unknown room in exit: " (symbol->string dst-id)))
+              (set! ex-ok? #f)]
              [else
               (define (add-exit! rvec d dst)
                 (define cur (vector-ref rvec 4))
@@ -1152,213 +1588,284 @@
               (define opp (opposite-dir dir))
               (when opp
                 (add-exit! (hash-ref rooms-hash dst-id) opp src-id))
-              (loop-ex (cdr exs))])])))
-    (and ex-ok?
-         (let loop-hs ([hss hotspots-raw])
+              (inner (+ k 1))])))))
+    (define hs-ok? ex-ok?)
+    (define hss hotspots-raw)
+    (run-iterative
+     (lambda () (and hs-ok? (pair? hss)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) hs-ok? (pair? hss))
+           (define hs (car hss))
+           (set! hss (cdr hss))
+           (define tid (list-ref hs 0))
+           (define hx (list-ref hs 1))
+           (define hy (list-ref hs 2))
+           (define hw (list-ref hs 3))
+           (define hh (list-ref hs 4))
+           (define htok (list-ref hs 5))
            (cond
-             [(null? hss) #t]
+             [(not (hash-has-key? things-hash tid))
+              (fail-tok htok (string-append "Unknown thing in hotspot: " (symbol->string tid)))
+              (set! hs-ok? #f)]
              [else
-              (define hs (car hss))
-              (define tid (list-ref hs 0))
-              (define htok (list-ref hs 5))
+              (define rid (vector-ref (hash-ref things-hash tid) 2))
               (cond
-                [(not (hash-has-key? things-hash tid))
-                 (fail-tok htok (string-append "Unknown thing in hotspot: " (symbol->string tid)))]
+                [(not (and rid (hash-has-key? rooms-hash rid)))
+                 (fail-tok htok (string-append "Hotspot thing '" (symbol->string tid) "' is not in a valid room."))
+                 (set! hs-ok? #f)]
+                [(not (valid-hotspot-bounds? hx hy hw hh))
+                 (fail-tok htok "Hotspot bounds must satisfy 0 <= x,y <= 100, w,h > 0, and x+w,y+h <= 100.")
+                 (set! hs-ok? #f)]
                 [else
-                 (define rid (vector-ref (hash-ref things-hash tid) 2))
-                 (cond
-                   [(not (and rid (hash-has-key? rooms-hash rid)))
-                    (fail-tok htok (string-append "Hotspot thing '" (symbol->string tid) "' is not in a valid room."))]
-                   [else
-                    (define rvec (hash-ref rooms-hash rid))
-                    (vector-set! rvec 5
-                                 (append (vector-ref rvec 5)
-                                         (list (cons tid (hotspot-def (list-ref hs 1)
-                                                                      (list-ref hs 2)
-                                                                      (list-ref hs 3)
-                                                                      (list-ref hs 4))))))
-                    (loop-hs (cdr hss))])])]))))
+                 (define rvec (hash-ref rooms-hash rid))
+                 (vector-set! rvec 5
+                              (append (vector-ref rvec 5)
+                                      (list (cons tid (hotspot-def hx hy hw hh)))))
+                 (inner (+ k 1))])])))))
+    (define ehs-ok? hs-ok?)
+    (define ehs exit-hotspots-raw)
+    (run-iterative
+     (lambda () (and ehs-ok? (pair? ehs)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) ehs-ok? (pair? ehs))
+           (define eh (car ehs))
+           (set! ehs (cdr ehs))
+           (define dir-sym (list-ref eh 0))
+           (define rid (list-ref eh 1))
+           (define ehx (list-ref eh 2))
+           (define ehy (list-ref eh 3))
+           (define ehw (list-ref eh 4))
+           (define ehh (list-ref eh 5))
+           (define ehtok (list-ref eh 6))
+           (cond
+             [(not (hash-has-key? rooms-hash rid))
+              (fail-tok ehtok (string-append "Unknown room in exit hotspot: " (symbol->string rid)))
+              (set! ehs-ok? #f)]
+             [else
+              (define rvec (hash-ref rooms-hash rid))
+              (cond
+                [(not (assq dir-sym (vector-ref rvec 4)))
+                 (fail-tok ehtok
+                           (string-append "Room '"
+                                          (symbol->string rid)
+                                          "' has no exit '"
+                                          (symbol->string dir-sym)
+                                          "'."))
+                 (set! ehs-ok? #f)]
+                [(not (valid-hotspot-bounds? ehx ehy ehw ehh))
+                 (fail-tok ehtok "Exit hotspot bounds must satisfy 0 <= x,y <= 100, w,h > 0, and x+w,y+h <= 100.")
+                 (set! ehs-ok? #f)]
+                [else
+                 (vector-set! rvec 9
+                              (append (vector-ref rvec 9)
+                                      (list (cons dir-sym (hotspot-def ehx ehy ehw ehh)))))
+                 (inner (+ k 1))])])))))
+    ehs-ok?)
 
   (define (pass-6-things! compile-spec)
-    (let loop-t ([tids thing-order] [acc '()])
-      (cond
-        [(null? tids) (reverse acc)]
-        [else
-         (define tid (car tids))
-         (define vec (hash-ref things-hash tid))
-         (define kname (vector-ref vec 0))
-         (define raw-name (vector-ref vec 1))
-         (define rid (vector-ref vec 2))
-         (define raw-props (vector-ref vec 3))
-         (define final-desc (vector-ref vec 4))
-         (define portable-ov (vector-ref vec 5))
-         (define ttok (vector-ref vec 6))
-         (cond
-           [(not (world-kind-def compile-spec kname))
-            (fail-tok ttok (string-append "Unknown kind '" (symbol->string kname) "' for '" (symbol->string tid) "'"))]
-           [(and rid (not (hash-has-key? rooms-hash rid)))
-            (fail-tok ttok (string-append "Unknown room '" (symbol->string rid) "' for '" (symbol->string tid) "'"))]
-           [else
-            (define kprops (world-kind-properties compile-spec kname))
-            (define (has-kprop? sym)
-              (ormap (lambda (pd) (eq? (prop-def-name pd) sym)) kprops))
-            (define clean-props '())
-            (define final-portable
-              (if (eq? portable-ov 'unset)
-                  (default-portable-for-kind? compile-spec kname)
-                  portable-ov))
-            (for-each
-             (lambda (p)
-               (define pk (car p))
-               (define pv (cdr p))
-               (cond
-                 [(and (eq? pk 'description) (not (has-kprop? 'description)) (string? pv))
-                  (set! final-desc pv)]
-                 [(and (eq? pk 'portable) (not (has-kprop? 'portable)) (boolean? pv))
-                  (set! final-portable pv)]
-                 [else
-                  (set! clean-props (append clean-props (list p)))]))
-             raw-props)
-            (define-values (validated-props err)
-              (validate-props-for-kind compile-spec kname clean-props))
-            (cond
-              [err (fail-tok ttok err)]
-              [else
-               (define prop-name (hash-ref validated-props 'name #f))
-               (define final-name
-                 (if (and (string? prop-name) (> (string-length prop-name) 0))
-                     prop-name
-                     raw-name))
-               (define final-props
-                 (if (and (has-kprop? 'name)
-                          (string=? (hash-ref validated-props 'name "") ""))
-                     (hash-set validated-props 'name final-name)
-                     validated-props))
-               (loop-t (cdr tids)
-                       (cons (thing-inst tid kname final-name rid #f final-props final-desc final-portable)
-                             acc))])])])))
+    (define tids thing-order)
+    (define acc '())
+    (define ok? #t)
+    (run-iterative
+     (lambda () (and ok? (pair? tids)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) ok? (pair? tids))
+           (define tid (car tids))
+           (set! tids (cdr tids))
+           (define vec (hash-ref things-hash tid))
+           (define kname (vector-ref vec 0))
+           (define raw-name (vector-ref vec 1))
+           (define rid (vector-ref vec 2))
+           (define raw-props (vector-ref vec 3))
+           (define final-desc (vector-ref vec 4))
+           (define portable-ov (vector-ref vec 5))
+           (define ttok (vector-ref vec 6))
+           (define final-visual-prompt (vector-ref vec 7))
+           (cond
+             [(not (world-kind-def compile-spec kname))
+              (fail-tok ttok (string-append "Unknown kind '" (symbol->string kname) "' for '" (symbol->string tid) "'"))
+              (set! ok? #f)]
+             [(and rid (not (hash-has-key? rooms-hash rid)))
+              (fail-tok ttok (string-append "Unknown room '" (symbol->string rid) "' for '" (symbol->string tid) "'"))
+              (set! ok? #f)]
+             [else
+              (define kprops (world-kind-properties compile-spec kname))
+              (define (has-kprop? sym)
+                (ormap (lambda (pd) (eq? (prop-def-name pd) sym)) kprops))
+              (define clean-props-rev '())
+              (define final-portable
+                (if (eq? portable-ov 'unset)
+                    (default-portable-for-kind? compile-spec kname)
+                    portable-ov))
+              (for-each
+               (lambda (p)
+                 (define pk (car p))
+                 (define pv (cdr p))
+                 (cond
+                   [(and (eq? pk 'description) (not (has-kprop? 'description)) (string? pv))
+                    (set! final-desc pv)]
+                   [(and (eq? pk 'portable) (not (has-kprop? 'portable)) (boolean? pv))
+                    (set! final-portable pv)]
+                   [(and (eq? pk 'visual-prompt) (not (has-kprop? 'visual-prompt)) (string? pv))
+                    (set! final-visual-prompt pv)]
+                   [else
+                    (set! clean-props-rev (cons p clean-props-rev))]))
+               raw-props)
+              (define-values (validated-props err)
+                (validate-props-for-kind compile-spec kname (safe-reverse clean-props-rev)))
+              (cond
+                [err
+                 (fail-tok ttok err)
+                 (set! ok? #f)]
+                [else
+                 (define prop-name (hash-ref validated-props 'name #f))
+                 (define final-name
+                   (if (and (string? prop-name) (> (string-length prop-name) 0))
+                       prop-name
+                       raw-name))
+                 (define final-props
+                   (if (and (has-kprop? 'name)
+                            (string=? (hash-ref validated-props 'name "") ""))
+                       (hash-set validated-props 'name final-name)
+                       validated-props))
+                 (set! acc (cons (thing-inst tid kname final-name rid #f final-props final-desc final-portable final-visual-prompt)
+                                 acc))
+                 (inner (+ k 1))])])))))
+    (and ok? (safe-reverse acc)))
 
   (define (pass-7-rules!)
-    (let loop-r ([rs rules-raw] [counter 0] [acc '()])
-      (cond
-        [(null? rs) (reverse acc)]
-        [else
-         (define r (car rs))
-         (define next-c (+ counter 1))
-         (define phase (list-ref r 2))
-         (define verb (normalize-verb-gerund (list-ref r 3)))
-         (define raw-target (list-ref r 4))
-         (define target-spec
-           (cond
-             [(eq? raw-target 'any) 'any]
-             [(eq? (car raw-target) 'cardinal)
-              (list 'id (cadr raw-target))]
-             [(memq (car raw-target) '(indef-name ref-name))
-              (define sym (words->id (cadr raw-target)))
-              (cond
-                [(hash-has-key? kinds-hash sym) (list 'kind sym)]
-                [(and (eq? (car raw-target) 'indef-name)
-                      (hash-has-key? kinds-hash (singularize-kind-token sym)))
-                 (list 'kind (singularize-kind-token sym))]
-                [else (list 'id sym)])]
-             [else 'any]))
-         (define raw-conds (list-ref r 5))
-         (define has-cond? (pair? raw-conds))
-         (define cond-expr
-           (if (null? raw-conds)
-               #t
-               (let ([atoms
-                      (map (lambda (ca)
-                             (define tag (car ca))
-                             (cond
-                               [(eq? tag 'cond-not)
-                                (define inner (cadr ca))
-                                (define inner-tag (car inner))
-                                (list 'not
-                                      (cond
-                                        [(eq? inner-tag 'cond-prop-is)
-                                         (list 'prop-is (normalize-id (cadr inner)) (caddr inner))]
-                                        [(eq? inner-tag 'cond-prop-gt)
-                                         (list 'prop-gt (normalize-id (cadr inner)) (caddr inner))]
-                                        [(eq? inner-tag 'cond-prop-lt)
-                                         (list 'prop-lt (normalize-id (cadr inner)) (caddr inner))]
-                                        [else #t]))]
-                               [(eq? tag 'cond-prop-is)
-                                (list 'prop-is (normalize-id (cadr ca)) (caddr ca))]
-                               [(eq? tag 'cond-prop-gt)
-                                (list 'prop-gt (normalize-id (cadr ca)) (caddr ca))]
-                               [(eq? tag 'cond-prop-lt)
-                                (list 'prop-lt (normalize-id (cadr ca)) (caddr ca))]
-                               [(eq? tag 'cond-target-owned)
-                                (if (cadr ca) '(not (target-owned)) '(target-owned))]
-                               [else
-                                (define neg? (cadr ca))
-                                (define base
-                                  (cond
-                                    [(eq? tag 'cond-carrying)
-                                     (list 'carrying (words->id (caddr ca)))]
-                                    [(eq? tag 'cond-in)
-                                     (list 'in-room (words->id (caddr ca)))]
-                                    [else
-                                     (if neg?
-                                         (list 'flag-not (normalize-id (caddr ca)))
-                                         (list 'flag-is (normalize-id (caddr ca)) #t))]))
-                                (if (and neg? (not (eq? (car base) 'flag-not)))
-                                    (list 'not base)
-                                    base)]))
-                           raw-conds)])
-                 (if (null? (cdr atoms))
-                     (car atoms)
-                     (cons 'and atoms)))))
-         (define eff-expr
-           (let loop-e ([es (list-ref r 6)] [eacc '()])
+    (define rs rules-raw)
+    (define counter 0)
+    (define acc '())
+    (define ok? #t)
+    (run-iterative
+     (lambda () (and ok? (pair? rs)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) ok? (pair? rs))
+           (define r (car rs))
+           (set! rs (cdr rs))
+           (set! counter (+ counter 1))
+           (define phase (list-ref r 2))
+           (define verb (normalize-verb-gerund (list-ref r 3)))
+           (define raw-target (list-ref r 4))
+           (define target-spec
              (cond
-               [(null? es)
-                (define rev (reverse eacc))
-                (if (null? (cdr rev)) (car rev) (cons 'seq rev))]
-               [else
-                (define e (car es))
-                (define etag (car e))
+               [(eq? raw-target 'any) 'any]
+               [(eq? (car raw-target) 'cardinal)
+                (list 'id (cadr raw-target))]
+               [(memq (car raw-target) '(indef-name ref-name))
+                (define sym (words->id (cadr raw-target)))
                 (cond
-                  [(eq? etag 'eff-refuse)
-                   (loop-e (cdr es) (cons (list 'refuse (list-ref e 1) (list-ref e 2)) eacc))]
-                  [(eq? etag 'eff-say)
-                   (loop-e (cdr es) (cons (list 'say (list-ref e 1)) eacc))]
-                  [(eq? etag 'eff-set)
-                   (loop-e (cdr es) (cons (list 'set-flag (normalize-id (list-ref e 1)) (list-ref e 2)) eacc))]
-                  [(eq? etag 'eff-set-prop)
-                   (loop-e (cdr es) (cons (list 'set-prop (normalize-id (list-ref e 1)) (list-ref e 2)) eacc))]
-                  [(eq? etag 'eff-relate)
-                   (loop-e (cdr es) (cons (list 'relate-target
-                                                (words->id (list-ref e 2))
-                                                (words->id (list-ref e 1)))
-                                          eacc))]
-                  [(eq? etag 'eff-unrelate)
-                   (loop-e (cdr es) (cons (list 'unrelate-target
-                                                (words->id (list-ref e 2))
-                                                (words->id (list-ref e 1)))
-                                          eacc))]
-                  [(eq? etag 'eff-record-revision)
-                   (loop-e (cdr es) (cons (list 'record-revision) eacc))]
-                  [(eq? etag 'eff-create)
-                   (define ksym (resolve-kind (list-ref e 1) (list-ref e 3)))
-                   (define rsym (and (list-ref e 2) (words->id (list-ref e 2))))
-                   (and ksym
-                        (loop-e (cdr es) (cons (list 'create-entity ksym rsym) eacc)))]
-                  [(eq? etag 'eff-delete)
-                   (loop-e (cdr es) (cons (list 'delete-target) eacc))]
-                  [else #f])])))
-         (and eff-expr
-              (let* ([score (cond
-                              [(and (pair? target-spec) (eq? (car target-spec) 'id)) 10]
-                              [(and (pair? target-spec) (eq? (car target-spec) 'kind)) 5]
-                              [else 0])]
-                     [rid (string->symbol (string-append "rule-" (number->string next-c)))])
-                (loop-r (cdr rs)
-                        next-c
-                        (cons (rule-def rid phase verb target-spec cond-expr eff-expr
+                  [(hash-has-key? kinds-hash sym) (list 'kind sym)]
+                  [(and (eq? (car raw-target) 'indef-name)
+                        (hash-has-key? kinds-hash (singularize-kind-token sym)))
+                   (list 'kind (singularize-kind-token sym))]
+                  [else (list 'id sym)])]
+               [else 'any]))
+           (define raw-conds (list-ref r 5))
+           (define has-cond? (pair? raw-conds))
+           (define cond-expr
+             (if (null? raw-conds)
+                 #t
+                 (let ([atoms
+                        (map (lambda (ca)
+                               (define tag (car ca))
+                               (cond
+                                 [(eq? tag 'cond-not)
+                                  (define inner-c (cadr ca))
+                                  (define inner-tag (car inner-c))
+                                  (list 'not
+                                        (cond
+                                          [(eq? inner-tag 'cond-prop-is)
+                                           (list 'prop-is (normalize-id (cadr inner-c)) (caddr inner-c))]
+                                          [(eq? inner-tag 'cond-prop-gt)
+                                           (list 'prop-gt (normalize-id (cadr inner-c)) (caddr inner-c))]
+                                          [(eq? inner-tag 'cond-prop-lt)
+                                           (list 'prop-lt (normalize-id (cadr inner-c)) (caddr inner-c))]
+                                          [else #t]))]
+                                 [(eq? tag 'cond-prop-is)
+                                  (list 'prop-is (normalize-id (cadr ca)) (caddr ca))]
+                                 [(eq? tag 'cond-prop-gt)
+                                  (list 'prop-gt (normalize-id (cadr ca)) (caddr ca))]
+                                 [(eq? tag 'cond-prop-lt)
+                                  (list 'prop-lt (normalize-id (cadr ca)) (caddr ca))]
+                                 [(eq? tag 'cond-target-owned)
+                                  (if (cadr ca) '(not (target-owned)) '(target-owned))]
+                                 [else
+                                  (define neg? (cadr ca))
+                                  (define base
+                                    (cond
+                                      [(eq? tag 'cond-carrying)
+                                       (list 'carrying (words->id (caddr ca)))]
+                                      [(eq? tag 'cond-in)
+                                       (list 'in-room (words->id (caddr ca)))]
+                                      [else
+                                       (if neg?
+                                           (list 'flag-not (normalize-id (caddr ca)))
+                                           (list 'flag-is (normalize-id (caddr ca)) #t))]))
+                                  (if (and neg? (not (eq? (car base) 'flag-not)))
+                                      (list 'not base)
+                                      base)]))
+                             raw-conds)])
+                   (if (null? (cdr atoms))
+                       (car atoms)
+                       (cons 'and atoms)))))
+           (define eff-expr
+             (let loop-e ([es (list-ref r 6)] [eacc '()])
+               (cond
+                 [(null? es)
+                  (define rev (reverse eacc))
+                  (if (null? (cdr rev)) (car rev) (cons 'seq rev))]
+                 [else
+                  (define e (car es))
+                  (define etag (car e))
+                  (cond
+                    [(eq? etag 'eff-refuse)
+                     (loop-e (cdr es) (cons (list 'refuse (list-ref e 1) (list-ref e 2)) eacc))]
+                    [(eq? etag 'eff-say)
+                     (loop-e (cdr es) (cons (list 'say (list-ref e 1)) eacc))]
+                    [(eq? etag 'eff-set)
+                     (loop-e (cdr es) (cons (list 'set-flag (normalize-id (list-ref e 1)) (list-ref e 2)) eacc))]
+                    [(eq? etag 'eff-set-prop)
+                     (loop-e (cdr es) (cons (list 'set-prop (normalize-id (list-ref e 1)) (list-ref e 2)) eacc))]
+                    [(eq? etag 'eff-relate)
+                     (loop-e (cdr es) (cons (list 'relate-target
+                                                  (words->id (list-ref e 2))
+                                                  (words->id (list-ref e 1)))
+                                            eacc))]
+                    [(eq? etag 'eff-unrelate)
+                     (loop-e (cdr es) (cons (list 'unrelate-target
+                                                  (words->id (list-ref e 2))
+                                                  (words->id (list-ref e 1)))
+                                            eacc))]
+                    [(eq? etag 'eff-record-revision)
+                     (loop-e (cdr es) (cons (list 'record-revision) eacc))]
+                    [(eq? etag 'eff-create)
+                     (define ksym (resolve-kind (list-ref e 1) (list-ref e 3)))
+                     (define rsym (and (list-ref e 2) (words->id (list-ref e 2))))
+                     (and ksym
+                          (loop-e (cdr es) (cons (list 'create-entity ksym rsym) eacc)))]
+                    [(eq? etag 'eff-delete)
+                     (loop-e (cdr es) (cons (list 'delete-target) eacc))]
+                    [else #f])])))
+           (cond
+             [eff-expr
+              (define score
+                (cond
+                  [(and (pair? target-spec) (eq? (car target-spec) 'id)) 10]
+                  [(and (pair? target-spec) (eq? (car target-spec) 'kind)) 5]
+                  [else 0]))
+              (define rid (string->symbol (string-append "rule-" (number->string counter))))
+              (set! acc (cons (rule-def rid phase verb target-spec cond-expr eff-expr
                                         (+ score (if has-cond? 1 0)))
-                              acc))))])))
+                              acc))
+              (inner (+ k 1))]
+             [else (set! ok? #f)])))))
+    (and ok? (safe-reverse acc)))
 
   (define kind-defs (and pass1-ok? (pass-2-kinds!)))
   (define compile-spec
@@ -1371,18 +1878,47 @@
   (define rule-defs (and thing-insts (pass-7-rules!)))
   (define room-defs
     (and rule-defs
-         (map (lambda (rid)
-                (define rvec (hash-ref rooms-hash rid))
-                (room-def rid
-                          (vector-ref rvec 0)
-                          (vector-ref rvec 1)
-                          (vector-ref rvec 2)
-                          (vector-ref rvec 3)
-                          (alist->hasheq (vector-ref rvec 4))
-                          (alist->hasheq (vector-ref rvec 5))))
-              room-order)))
-  (define resolved-init-room
+         (safe-map (lambda (rid)
+                     (define rvec (hash-ref rooms-hash rid))
+                     (room-def rid
+                               (vector-ref rvec 0)
+                               (vector-ref rvec 1)
+                               (vector-ref rvec 2)
+                               (vector-ref rvec 3)
+                               (alist->hasheq (vector-ref rvec 4))
+                               (alist->hasheq (vector-ref rvec 5))
+                               (vector-ref rvec 7)
+                               (vector-ref rvec 8)
+                               (alist->hasheq (vector-ref rvec 9))))
+                   room-order)))
+  (define resolved-status-kinds
     (and room-defs
+         (if status-kinds-raw
+             (let ([st-tok (car status-kinds-raw)]
+                   [kw-list (cadr status-kinds-raw)])
+               (let loop-sk ([kws kw-list] [acc '()])
+                 (cond
+                   [(null? kws) (reverse acc)]
+                   [else
+                    (define rk (resolve-kind (car kws) st-tok))
+                    (and rk (loop-sk (cdr kws) (cons rk acc)))])))
+             (let loop-uk ([ks kind-order] [acc '()])
+               (cond
+                 [(or (null? ks) (= (length acc) 2)) (reverse acc)]
+                 [(memq (car ks) '(thing content person scenery map))
+                  (loop-uk (cdr ks) acc)]
+                 [else
+                  (loop-uk (cdr ks) (cons (car ks) acc))])))))
+  (define has-content-kind?
+    (and compile-spec
+         (safe-ormap (lambda (kn)
+                       (and (not (eq? kn 'content))
+                            (world-kind-is-content? compile-spec kn)))
+                     kind-order)))
+  (define resolved-default-scope
+    (or default-scope-val (if has-content-kind? "all" "room")))
+  (define resolved-init-room
+    (and resolved-status-kinds
          (cond
            [initial-room
             (if (hash-has-key? rooms-hash initial-room)
@@ -1402,7 +1938,14 @@
                    thing-insts
                    rule-defs
                    resolved-init-room
-                   initial-flags)))
+                   initial-flags
+                   subtitle-val
+                   default-mode-val
+                   resolved-default-scope
+                   theme-val
+                   map-title-val
+                   soundtrack-val
+                   resolved-status-kinds)))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -1411,12 +1954,7 @@
 (define MAX-LSL-SOURCE-BYTES 262144)
 
 (define (string-has-nul? s)
-  (define len (string-length s))
-  (let loop ([i 0])
-    (cond
-      [(>= i len) #f]
-      [(char=? (string-ref s i) #\nul) #t]
-      [else (loop (+ i 1))])))
+  (if (bounded-find-char s #\nul 0) #t #f))
 
 (define (compile-lsl-source raw-src)
   (cond

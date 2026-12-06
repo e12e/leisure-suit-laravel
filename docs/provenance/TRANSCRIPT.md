@@ -3054,4 +3054,598 @@ Started `scripts/check_tutorial_snippets.py`. Waiting for completion.
 
 _Tools invoked: `run_command` x2_
 
-_Tools invoked: `run_command`_
+#### Assistant (2026-12-05 08:37 UTC)
+
+Committed `c692372` on `main` and pushed to `origin`. Waiting for `CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages` workflows to complete before verifying live URLs.
+
+_Tools invoked: `run_command` x10, `update_focus` x2, `schedule`_
+
+#### Assistant (2026-12-05 08:40 UTC)
+
+Live Edge Worker and GitHub Pages deployments succeeded and returned HTTP 200 for `/`, `manifest.webmanifest`, and `sw.js`. Waiting briefly for the `CI` workflow to conclude.
+
+_Tools invoked: `run_command` x7, `schedule`_
+
+#### Assistant (2026-12-05 08:41 UTC)
+
+Completed the mobile UX updates, dual-scope PWA installability, Service Worker offline caching, and IndexedDB outbox / HTTP `409` conflict reconciliation on `main` (`c692372`).
+
+### Changes Implemented
+
+1. **Mobile UX Adaptation**
+   - [adapters/browser/web/index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [adapters/browser/web/app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js): Added `viewport-fit=cover`, `theme-color`, `apple-mobile-web-app-capable`, `#mobile-audio-toggle`, and `#mobile-header-toggle` disclosure controls (`aria-expanded` / `aria-controls`, following Modern Web Guidance for accessible mobile disclosures and modal dialog focus), collapsing secondary audio and header metadata bars on viewports `<= 720px` so `#stage-frame` appears in the initial fold. Moved modal `autofocus` in `#auth-dialog` from `#auth-handle` to `#auth-signin-btn`.
+   - [adapters/browser/web/styles/tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css), [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css), [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css), [audio-tracker.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/audio-tracker.css): Added `env(safe-area-inset-*)` body padding, `1rem` input/select/textarea font sizing under `@media (pointer: coarse)` to prevent iOS Safari auto-zoom, `max-inline-size: 100%; min-inline-size: 0` on inputs/selects and grid children, `order` adjustments placing `.controls-panel` ahead of `.transcript-panel` under `900px`, wrapped `.sentence-bar` and `.revision-list li`, collapsed `.sitemap-mini-graph` under `600px`, fixed undefined `--accent`/`--border`/`--muted` tokens in `modes.css`, bounded dialogs to `100dvw` / `88dvh`, and kept `44px` minimum tap targets across interactive controls, discovery links, and alpha filter chips.
+   - [adapters/edge/cloudflare/src/edge/render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js): Added `viewport-fit=cover`, safe-area padding, `box-sizing: border-box`, `overflow-wrap: anywhere`, `44px` action link targets, small-screen `.kbd-hint` hiding, and `#pub-install-btn` on published `/u/:handle/:slug` pages.
+
+2. **PWA Installability & Service Worker Caching**
+   - [scripts/generate_pwa_icons.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_pwa_icons.py), [adapters/browser/web/manifest.webmanifest](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/manifest.webmanifest), [adapters/browser/web/sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js), [adapters/browser/web/pwa.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pwa.js), [adapters/browser/web/pub-audio.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pub-audio.js): Added SVG/PNG PWA icons (`pwa-icon.svg`, `pwa-icon-192.png`, `pwa-icon-512.png`), relative main-app manifest (`start_url: "./"`, `scope: "./"`), Service Worker caching (strict bypass for `/api/auth/` and `/api/mcp/`, network-first for navigations and `/api/sites/public/`, stale-while-revalidate for static assets, and `sync` wakeups for `lsl-sync-outbox`), and `/sw.js` + `beforeinstallprompt` handling for published sites.
+   - [adapters/edge/cloudflare/src/edge/security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js), [sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js), [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js): Added `worker-src 'self'` and `manifest-src 'self'` to `CSP_HEADER`, and added per-site `GET /u/:handle/:slug/manifest.webmanifest`.
+
+3. **Offline Edit Outbox, 3-Way Merge & HTTP `409` Conflict Resolution**
+   - [adapters/browser/web/storage.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/storage.js): Upgraded `DB_VERSION` to `2` with `saves`, `outbox`, and `site_meta` stores (plus `localStorage`/in-memory fallbacks and slug coalescing).
+   - [adapters/browser/web/sync.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sync.js), [adapters/browser/web/auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [adapters/browser/web/auth/publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js): Added `mergeSiteStates`, `applyConflictResolutions`, and `createSyncController` wired into publish/load flows, online/auth flush triggers, `#pwa-status-slot`, and `<dialog id="conflict-dialog">` for per-entity Keep Local / Keep Server resolution when overlapping edits collide.
+   - [adapters/edge/cloudflare/src/edge/sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js): Enriched HTTP `409` responses with `{ ok: false, code: "VERSION_CONFLICT", version, site }`.
+
+4. **Build, Tests & Documentation**
+   - [tests/unit/pwa-offline-sync.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/pwa-offline-sync.test.mjs), [scripts/test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs), [scripts/smoke_v2_worlds.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_v2_worlds.mjs), [scripts/build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py).
+   - [docs/adr/0015-mobile-ux-pwa-and-offline-conflict-sync.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0015-mobile-ux-pwa-and-offline-conflict-sync.md), [docs/adr/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md), [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md), [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification
+
+- **Local suite:**
+  - `mise run test-unit`: 22 passed, 0 failed.
+  - `mise run build-browser`: passed (`dist/` built, required PWA assets and relative path invariants verified).
+  - `mise run smoke-browser`: passed.
+  - `node scripts/smoke_v2_worlds.mjs`: passed.
+  - `mise run test-gherkin`: 8 scenarios passed.
+  - `node tests/test-stage-smoke.mjs`: passed.
+  - `mise run test-edge`: passed.
+  - `mise run test`: 120 Racket tests passed.
+  - `scripts/check_assets.py` and `scripts/check_tutorial_snippets.py` (7 snippets): passed.
+  - `mise run export-transcript` and `mise run check-hygiene`: 0 verification findings, 0 secrets, 0 forbidden artifacts.
+- **GitHub Actions on `main` (`c692372`):**
+  - `CI`: `success`
+  - `Deploy Cloudflare Edge Worker`: `success`
+  - `Deploy GitHub Pages Demo`: `success`
+- **Live HTTP checks (all `HTTP/2 200`):**
+  - <https://leisure-suit-laravel-edge.incus.workers.dev/>
+  - <https://leisure-suit-laravel-edge.incus.workers.dev/manifest.webmanifest>
+  - <https://leisure-suit-laravel-edge.incus.workers.dev/sw.js>
+  - <https://e12e.github.io/leisure-suit-laravel/manifest.webmanifest>
+  - <https://e12e.github.io/leisure-suit-laravel/sw.js>
+
+_Tools invoked: `enter_plan_mode`, `run_command` x4_
+
+### Turn 53 — User (2026-12-05 15:09 UTC)
+
+Let's see a thorough and critical review of the UX for interacting with the system from mobile right now. I think probably we should have the ability to scroll left and right to different screens, different modes.
+
+I also think that the browsing is kind of weak now. If you experience something through an adventure, it's kind of useless and if you try to experience it with the browse site, it is also kind of useless. It doesn't really look like a wiki or feel like a wiki. Same for the adventure of a wiki: how do I add text, edit text, and how do I search? It doesn't seem to make much sense right now.
+
+Do a thorough review of that and make a result in Markdown and HTML. I also would like a script that I can hand off to Gemini to read out loud. That can be Markdown. It would be fine.
+
+#### Assistant (2026-12-05 15:10 UTC)
+
+Auditing the live deployed Edge app at `390x844` and reviewing the browser mode modules (`browse.js`, `wizard.js`, `reader-modal.js`, `app.js`, `verbs.js`, `blog-wiki.lsl`). Waiting for the mobile browser audit report before finalizing the review plan and generating the Markdown, HTML, and read-aloud outputs.
+
+_Tools invoked: `update_focus`, `invoke_subagent`, `read_file` x18, `run_command` x6_
+
+#### Assistant (2026-12-05 15:16 UTC)
+
+Created the technical UX review, standalone HTML report, and spoken-script Markdown file under `docs/reviews/`. Live Chrome DevTools inspection timed out awaiting remote debugging approval, so all layout budgets and behavioral findings were verified directly against the deployed `main` (`c692372`) HTML, CSS, Edge SSR, and JS modules.
+
+### Deliverables
+
+- **Markdown Review:** [2026-12-05-mobile-and-wiki-ux-review.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-05-mobile-and-wiki-ux-review.md) (`22K`)
+- **Standalone HTML Report:** [2026-12-05-mobile-and-wiki-ux-review.html](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-05-mobile-and-wiki-ux-review.html) (`21K`, responsive light/dark layout with `390x844` viewport budget bars and print CSS)
+- **Gemini Read-Aloud Script:** [2026-12-05-mobile-and-wiki-ux-review-read-aloud.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-05-mobile-and-wiki-ux-review-read-aloud.md) (`7.3K`, prose formatted for spoken audio without raw URLs, Markdown tables, or code paths)
+
+### Summary of Core Findings
+
+1. **Mobile `390x844` Viewport Budget (`index.html`, `styles/tokens.css`, `styles/modes.css`, `edge/render.js`):**
+   - Stacked header chrome (`.accessible-audio-bar` toggle, `.top-header` title/subtitle, `World` picker + `.hint-text`, `Graphics` picker, multi-row wrapped `.mode-switcher`, `Bar Map`, `#auth-slot`, `#pwa-status-slot`, `Details`) leaves roughly half the `844px` viewport above `<main>`.
+   - Mobile hotspot CSS (`max-width: 640px`) hides `.hotspot-tag` labels on non-exit objects until focused or tapped, leaving unlabeled boxes on the room canvas.
+   - Edge SSR pages render a 6-control audio strip and 5 links (including JSON and MCP developer endpoints) above article prose.
+
+2. **Horizontal Left/Right Navigation Analysis:**
+   - Guided by Modern Web Guidance (`tabs`, `scroll-snap-state-sync`, `stack-drill-down`), separating **peer mode paging** (a single-row bottom tab bar synced to a horizontal `scroll-snap-type: x mandatory` track with `scrollsnapchange`, `IntersectionObserver` fallback, and `inert` off-screen panes) from **hierarchical wiki drill-down** (`history.pushState` / `popstate` with explicit Back controls and isolated `overscroll-behavior-x: contain` on code blocks) avoids competing horizontal gestures and edge-swipe conflicts.
+
+3. **Browse Site as a Wiki (`adapters/browser/web/modes/browse.js`):**
+   - Directory cards inject unrendered raw Markdown syntax (`##`, `[[...]]`) via `textContent` alongside internal metadata (`Slug:`, `id:...`, `Inspect in Adventure`, `Edit in Wizard`).
+   - Defaults to room scope on `Editorial Desk` (`/site`, which contains Posts rather than WikiPages), has no `+ New Page` button, kicks missing `[[redlink]]` clicks into the dense `Wizard / Build Site` compiler view, keeps full search chrome above opened articles, and does not update browser history per article.
+
+4. **Adventure Mode for Wiki Authoring (`app.js`, `verbs.js`, `reader-modal.js`, `core/parser.rkt`):**
+   - Clicking `CREATE` silently switches modes out of Adventure into `Wizard / Build Site`.
+   - Clicking `EDIT` on a post while unauthenticated lets the user complete the form in `#reader-dialog` before rejecting the save with `HTTP 401` and no inline `Unlock Author Badge` control.
+   - `SEARCH` is omitted from the SCUMM verb bar on `blog-wiki`, and parser `search` prints plain non-clickable text into `#transcript` below the controls on mobile.
+
+### Verification
+
+- `ls -lh docs/reviews/`: confirmed all three files are present (`22K`, `21K`, `7.3K`).
+- `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0 secret patterns`, `0 forbidden artifacts`, `0 host-specific user paths`).
+
+_Tools invoked: `read_file` x5, `exit_plan_mode`, `update_focus`, `write_file` x3, `run_command` x2_
+
+### Turn 54 — User (2026-12-05 15:10 UTC)
+
+We should probably allow the user to bring their own API key and access generative AI for the graphics and other resources. Make sure, if we do that, that it's tied tightly to login via the passkey and that it's secure, with no chance of someone stealing the keys.
+
+Similarly we might want to be able to integrate with cities or some other deployment, although perhaps you should just stick to Cloudflare. The user should be able to provide their own API info and truly deploy a site that they built, even if they build it via the web browser variant. They should be able to save it permanently.
+
+_Tools invoked: `enter_plan_mode`, `update_focus`, `read_file` x5, `ask_question`_
+
+### Turn 55 — User (2026-12-05 15:28 UTC)
+
+Sorry, miss, pointed, and lost the session. In addition GitHub Pages with an option to deploy to Cloudflare, like we do
+
+#### Assistant (2026-12-05 15:31 UTC)
+
+Created the proposed ADR and implementation blueprint for passkey-bound BYOK generative AI keys and permanent user deployment. No runtime code has been modified.
+
+### Documents Written
+
+- **ADR 0016 (Proposed):** [0016-passkey-bound-byok-ai-and-permanent-deployment.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0016-passkey-bound-byok-ai-and-permanent-deployment.md)
+- **ADR Index:** [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md)
+- **Architecture & Security Blueprint:** [byok-ai-and-permanent-deploy-blueprint.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/byok-ai-and-permanent-deploy-blueprint.md)
+
+### Key Architecture Summary
+
+1. **Write-Only Passkey-Bound Key Vault (`user_secrets`, `step_up_grants`):**
+   - Keys are never written to browser storage (`localStorage`, `IndexedDB`, cookies) or returned by `GET /api/vault/keys`.
+   - **Baseline encryption (Tier 1):** `AES-256-GCM` + `HKDF-SHA256` from a Worker secret (`BYOK_MASTER_KEY`, failing closed with `HTTP 503` if unconfigured) bound via `AAD` (`user_id|provider|bound_credential_id|key_version`).
+   - **Hardware wrapping upgrade (Tier 2):** Opportunistic WebAuthn `prf` extension wrapping where supported by the user's authenticator.
+   - **Step-Up Passkey Re-Verification:** Saving, rotating, or deleting secrets—and triggering external deploys—requires a fresh WebAuthn assertion (`ceremony = 'step_up'`, `userVerification: 'required'`, single-use `120s` TTL grant).
+   - **Strict Allowlist Proxy:** Worker outbound `fetch` allows only hardcoded hosts (`generativelanguage.googleapis.com`, `openrouter.ai`, `api.cloudflare.com`, `api.github.com`, `neocities.org`) and scrubs credential strings from logs and error messages.
+
+2. **BYOK Generative AI (`Google DeepMind / Gemini API` + `OpenRouter`):**
+   - **Gemini API (`/v1beta/interactions`, `x-goog-api-key`):** Image generation for room plates and sprites (`gemini-3.1-flash-image`, `gemini-3-pro-image`) stored in Cloudflare R2 (`SITE_ASSETS`) after raster magic-byte validation (`PNG`/`WebP`/`JPEG` only, no scriptable SVG), plus `#lang lsl` / Markdown drafting (`gemini-4-hydrogen`).
+   - **OpenRouter (`/api/v1/chat/completions`):** Multi-model text/drafting under a single user key and budget cap.
+   - AI outputs remain untrusted drafts routed through `core/lsl-compiler.rkt` and never bypass `Before`/`Check` rulebooks.
+
+3. **Permanent Browser-Originated Deployment:**
+   - **GitHub Pages (+ Optional Cloudflare Workflow):** Publishes a standalone static/PWA bundle (`./...` relative paths, `world.lsl`, `snapshot.json`, `p/<slug>.html`) plus optional SHA-pinned `.github/workflows/pages.yml` and `.github/workflows/deploy-cloudflare.yml` workflows using a repo-scoped Fine-Grained PAT.
+   - **Cloudflare Pages Direct Upload:** Deploys via user-scoped `Cloudflare Pages: Edit` token directly to `https://<project>.pages.dev`.
+   - **Neocities & Zero-Key Archive:** Supports direct `neocities.org/api/upload` deployment as well as an always-available client-side static archive download requiring no API key.
+
+### Verification
+
+- `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0 secret patterns`, `0 forbidden artifacts`, `0 host-specific user paths`).
+
+Review ADR 0016 and the blueprint, and confirm if any changes are needed before starting Wave 1 implementation.
+
+_Tools invoked: `ask_question`, `update_focus` x2, `mcp_gemini-api_gemini-api-docs_gemini_search_docs` x3, `exit_plan_mode`, `read_file`, `write_file` x2, `edit_file`, `run_command` x2_
+
+### Turn 56 — User (2026-12-05 15:48 UTC)
+
+Make sure that we plan for expanding the actual toolkit, the LSL language module, and not special-casing any special world. There should be no difference if it's a wiki world, if it's a game world like Where in the World Is or Oregon Trail, or if it's the tutorial bar entry. All worlds should be on equal footing. All fixes to the wiki should be through tooling of the LSL framework, language, and defaults so that we don't end up with something that is a framework in JavaScript on top of LSL (but with LSL being the true framework).
+
+#### Assistant (2026-12-05 15:50 UTC)
+
+Updated the architecture decisions, implementation roadmap, and UX review documents to center all extensions in `#lang lsl` and portable `core/` IR so showcase worlds and custom user worlds share identical capabilities with zero JS `worldId` special-casing. No runtime code has been edited.
+
+### Files Created & Updated
+
+- **ADR 0017 (Proposed):** [0017-lsl-as-the-true-framework-zero-js-world-special-cases.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0017-lsl-as-the-true-framework-zero-js-world-special-cases.md)
+- **Unified Master Roadmap:** [lsl-framework-first-roadmap.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/lsl-framework-first-roadmap.md)
+- **ADR Index:** [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md)
+- **BYOK AI & Permanent Deploy Blueprint (updated):** [byok-ai-and-permanent-deploy-blueprint.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/byok-ai-and-permanent-deploy-blueprint.md)
+- **Mobile & Wiki UX Review (updated):** [2026-12-05-mobile-and-wiki-ux-review.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-05-mobile-and-wiki-ux-review.md)
+
+### Summary of LSL-First Changes Planned
+
+1. **Remove All 10 Hardcoded JS World Special-Cases (`Track A`):**
+   - Replace `WORLD_SUBTITLES`, `MAP_ITEM_IDS`, `EXIT_HOTSPOTS`, `worldId === "leftys-bar"` order logic, `formatLedgerSummary`, `worldId` verb toggles in `verbs.js`, `MAP_THEMES` in `map.js`, soundtrack switches in `tracker.js`, duplicate starter lists in `wizard.js`, and `WORLD_DEFAULTS` in `edge/sites.js` with declarative `#lang lsl` properties (`Subtitle`, `Default mode`, `Default scope`, `Theme`, `Map title`, `Soundtrack`, `Status shows`, `kind of map`, `exit ... at ... size ...`, `visual prompt`, `asset:<id>`, and compile-time `Include`).
+   - Add a guardrail test (`tests/unit/no-world-special-cases.test.mjs`) to ensure browser UI modules contain zero hardcoded showcase world IDs.
+
+2. **Generic `core/` Primitives Powering Both Game Worlds and Wiki Worlds:**
+   - Enable `search` universally across all worlds returning clickable structured `results` in turn IR.
+   - Derive `unlockHint` automatically on `401` refusals from `world-spec-rules` (`set authenticated to true`) so any world gets in-context auth recovery inside edit/compose modals.
+   - Compile `markdown->excerpt` and `markdown->toc` in `core/format.rkt` so Browser Browse, Native Racket, Edge SSR, and Static Export render clean prose summaries without raw Markdown sigils.
+
+3. **Three-Track Sequencing (`Track A -> B -> C`):**
+   - **Track A:** Expand `#lang lsl` and `core/` IR, migrate all 5 `examples/*.lsl`, purge JS world switches.
+   - **Track B:** Thin generic mobile shell (`<= 52px` top bar, `56px` bottom tab bar + horizontal CSS scroll-snap pager with `inert` panes) and zero-ejection Wiki reader / Compose / Search sheets driven purely by IR.
+   - **Track C:** Passkey step-up vault (`AES-256-GCM` + `HKDF-SHA256` + opportunistic `prf`), allowlisted Gemini / OpenRouter proxy wired to `visual prompt` and `asset:<id>`, and permanent deployment emitters (GitHub Pages + optional Cloudflare workflow, Cloudflare Pages Direct Upload, Neocities, and zero-key static archive export).
+
+### Verification
+
+- `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0 secret patterns`, `0 forbidden artifacts`, `0 host-specific user paths`).
+- `git status --short`: confirmed only documentation changes under `docs/` (leaving untracked `PLAN.html` untouched).
+
+_Tools invoked: `update_focus` x2, `run_command` x3, `read_file` x6, `exit_plan_mode`, `write_file` x2, `edit_file` x4_
+
+### Turn 57 — User (2026-12-05 15:54 UTC)
+
+/figma-generate-library implement plan and deploy
+
+### Turn 58 — User (2026-12-05 15:55 UTC)
+
+/teamwork implement plan, adrs and deploy
+
+#### Assistant (2026-12-05 15:55 UTC)
+
+Handed off the implementation and deployment of the unified LSL-first roadmap (`docs/plans/lsl-framework-first-roadmap.md`), ADR 0016, ADR 0017, and the mobile/wiki UX overhaul to the `teamwork` team (`LSL Framework & BYOK Team`, conversation `[REDACTED_UUID]`). Waiting for the team's updates or questions.
+
+_Tools invoked: `invoke_subagent`_
+
+#### Assistant (2026-12-05 15:56 UTC)
+
+Your Teamwork run is being prepared. Before execution begins, we are putting together a short task interview to confirm the requirement details with you—the run will start once you review and approve the task prompt. Tip: Whenever you already have a ready-to-run prompt, you can start your request with `[skip-interview]` (right after the slash command, if using one) to jump straight to execution.
+
+#### Assistant (2026-12-05 16:00 UTC)
+
+Sent your answers to the Teamwork team. Waiting for the draft task prompt for your review and approval.
+
+_Tools invoked: `ask_question`, `send_message`_
+
+#### Assistant (2026-12-05 16:02 UTC)
+
+Expecting this to run as a multi-track project across Tracks A, B, and C followed by live deployment; say so if you want it scoped differently.
+
+Review the drafted task prompt here: [teamwork_prompt_193f8ffc-1b4d-4c28-b545-9ad12ad24815.md](<local-artifact>)
+
+Reply in chat to approve the draft as written or specify any changes you want applied before execution begins.
+
+_Tools invoked: `exit_plan_mode`, `write_file`, `run_command`_
+
+### Turn 59 — User (2026-12-05 16:18 UTC)
+
+Need download of plan
+
+#### Assistant (2026-12-05 16:19 UTC)
+
+Created a single downloadable bundle containing the Teamwork prompt draft, Unified LSL-First Roadmap, ADR 0017, ADR 0016, BYOK Security Blueprint, and Mobile/Wiki UX Review.
+
+- **Artifact (Markdown):** [complete_plan_and_adrs.md](<local-artifact>)
+- **Repository Markdown Bundle:** [2026-12-05-complete-plan-and-adrs.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-05-complete-plan-and-adrs.md) (`70227` bytes)
+- **Standalone HTML (includes `Download Combined Markdown` and `Print / Save PDF` buttons):** [2026-12-05-complete-plan-and-adrs.html](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-05-complete-plan-and-adrs.html) (`170647` bytes)
+
+### Verification
+
+- `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0` secret patterns, `0` forbidden artifacts, `0` host-specific user paths).
+
+Reply when you are ready to approve the Teamwork prompt draft as written or specify any changes before execution begins.
+
+_Tools invoked: `exit_plan_mode`, `update_focus`, `write_file` x2, `run_command` x3_
+
+### Turn 60 — User (2026-12-05 16:31 UTC)
+
+Accepted. Except remove dangling local uncommitted PLAN.html
+
+#### Assistant (2026-12-05 16:32 UTC)
+
+Forwarded your response (`Accepted. Except remove dangling local uncommitted PLAN.html`) to the Teamwork team so the prompt draft is updated to remove `PLAN.html` instead of keeping it untouched. Waiting for the updated prompt / launch confirmation.
+
+_Tools invoked: `send_message`_
+
+#### Assistant (2026-12-05 16:33 UTC)
+
+Expecting this to run as a multi-track project across Tracks A, B, and C followed by live deployment; say so if you want it scoped differently.
+
+Updated the drafted prompt (R4 and Acceptance Criteria now specify removing the dangling local `PLAN.html` file): [teamwork_prompt_193f8ffc-1b4d-4c28-b545-9ad12ad24815.md](<local-artifact>)
+
+Reply in chat to give final approval or specify any further edits.
+
+_Tools invoked: `exit_plan_mode`, `write_file`, `run_command`_
+
+### Turn 61 — User (2026-12-05 16:35 UTC)
+
+Gi ahead
+
+#### Assistant (2026-12-05 16:35 UTC)
+
+Approved task prompt sent to the Teamwork team (`[REDACTED_UUID]`). The team is starting execution across Tracks A, B, and C, followed by deployment and live verification.
+
+_Tools invoked: `send_message`_
+
+#### Assistant (2026-12-05 16:36 UTC)
+
+Your Teamwork run has started—execution is now under way. You can ask for a status update at any time.
+
+#### Assistant (2026-12-05 16:40 UTC)
+
+Teamwork progress update:
+- Phase 1 (Step 0 Survey) is in progress.
+- Spec/documentation survey is complete; codebase and test layout survey is currently running.
+- Waiting for the team to move into Track A implementation.
+
+#### Assistant (2026-12-05 16:48 UTC)
+
+Teamwork progress update:
+- Step 0 Survey completed; work decomposed into 7 implementation milestones (`M1`–`M7`) plus an E2E testing track.
+- `M1` (Track A `#lang lsl` / `core/` IR expansion) and the E2E test harness track are running in parallel and currently completing codebase exploration before worker edits begin.
+- No source files have been modified yet.
+
+#### Assistant (2026-12-05 16:56 UTC)
+
+Teamwork progress update:
+- Track A `M1`: worker edits are in progress across `core/world.rkt`, `core/lsl-compiler.rkt`, `core/format.rkt`, `lang/reader.rkt`, and Racket tests. `core/format.rkt` now exports portable `markdown->excerpt` and `markdown->toc`; `core/world.rkt` and `core/lsl-compiler.rkt` are adding declarative metadata, exit hotspots, `asset:<id>`, and compile-time `Include`.
+- E2E Testing Track (`e2e_m1`): test harness (`tests/e2e/runner.mjs`, `lib/`, `suites/lsl-ir-bundle.e2e.mjs`) is implemented and in parallel verification.
+
+#### Assistant (2026-12-05 17:04 UTC)
+
+Teamwork progress update:
+- Track A `M1`: worker finished implementation across `core/` (`world.rkt`, `lsl-compiler.rkt`, `actions.rkt`, `rulebooks.rkt`, `format.rkt`, `tracker.rkt`), `lang/reader.rkt`, `adapters/browser/entry.rkt`, `scripts/build_browser.py`, and all 5 `examples/*.lsl` files (declaring `Subtitle`, `Default mode`, `Default scope`, `Theme`, `Map title`, `Soundtrack`, `Status shows`, `visual prompt`, and exit hotspots directly in `#lang lsl`). Running Racket/JS verification now.
+- E2E Testing Track (`e2e_m1`): forensic audit complete; awaiting reviewer/challenger verification before advancing to `E2E-M2`.
+
+#### Assistant (2026-12-05 17:08 UTC)
+
+Teamwork progress update:
+- Track A `M1`: worker completed implementation with passing tests across `core/`, `lang/`, `examples/*.lsl`, `adapters/browser/entry.rkt`, and `tests/*.rkt`; parallel verification wave (Reviewer, Challenger, Forensic Auditor) is now running.
+- E2E Testing Track (`e2e_m1`): entered iteration 2 to address reviewer/challenger findings across `tests/e2e/runner.mjs`, `lib/`, and `suites/lsl-ir-bundle.e2e.mjs`.
+
+#### Assistant (2026-12-05 17:16 UTC)
+
+Teamwork progress update:
+- E2E Testing Track (`e2e_m1`): passed verification gate (`Reviewer APPROVE`, `Challenger CONFIRMED`, `Auditor CLEAN`) for the `#lang lsl`/IR/Static Bundle harness and is transitioning to `E2E-M2`.
+- Track A `M1`: completed iteration 1 verification (`Auditor CLEAN`, `Reviewer APPROVE`, `Challenger FAIL` on JS stack-overflow and markdown/`Include` edge cases); iteration 2 worker is adding iterative stack-safe helpers in `core/strings.rkt` and regression tests.
+
+#### Assistant (2026-12-05 17:24 UTC)
+
+Teamwork progress update:
+- Track A `M1`: iteration 2 stack-safe fixes across `core/` (`parser.rkt`, `world.rkt`, `lsl-compiler.rkt`, `format.rkt`, `strings.rkt`) are complete and in parallel verification.
+- E2E Testing Track: `E2E-M1` passed (`120` tests); `E2E-M2` (Mobile/Wiki/Adventure UX with `390x844` headless browser harness) and `E2E-M3` (Edge SSR, step-up WebAuthn, BYOK vault, AI proxy, R2, deployers) are now running in parallel.
+
+#### Assistant (2026-12-05 17:32 UTC)
+
+Teamwork progress update:
+- Track A `M1`: iteration 3 worker is fixing remaining recursive sorts/loops in `core/search.rkt`, `core/parser.rkt`, `core/world.rkt`, and `core/strings.rkt`, plus `Include` rule precedence and unmatched sigils in `core/format.rkt`, with TDD regression tests.
+- E2E Testing Track: `E2E-M2` (`mobile-wiki-ux.e2e.mjs` + `browser-harness.mjs`) and `E2E-M3` (`edge-byok-deploy.e2e.mjs` + `edge-harness.mjs`) are in worker implementation.
+
+#### Assistant (2026-12-05 17:40 UTC)
+
+Teamwork progress update:
+- Track A `M1`: iteration 3 worker is updating `core/` (`strings.rkt`, `effects.rkt`, `format.rkt`, `lsl-compiler.rkt`, `actions.rkt`) with stack-safe merge sort/iterative primitives and `Include`/markdown fixes.
+- E2E Testing Track: `e2e_m2` (`mobile-wiki-ux.e2e.mjs`) is in its parallel verification wave, and `e2e_m3` (`edge-byok-deploy.e2e.mjs`) completed iteration 2 fixes and entered iteration 2 verification.
+
+#### Assistant (2026-12-05 17:48 UTC)
+
+Teamwork progress update:
+- E2E Testing Track: `E2E-M3` (Edge SSR, step-up WebAuthn, BYOK vault, AI proxy, R2, deployers — 60 tests) and `E2E-M1` (120 tests) both passed verification. `e2e_m2` (Mobile/Wiki/Adventure UX) is in iteration 2 remediation.
+- Track A `M1`: iteration 3 fixes (including `core/effects.rkt` and `tests/test-search.rkt` stress tests) are in parallel verification.
+
+#### Assistant (2026-12-05 17:56 UTC)
+
+Teamwork progress update:
+- Track A `M1` passed verification (`Reviewer APPROVE`, `Challenger CONFIRM`, `Auditor CLEAN`), completing `#lang lsl` IR extensions, stack-safe RacketScript primitives, `core/format.rkt` excerpt/TOC helpers, and all 5 `examples/*.lsl` migrations.
+- Track A `M2` is now running to remove all 10 hardcoded JS `worldId` special-cases across `adapters/browser/web/` and `adapters/edge/cloudflare/src/edge/sites.js` and add `tests/unit/no-world-special-cases.test.mjs`.
+- E2E Testing Track: `E2E-M1` (120 tests) and `E2E-M3` (60 tests) passed; `E2E-M2` (mobile/wiki/adventure UX) is in iteration 2 verification.
+
+#### Assistant (2026-12-05 18:04 UTC)
+
+Teamwork progress update:
+- Track A `M2`: worker rewrote `adapters/browser/web/` (`app.js`, `verbs.js`, `map.js`, `tracker.js`, `modes/helpers.js`, `modes/wizard.js`, `stage/assets.js`) and `adapters/edge/cloudflare/src/edge/sites.js` to remove hardcoded `worldId` special-cases, added `tests/unit/no-world-special-cases.test.mjs`, and updated unit/smoke suites.
+- E2E Testing Track: `E2E-M2` (80 tests) passed alongside `E2E-M1` (120 tests) and `E2E-M3` (60 tests); `E2E-M4` (pairwise and real-world workloads) is now running.
+
+#### Assistant (2026-12-05 18:08 UTC)
+
+Teamwork progress update:
+- Track A `M2`: worker finished removing remaining `worldId` special-cases across browser modules (`auth/publish.js`, `auth.js`, `modes/browse.js`, `visuals.js`, `transport.js`, `app.js`) and `adapters/edge/cloudflare/src/edge/sites.js`, with `tests/unit/no-world-special-cases.test.mjs` added.
+- E2E Testing Track: `E2E-M1` through `E2E-M3` (`260` tests total) passed; `E2E-M4` worker is implementing `tier3-pairwise.e2e.mjs` (32 tests) and `tier4-workloads.e2e.mjs` (13 scenarios).
+
+#### Assistant (2026-12-05 18:16 UTC)
+
+Teamwork progress update:
+- Track A (`M1` + `M2`) is complete: all 10 hardcoded JS `worldId` special-cases are purged and `tests/unit/no-world-special-cases.test.mjs` passes alongside `35/35` unit tests.
+- Track B `M3` is now running: thin generic mobile shell (`<= 52px` top bar, `56px` bottom tab bar, horizontal CSS scroll-snap pager with `inert` panes, and readable mobile stage hotspots).
+- E2E Testing Track (`e2e_m4`): completed `tier3-pairwise.e2e.mjs` (33 tests) and `tier4-workloads.e2e.mjs` (13 scenarios), bringing the E2E suite to `306` tests; entering parallel verification.
+
+#### Assistant (2026-12-05 18:24 UTC)
+
+Teamwork progress update:
+- Track B `M3` (`P0` + `P1`) is running: implementing the compact mobile shell (`<= 52px` top bar, `56px` bottom tab bar, horizontal CSS scroll-snap pager with `inert` panes), readable stage hotspots, zero-ejection Wiki reader, and Adventure sheets.
+- E2E Testing Track (`e2e_m4`): entered iteration 2 remediation to address reviewer/challenger findings across `tier3-pairwise.e2e.mjs` and `tier4-workloads.e2e.mjs`.
+
+#### Assistant (2026-12-05 18:32 UTC)
+
+Teamwork progress update:
+- Track B `M3`: worker is implementing P0+P1 across `adapters/browser/web/` (`index.html`, `app.js`, `modes.js`, `modes/browse.js`, `compose-modal.js`, `search-modal.js`, `reader-modal.js`, `styles/*.css`) and adding unit/mobile-shell tests (`tests/test-mobile-shell.mjs`, `tests/unit/browse.test.mjs`, `tests/unit/compose-and-search-modals.test.mjs`, `tests/unit/mobile-shell.test.mjs`).
+- E2E Testing Track (`e2e_m4`): completed iteration 2 remediation and entered parallel verification.
+
+#### Assistant (2026-12-05 18:40 UTC)
+
+Teamwork progress update:
+- Track B `M3`: continuing P0+P1 implementation and verification across `modes.js`, `modes/browse.js`, `styles/tokens.css`, `app.js`, and `tests/test-mobile-shell.mjs` (headless Chromium `390x844` check against a custom `#lang lsl` world).
+- E2E Testing Track (`e2e_m4`): entered iteration 3 remediation addressing 5 Track B findings in `tier3-pairwise.e2e.mjs` and `tier4-workloads.e2e.mjs`.
+
+#### Assistant (2026-12-05 18:48 UTC)
+
+Teamwork progress update:
+- E2E Testing Track (`e2e_m4`): iteration 3 remediation completed (`tier3-pairwise.e2e.mjs` and `tier4-workloads.e2e.mjs`) and entered iteration 3 parallel verification.
+- Track B `M3`: continuing P0+P1 implementation and testing across `adapters/browser/web/` and `tests/unit/*.test.mjs`.
+
+#### Assistant (2026-12-05 18:56 UTC)
+
+Teamwork progress update:
+- E2E Testing Track (`E2E-M1` through `E2E-M4`) is complete: `306` tests across Tiers 1–4 covering all 25 roadmap features passed verification and `TEST_READY.md` is published.
+- Track B `M3` (`P0` + `P1` mobile shell and Wiki/Adventure UX) is still running; next milestones are `M4` (P2 SSR wiki UX + `examples/blog-wiki.lsl` editorial loop) and Track C (`M5`/`M6`).
+
+#### Assistant (2026-12-05 19:04 UTC)
+
+Teamwork progress update:
+- Track B `M3`: updated `app.js`, `modes.js`, `compose-modal.js`, `transport.js`, `modes/browse.js`, `modes/helpers.js`, and `styles/stage.css`, and added `tests/unit/transport-custom-world.test.mjs` alongside expanded mobile/wiki/modal tests (`tests/test-mobile-shell.mjs`).
+- Orchestrator is waiting for `M3` verification to complete before dispatching `M4` (Track B P2).
+
+#### Assistant (2026-12-05 19:16 UTC)
+
+Teamwork status: Track B `M3` remains in verification.
+
+#### Assistant (2026-12-05 19:24 UTC)
+
+Teamwork progress update:
+- Track B `M3`: iteration 3 worker (`m3_worker_r3`) addressed 3 challenger edge cases (`transport.js` custom `worldId` reload, `modes.js` history round-trip, and rapid tab-switch scroll cancellation) across `modes.js`, `modes/browse.js`, `modes/helpers.js`, `app.js`, `transport.js`, and unit/mobile-shell tests.
+- Next after `M3` verification: `M4` (Track B P2 SSR `/u/:handle/:slug` + `examples/blog-wiki.lsl` editorial loop), then Track C (`M5`/`M6`) and `M7` (deployment).
+
+#### Assistant (2026-12-05 19:40 UTC)
+
+Teamwork progress update:
+- Track B `M3` passed verification (`58/58` unit tests, `70/70` `mobile-wiki-ux` E2E tests, and `390x844` headless Chromium CDP checks).
+- Track B `M4` (`P2`) is now running: published SSR `/u/:handle/:slug` instant search/filter and cleaner header hierarchy, plus the optional guided editorial loop in `examples/blog-wiki.lsl`.
+- Next after `M4`: Track C (`M5`/`M6`: passkey-bound BYOK AI vault, Gemini/OpenRouter proxy, R2 assets, `static-bundle.js`, and permanent deployment).
+
+#### Assistant (2026-12-05 19:48 UTC)
+
+Teamwork progress update:
+- Track B `M4`: added RED/TDD tests (`tests/unit/pub-ssr-wiki.test.mjs`, `tests/unit/blog-wiki-editorial-loop.test.mjs`, and `scripts/test_edge_worker.mjs` assertions); now implementing published `/u/:handle/:slug` SSR instant search/filter (`pub-wiki.js` + `edge/render.js`) and the optional guided editorial loop in `examples/blog-wiki.lsl`.
+
+#### Assistant (2026-12-05 19:56 UTC)
+
+Teamwork progress update:
+- Track B `M4`: implemented P2 across `adapters/browser/web/pub-wiki.js` (client-side search, room/category filtering, TOC), `adapters/edge/cloudflare/src/edge/render.js` + `sites.js` (SSR `/u/:handle/:slug` instant search, clean excerpts, `65ch` measure, header hierarchy), and `examples/blog-wiki.lsl` (optional guided editorial loop).
+- Awaiting `M4` gate verification before advancing to Track C (`M5`/`M6`).
+
+#### Assistant (2026-12-05 20:04 UTC)
+
+Teamwork progress update:
+- Track B (`M3` + `M4`) is complete (`64/64` unit tests, E2E F18 `12/12`, F19 `10/10`, T4 `2/2`), finishing the compact mobile shell, zero-ejection Wiki/Adventure UX, published SSR `/u/:handle/:slug` wiki UX, and `examples/blog-wiki.lsl` editorial loop.
+- Track C `M5` is now running: step-up WebAuthn, write-only AES-256-GCM/HKDF-SHA256 + `prf` BYOK vault, allowlisted Gemini/OpenRouter proxy, and R2 `SITE_ASSETS` serving.
+- Remaining after `M5`: `M6` (`static-bundle.js`, permanent deployers, and browser Vault/Deploy UI) and `M7` (full E2E verification, ADR promotion, `PLAN.html` removal, push to `main`, and live verification).
+
+#### Assistant (2026-12-05 20:08 UTC)
+
+Teamwork progress update:
+- Track C `M5`: updated `adapters/edge/cloudflare/wrangler.toml` (`SITE_ASSETS` / `lsl-site-assets` R2 binding), `schema.sql` (`step_up` ceremony support), and `src/edge/security.js`, and added TDD suites in `tests/unit/vault-ai-stepup.test.mjs` and `scripts/test_edge_worker.mjs`.
+
+#### Assistant (2026-12-05 20:16 UTC)
+
+Teamwork progress update:
+- Track C `M5`: implemented Edge Worker modules `src/edge/vault.js` (write-only AES-256-GCM/HKDF-SHA256 + opportunistic WebAuthn `prf`, fail-closed `503`), `src/edge/ai.js` (allowlisted Gemini `v1beta/interactions` and OpenRouter proxy), `src/edge/assets.js` (`SITE_ASSETS` R2 magic-byte validation and serving), `src/edge/auth.js` (`120s` step-up WebAuthn grants), and `src/worker.js` routes.
+- Running unit and Edge Worker security tests before `M5` gate verification.
+
+#### Assistant (2026-12-05 20:24 UTC)
+
+Teamwork progress update:
+- Track C `M5`: iteration 1 challenger surfaced 8 security hardening items; iteration 2 worker updated `src/edge/assets.js` (structural raster validation against SVG/HTML polyglots), `src/edge/ai.js` (scrub-before-slice and same-origin enforcement), `src/edge/vault.js` (32-byte UTF-8 key support and stricter metadata filtering), `src/edge/auth.js`, and tests.
+- Entering `M5` iteration 2 verification wave before `M6`.
+
+#### Assistant (2026-12-05 20:32 UTC)
+
+Teamwork progress update:
+- Track C `M5`: completed iteration 2 hardening in `src/edge/assets.js` and `src/edge/ai.js` with expanded tests; currently completing iteration 2 gate verification before `M6`.
+
+#### Assistant (2026-12-05 20:40 UTC)
+
+Teamwork progress update:
+- Track C `M5` passed verification (`71/71` unit tests, `test-edge`, E2E F20 `12/12`, F21 `11/12`, F22 `12/12`), completing step-up WebAuthn, write-only BYOK vault, Gemini/OpenRouter proxy, and R2 `SITE_ASSETS`.
+- Track C `M6` is now running: `static-bundle.js`, permanent deployers (GitHub Pages + optional Cloudflare workflow, Cloudflare Pages Direct Upload, Neocities, and zero-key ZIP export), and browser Vault/AI/Deploy UI.
+- Only `M7` (full E2E verification, ADR 0016/0017 promotion, `PLAN.html` removal, push to `main`, and live HTTP 200 checks) remains after `M6`.
+
+#### Assistant (2026-12-05 20:48 UTC)
+
+Teamwork progress update:
+- Track C `M6`: implemented `adapters/browser/web/static-bundle.js` (relative-path `./...` static bundle compiler and zero-key ZIP archive export), `adapters/edge/cloudflare/src/edge/deploy.js` (GitHub Pages, Cloudflare Pages Direct Upload, and Neocities uploaders), and the browser `#vault-dialog`, AI generate, and Permanent Deployment UI (`auth/vault.js`, `auth/publish.js`, `modes/wizard.js`, `app.js`, `index.html`).
+- Added unit and Edge tests (`tests/unit/static-bundle.test.mjs`, `tests/unit/vault-ui.test.mjs`, expanded `scripts/test_edge_worker.mjs` and `scripts/smoke_browser_bundle.mjs`).
+- Awaiting `M6` verification gate before `M7` (final verification, ADR promotion, `PLAN.html` removal, push to `main`, and live checks).
+
+#### Assistant (2026-12-05 21:03 UTC)
+
+Teamwork progress update:
+- Track C `M6`: iteration 2 worker fixed 4 challenger edge cases plus dotted-repo handling, rebuilt `dist/`, and passed 17 verification checks; iteration 2 parallel verification wave is currently running.
+- Next up: `M7` (full E2E Tiers 1–4 + Tier 5 hardening, ADR 0016/0017 `Accepted` promotion, `PLAN.html` removal, transcript/hygiene checks, push to `main`, and CI/live HTTP 200 verification).
+
+#### Assistant (2026-12-05 21:08 UTC)
+
+Teamwork status: Track C `M6` iteration 2 verification wave remains in progress.
+
+#### Assistant (2026-12-05 21:24 UTC)
+
+Teamwork status: Track C `M6` iteration 2 verification wave is still running.
+
+#### Assistant (2026-12-05 21:40 UTC)
+
+Teamwork progress update:
+- All implementation milestones across Tracks A, B, and C (`M1`–`M6`) are complete (`M6` passed with `86/86` unit tests, `60/60` `edge-byok-deploy` tests, E2E F23 `10/10`, and T4 `4/4`).
+- `M7` (Final Milestone) is now running: Tier 1 E2E (`130` tests), `PLAN.html` removal, ADR 0016/0017 promotion to `Accepted`, followed by Tiers 2–5, transcript/hygiene checks, Cloudflare provisioning, push to `main`, and CI/live HTTP 200 verification.
+
+#### Assistant (2026-12-05 21:56 UTC)
+
+Teamwork progress update:
+- `M7` Tier 1 passed (`130/130` Tier 1 E2E tests, `PLAN.html` removed, ADRs 0016 and 0017 promoted to `Accepted`, `tests/test-mobile-shell.mjs` `3/3` passed).
+- `M7` Tier 2 (`130` E2E tests) is now running, followed by Tiers 3–5, transcript/hygiene checks, Cloudflare deployment, push to `main`, and live HTTP 200 verification.
+
+#### Assistant (2026-12-05 22:08 UTC)
+
+Teamwork status: `M7` Tier 2 E2E pass remains in progress.
+
+#### Assistant (2026-12-05 22:23 UTC)
+
+Teamwork progress update:
+- `M7` Tier 2: iteration 1 passed `130/130` Tier 1 and `130/130` Tier 2 tests, while challenger caught a Racket vs RacketScript decimal literal parity bug (`string->number` in `core/lsl-compiler.rkt`).
+- Iteration 2 worker implemented portable decimal parsing in `core/lsl-compiler.rkt`, rebuilt `dist/js-entry.js`, and added parity tests (`tests/unit/lsl-decimal-bounds.test.mjs`, `tests/test-lsl-compiler.rkt`); entering iteration 2 verification wave.
+
+#### Assistant (2026-12-05 22:32 UTC)
+
+Teamwork status: `M7` Tier 2 iteration 2 (decimal-literal parity verification) remains in progress.
+
+#### Assistant (2026-12-05 22:48 UTC)
+
+Teamwork status: `M7` Tier 2 iteration 2 verification wave is still running.
+
+#### Assistant (2026-12-05 23:03 UTC)
+
+Teamwork progress update:
+- `M7` Tier 2: resolved Racket vs RacketScript decimal literal parity (`core/strings.rkt` `parse-lsl-number`, `core/lsl-compiler.rkt`, `core/parser.rkt`, `core/validation.rkt`), hotspot bounds validation, and compose settle waits (`130/130` Tier 1, `130/130` Tier 2, `137/137` Racket tests, `90/90` unit tests).
+- Worker is currently fixing an intermittent `F13-T2-01` boot-mode `inert` race and running 3 consecutive `mobile-wiki-ux` Tier 2 passes before the Tier 2 gate.
+
+#### Assistant (2026-12-05 23:08 UTC)
+
+Teamwork status: `M7` Tier 2 iteration 4 worker (`F13-T2-01` inert-race fix and consecutive mobile-wiki-ux passes) remains in progress.
+
+#### Assistant (2026-12-05 23:24 UTC)
+
+Teamwork progress update:
+- `M7` Tier 2 passed verification (`130/130` Tier 1, `130/130` Tier 2, `138/138` Racket tests, `91/91` unit tests).
+- `M7` Tier 3 (`33` pairwise E2E tests) is now running, followed by Tier 4, Tier 5 adversarial hardening, transcript/hygiene checks, Cloudflare provisioning, push to `main`, and live HTTP 200 verification.
+
+#### Assistant (2026-12-05 23:40 UTC)
+
+Teamwork progress update:
+- `M7` Tier 3 passed verification (`33/33` Tier 3 pairwise tests, `130/130` Tier 1, `130/130` Tier 2).
+- `M7` Tier 4 (workload E2E pass and whole-project audit) is now running, followed by Tier 5 adversarial hardening, transcript/hygiene checks, Cloudflare deployment, push to `main`, and live HTTP 200 verification.
+
+#### Assistant (2026-12-05 23:56 UTC)
+
+Teamwork status: `M7` Tier 4 workload E2E pass and whole-project audit remain in progress.
+
+#### Assistant (2026-12-06 00:04 UTC)
+
+Teamwork progress update:
+- `M7` Phase 1 complete: Tier 4 passed (`13/13`), bringing Tiers 1–4 to `306/306` passing E2E tests with a clean whole-project audit.
+- `M7` Phase 2 (Tier 5 adversarial coverage hardening) is now running, followed by `export-transcript` + `check-hygiene`, Cloudflare R2/`BYOK_MASTER_KEY` provisioning, push to `main`, CI/CD and live HTTP 200 verification.
+
+#### Assistant (2026-12-06 00:16 UTC)
+
+Teamwork status: `M7` Phase 2 (Tier 5 adversarial coverage hardening) remains in progress.
+
+#### Assistant (2026-12-06 00:24 UTC)
+
+Teamwork progress update:
+- `M7` Phase 2 (Tier 5 adversarial hardening): white-box challenger identified 9 adversarial gaps (`GAP-01`–`GAP-09`); worker implemented fixes and regression tests across `core/` (`search.rkt`, `format.rkt`), Edge handlers (`ai.js`, `deploy.js`, `security.js`, `render.js`), and browser UI (`compose-modal.js`, `search-modal.js`, `reader-modal.js`, `static-bundle.js`), passed `build-browser` and all 13 baseline suites, and is completing the full E2E run ahead of Tier 5 verification.
+
+#### Assistant (2026-12-06 00:32 UTC)
+
+Teamwork status: `M7` Phase 2 (Tier 5 adversarial hardening verification) remains in progress.
+
+#### Assistant (2026-12-06 00:44 UTC)
+
+Teamwork progress update:
+- `M7` Tier 5: iteration 1 resolved `GAP-01`–`GAP-09` (`307/307` E2E); iteration 2 challenger found two more edge cases (`GAP-10` search race in `modes/browse.js`, `GAP-11` excerpt parity in `core/format.rkt`), which iteration 2 worker fixed (`140/140` Racket tests, `101/101` unit tests) and is finishing full E2E verification before Round 3 confirmation.
+
+#### Assistant (2026-12-06 00:56 UTC)
+
+Teamwork status: `M7` Tier 5 iteration 2/3 verification remains in progress.
+
+#### Assistant (2026-12-06 01:03 UTC)
+
+Teamwork progress update:
+- `M7` Tier 5: iteration 2 verified `GAP-10` and `GAP-11` (`307/307` E2E); iteration 3 challenger found one cross-world search race (`GAP-12` in `modes.js` `resetSearchState`), which iteration 3 worker fixed and is running through the 14-gate suite before Round 4 confirmation.
+
+#### Assistant (2026-12-06 01:08 UTC)
+
+Teamwork status: `M7` Tier 5 iteration 3/4 verification remains in progress.
+
+#### Assistant (2026-12-06 01:24 UTC)
+
+Teamwork progress update:
+- `M7` Tier 5 adversarial hardening passed (`GAP-01`–`GAP-12` resolved, `NO_GAPS_REMAINING`, `307/307` E2E tests, `140/140` Racket tests, `102/102` unit tests, forensic audit clean).
+- Release milestone (`sub_orch_release`) is now running: `export-transcript`, `check-hygiene`, Cloudflare `lsl-site-assets` R2 + `BYOK_MASTER_KEY` provisioning/deploy, `git push origin main`, and live CI/CD + HTTP 200 verification.

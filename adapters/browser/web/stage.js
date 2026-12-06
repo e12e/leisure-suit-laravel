@@ -27,8 +27,6 @@ export {
   REDUCED_MOTION_QUERY,
   GRAPHICS_STYLES,
   DEFAULT_GRAPHICS_STYLE,
-  EXIT_HOTSPOTS,
-  ROOM_ID_ALIASES,
   normalizeGraphicsStyle,
   resolveStylePlate,
   resolveStyleForeground,

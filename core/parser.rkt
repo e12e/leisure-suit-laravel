@@ -22,47 +22,10 @@
 ;; Sorting & Collection Helpers (RacketScript-safe)
 ;; ---------------------------------------------------------------------------
 
-(define (sort-strings-asc strs)
-  (define (insert s sorted)
-    (cond
-      [(null? sorted) (list s)]
-      [(string<=? s (car sorted)) (cons s sorted)]
-      [else (cons (car sorted) (insert s (cdr sorted)))]))
-  (let loop ([xs strs] [acc '()])
-    (if (null? xs)
-        acc
-        (loop (cdr xs) (insert (car xs) acc)))))
-
-(define (sort-things-by-id ts)
-  (define (insert t sorted)
-    (cond
-      [(null? sorted) (list t)]
-      [(string<=? (symbol->string (thing-inst-id t))
-                  (symbol->string (thing-inst-id (car sorted))))
-       (cons t sorted)]
-      [else (cons (car sorted) (insert t (cdr sorted)))]))
-  (let loop ([xs ts] [acc '()])
-    (if (null? xs)
-        acc
-        (loop (cdr xs) (insert (car xs) acc)))))
-
 (define (sort-exits-by-dir exit-entries)
-  (define (insert e sorted)
-    (cond
-      [(null? sorted) (list e)]
-      [(string<=? (car e) (caar sorted)) (cons e sorted)]
-      [else (cons (car sorted) (insert e (cdr sorted)))]))
-  (let loop ([xs exit-entries] [acc '()])
-    (if (null? xs)
-        acc
-        (loop (cdr xs) (insert (car xs) acc)))))
-
-(define (pairs-from-hash-or-alist v)
-  (cond
-    [(not v) '()]
-    [(hash? v) (hash-map v cons)]
-    [(list? v) v]
-    [else '()]))
+  (safe-merge-sort
+   exit-entries
+   (lambda (a b) (string<=? (car a) (car b)))))
 
 (define (sym->str v)
   (if (symbol? v)
@@ -80,11 +43,11 @@
 
 (define (valid-vocabulary state)
   (define spec (world-state-spec state))
-  (define verbs (map symbol->string canonical-verbs))
+  (define verbs (safe-map symbol->string canonical-verbs))
   (define visible
-    (map thing->vocab-entry (sort-things-by-id (world-visible-things state))))
+    (safe-map thing->vocab-entry (sort-things-by-id (world-visible-things state))))
   (define inv
-    (map thing->vocab-entry (sort-things-by-id (world-inventory state))))
+    (safe-map thing->vocab-entry (sort-things-by-id (world-inventory state))))
   (define cur-room (world-room spec (world-state-current-room state)))
   (define exit-pairs
     (if cur-room
@@ -92,18 +55,18 @@
         '()))
   (define exits
     (sort-exits-by-dir
-     (map (lambda (p)
-            (define dir-str (sym->str (car p)))
-            (define dst-sym (if (symbol? (cdr p)) (cdr p) (as-sym (cdr p))))
-            (define dst-str (sym->str (cdr p)))
-            (define dst-room (and dst-sym (world-room spec dst-sym)))
-            (define dst-name (if dst-room (room-def-name dst-room) dst-str))
-            (list dir-str dst-str dst-name))
-          exit-pairs)))
+     (safe-map (lambda (p)
+                 (define dir-str (sym->str (car p)))
+                 (define dst-sym (if (symbol? (cdr p)) (cdr p) (as-sym (cdr p))))
+                 (define dst-str (sym->str (cdr p)))
+                 (define dst-room (and dst-sym (world-room spec dst-sym)))
+                 (define dst-name (if dst-room (room-def-name dst-room) dst-str))
+                 (list dir-str dst-str dst-name))
+               exit-pairs)))
   (define kinds
     (sort-strings-asc
-     (map (lambda (kd) (symbol->string (kind-def-name kd)))
-          (world-kinds-list spec))))
+     (safe-map (lambda (kd) (symbol->string (kind-def-name kd)))
+               (world-kinds-list spec))))
   (hasheq 'verbs verbs
           'visible-things visible
           'inventory inv
@@ -115,33 +78,64 @@
 ;; ---------------------------------------------------------------------------
 
 (define (extract-quoted-strings raw)
-  (define chars (string->list raw))
-  (let loop ([cs chars] [in-quote? #f] [qbuf '()] [ubuf '()] [qlist '()])
-    (cond
-      [(null? cs)
-       (if in-quote?
-           (values #f '() "Unclosed quote in command.")
-           (values (list->string (reverse ubuf))
-                   (reverse qlist)
-                   #f))]
-      [in-quote?
-       (define c (car cs))
-       (cond
-         [(and (char=? c #\\) (pair? (cdr cs)))
-          (loop (cddr cs) #t (cons (cadr cs) qbuf) ubuf qlist)]
-         [(char=? c #\")
-          (loop (cdr cs)
-                #f
-                '()
-                (cons #\space ubuf)
-                (cons (list->string (reverse qbuf)) qlist))]
-         [else
-          (loop (cdr cs) #t (cons c qbuf) ubuf qlist)])]
-      [else
-       (define c (car cs))
-       (if (char=? c #\")
-           (loop (cdr cs) #t '() (cons #\space ubuf) qlist)
-           (loop (cdr cs) #f '() (cons c ubuf) qlist))])))
+  (define len (string-length raw))
+  (define i 0)
+  (define in-quote? #f)
+  (define span-start 0)
+  (define uchunks '())
+  (define qchunks '())
+  (define qlist '())
+  (run-iterative
+   (lambda () (< i len))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (< i len))
+         (define c (string-ref raw i))
+         (cond
+           [in-quote?
+            (cond
+              [(and (char=? c #\\) (< (+ i 1) len))
+               (when (> i span-start)
+                 (set! qchunks (cons (substring raw span-start i) qchunks)))
+               (set! qchunks (cons (substring raw (+ i 1) (+ i 2)) qchunks))
+               (set! i (+ i 2))
+               (set! span-start i)
+               (inner (+ k 1))]
+              [(char=? c #\")
+               (when (> i span-start)
+                 (set! qchunks (cons (substring raw span-start i) qchunks)))
+               (set! qlist (cons (safe-string-append (safe-reverse qchunks)) qlist))
+               (set! qchunks '())
+               (set! uchunks (cons " " uchunks))
+               (set! in-quote? #f)
+               (set! i (+ i 1))
+               (set! span-start i)
+               (inner (+ k 1))]
+              [else
+               (set! i (+ i 1))
+               (inner (+ k 1))])]
+           [else
+            (cond
+              [(char=? c #\")
+               (when (> i span-start)
+                 (set! uchunks (cons (substring raw span-start i) uchunks)))
+               (set! uchunks (cons " " uchunks))
+               (set! in-quote? #t)
+               (set! qchunks '())
+               (set! i (+ i 1))
+               (set! span-start i)
+               (inner (+ k 1))]
+              [else
+               (set! i (+ i 1))
+               (inner (+ k 1))])])))))
+  (if in-quote?
+      (values #f '() "Unclosed quote in command.")
+      (begin
+        (when (> len span-start)
+          (set! uchunks (cons (substring raw span-start len) uchunks)))
+        (values (safe-string-append (safe-reverse uchunks))
+                (safe-reverse qlist)
+                #f))))
 
 (define (punct-char? c)
   (or (char=? c #\.)
@@ -169,13 +163,19 @@
 
 (define (tokenize-unquoted str)
   (define raw-toks (str-split-ws (str-downcase str)))
-  (let loop ([ts raw-toks] [acc '()])
-    (if (null? ts)
-        (reverse acc)
-        (let ([cleaned (clean-token (car ts))])
-          (if (string=? cleaned "")
-              (loop (cdr ts) acc)
-              (loop (cdr ts) (cons cleaned acc)))))))
+  (define ts raw-toks)
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? ts))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? ts))
+         (define cleaned (clean-token (car ts)))
+         (unless (string=? cleaned "")
+           (set! acc (cons cleaned acc)))
+         (set! ts (cdr ts))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
 
 ;; ---------------------------------------------------------------------------
 ;; Vocabulary Tables: Directions, Multi-word Verbs, Aliases, Fillers, Preps
@@ -356,24 +356,30 @@
   '("the" "a" "an" "my" "some" "please"))
 
 (define (strip-fillers tokens)
-  (let loop ([ts tokens] [acc '()])
-    (cond
-      [(null? ts) (reverse acc)]
-      [(member (car ts) filler-words) (loop (cdr ts) acc)]
-      [else (loop (cdr ts) (cons (car ts) acc))])))
+  (safe-filter (lambda (t) (not (member t filler-words))) tokens))
 
 (define preposition-words
   '("on" "to" "with" "at" "from" "in" "about"))
 
 (define (split-on-preposition tokens)
-  (let loop ([ts tokens] [direct-acc '()])
-    (cond
-      [(null? ts)
-       (values (reverse direct-acc) #f '())]
-      [(member (car ts) preposition-words)
-       (values (reverse direct-acc) (car ts) (cdr ts))]
-      [else
-       (loop (cdr ts) (cons (car ts) direct-acc))])))
+  (define ts tokens)
+  (define direct-acc '())
+  (define prep #f)
+  (define rest-ts '())
+  (run-iterative
+   (lambda () (and (not prep) (pair? ts)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (not prep) (pair? ts))
+         (if (member (car ts) preposition-words)
+             (begin
+               (set! prep (car ts))
+               (set! rest-ts (cdr ts)))
+             (begin
+               (set! direct-acc (cons (car ts) direct-acc))
+               (set! ts (cdr ts))
+               (inner (+ k 1))))))))
+  (values (safe-reverse direct-acc) prep rest-ts))
 
 ;; ---------------------------------------------------------------------------
 ;; Ambiguity & Noun Resolution
@@ -386,32 +392,49 @@
     [(null? (cddr names))
      (string-append (car names) " or " (cadr names))]
     [else
-     (let loop ([xs names] [acc '()])
-       (if (null? (cdr xs))
-           (string-append (str-join (reverse acc) ", ") ", or " (car xs))
-           (loop (cdr xs) (cons (car xs) acc))))]))
+     (define xs names)
+     (define acc '())
+     (run-iterative
+      (lambda () (and (pair? xs) (pair? (cdr xs))))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 32) (pair? xs) (pair? (cdr xs)))
+            (set! acc (cons (car xs) acc))
+            (set! xs (cdr xs))
+            (inner (+ k 1))))))
+     (string-append (str-join (safe-reverse acc) ", ") ", or " (car xs))]))
 
 (define (ambiguous-result candidates-pairs)
   ;; candidates-pairs: list of (id-str . display-name)
-  (define id-strs (map car candidates-pairs))
-  (define names (map cdr candidates-pairs))
+  (define id-strs (safe-map car candidates-pairs))
+  (define names (safe-map cdr candidates-pairs))
   (parse-ambiguous id-strs
                    (string-append "Which did you mean: " (format-or-list names) "?")))
 
 (define (split-words-for-match s)
-  (define chars (string->list (str-downcase s)))
-  (let loop ([cs chars] [cur '()] [acc '()])
-    (cond
-      [(null? cs)
-       (reverse (if (null? cur)
-                    acc
-                    (cons (list->string (reverse cur)) acc)))]
-      [(or (char-alphabetic? (car cs)) (char-numeric? (car cs)))
-       (loop (cdr cs) (cons (car cs) cur) acc)]
-      [(null? cur)
-       (loop (cdr cs) '() acc)]
-      [else
-       (loop (cdr cs) '() (cons (list->string (reverse cur)) acc))])))
+  (define lower (str-downcase s))
+  (define len (string-length lower))
+  (define i 0)
+  (define run-start #f)
+  (define acc '())
+  (run-iterative
+   (lambda () (< i len))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (< i len))
+         (define c (string-ref lower i))
+         (cond
+           [(or (char-alphabetic? c) (char-numeric? c))
+            (unless run-start (set! run-start i))]
+           [else
+            (when run-start
+              (set! acc (cons (substring lower run-start i) acc))
+              (set! run-start #f))])
+         (set! i (+ i 1))
+         (inner (+ k 1))))))
+  (when run-start
+    (set! acc (cons (substring lower run-start len) acc)))
+  (safe-reverse acc))
 
 (define (token-matches-text? tok text words)
   (if (= (string-length tok) 1)
@@ -436,8 +459,8 @@
 (define (thing-partial-match? t tokens)
   (define id-str (symbol->string (thing-inst-id t)))
   (define name-lower (str-downcase (thing-inst-name t)))
-  (define words (append (split-words-for-match name-lower)
-                        (split-words-for-match id-str)))
+  (define words (safe-append (split-words-for-match name-lower)
+                             (split-words-for-match id-str)))
   (define combined (string-append name-lower " " id-str))
   (all-tokens-match? tokens combined words))
 
@@ -446,38 +469,28 @@
   (define phrase (str-join tokens " "))
   (define slug (normalize-id tokens))
   (define exacts
-    (let loop ([ts pool] [acc '()])
-      (cond
-        [(null? ts) (reverse acc)]
-        [(thing-exact-match? (car ts) phrase slug)
-         (loop (cdr ts) (cons (car ts) acc))]
-        [else (loop (cdr ts) acc)])))
+    (safe-filter (lambda (t) (thing-exact-match? t phrase slug)) pool))
   (cond
-    [(= (length exacts) 1)
+    [(and (pair? exacts) (null? (cdr exacts)))
      (values (car exacts) #f)]
-    [(> (length exacts) 1)
+    [(pair? exacts)
      (values #f
              (ambiguous-result
-              (map (lambda (t) (cons (symbol->string (thing-inst-id t))
-                                     (thing-inst-name t)))
-                   exacts)))]
+              (safe-map (lambda (t) (cons (symbol->string (thing-inst-id t))
+                                          (thing-inst-name t)))
+                        exacts)))]
     [else
      (define partials
-       (let loop ([ts pool] [acc '()])
-         (cond
-           [(null? ts) (reverse acc)]
-           [(thing-partial-match? (car ts) tokens)
-            (loop (cdr ts) (cons (car ts) acc))]
-           [else (loop (cdr ts) acc)])))
+       (safe-filter (lambda (t) (thing-partial-match? t tokens)) pool))
      (cond
-       [(= (length partials) 1)
+       [(and (pair? partials) (null? (cdr partials)))
         (values (car partials) #f)]
-       [(> (length partials) 1)
+       [(pair? partials)
         (values #f
                 (ambiguous-result
-                 (map (lambda (t) (cons (symbol->string (thing-inst-id t))
-                                        (thing-inst-name t)))
-                      partials)))]
+                 (safe-map (lambda (t) (cons (symbol->string (thing-inst-id t))
+                                             (thing-inst-name t)))
+                           partials)))]
        [else
         (values #f #f)])]))
 
@@ -499,17 +512,11 @@
       (resolve-thing-inst-in-pool (sort-things-by-id (world-things-list state)) tokens)))
 
 (define (sort-rooms-by-id rs)
-  (define (insert r sorted)
-    (cond
-      [(null? sorted) (list r)]
-      [(string<=? (symbol->string (room-def-id r))
-                  (symbol->string (room-def-id (car sorted))))
-       (cons r sorted)]
-      [else (cons (car sorted) (insert r (cdr sorted)))]))
-  (let loop ([xs rs] [acc '()])
-    (if (null? xs)
-        acc
-        (loop (cdr xs) (insert (car xs) acc)))))
+  (safe-merge-sort
+   rs
+   (lambda (a b)
+     (string<=? (symbol->string (room-def-id a))
+                (symbol->string (room-def-id b))))))
 
 (define (room-exact-match? rdef phrase slug)
   (define rid (room-def-id rdef))
@@ -526,9 +533,9 @@
   (define id-str (symbol->string (room-def-id rdef)))
   (define name-lower (str-downcase (room-def-name rdef)))
   (define route-lower (str-downcase (room-def-route rdef)))
-  (define words (append (split-words-for-match name-lower)
-                        (split-words-for-match id-str)
-                        (split-words-for-match route-lower)))
+  (define words (safe-append (split-words-for-match name-lower)
+                             (safe-append (split-words-for-match id-str)
+                                          (split-words-for-match route-lower))))
   (define combined (string-append name-lower " " id-str " " route-lower))
   (all-tokens-match? tokens combined words))
 
@@ -537,38 +544,28 @@
   (define slug (normalize-id tokens))
   (define sorted (sort-rooms-by-id rooms))
   (define exacts
-    (let loop ([rs sorted] [acc '()])
-      (cond
-        [(null? rs) (reverse acc)]
-        [(room-exact-match? (car rs) phrase slug)
-         (loop (cdr rs) (cons (car rs) acc))]
-        [else (loop (cdr rs) acc)])))
+    (safe-filter (lambda (r) (room-exact-match? r phrase slug)) sorted))
   (cond
-    [(= (length exacts) 1)
+    [(and (pair? exacts) (null? (cdr exacts)))
      (values (room-def-id (car exacts)) #f)]
-    [(> (length exacts) 1)
+    [(pair? exacts)
      (values #f
              (ambiguous-result
-              (map (lambda (r) (cons (symbol->string (room-def-id r))
-                                     (room-def-name r)))
-                   exacts)))]
+              (safe-map (lambda (r) (cons (symbol->string (room-def-id r))
+                                          (room-def-name r)))
+                        exacts)))]
     [else
      (define partials
-       (let loop ([rs sorted] [acc '()])
-         (cond
-           [(null? rs) (reverse acc)]
-           [(room-partial-match? (car rs) tokens)
-            (loop (cdr rs) (cons (car rs) acc))]
-           [else (loop (cdr rs) acc)])))
+       (safe-filter (lambda (r) (room-partial-match? r tokens)) sorted))
      (cond
-       [(= (length partials) 1)
+       [(and (pair? partials) (null? (cdr partials)))
         (values (room-def-id (car partials)) #f)]
-       [(> (length partials) 1)
+       [(pair? partials)
         (values #f
                 (ambiguous-result
-                 (map (lambda (r) (cons (symbol->string (room-def-id r))
-                                        (room-def-name r)))
-                      partials)))]
+                 (safe-map (lambda (r) (cons (symbol->string (room-def-id r))
+                                             (room-def-name r)))
+                           partials)))]
        [else
         (values #f #f)])]))
 
@@ -588,22 +585,34 @@
            '()))
      ;; Check exact match on exit direction key first
      (define dir-match
-       (let loop ([ps exit-pairs])
-         (cond
-           [(null? ps) #f]
-           [(or (eq? (caar ps) slug)
-                (string=? (sym->str (caar ps)) phrase))
-            (caar ps)]
-           [else (loop (cdr ps))])))
+       (let ([ps exit-pairs] [hit #f])
+         (run-iterative
+          (lambda () (and (not hit) (pair? ps)))
+          (lambda ()
+            (let inner ([k 0])
+              (when (and (< k 32) (not hit) (pair? ps))
+                (if (or (eq? (caar ps) slug)
+                        (string=? (sym->str (caar ps)) phrase))
+                    (set! hit (caar ps))
+                    (begin
+                      (set! ps (cdr ps))
+                      (inner (+ k 1))))))))
+         hit))
      (if dir-match
          (values dir-match #f)
          (let* ([adj-rooms
-                 (let loop ([ps exit-pairs] [acc '()])
-                   (if (null? ps)
-                       (reverse acc)
-                       (let* ([dst-sym (if (symbol? (cdar ps)) (cdar ps) (as-sym (cdar ps)))]
-                              [rdef (and dst-sym (world-room spec dst-sym))])
-                         (loop (cdr ps) (if rdef (cons rdef acc) acc)))))])
+                 (let ([ps exit-pairs] [acc '()])
+                   (run-iterative
+                    (lambda () (pair? ps))
+                    (lambda ()
+                      (let inner ([k 0])
+                        (when (and (< k 32) (pair? ps))
+                          (define dst-sym (if (symbol? (cdar ps)) (cdar ps) (as-sym (cdar ps))))
+                          (define rdef (and dst-sym (world-room spec dst-sym)))
+                          (when rdef (set! acc (cons rdef acc)))
+                          (set! ps (cdr ps))
+                          (inner (+ k 1))))))
+                   (safe-reverse acc))])
            (define-values (adj-sym adj-ambig) (resolve-rooms-in-pool adj-rooms tokens))
            (cond
              [(or adj-sym adj-ambig) (values adj-sym adj-ambig)]
@@ -615,17 +624,11 @@
                   (values slug #f))])))]))
 
 (define (sort-kinds-by-name kds)
-  (define (insert k sorted)
-    (cond
-      [(null? sorted) (list k)]
-      [(string<=? (symbol->string (kind-def-name k))
-                  (symbol->string (kind-def-name (car sorted))))
-       (cons k sorted)]
-      [else (cons (car sorted) (insert k (cdr sorted)))]))
-  (let loop ([xs kds] [acc '()])
-    (if (null? xs)
-        acc
-        (loop (cdr xs) (insert (car xs) acc)))))
+  (safe-merge-sort
+   kds
+   (lambda (a b)
+     (string<=? (symbol->string (kind-def-name a))
+                (symbol->string (kind-def-name b))))))
 
 (define (resolve-kind-noun state tokens)
   (define spec (world-state-spec state))
@@ -634,45 +637,41 @@
   (define singular-slug (singularize-kind-token slug))
   (define kinds (sort-kinds-by-name (world-kinds-list spec)))
   (define exacts
-    (let loop ([ks kinds] [acc '()])
-      (cond
-        [(null? ks) (reverse acc)]
-        [(let ([kname (kind-def-name (car ks))])
-           (or (eq? kname slug)
-               (eq? kname singular-slug)
-               (string=? (symbol->string kname) phrase)))
-         (loop (cdr ks) (cons (car ks) acc))]
-        [else (loop (cdr ks) acc)])))
+    (safe-filter
+     (lambda (kd)
+       (define kname (kind-def-name kd))
+       (or (eq? kname slug)
+           (eq? kname singular-slug)
+           (string=? (symbol->string kname) phrase)))
+     kinds))
   (cond
-    [(= (length exacts) 1)
+    [(and (pair? exacts) (null? (cdr exacts)))
      (values (kind-def-name (car exacts)) #f)]
-    [(> (length exacts) 1)
+    [(pair? exacts)
      (values #f
              (ambiguous-result
-              (map (lambda (k)
-                     (define ks (symbol->string (kind-def-name k)))
-                     (cons ks ks))
-                   exacts)))]
+              (safe-map (lambda (k)
+                          (define ks (symbol->string (kind-def-name k)))
+                          (cons ks ks))
+                        exacts)))]
     [else
      (define partials
-       (let loop ([ks kinds] [acc '()])
-         (cond
-           [(null? ks) (reverse acc)]
-           [(let* ([kstr (symbol->string (kind-def-name (car ks)))]
-                   [words (split-words-for-match kstr)])
-              (all-tokens-match? tokens kstr words))
-            (loop (cdr ks) (cons (car ks) acc))]
-           [else (loop (cdr ks) acc)])))
+       (safe-filter
+        (lambda (kd)
+          (define kstr (symbol->string (kind-def-name kd)))
+          (define words (split-words-for-match kstr))
+          (all-tokens-match? tokens kstr words))
+        kinds))
      (cond
-       [(= (length partials) 1)
+       [(and (pair? partials) (null? (cdr partials)))
         (values (kind-def-name (car partials)) #f)]
-       [(> (length partials) 1)
+       [(pair? partials)
         (values #f
                 (ambiguous-result
-                 (map (lambda (k)
-                        (define ks (symbol->string (kind-def-name k)))
-                        (cons ks ks))
-                      partials)))]
+                 (safe-map (lambda (k)
+                             (define ks (symbol->string (kind-def-name k)))
+                             (cons ks ks))
+                           partials)))]
        [else
         (values #f #f)])]))
 
@@ -722,10 +721,11 @@
 (define (coerce-update-prop-value spec kind-sym prop-sym val-str)
   (define pd (find-update-prop-def spec kind-sym prop-sym))
   (define lower (str-downcase (str-trim val-str)))
+  (define base-type (and pd (prop-base-type (prop-def-type pd))))
   (cond
-    [(and pd (eq? (prop-def-type pd) 'number))
-     (or (string->number val-str) val-str)]
-    [(or (and pd (eq? (prop-def-type pd) 'boolean))
+    [(eq? base-type 'number)
+     (or (parse-lsl-number (str-trim val-str)) val-str)]
+    [(or (eq? base-type 'boolean)
          (eq? prop-sym 'portable))
      (cond
        [(or (string=? lower "true") (string=? lower "yes")) #t]

@@ -8,7 +8,10 @@
 
 (provide
  format-thing-prose
- interpolate-template)
+ interpolate-template
+ markdown->plain-text
+ markdown->excerpt
+ markdown->toc)
 
 (define (val->display v)
   (cond
@@ -34,51 +37,62 @@
     (sort-strings-asc
      (hash-map props (lambda (k _v) (symbol->string k)))))
   (define prop-parts
-    (let loop ([ks prop-keys] [acc '()])
-      (cond
-        [(null? ks) (reverse acc)]
-        [else
-         (define kstr (car ks))
-         (define sym (string->symbol kstr))
-         (define raw-v (hash-ref props sym ""))
-         (define val-str (if (string? raw-v) (str-trim raw-v) (val->display raw-v)))
-         ;; Skip redundant 'name' when identical to object display name
-         (define redundant-name?
-           (and (string=? kstr "name")
-                (string=? val-str tname)))
-         (define empty-val?
-           (and (string? raw-v) (string=? val-str "")))
-         (if (or redundant-name? empty-val?)
-             (loop (cdr ks) acc)
-             (loop (cdr ks) (cons (string-append kstr ": " val-str) acc)))])))
+    (let ([ks prop-keys] [acc '()])
+      (run-iterative
+       (lambda () (pair? ks))
+       (lambda ()
+         (let inner ([k 0])
+           (when (and (< k 16) (pair? ks))
+             (define kstr (car ks))
+             (set! ks (cdr ks))
+             (define sym (string->symbol kstr))
+             (define raw-v (hash-ref props sym ""))
+             (define val-str (if (string? raw-v) (str-trim raw-v) (val->display raw-v)))
+             ;; Skip redundant 'name' when identical to object display name
+             (define redundant-name?
+               (and (string=? kstr "name")
+                    (string=? val-str tname)))
+             (define empty-val?
+               (and (string? raw-v) (string=? val-str "")))
+             (unless (or redundant-name? empty-val?)
+               (set! acc (cons (string-append kstr ": " val-str) acc)))
+             (inner (+ k 1))))))
+      (safe-reverse acc)))
   (define rel-notes
     (if (not state)
         '()
         (let* ([rel-names (sort-strings-asc
                            (hash-map (world-state-relations state)
-                                     (lambda (k _v) (symbol->string k))))])
-          (let loop ([rns rel-names] [acc '()])
-            (cond
-              [(null? rns) (reverse acc)]
-              [else
-               (define rn (string->symbol (car rns)))
-               (define tos (world-related-to state rn (thing-inst-id t)))
-               (define froms (world-related-from state rn (thing-inst-id t)))
-               (define note
-                 (cond
-                   [(pair? tos)
-                    (string-append (car rns) ": "
-                                   (str-join (map (lambda (id) (resolve-thing-name-in state id)) tos) ", "))]
-                   [(pair? froms)
-                    (string-append "on " (car rns) " from "
-                                   (str-join (map (lambda (id) (resolve-thing-name-in state id)) froms) ", "))]
-                   [else #f]))
-               (loop (cdr rns) (if note (cons note acc) acc))])))))
+                                     (lambda (k _v) (symbol->string k))))]
+               [rns rel-names]
+               [acc '()])
+          (run-iterative
+           (lambda () (pair? rns))
+           (lambda ()
+             (let inner ([k 0])
+               (when (and (< k 16) (pair? rns))
+                 (define rn-str (car rns))
+                 (set! rns (cdr rns))
+                 (define rn (string->symbol rn-str))
+                 (define tos (world-related-to state rn (thing-inst-id t)))
+                 (define froms (world-related-from state rn (thing-inst-id t)))
+                 (define note
+                   (cond
+                     [(pair? tos)
+                      (string-append rn-str ": "
+                                     (str-join (safe-map (lambda (id) (resolve-thing-name-in state id)) tos) ", "))]
+                     [(pair? froms)
+                      (string-append "on " rn-str " from "
+                                     (str-join (safe-map (lambda (id) (resolve-thing-name-in state id)) froms) ", "))]
+                     [else #f]))
+                 (when note (set! acc (cons note acc)))
+                 (inner (+ k 1))))))
+          (safe-reverse acc))))
   (define lead
     (if (string=? tdesc "")
         (string-append tname " (" tkind ").")
         (string-append tname " (" tkind ") — " tdesc)))
-  (define details (append prop-parts rel-notes))
+  (define details (safe-append prop-parts rel-notes))
   (if (null? details)
       lead
       (string-append lead " (" (str-join details "; ") ")")))
@@ -139,34 +153,509 @@
 (define (interpolate-template tmpl state [act #f] [target-inst #f])
   (if (not (string? tmpl))
       (format "~a" tmpl)
-      (let ([len (string-length tmpl)])
-        (let loop ([i 0] [chunks '()])
-          (cond
-            [(>= i len)
-             (apply string-append (reverse chunks))]
-            ;; Escaped \[ -> literal [
-            [(and (char=? (string-ref tmpl i) #\\)
-                  (< (+ i 1) len)
-                  (char=? (string-ref tmpl (+ i 1)) #\[))
-             (loop (+ i 2) (cons "[" chunks))]
-            ;; [...] substitution expression
-            [(char=? (string-ref tmpl i) #\[)
-             (let find-close ([j (+ i 1)])
+      (let ([len (string-length tmpl)]
+            [i 0]
+            [chunks '()])
+        (run-iterative
+         (lambda () (< i len))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 16) (< i len))
+               (define ch (string-ref tmpl i))
                (cond
-                 [(>= j len)
-                  ;; Unterminated '[' emitted literally
-                  (loop len (cons (substring tmpl i len) chunks))]
-                 [(char=? (string-ref tmpl j) #\])
-                  (define inner (substring tmpl (+ i 1) j))
-                  (define val (resolve-template-token inner state act target-inst))
-                  (loop (+ j 1) (cons val chunks))]
+                 ;; Escaped \[ -> literal [
+                 [(and (char=? ch #\\)
+                       (< (+ i 1) len)
+                       (char=? (string-ref tmpl (+ i 1)) #\[))
+                  (set! chunks (cons "[" chunks))
+                  (set! i (+ i 2))
+                  (inner (+ k 1))]
+                 ;; [...] substitution expression
+                 [(char=? ch #\[)
+                  (define close (bounded-find-char tmpl #\] (+ i 1) len))
+                  (cond
+                    [close
+                     (define inner-str (substring tmpl (+ i 1) close))
+                     (define val (resolve-template-token inner-str state act target-inst))
+                     (set! chunks (cons val chunks))
+                     (set! i (+ close 1))
+                     (inner (+ k 1))]
+                    [else
+                     (set! chunks (cons (substring tmpl i len) chunks))
+                     (set! i len)])]
                  [else
-                  (find-close (+ j 1))]))]
-            [else
-             ;; Accumulate literal span until next '[' or '\'
-             (let lit-loop ([j (+ i 1)])
-               (if (and (< j len)
-                        (not (char=? (string-ref tmpl j) #\[))
-                        (not (char=? (string-ref tmpl j) #\\)))
-                   (lit-loop (+ j 1))
-                   (loop j (cons (substring tmpl i j) chunks))))])))))
+                  ;; Accumulate literal span until next '[' or '\'
+                  (define j (+ i 1))
+                  (run-iterative
+                   (lambda ()
+                     (and (< j len)
+                          (not (char=? (string-ref tmpl j) #\[))
+                          (not (char=? (string-ref tmpl j) #\\))))
+                   (lambda ()
+                     (let lit-inner ([m 0])
+                       (when (and (< m 32)
+                                  (< j len)
+                                  (not (char=? (string-ref tmpl j) #\[))
+                                  (not (char=? (string-ref tmpl j) #\\)))
+                         (set! j (+ j 1))
+                         (lit-inner (+ m 1))))))
+                  (set! chunks (cons (substring tmpl i j) chunks))
+                  (set! i j)
+                  (inner (+ k 1))])))))
+        (safe-string-append (safe-reverse chunks)))))
+
+;; ---------------------------------------------------------------------------
+;; Portable Markdown Excerpt & Table of Contents (Zero Regex / RacketScript)
+;; ---------------------------------------------------------------------------
+
+(define (normalize-newlines s)
+  (define len (string-length s))
+  (define first-cr (bounded-find-char s #\return 0 len))
+  (if (not first-cr)
+      s
+      (let ([start 0]
+            [chunks '()])
+        (run-iterative
+         (lambda () (< start len))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 16) (< start len))
+               (define pos (bounded-find-char s #\return start len))
+               (cond
+                 [pos
+                  (when (> pos start)
+                    (set! chunks (cons (substring s start pos) chunks)))
+                  (set! chunks (cons "\n" chunks))
+                  (set! start
+                        (if (and (< (+ pos 1) len) (char=? (string-ref s (+ pos 1)) #\newline))
+                            (+ pos 2)
+                            (+ pos 1)))
+                  (inner (+ k 1))]
+                 [else
+                  (set! chunks (cons (substring s start len) chunks))
+                  (set! start len)])))))
+        (safe-string-append (safe-reverse chunks)))))
+
+(define (normalize-ws s)
+  (define len (string-length s))
+  (define i 0)
+  (define word-start #f)
+  (define need-space? #f)
+  (define chunks '())
+  (run-iterative
+   (lambda () (< i len))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 128) (< i len))
+         (cond
+           [(char-whitespace? (string-ref s i))
+            (when word-start
+              (set! chunks (cons (substring s word-start i) chunks))
+              (set! word-start #f)
+              (set! need-space? #t))]
+           [else
+            (unless word-start
+              (when need-space?
+                (set! chunks (cons " " chunks))
+                (set! need-space? #f))
+              (set! word-start i))])
+         (set! i (+ i 1))
+         (inner (+ k 1))))))
+  (when word-start
+    (set! chunks (cons (substring s word-start len) chunks)))
+  (safe-string-append (safe-reverse chunks)))
+
+(define (find-char-from s ch start)
+  (bounded-find-char s ch start))
+
+(define (find-substr-from s needle start)
+  (bounded-find-substr s needle start))
+
+(define (resolve-wikilink-label inner)
+  (define trimmed (str-trim inner))
+  (if (string=? trimmed "")
+      #f
+      (let ([bar (find-char-from trimmed #\| 0)])
+        (if bar
+            (let ([target (str-trim (substring trimmed 0 bar))]
+                  [label (str-trim (substring trimmed (+ bar 1)))])
+              (and (not (string=? target ""))
+                   (if (string=? label "") target label)))
+            trimmed))))
+
+(define (inline-special-char? c)
+  (or (char=? c #\`)
+      (char=? c #\[)
+      (char=? c #\!)
+      (char=? c #\*)
+      (char=? c #\~)))
+
+(define (make-cached-char-finder s ch len)
+  (define cached-from (+ len 1))
+  (define cached-res #f)
+  (lambda (pos)
+    (cond
+      [(>= pos len) #f]
+      [(and (>= pos cached-from)
+            (or (not cached-res) (<= pos cached-res)))
+       cached-res]
+      [else
+       (define res (bounded-find-char s ch pos len))
+       (set! cached-from pos)
+       (set! cached-res res)
+       res])))
+
+(define (make-cached-substr-finder s needle len)
+  (define nlen (string-length needle))
+  (define cached-from (+ len 1))
+  (define cached-res #f)
+  (lambda (pos)
+    (cond
+      [(> (+ pos nlen) len) #f]
+      [(and (>= pos cached-from)
+            (or (not cached-res) (<= pos cached-res)))
+       cached-res]
+      [else
+       (define res (bounded-find-substr s needle pos len))
+       (set! cached-from pos)
+       (set! cached-res res)
+       res])))
+
+(define (strip-inline-markdown s)
+  (define len (string-length s))
+  (define find-backtick (make-cached-char-finder s #\` len))
+  (define find-wikiclose (make-cached-substr-finder s "]]" len))
+  (define find-rbracket (make-cached-char-finder s #\] len))
+  (define find-rparen (make-cached-char-finder s #\) len))
+  (define find-boldclose (make-cached-substr-finder s "**" len))
+  (define find-strikeclose (make-cached-substr-finder s "~~" len))
+  (define find-star (make-cached-char-finder s #\* len))
+  (define i 0)
+  (define chunks '())
+  (run-iterative
+   (lambda () (< i len))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 64) (< i len))
+         (define ch (string-ref s i))
+         (cond
+           ;; Inline code: `...`
+           [(char=? ch #\`)
+            (define close (find-backtick (+ i 1)))
+            (cond
+              [close
+               (set! chunks (cons (substring s (+ i 1) close) chunks))
+               (set! i (+ close 1))]
+              [else
+               (set! chunks (cons "`" chunks))
+               (set! i (+ i 1))])
+            (inner (+ k 1))]
+           ;; Wikilink: [[target|label]] or [[target]]
+           [(and (< (+ i 1) len)
+                 (char=? ch #\[)
+                 (char=? (string-ref s (+ i 1)) #\[))
+            (define close (find-wikiclose (+ i 2)))
+            (define label
+              (and close
+                   (not (bounded-find-char s #\[ (+ i 2) close))
+                   (not (bounded-find-char s #\] (+ i 2) close))
+                   (not (bounded-find-char s #\newline (+ i 2) close))
+                   (resolve-wikilink-label (substring s (+ i 2) close))))
+            (cond
+              [label
+               (set! chunks (cons label chunks))
+               (set! i (+ close 2))]
+              [else
+               (set! chunks (cons "[" chunks))
+               (set! i (+ i 1))])
+            (inner (+ k 1))]
+           ;; Image: ![alt](url) — label span cannot cross ']'
+           [(and (< (+ i 1) len)
+                 (char=? ch #\!)
+                 (char=? (string-ref s (+ i 1)) #\[))
+            (define rb (find-rbracket (+ i 2)))
+            (define close
+              (and rb
+                   (< (+ rb 1) len)
+                   (char=? (string-ref s (+ rb 1)) #\()
+                   (find-rparen (+ rb 2))))
+            (cond
+              [close
+               (set! chunks (cons (substring s (+ i 2) rb) chunks))
+               (set! i (+ close 1))]
+              [else
+               (set! chunks (cons "!" chunks))
+               (set! i (+ i 1))])
+            (inner (+ k 1))]
+           ;; Markdown link: [label](url) — label span cannot cross ']'
+           [(char=? ch #\[)
+            (define rb (find-rbracket (+ i 1)))
+            (define close
+              (and rb
+                   (< (+ rb 1) len)
+                   (char=? (string-ref s (+ rb 1)) #\()
+                   (find-rparen (+ rb 2))))
+            (cond
+              [close
+               (set! chunks (cons (strip-inline-markdown (substring s (+ i 1) rb)) chunks))
+               (set! i (+ close 1))]
+              [else
+               (set! chunks (cons "[" chunks))
+               (set! i (+ i 1))])
+            (inner (+ k 1))]
+           ;; Bold: **...**
+           [(and (< (+ i 1) len)
+                 (char=? ch #\*)
+                 (char=? (string-ref s (+ i 1)) #\*))
+            (define close (find-boldclose (+ i 2)))
+            (cond
+              [close
+               (set! chunks (cons (strip-inline-markdown (substring s (+ i 2) close)) chunks))
+               (set! i (+ close 2))]
+              [else
+               (set! chunks (cons "*" chunks))
+               (set! i (+ i 1))])
+            (inner (+ k 1))]
+           ;; Strikethrough: ~~...~~
+           [(and (< (+ i 1) len)
+                 (char=? ch #\~)
+                 (char=? (string-ref s (+ i 1)) #\~))
+            (define close (find-strikeclose (+ i 2)))
+            (cond
+              [close
+               (set! chunks (cons (strip-inline-markdown (substring s (+ i 2) close)) chunks))
+               (set! i (+ close 2))]
+              [else
+               (set! chunks (cons "~" chunks))
+               (set! i (+ i 1))])
+            (inner (+ k 1))]
+           ;; Italic: *...*
+           [(char=? ch #\*)
+            (define close (find-star (+ i 1)))
+            (cond
+              [close
+               (set! chunks (cons (strip-inline-markdown (substring s (+ i 1) close)) chunks))
+               (set! i (+ close 1))]
+              [else
+               (set! chunks (cons "*" chunks))
+               (set! i (+ i 1))])
+            (inner (+ k 1))]
+           [else
+            ;; Plain character span until next inline sigil
+            (define j (+ i 1))
+            (run-iterative
+             (lambda ()
+               (and (< j len)
+                    (not (inline-special-char? (string-ref s j)))))
+             (lambda ()
+               (let plain-inner ([m 0])
+                 (when (and (< m 32)
+                            (< j len)
+                            (not (inline-special-char? (string-ref s j))))
+                   (set! j (+ j 1))
+                   (plain-inner (+ m 1))))))
+            (set! chunks (cons (substring s i j) chunks))
+            (set! i j)
+            (inner (+ k 1))])))))
+  (safe-string-append (safe-reverse chunks)))
+
+(define (match-atx-heading line)
+  (define trimmed-left
+    (let ([len (string-length line)])
+      (let skip ([i 0])
+        (if (and (< i len) (< i 3) (char=? (string-ref line i) #\space))
+            (skip (+ i 1))
+            (substring line i)))))
+  (define len (string-length trimmed-left))
+  (let count-hash ([i 0])
+    (cond
+      [(and (< i len) (< i 6) (char=? (string-ref trimmed-left i) #\#))
+       (count-hash (+ i 1))]
+      [(and (>= i 1)
+            (<= i 6)
+            (< i len)
+            (or (char=? (string-ref trimmed-left i) #\space)
+                (char=? (string-ref trimmed-left i) #\tab)))
+       ;; Strip optional trailing " ###"
+       (define raw-rest (str-trim (substring trimmed-left (+ i 1))))
+       (define rlen (string-length raw-rest))
+       (define j rlen)
+       (run-iterative
+        (lambda () (and (> j 0) (char=? (string-ref raw-rest (- j 1)) #\#)))
+        (lambda ()
+          (let strip-inner ([m 0])
+            (when (and (< m 32) (> j 0) (char=? (string-ref raw-rest (- j 1)) #\#))
+              (set! j (- j 1))
+              (strip-inner (+ m 1))))))
+       (define stripped-trail
+         (if (and (< j rlen)
+                  (or (= j 0) (char-whitespace? (string-ref raw-rest (- j 1)))))
+             (str-trim (substring raw-rest 0 j))
+             raw-rest))
+       (values i stripped-trail)]
+      [else (values #f #f)])))
+
+(define (strip-block-prefix line)
+  (define trimmed (str-trim line))
+  (define len (string-length trimmed))
+  (define-values (hlvl htext) (match-atx-heading line))
+  (cond
+    [hlvl htext]
+    [(and (> len 0) (char=? (string-ref trimmed 0) #\>))
+     (str-trim (substring trimmed 1))]
+    [(and (>= len 2)
+          (or (char=? (string-ref trimmed 0) #\-)
+              (char=? (string-ref trimmed 0) #\*)
+              (char=? (string-ref trimmed 0) #\+))
+          (char-whitespace? (string-ref trimmed 1)))
+     (str-trim (substring trimmed 2))]
+    [else
+     ;; Ordered list prefix: <digits>. <text>
+     (define i 0)
+     (run-iterative
+      (lambda ()
+        (and (< i len)
+             (let ([c (char->integer (string-ref trimmed i))])
+               (and (>= c 48) (<= c 57)))))
+      (lambda ()
+        (let d-inner ([m 0])
+          (when (and (< m 32)
+                     (< i len)
+                     (let ([c (char->integer (string-ref trimmed i))])
+                       (and (>= c 48) (<= c 57))))
+            (set! i (+ i 1))
+            (d-inner (+ m 1))))))
+     (if (and (> i 0)
+              (< (+ i 1) len)
+              (char=? (string-ref trimmed i) #\.)
+              (char-whitespace? (string-ref trimmed (+ i 1))))
+         (str-trim (substring trimmed (+ i 2)))
+         trimmed)]))
+
+(define (truncate-at-word s limit)
+  (define len (string-length s))
+  (cond
+    [(<= len limit) s]
+    [(<= limit 3) (substring s 0 limit)]
+    [else
+     (define max-cut (- limit 3))
+     (define min-cut (quotient limit 2))
+     (define i max-cut)
+     (define space-pos #f)
+     (run-iterative
+      (lambda () (and (not space-pos) (>= i min-cut)))
+      (lambda ()
+        (let inner ([m 0])
+          (when (and (< m 32) (not space-pos) (>= i min-cut))
+            (if (char=? (string-ref s i) #\space)
+                (set! space-pos i)
+                (begin
+                  (set! i (- i 1))
+                  (inner (+ m 1))))))))
+     (define cut (if (and space-pos (> space-pos 0)) space-pos max-cut))
+     (string-append (str-trim (substring s 0 cut)) "...")]))
+
+(define (markdown->plain-text md)
+  (if (not (string? md))
+      ""
+      (let ([cur (str-split-char (normalize-newlines md) #\newline)]
+            [in-code? #f]
+            [parts '()])
+        (run-iterative
+         (lambda () (pair? cur))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 16) (pair? cur))
+               (define line (car cur))
+               (set! cur (cdr cur))
+               (define tline (str-trim line))
+               (cond
+                 [(str-prefix? tline "```")
+                  (set! in-code? (not in-code?))]
+                 [in-code? (void)]
+                 [(string=? tline "") (void)]
+                 [else
+                  (define plain (normalize-ws (strip-inline-markdown (strip-block-prefix line))))
+                  (unless (string=? plain "")
+                    (set! parts (cons plain parts)))])
+               (inner (+ k 1))))))
+        (normalize-ws (str-join (safe-reverse parts) " ")))))
+
+(define (markdown->excerpt md [max-len 160])
+  (if (not (string? md))
+      ""
+      (let ([limit (if (and (number? max-len) (> max-len 0) (< max-len +inf.0))
+                       (inexact->exact (floor max-len))
+                       160)])
+        (truncate-at-word (markdown->plain-text md) limit))))
+
+(define (slugify-heading-anchor text)
+  (define lower (str-downcase (str-trim text)))
+  (define len (string-length lower))
+  (define (alnum? c)
+    (define code (char->integer c))
+    (or (and (>= code 97) (<= code 122))
+        (and (>= code 48) (<= code 57))))
+  (define i 0)
+  (define run-start #f)
+  (define need-dash? #f)
+  (define chunks '())
+  (run-iterative
+   (lambda () (< i len))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (< i len))
+         (define c (string-ref lower i))
+         (cond
+           [(alnum? c)
+            (unless run-start
+              (when need-dash?
+                (set! chunks (cons "-" chunks))
+                (set! need-dash? #f))
+              (set! run-start i))]
+           [else
+            (when run-start
+              (set! chunks (cons (substring lower run-start i) chunks))
+              (set! run-start #f)
+              (set! need-dash? #t))])
+         (set! i (+ i 1))
+         (inner (+ k 1))))))
+  (when run-start
+    (set! chunks (cons (substring lower run-start len) chunks)))
+  (define slug (safe-string-append (safe-reverse chunks)))
+  (if (string=? slug "") "section" slug))
+
+(define (markdown->toc md)
+  (if (not (string? md))
+      '()
+      (let ([cur (str-split-char (normalize-newlines md) #\newline)]
+            [in-code? #f]
+            [seen (hash)]
+            [acc '()])
+        (run-iterative
+         (lambda () (pair? cur))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 16) (pair? cur))
+               (define line (car cur))
+               (set! cur (cdr cur))
+               (define tline (str-trim line))
+               (cond
+                 [(str-prefix? tline "```")
+                  (set! in-code? (not in-code?))]
+                 [in-code? (void)]
+                 [else
+                  (define-values (lvl raw-txt) (match-atx-heading line))
+                  (when lvl
+                    (define txt (normalize-ws (strip-inline-markdown raw-txt)))
+                    (unless (string=? txt "")
+                      (define base (slugify-heading-anchor txt))
+                      (define cnt (+ 1 (hash-ref seen base 0)))
+                      (define anchor
+                        (if (= cnt 1)
+                            base
+                            (string-append base "-" (number->string cnt))))
+                      (set! seen (hash-set seen base cnt))
+                      (set! acc (cons (list lvl txt anchor) acc))))])
+               (inner (+ k 1))))))
+        (safe-reverse acc))))

@@ -16,6 +16,157 @@ const SUPPORTED_ALGORITHMS = [COSEALG.ES256, COSEALG.EdDSA, COSEALG.RS256];
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_SECONDS = 604800;
 const SESSION_COOKIE_NAME = "lsl_session";
+const STEP_UP_TTL_MS = 120 * 1000;
+const STEP_UP_TTL_SECONDS = 120;
+const STEP_UP_COOKIE_NAME = "lsl_stepup";
+export const STEP_UP_SCOPES = new Set(["vault_write", "deploy", "ai_generate"]);
+
+const ensuredTrackCDbs = new WeakSet();
+
+async function runDbStatements(db, statements) {
+  if (typeof db.batch === "function") {
+    await db.batch(statements);
+    return;
+  }
+  for (const stmt of statements) {
+    await stmt.run();
+  }
+}
+
+export async function ensureTrackCSchema(db) {
+  if (!db || typeof db.prepare !== "function" || ensuredTrackCDbs.has(db)) {
+    return;
+  }
+
+  let challengesRow = null;
+  try {
+    challengesRow = await db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'auth_challenges'")
+      .first();
+  } catch {
+    challengesRow = null;
+  }
+
+  if (challengesRow && typeof challengesRow.sql === "string" && !challengesRow.sql.includes("'step_up'")) {
+    const migrationSqls = [
+      "DROP TABLE IF EXISTS auth_challenges__trackc_mig",
+      `CREATE TABLE auth_challenges__trackc_mig (
+        id TEXT PRIMARY KEY,
+        challenge TEXT NOT NULL UNIQUE,
+        ceremony TEXT NOT NULL CHECK (ceremony IN ('registration', 'authentication', 'step_up')),
+        user_id TEXT,
+        handle TEXT,
+        display_name TEXT,
+        passkey_user_id TEXT,
+        expected_uv TEXT NOT NULL DEFAULT 'preferred' CHECK (expected_uv IN ('required', 'preferred', 'discouraged')),
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `INSERT INTO auth_challenges__trackc_mig (
+        id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at, consumed_at, created_at
+      )
+      SELECT id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at, consumed_at, created_at
+      FROM auth_challenges`,
+      "DROP TABLE auth_challenges",
+      "ALTER TABLE auth_challenges__trackc_mig RENAME TO auth_challenges",
+      "CREATE INDEX IF NOT EXISTS idx_auth_challenges_expires ON auth_challenges(expires_at)",
+    ];
+    for (const sql of migrationSqls) {
+      await db.prepare(sql).run();
+    }
+  }
+
+  const tableDdls = [
+    `CREATE TABLE IF NOT EXISTS user_secrets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL CHECK (provider IN (
+        'gemini',
+        'openrouter',
+        'cloudflare_pages',
+        'github_pages',
+        'neocities'
+      )),
+      scheme TEXT NOT NULL DEFAULT 'worker-hkdf-v1' CHECK (scheme IN ('worker-hkdf-v1', 'webauthn-prf-v1')),
+      bound_credential_id TEXT NOT NULL REFERENCES passkey_credentials(id) ON DELETE CASCADE,
+      key_version INTEGER NOT NULL DEFAULT 1,
+      iv_b64 TEXT NOT NULL,
+      ciphertext_b64 TEXT NOT NULL,
+      key_hint TEXT NOT NULL,
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_used_at TEXT,
+      UNIQUE (user_id, provider)
+    )`,
+    `CREATE TABLE IF NOT EXISTS step_up_grants (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      credential_id TEXT NOT NULL REFERENCES passkey_credentials(id) ON DELETE CASCADE,
+      scope TEXT NOT NULL CHECK (scope IN ('vault_write', 'deploy', 'ai_generate')),
+      grant_hash TEXT NOT NULL UNIQUE,
+      expires_at INTEGER NOT NULL,
+      consumed_at INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS site_assets (
+      id TEXT PRIMARY KEY,
+      owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      site_slug TEXT NOT NULL,
+      room_id TEXT NOT NULL DEFAULT '',
+      asset_kind TEXT NOT NULL CHECK (asset_kind IN ('plate', 'sprite', 'attachment')),
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp', 'image/jpeg')),
+      byte_size INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      r2_key TEXT NOT NULL UNIQUE,
+      prompt_summary TEXT NOT NULL DEFAULT '',
+      provider TEXT NOT NULL DEFAULT 'gemini',
+      model TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS site_deployments (
+      id TEXT PRIMARY KEY,
+      owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      site_slug TEXT NOT NULL,
+      target TEXT NOT NULL CHECK (target IN ('github_pages', 'cloudflare_pages', 'neocities')),
+      destination_url TEXT NOT NULL DEFAULT '',
+      external_ref TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK (status IN ('pending', 'succeeded', 'failed')),
+      detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+  ];
+
+  const indexDdls = [
+    "CREATE INDEX IF NOT EXISTS idx_user_secrets_user ON user_secrets(user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at)",
+    "CREATE INDEX IF NOT EXISTS idx_site_assets_owner_slug ON site_assets(owner_user_id, site_slug)",
+    "CREATE INDEX IF NOT EXISTS idx_site_deployments_owner_slug ON site_deployments(owner_user_id, site_slug)",
+  ];
+
+  try {
+    await runDbStatements(
+      db,
+      tableDdls.map((sql) => db.prepare(sql)),
+    );
+    await runDbStatements(
+      db,
+      indexDdls.map((sql) => db.prepare(sql)),
+    );
+  } catch {
+    for (const sql of [...tableDdls, ...indexDdls]) {
+      try {
+        await db.prepare(sql).run();
+      } catch {
+        // Already exists or mock DB skipped
+      }
+    }
+  }
+
+  ensuredTrackCDbs.add(db);
+}
 
 function getRpContext(request, env) {
   const url = new URL(request.url);
@@ -26,6 +177,24 @@ function getRpContext(request, env) {
 
 function buildSessionCookie(token, maxAgeSeconds = SESSION_TTL_SECONDS) {
   return `${SESSION_COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
+}
+
+function buildStepUpCookie(token, maxAgeSeconds = STEP_UP_TTL_SECONDS) {
+  return `${STEP_UP_COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
+}
+
+export function assertSameOrigin(request, env) {
+  const rawOrigin = request.headers.get("origin");
+  if (!rawOrigin) return null;
+  const normalizedOrigin = rawOrigin.trim().replace(/\/+$/, "");
+  const { expectedOrigin } = getRpContext(request, env);
+  if (normalizedOrigin !== expectedOrigin) {
+    return jsonResponse(
+      { ok: false, status: 403, error: "Forbidden: cross-origin request rejected." },
+      403,
+    );
+  }
+  return null;
 }
 
 function readCookie(request, name) {
@@ -100,42 +269,76 @@ export async function getSessionUser(request, env) {
   return row || null;
 }
 
-async function consumeChallenge(env, { challengeId, clientChallenge, ceremony }) {
-  const now = Date.now();
+async function findPendingChallenge(env, { challengeId, clientChallenge, ceremony }) {
   if (typeof challengeId === "string" && challengeId.trim()) {
     const row = await env.DB.prepare(
-      "UPDATE auth_challenges SET consumed_at = ? WHERE id = ? AND ceremony = ? AND consumed_at IS NULL AND expires_at > ? RETURNING *",
+      "SELECT id, user_id FROM auth_challenges WHERE id = ? AND ceremony = ? AND consumed_at IS NULL",
     )
-      .bind(now, challengeId.trim(), ceremony, now)
+      .bind(challengeId.trim(), ceremony)
       .first();
     return row || null;
   }
   if (typeof clientChallenge === "string" && clientChallenge.trim()) {
     const row = await env.DB.prepare(
-      "UPDATE auth_challenges SET consumed_at = ? WHERE challenge = ? AND ceremony = ? AND consumed_at IS NULL AND expires_at > ? RETURNING *",
+      "SELECT id, user_id FROM auth_challenges WHERE challenge = ? AND ceremony = ? AND consumed_at IS NULL",
     )
-      .bind(now, clientChallenge.trim(), ceremony, now)
+      .bind(clientChallenge.trim(), ceremony)
       .first();
     return row || null;
   }
   return null;
 }
 
-async function consumeChallengeBestEffort(env, { challengeId, clientChallenge, ceremony }) {
+async function consumeChallenge(env, { challengeId, clientChallenge, ceremony, userId = null }) {
   const now = Date.now();
+  const userClause = userId ? " AND (user_id IS NULL OR user_id = ?)" : "";
   if (typeof challengeId === "string" && challengeId.trim()) {
-    await env.DB.prepare(
-      "UPDATE auth_challenges SET consumed_at = ? WHERE id = ? AND ceremony = ? AND consumed_at IS NULL",
+    const args = userId
+      ? [now, challengeId.trim(), ceremony, now, userId]
+      : [now, challengeId.trim(), ceremony, now];
+    const row = await env.DB.prepare(
+      `UPDATE auth_challenges SET consumed_at = ? WHERE id = ? AND ceremony = ? AND consumed_at IS NULL AND expires_at > ?${userClause} RETURNING *`,
     )
-      .bind(now, challengeId.trim(), ceremony)
+      .bind(...args)
+      .first();
+    return row || null;
+  }
+  if (typeof clientChallenge === "string" && clientChallenge.trim()) {
+    const args = userId
+      ? [now, clientChallenge.trim(), ceremony, now, userId]
+      : [now, clientChallenge.trim(), ceremony, now];
+    const row = await env.DB.prepare(
+      `UPDATE auth_challenges SET consumed_at = ? WHERE challenge = ? AND ceremony = ? AND consumed_at IS NULL AND expires_at > ?${userClause} RETURNING *`,
+    )
+      .bind(...args)
+      .first();
+    return row || null;
+  }
+  return null;
+}
+
+async function consumeChallengeBestEffort(env, { challengeId, clientChallenge, ceremony, userId = null }) {
+  const now = Date.now();
+  const userClause = userId ? " AND (user_id IS NULL OR user_id = ?)" : "";
+  if (typeof challengeId === "string" && challengeId.trim()) {
+    const args = userId
+      ? [now, challengeId.trim(), ceremony, userId]
+      : [now, challengeId.trim(), ceremony];
+    await env.DB.prepare(
+      `UPDATE auth_challenges SET consumed_at = ? WHERE id = ? AND ceremony = ? AND consumed_at IS NULL${userClause}`,
+    )
+      .bind(...args)
       .run();
     return;
   }
   if (typeof clientChallenge === "string" && clientChallenge.trim()) {
+    const args = userId
+      ? [now, clientChallenge.trim(), ceremony, userId]
+      : [now, clientChallenge.trim(), ceremony];
     await env.DB.prepare(
-      "UPDATE auth_challenges SET consumed_at = ? WHERE challenge = ? AND ceremony = ? AND consumed_at IS NULL",
+      `UPDATE auth_challenges SET consumed_at = ? WHERE challenge = ? AND ceremony = ? AND consumed_at IS NULL${userClause}`,
     )
-      .bind(now, clientChallenge.trim(), ceremony)
+      .bind(...args)
       .run();
   }
 }
@@ -526,10 +729,13 @@ export async function handleLogout(request, env) {
     const tokenHash = await sha256Hex(token);
     await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
   }
+  const headers = new Headers();
+  headers.append("Set-Cookie", buildSessionCookie("", 0));
+  headers.append("Set-Cookie", buildStepUpCookie("", 0));
   return jsonResponse(
     { ok: true, status: 200, authenticated: false, user: null },
     200,
-    { "Set-Cookie": buildSessionCookie("", 0) },
+    headers,
   );
 }
 
@@ -543,4 +749,290 @@ export async function handleMe(request, env) {
       ? { id: user.id, handle: user.handle, displayName: user.display_name }
       : null,
   });
+}
+
+export async function handleStepUpOptions(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const sessionUser = await getSessionUser(request, env);
+  if (!sessionUser) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+  const scope = typeof body.scope === "string" ? body.scope.trim() : "";
+  if (!STEP_UP_SCOPES.has(scope)) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Invalid step-up scope. Expected vault_write, deploy, or ai_generate." },
+      400,
+    );
+  }
+
+  const credsResult = await env.DB.prepare(
+    "SELECT id, transports FROM passkey_credentials WHERE user_id = ?",
+  )
+    .bind(sessionUser.id)
+    .all();
+  const allowCredentials = (credsResult?.results || []).map((row) => ({
+    id: row.id,
+    transports: parseTransports(row.transports),
+  }));
+  if (allowCredentials.length === 0) {
+    return jsonResponse({ ok: false, status: 400, error: "No registered passkeys found for account." }, 400);
+  }
+
+  const prfSaltDigest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`lsl-byok-prf-v1:${sessionUser.passkey_user_id}`),
+  );
+  const prfSaltB64 = isoBase64URL.fromBuffer(new Uint8Array(prfSaltDigest));
+
+  const { rpID } = getRpContext(request, env);
+  const options = await generateAuthenticationOptions({
+    rpID,
+    allowCredentials,
+    userVerification: "required",
+    timeout: STEP_UP_TTL_MS,
+    extensions: {
+      prf: {
+        eval: {
+          first: prfSaltB64,
+        },
+      },
+    },
+  });
+
+  const challengeId = crypto.randomUUID();
+  const expiresAt = Date.now() + STEP_UP_TTL_MS;
+  await env.DB.prepare(
+    "INSERT INTO auth_challenges (id, challenge, ceremony, user_id, handle, display_name, passkey_user_id, expected_uv, expires_at) VALUES (?, ?, 'step_up', ?, ?, ?, ?, 'required', ?)",
+  )
+    .bind(
+      challengeId,
+      options.challenge,
+      sessionUser.id,
+      sessionUser.handle,
+      scope,
+      sessionUser.passkey_user_id,
+      expiresAt,
+    )
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    rpId: rpID,
+    challengeId,
+    scope,
+    options,
+  });
+}
+
+export async function handleStepUpVerify(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const sessionUser = await getSessionUser(request, env);
+  if (!sessionUser) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  const body = await readJsonBody(request);
+  if (!body || !body.response || typeof body.response !== "object") {
+    return jsonResponse({ ok: false, status: 400, error: "Missing WebAuthn step-up response." }, 400);
+  }
+
+  const credentialId = typeof body.response.id === "string" ? body.response.id.trim() : "";
+  if (!credentialId) {
+    return jsonResponse({ ok: false, status: 400, error: "Missing credential id in response." }, 400);
+  }
+
+  const clientChallenge = extractChallengeFromResponse(body.response);
+  const pendingCh = await findPendingChallenge(env, {
+    challengeId: body.challengeId,
+    clientChallenge,
+    ceremony: "step_up",
+  });
+  if (pendingCh && pendingCh.user_id && pendingCh.user_id !== sessionUser.id) {
+    return jsonResponse(
+      { ok: false, status: 403, error: "Forbidden: step-up challenge belongs to another user." },
+      403,
+    );
+  }
+
+  const credRow = await env.DB.prepare(
+    "SELECT id, user_id, passkey_user_id, credential_public_key, transports, counter FROM passkey_credentials WHERE id = ?",
+  )
+    .bind(credentialId)
+    .first();
+
+  if (!credRow) {
+    await consumeChallengeBestEffort(env, {
+      challengeId: body.challengeId,
+      clientChallenge,
+      ceremony: "step_up",
+      userId: sessionUser.id,
+    });
+    return jsonResponse(
+      { ok: false, status: 404, code: "UNKNOWN_CREDENTIAL", error: "Unknown passkey credential." },
+      404,
+    );
+  }
+
+  if (credRow.user_id !== sessionUser.id) {
+    await consumeChallengeBestEffort(env, {
+      challengeId: body.challengeId,
+      clientChallenge,
+      ceremony: "step_up",
+      userId: sessionUser.id,
+    });
+    return jsonResponse(
+      { ok: false, status: 403, error: "Forbidden: passkey credential belongs to another user." },
+      403,
+    );
+  }
+
+  const ch = await consumeChallenge(env, {
+    challengeId: body.challengeId,
+    clientChallenge,
+    ceremony: "step_up",
+    userId: sessionUser.id,
+  });
+  if (!ch) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Invalid, expired, or already used step-up challenge." },
+      400,
+    );
+  }
+
+  if (ch.user_id && ch.user_id !== sessionUser.id) {
+    return jsonResponse(
+      { ok: false, status: 403, error: "Forbidden: step-up challenge belongs to another user." },
+      403,
+    );
+  }
+
+  const requestedScope = typeof body.scope === "string" ? body.scope.trim() : "";
+  const scope = requestedScope || String(ch.display_name || "").trim();
+  if (!STEP_UP_SCOPES.has(scope) || (ch.display_name && ch.display_name !== scope)) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Invalid or mismatched step-up scope." },
+      400,
+    );
+  }
+
+  const { rpID, expectedOrigin } = getRpContext(request, env);
+  let verification;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: body.response,
+      expectedChallenge: ch.challenge,
+      expectedOrigin,
+      expectedRPID: rpID,
+      requireUserVerification: true,
+      credential: {
+        id: credRow.id,
+        publicKey: new Uint8Array(credRow.credential_public_key),
+        counter: Number(credRow.counter),
+        transports: parseTransports(credRow.transports),
+      },
+    });
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, status: 400, error: err?.message || "Step-up assertion verification failed." },
+      400,
+    );
+  }
+
+  if (
+    !verification?.verified ||
+    !verification.authenticationInfo ||
+    !verification.authenticationInfo.userVerified
+  ) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Step-up assertion lacked required user verification." },
+      400,
+    );
+  }
+
+  const newCounter = Number(verification.authenticationInfo.newCounter ?? credRow.counter);
+  await env.DB.prepare(
+    "UPDATE passkey_credentials SET counter = ?, last_used_at = datetime('now') WHERE id = ?",
+  )
+    .bind(newCounter, credRow.id)
+    .run();
+
+  const grantToken = isoBase64URL.fromBuffer(crypto.getRandomValues(new Uint8Array(32)));
+  const grantHash = await sha256Hex(grantToken);
+  const grantId = crypto.randomUUID();
+  const expiresAt = Date.now() + STEP_UP_TTL_MS;
+
+  await env.DB.prepare(
+    "INSERT INTO step_up_grants (id, user_id, session_id, credential_id, scope, grant_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  )
+    .bind(grantId, sessionUser.id, sessionUser.session_id, credRow.id, scope, grantHash, expiresAt)
+    .run();
+
+  const headers = new Headers();
+  headers.append("Set-Cookie", buildStepUpCookie(grantToken));
+  headers.set("X-LSL-StepUp", grantToken);
+
+  return jsonResponse(
+    {
+      ok: true,
+      status: 200,
+      verified: true,
+      scope,
+      expiresAt,
+      grantToken,
+      credentialId: credRow.id,
+    },
+    200,
+    headers,
+  );
+}
+
+export async function requireStepUp(request, env, sessionUser, requiredScope) {
+  await ensureTrackCSchema(env.DB);
+  const candidates = [];
+  const headerToken = request.headers.get("x-lsl-stepup");
+  if (typeof headerToken === "string" && headerToken.trim()) {
+    candidates.push(headerToken.trim());
+  }
+  const cookieToken = readCookie(request, STEP_UP_COOKIE_NAME);
+  if (typeof cookieToken === "string" && cookieToken.trim() && !candidates.includes(cookieToken.trim())) {
+    candidates.push(cookieToken.trim());
+  }
+
+  const now = Date.now();
+  for (const token of candidates) {
+    const grantHash = await sha256Hex(token);
+    const grant = await env.DB.prepare(
+      "SELECT id, user_id, session_id, credential_id, scope, expires_at FROM step_up_grants WHERE grant_hash = ? AND user_id = ? AND session_id = ? AND scope = ? AND consumed_at IS NULL AND expires_at > ?",
+    )
+      .bind(grantHash, sessionUser.id, sessionUser.session_id, requiredScope, now)
+      .first();
+    if (grant) {
+      return { ok: true, grant };
+    }
+  }
+
+  return {
+    ok: false,
+    grant: null,
+    errorResponse: jsonResponse(
+      {
+        ok: false,
+        status: 403,
+        code: "STEP_UP_REQUIRED",
+        scope: requiredScope,
+        error: "Step-up passkey verification required.",
+      },
+      403,
+    ),
+  };
 }

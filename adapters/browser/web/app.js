@@ -24,9 +24,23 @@ import {
 import { createModesController, readModeFromLocation } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import { initAuthControls } from "./auth.js";
+import { createVaultController } from "./auth/vault.js";
 import { initTrackerControls } from "./tracker.js";
-import { computeWorldVerbs, groupRoomHotspots } from "./verbs.js";
+import {
+  buildMobileThingActions,
+  computeWorldVerbs,
+  groupRoomHotspots,
+} from "./verbs.js";
 import { createReaderModalController } from "./reader-modal.js";
+import { createComposeModalController } from "./compose-modal.js";
+import { createSearchModalController } from "./search-modal.js";
+import {
+  findAuthUnlockThing,
+  installDialogLightDismiss,
+  slugifyText,
+  unlockAuthWithHint,
+} from "./modes/helpers.js";
+import { fallbackMarkdownExcerpt, fallbackMarkdownToc } from "./modes/markdown.js";
 import { createSyncController } from "./sync.js";
 import { initPwaControls } from "./pwa.js";
 import { saveSiteSyncMeta } from "./storage.js";
@@ -42,56 +56,20 @@ const SCUMM_VERBS = [
   { id: "delete", label: "DELETE" },
 ];
 
-const EXIT_HOTSPOTS = {
-  "back-alley": {
-    west: { x: 3, y: 32, w: 11, h: 46, label: "Door -> Bar" },
-  },
-  "leftys-bar": {
-    north: { x: 76, y: 24, w: 13, h: 40, label: "VIP -> Upstairs" },
-    east: { x: 91, y: 28, w: 8, h: 48, label: "Door -> Alley" },
-  },
-  "vip-lounge": {
-    south: { x: 42, y: 84, w: 16, h: 14, label: "Stairs -> Bar" },
-  },
-  "editorial-desk": {
-    east: { x: 87, y: 34, w: 11, h: 40, label: "East -> Wiki" },
-    north: { x: 42, y: 12, w: 16, h: 16, label: "North -> Drafts" },
-  },
-  "wiki-archive": {
-    west: { x: 3, y: 34, w: 11, h: 40, label: "West -> Site" },
-  },
-  "drafts-archive": {
-    south: { x: 42, y: 84, w: 16, h: 14, label: "South -> Site" },
-  },
-  "networking-lobby": {
-    east: { x: 87, y: 34, w: 11, h: 40, label: "East -> Rolodex" },
-    north: { x: 42, y: 12, w: 16, h: 16, label: "North -> CV" },
-  },
-  "contact-rolodex": {
-    west: { x: 3, y: 34, w: 11, h: 40, label: "West -> Lobby" },
-  },
-  "cv-studio": {
-    south: { x: 42, y: 84, w: 16, h: 14, label: "South -> Lobby" },
-  },
-};
-
-const WORLD_SUBTITLES = {
-  "leftys-bar": "Sierra AGI/SCI + RESTful CRUD Adventure",
-  "blog-wiki": "LSL Blog & Wiki — Multi-Page Routes & Editorial Guards",
-  "tiny-linkedin": "Tiny LinkedIn — Contacts, WebPages & CV Directory",
-  "oregon-trail": "The Oregon Trail (1848) — Wagon Supplies, River Crossings & Historical Journal",
-  "where-is-larry": "Where in the World Is Larry? — Global Geography Clues & Interpol Pursuit",
-};
-
-const EXISTING_SVG_BACKDROPS = new Set(["alley.svg", "bar.svg", "vip.svg"]);
-const MAP_ITEM_IDS = new Set([
-  "bar-map",
-  "table-of-contents",
-  "yellow-pages",
-  "trail-map",
-  "world-atlas",
-]);
 const GRAPHICS_STORAGE_KEY = "lsl:graphics-style";
+
+function getActiveWorldIdFallback() {
+  return appState.transport?.getWorldId?.() || appState.worlds?.[0]?.id || "default";
+}
+
+function findOrderCreateKind(scene = appState.scene, blueprint = appState.blueprint) {
+  const kinds = Array.isArray(blueprint?.createKinds)
+    ? blueprint.createKinds
+    : Array.isArray(scene?.createKinds)
+      ? scene.createKinds
+      : [];
+  return kinds.find((k) => k?.primaryVerb === "order") || null;
+}
 
 const appState = {
   transport: null,
@@ -101,10 +79,13 @@ const appState = {
   modesController: null,
   mapController: null,
   authController: null,
+  vaultController: null,
   speechController: null,
   trackerController: null,
   syncController: null,
   readerModal: null,
+  composeModal: null,
+  searchModal: null,
   worlds: [],
   scene: null,
   vocabulary: null,
@@ -118,14 +99,31 @@ const appState = {
   playerPos: { x: 50, y: 82 },
   previousRoomId: null,
   forceSpawnReset: true,
+  bootReady: false,
 };
 
 const dom = {
   appTitle: document.getElementById("app-title"),
   appSubtitle: document.getElementById("app-subtitle"),
   worldSelect: document.getElementById("world-select"),
-  worldPickerNote: document.getElementById("world-picker-note"),
   graphicsSelect: document.getElementById("graphics-select"),
+  headerSearchBtn: document.getElementById("header-search-btn"),
+  headerOverflowBtn: document.getElementById("header-overflow-btn"),
+  utilityDialog: document.getElementById("utility-dialog"),
+  utilityCloseBtn: document.getElementById("utility-close-btn"),
+  quickSearchDialog: document.getElementById("quick-search-dialog"),
+  quickSearchTitle: document.getElementById("quick-search-dialog-title"),
+  quickSearchBody: document.getElementById("quick-search-body"),
+  quickSearchCloseBtn: document.getElementById("quick-search-close-btn"),
+  composeDialog: document.getElementById("compose-dialog"),
+  composeTitle: document.getElementById("compose-dialog-title"),
+  composeBody: document.getElementById("compose-dialog-body"),
+  composeCloseBtn: document.getElementById("compose-close-btn"),
+  hotspotActionDialog: document.getElementById("hotspot-action-dialog"),
+  hotspotActionTitle: document.getElementById("hotspot-action-title"),
+  hotspotActionBody: document.getElementById("hotspot-action-body"),
+  hotspotActionCloseBtn: document.getElementById("hotspot-action-close-btn"),
+  modePager: document.getElementById("mode-pager"),
   modeAdventureBtn: document.getElementById("mode-adventure-btn"),
   modeBrowseBtn: document.getElementById("mode-browse-btn"),
   modeWizardBtn: document.getElementById("mode-wizard-btn"),
@@ -150,6 +148,8 @@ const dom = {
   roomBackdrop: document.getElementById("room-backdrop"),
   hotspotLayer: document.getElementById("hotspot-layer"),
   playerMarker: document.getElementById("player-marker"),
+  adventureUnlockBanner: document.getElementById("adventure-unlock-banner"),
+  mobileVerbDrawer: document.getElementById("mobile-verb-drawer"),
   transcript: document.getElementById("transcript"),
   sentencePreview: document.getElementById("sentence-preview"),
   executeSentenceBtn: document.getElementById("execute-sentence-btn"),
@@ -186,9 +186,11 @@ const dom = {
   speechSlot: document.getElementById("speech-controls-slot"),
   pwaStatusSlot: document.getElementById("pwa-status-slot"),
   conflictDialog: document.getElementById("conflict-dialog"),
-  mobileAudioToggle: document.getElementById("mobile-audio-toggle"),
-  mobileHeaderToggle: document.getElementById("mobile-header-toggle"),
-  headerSecondaryDrawer: document.getElementById("header-secondary-drawer"),
+  vaultOpenBtn: document.getElementById("vault-open-btn"),
+  vaultDialog: document.getElementById("vault-dialog"),
+  vaultDialogBody: document.getElementById("vault-dialog-body"),
+  vaultDialogStatus: document.getElementById("vault-dialog-status"),
+  vaultCloseBtn: document.getElementById("vault-close-btn"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
 };
 
@@ -304,6 +306,18 @@ function resolveSafeBackdropSrc(scene) {
   if (rawBackdrop.startsWith("https://") && isSafeBackdropUrl(rawBackdrop)) {
     return rawBackdrop;
   }
+  if (/^asset:[a-z0-9][a-z0-9._-]*$/i.test(rawBackdrop)) {
+    const assetId = rawBackdrop.slice("asset:".length);
+    const pubSite = readPublishedSiteFromLocation();
+    if (pubSite) {
+      return `./u/${encodeURIComponent(pubSite.handle)}/${encodeURIComponent(pubSite.slug)}/assets/${encodeURIComponent(assetId)}`;
+    }
+    const authState = appState.authController?.getState?.();
+    if (authState?.authenticated && authState?.user?.handle && authState?.publish?.slug) {
+      return `./u/${encodeURIComponent(authState.user.handle)}/${encodeURIComponent(authState.publish.slug)}/assets/${encodeURIComponent(assetId)}`;
+    }
+    return `./assets/${assetId}`;
+  }
   if (appState.stageManifest) {
     if (hasManifestRoom(appState.stageManifest, scene)) {
       const cfg = resolveRoomConfig(appState.stageManifest, scene);
@@ -323,18 +337,16 @@ function resolveSafeBackdropSrc(scene) {
       return defaultCfg.svgFallback;
     }
   }
-  if (EXISTING_SVG_BACKDROPS.has(rawBackdrop)) {
-    return `./assets/${rawBackdrop}`;
-  }
   return "./assets/alley.svg";
 }
 
 function updateSentenceBar() {
   const verbUpper = appState.activeVerb.toUpperCase();
-  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
-  if (appState.activeVerb === "order" && worldId === "leftys-bar") {
-    const drinkName = dom.orderDrinkName.value.trim() || "Drink";
-    dom.sentencePreview.textContent = `ORDER Drink "${drinkName}"`;
+  if (appState.activeVerb === "order") {
+    const orderKind = findOrderCreateKind();
+    const kindLabel = orderKind?.label || orderKind?.kind || "Item";
+    const itemName = dom.orderDrinkName.value.trim() || kindLabel;
+    dom.sentencePreview.textContent = `ORDER ${kindLabel} "${itemName}"`;
     dom.orderPanel.hidden = false;
   } else if (appState.activeVerb === "look") {
     dom.sentencePreview.textContent = appState.selectedTargetName
@@ -370,9 +382,9 @@ function renderVerbButtons(scene = appState.scene, blueprint = appState.blueprin
       if (verb.id === "order" && !dom.orderPanel.hidden) {
         dom.orderDrinkName.focus();
       } else if (verb.id === "create") {
-        appState.modesController?.setMode?.("wizard");
+        appState.composeModal?.open?.();
       } else if (verb.id === "search") {
-        appState.modesController?.setMode?.("browse");
+        void appState.searchModal?.open?.({ modeContext: "adventure" });
       }
     });
     return btn;
@@ -437,6 +449,16 @@ function appendTranscriptEntry(commandLabel, response) {
     li.append(diffP);
   }
 
+  if (status === 401 && response?.unlockHint?.name) {
+    const hintText = `Unlock hint: ${response.unlockHint.verb || "use"} ${response.unlockHint.name}`;
+    if (!messages.some((m) => m.includes(response.unlockHint.name))) {
+      const hintP = document.createElement("p");
+      hintP.className = "hint-text";
+      hintP.textContent = hintText;
+      li.append(hintP);
+    }
+  }
+
   dom.transcript.append(li);
   while (dom.transcript.children.length > 80) {
     dom.transcript.firstElementChild?.remove();
@@ -458,6 +480,144 @@ function appendTranscriptEntry(commandLabel, response) {
   );
 }
 
+function applyHotspotEdgeAlignment(btn, rect) {
+  if (!btn || !rect) return;
+  const centerX = (Number(rect.x) || 0) + (Number(rect.w) || 0) / 2;
+  if (centerX <= 22) {
+    btn.classList.add("hotspot-align-start");
+  } else if (centerX >= 78) {
+    btn.classList.add("hotspot-align-end");
+  }
+  if ((Number(rect.y) || 0) >= 78) {
+    btn.classList.add("hotspot-align-top");
+  }
+}
+
+function layoutHotspotTags() {
+  if (!dom.stageFrame || !dom.hotspotLayer) return;
+  const frameRect = dom.stageFrame.getBoundingClientRect?.();
+  if (!frameRect || frameRect.width <= 0 || frameRect.height <= 0) return;
+
+  const innerLeft = frameRect.left + (dom.stageFrame.clientLeft || 0);
+  const innerTop = frameRect.top + (dom.stageFrame.clientTop || 0);
+  const innerWidth = dom.stageFrame.clientWidth || frameRect.width;
+  const innerHeight = dom.stageFrame.clientHeight || frameRect.height;
+  const pad = 2;
+  const boundLeft = innerLeft + pad;
+  const boundTop = innerTop + pad;
+  const boundRight = innerLeft + innerWidth - pad;
+  const boundBottom = innerTop + innerHeight - pad;
+
+  const buttons = Array.from(dom.hotspotLayer.querySelectorAll(".hotspot-btn"));
+  for (const btn of buttons) {
+    const tag = btn.querySelector(".hotspot-tag");
+    if (!tag) continue;
+    tag.style.setProperty("--tag-x", "0px");
+    tag.style.setProperty("--tag-y", "0px");
+  }
+
+  const placed = [];
+  const gap = 2;
+  const overlapsPlaced = (rect) =>
+    placed.some(
+      (p) =>
+        rect.left < p.right + gap &&
+        rect.right + gap > p.left &&
+        rect.top < p.bottom + gap &&
+        rect.bottom + gap > p.top,
+    );
+  const clampDx = (tagRect, dx) => {
+    let nextDx = dx;
+    if (tagRect.right + nextDx > boundRight) {
+      nextDx -= tagRect.right + nextDx - boundRight;
+    }
+    if (tagRect.left + nextDx < boundLeft) {
+      nextDx += boundLeft - (tagRect.left + nextDx);
+    }
+    return nextDx;
+  };
+  const clampDy = (tagRect, dy) => {
+    let nextDy = dy;
+    if (tagRect.bottom + nextDy > boundBottom) {
+      nextDy -= tagRect.bottom + nextDy - boundBottom;
+    }
+    if (tagRect.top + nextDy < boundTop) {
+      nextDy += boundTop - (tagRect.top + nextDy);
+    }
+    return nextDy;
+  };
+
+  for (const btn of buttons) {
+    const tag = btn.querySelector(".hotspot-tag");
+    if (!tag) continue;
+    const tagRect = tag.getBoundingClientRect();
+    if (!tagRect || tagRect.width <= 0 || tagRect.height <= 0) continue;
+
+    const btnRect = btn.getBoundingClientRect();
+    const baseDx = clampDx(tagRect, 0);
+    const baseDy = clampDy(tagRect, 0);
+    let bestDx = baseDx;
+    let bestDy = baseDy;
+
+    const makeBox = (dx, dy) => ({
+      left: tagRect.left + dx,
+      top: tagRect.top + dy,
+      right: tagRect.right + dx,
+      bottom: tagRect.bottom + dy,
+    });
+
+    if (overlapsPlaced(makeBox(bestDx, bestDy))) {
+      const stepY = Math.ceil(tagRect.height + 3);
+      const topOfBtnDy = btnRect.top + 2 - tagRect.top;
+      const aboveBtnDy = btnRect.top - tagRect.height - 3 - tagRect.top;
+      const belowBtnDy = btnRect.bottom + 3 - tagRect.top;
+      const yOffsets = [
+        baseDy,
+        topOfBtnDy,
+        aboveBtnDy,
+        belowBtnDy,
+        baseDy - stepY,
+        baseDy + stepY,
+        baseDy - stepY * 2,
+        baseDy + stepY * 2,
+        baseDy - stepY * 3,
+        baseDy + stepY * 3,
+      ];
+      const xOffsets = [0, -24, 24, -48, 48, -72, 72, -96, 96];
+      let bestDist = Infinity;
+      let foundClear = false;
+      for (const rawDy of yOffsets) {
+        for (const offX of xOffsets) {
+          const candDx = clampDx(tagRect, baseDx + offX);
+          const candDy = clampDy(tagRect, rawDy);
+          const box = makeBox(candDx, candDy);
+          if (
+            box.left < boundLeft - 0.5 ||
+            box.right > boundRight + 0.5 ||
+            box.top < boundTop - 0.5 ||
+            box.bottom > boundBottom + 0.5
+          ) {
+            continue;
+          }
+          if (!overlapsPlaced(box)) {
+            const dist = Math.abs(candDx - baseDx) + Math.abs(candDy - baseDy);
+            if (!foundClear || dist < bestDist) {
+              foundClear = true;
+              bestDist = dist;
+              bestDx = candDx;
+              bestDy = candDy;
+            }
+          }
+        }
+      }
+    }
+
+    tag.style.setProperty("--tag-x", `${Math.round(bestDx * 100) / 100}px`);
+    tag.style.setProperty("--tag-y", `${Math.round(bestDy * 100) / 100}px`);
+    placed.push(makeBox(bestDx, bestDy));
+  }
+}
+
 function renderHotspots(scene) {
   const room = scene?.room || {};
   const roomHotspots = room.hotspots || {};
@@ -476,6 +636,7 @@ function renderHotspots(scene) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "hotspot-btn";
+    applyHotspotEdgeAlignment(btn, rect);
     btn.style.setProperty("--hx", `${rect.x}%`);
     btn.style.setProperty("--hy", `${rect.y}%`);
     btn.style.setProperty("--hw", `${rect.w}%`);
@@ -499,13 +660,15 @@ function renderHotspots(scene) {
   }
 
   const exits = room.exits || {};
-  const customLayout = EXIT_HOTSPOTS[room.id] || null;
+  const exitHotspots =
+    room.exitHotspots && typeof room.exitHotspots === "object" ? room.exitHotspots : null;
   const exitEntries = Object.entries(exits);
   exitEntries.forEach(([dir, destId], idx) => {
-    const rect = customLayout?.[dir] || computeExitHotspotRect(dir, idx, room.id);
+    const rect = computeExitHotspotRect(dir, idx, exitHotspots);
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "hotspot-btn exit-hotspot";
+    applyHotspotEdgeAlignment(btn, rect);
     btn.style.setProperty("--hx", `${rect.x}%`);
     btn.style.setProperty("--hy", `${rect.y}%`);
     btn.style.setProperty("--hw", `${rect.w}%`);
@@ -531,7 +694,7 @@ function renderHotspots(scene) {
   if (shelf) {
     const shelfBtn = document.createElement("button");
     shelfBtn.type = "button";
-    shelfBtn.className = "hotspot-btn shelf-hotspot";
+    shelfBtn.className = "hotspot-btn shelf-hotspot hotspot-align-end";
     shelfBtn.style.setProperty("--hx", "78%");
     shelfBtn.style.setProperty("--hy", "22%");
     shelfBtn.style.setProperty("--hw", "18%");
@@ -548,6 +711,10 @@ function renderHotspots(scene) {
   }
 
   dom.hotspotLayer.replaceChildren(...buttons);
+  layoutHotspotTags();
+  if (typeof globalThis.requestAnimationFrame === "function") {
+    globalThis.requestAnimationFrame(() => layoutHotspotTags());
+  }
 }
 
 function renderRoomObjects(scene) {
@@ -633,39 +800,19 @@ function renderExits(vocabulary, scene) {
   dom.exitsList.replaceChildren(...items);
 }
 
-function formatLedgerSummary(worldId, scene) {
+function formatLedgerSummary(scene) {
+  const summary = Array.isArray(scene?.ledgerSummary) ? scene.ledgerSummary : [];
+  if (summary.length > 0) {
+    return summary
+      .map((entry) => `${entry?.label || entry?.kind || "Records"}: ${Number(entry?.count ?? 0)}`)
+      .join(" | ");
+  }
   const allThings = Array.isArray(scene?.allThings) ? scene.allThings : [];
-  if (worldId === "leftys-bar") {
-    const guestCount = allThings.filter((t) => t.kind === "guest").length;
-    const tabCount = Array.isArray(scene?.relations?.tab) ? scene.relations.tab.length : 0;
-    return `Guests: ${guestCount} | Tab: ${tabCount}`;
-  }
-  if (worldId === "blog-wiki") {
-    const postCount = allThings.filter((t) => t.kind === "post").length;
-    const wikiCount = allThings.filter((t) => t.kind === "wikipage").length;
-    return `Posts: ${postCount} | Wiki: ${wikiCount}`;
-  }
-  if (worldId === "tiny-linkedin") {
-    const contactCount = allThings.filter((t) => t.kind === "contact").length;
-    const expCount = allThings.filter((t) => t.kind === "experience").length;
-    return `Contacts: ${contactCount} | CV: ${expCount}`;
-  }
-  if (worldId === "oregon-trail") {
-    const supplyCount = allThings.filter((t) => t.kind === "supply").length;
-    const journalCount = allThings.filter((t) => t.kind === "journalentry").length;
-    return `Supplies: ${supplyCount} | Journal: ${journalCount}`;
-  }
-  if (worldId === "where-is-larry") {
-    const clueCount = allThings.filter((t) => t.kind === "clue").length;
-    const sightingCount = allThings.filter((t) => t.kind === "sighting").length;
-    return `Clues: ${clueCount} | Sightings: ${sightingCount}`;
-  }
   const kindCount = Object.keys(scene?.kinds || {}).length;
   return `Records: ${allThings.length} | Kinds: ${kindCount}`;
 }
 
 function renderStatusStrip(scene, response) {
-  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
   const route = scene?.room?.route || "/";
   const authenticated = Boolean(scene?.flags?.authenticated);
   const status = response?.status ?? 200;
@@ -674,7 +821,7 @@ function renderStatusStrip(scene, response) {
   dom.statusRoute.textContent = `GET ${route}`;
   dom.statusAuth.textContent = `AUTH: ${authenticated}`;
   dom.statusAuth.dataset.auth = String(authenticated);
-  dom.statusLedger.textContent = formatLedgerSummary(worldId, scene);
+  dom.statusLedger.textContent = formatLedgerSummary(scene);
   dom.statusHttp.textContent = `HTTP ${status}`;
   dom.statusHttp.dataset.statusKind = ok ? "ok" : "err";
   const edgeHost =
@@ -691,14 +838,61 @@ function updateHeaderTheme(worldId, scene) {
   const titleText = scene?.title || "Leisure Suit Laravel";
   dom.appTitle.textContent = titleText;
   dom.appSubtitle.textContent =
-    WORLD_SUBTITLES[worldId] || scene?.intro || "Interactive #lang lsl Web Application";
+    (typeof scene?.subtitle === "string" && scene.subtitle.trim()) ||
+    (typeof appState.blueprint?.subtitle === "string" && appState.blueprint.subtitle.trim()) ||
+    (typeof scene?.intro === "string" && scene.intro.trim()) ||
+    "Interactive #lang lsl Web Application";
   const mapTheme = getMapThemeForWorld(worldId, scene);
   dom.openMapBtn.textContent = mapTheme.buttonLabel;
-  if (dom.worldSelect && dom.worldSelect.value !== worldId) {
+  if (dom.worldSelect && worldId && dom.worldSelect.value !== worldId) {
     const hasOption = Array.from(dom.worldSelect.options).some((opt) => opt.value === worldId);
     if (hasOption) {
       dom.worldSelect.value = worldId;
     }
+  }
+}
+
+function renderAdventureUnlockBanner(response) {
+  if (!dom.adventureUnlockBanner) {
+    return;
+  }
+  const scene = appState.scene || {};
+  const authenticated = Boolean(scene?.flags?.authenticated);
+  if (response?.status === 401 && !authenticated) {
+    const authItem = findAuthUnlockThing(scene, appState.blueprint, response?.unlockHint);
+    if (authItem) {
+      const msgSpan = document.createElement("span");
+      msgSpan.className = "unlock-hint";
+      msgSpan.textContent = response.messages?.[0] || `Unlock with ${authItem.name}.`;
+
+      const unlockBtn = document.createElement("button");
+      unlockBtn.type = "button";
+      unlockBtn.id = "adventure-unlock-btn";
+      unlockBtn.className = "action-btn primary-btn";
+      const vLabel =
+        (authItem.unlockVerb || "use").charAt(0).toUpperCase() +
+        (authItem.unlockVerb || "use").slice(1);
+      unlockBtn.textContent = `${vLabel} ${authItem.name} (Unlock)`;
+      unlockBtn.addEventListener("click", async () => {
+        const unlockRes = await unlockAuthWithHint(window.lslApp, response?.unlockHint);
+        if (unlockRes?.res) {
+          renderScene(unlockRes.res);
+          appendTranscriptEntry(
+            `[${(authItem.unlockVerb || "use").toUpperCase()} ${authItem.name}]`,
+            unlockRes.res,
+          );
+          await refreshSitemapAndViews();
+        }
+      });
+
+      dom.adventureUnlockBanner.replaceChildren(msgSpan, unlockBtn);
+      dom.adventureUnlockBanner.hidden = false;
+      return;
+    }
+  }
+  if (response?.ok || authenticated) {
+    dom.adventureUnlockBanner.hidden = true;
+    dom.adventureUnlockBanner.replaceChildren();
   }
 }
 
@@ -719,7 +913,7 @@ function renderScene(response) {
     return;
   }
 
-  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
+  const worldId = getActiveWorldIdFallback();
   const room = scene.room || {};
   const nextSrc = resolveSafeBackdropSrc(scene);
   if (dom.roomBackdrop.getAttribute("src") !== nextSrc) {
@@ -743,13 +937,26 @@ function renderScene(response) {
   renderInventory(scene);
   renderExits(appState.vocabulary, scene);
   updateSentenceBar();
+  renderAdventureUnlockBanner(response);
 
   const preservePos = !appState.forceSpawnReset && room.id === appState.previousRoomId;
   appState.previousRoomId = room.id || null;
   appState.forceSpawnReset = false;
 
   if (appState.stage && typeof appState.stage.setScene === "function") {
-    appState.stage.setScene(scene, { preservePosition: preservePos }).catch(() => null);
+    let stageScene = scene;
+    const rawBd = typeof room.backdrop === "string" ? room.backdrop.trim() : "";
+    if (/^asset:/i.test(rawBd) && typeof window !== "undefined" && window.location?.href) {
+      try {
+        const absUrl = new URL(nextSrc, window.location.href).href;
+        if (absUrl.startsWith("https://")) {
+          stageScene = { ...scene, room: { ...room, backdrop: absUrl } };
+        }
+      } catch {
+        // Keep original scene if URL resolution fails
+      }
+    }
+    appState.stage.setScene(stageScene, { preservePosition: preservePos }).catch(() => null);
   }
 
   window.dispatchEvent(
@@ -786,14 +993,26 @@ async function refreshBlueprint() {
   return appState.blueprint;
 }
 
-function isMapCommandText(cmdText) {
+function isMapCommandText(cmdText, scene = appState.scene) {
   const clean = String(cmdText || "").trim().toLowerCase();
   if (clean === "map" || clean === "sitemap") {
     return true;
   }
-  return /^(use|examine|open|read)\s+(the\s+)?(bar[\s-]map|table[\s-]of[\s-]contents|yellow[\s-]pages|trail[\s-]map|world[\s-]atlas)$/.test(
-    clean,
-  );
+  const m = clean.match(/^(?:use|examine|open|read)\s+(?:the\s+)?(.+)$/);
+  if (!m) {
+    return false;
+  }
+  const target = m[1].trim();
+  const targetHyphen = target.replace(/\s+/g, "-");
+  const allThings = Array.isArray(scene?.allThings) ? scene.allThings : [];
+  return allThings.some((t) => {
+    if (t?.isMap !== true) {
+      return false;
+    }
+    const idNorm = String(t.id || "").toLowerCase();
+    const nameNorm = String(t.name || "").toLowerCase();
+    return target === idNorm || targetHyphen === idNorm || target === nameNorm;
+  });
 }
 
 async function openMapModal() {
@@ -803,7 +1022,7 @@ async function openMapModal() {
   if (!appState.sitemap && appState.transport) {
     appState.sitemap = await appState.transport.getSitemap().catch(() => null);
   }
-  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
+  const worldId = getActiveWorldIdFallback();
   const theme = getMapThemeForWorld(worldId, appState.scene);
   appState.mapController.openModal(appState.sitemap, theme);
 }
@@ -858,7 +1077,7 @@ async function selectWorld(worldId) {
   }
   const res = await appState.transport.selectWorld(worldId);
   const activeWorld = appState.transport.getWorldId();
-  populateWorldPicker(appState.worlds, appState.transport);
+  populateWorldPicker(appState.worlds, appState.transport, res?.scene || null);
   if (!res?.ok) {
     appendTranscriptEntry(`[SWITCH WORLD ${worldId}]`, res);
     return res;
@@ -867,11 +1086,13 @@ async function selectWorld(worldId) {
   appState.forceSpawnReset = true;
   movePlayerToward(50, 82);
   dom.transcript.replaceChildren();
-  appState.modesController?.resetSearchState?.();
   await refreshBlueprint();
+  appState.modesController?.resetSearchState?.(res.scene, appState.blueprint);
   renderScene(res);
   appendTranscriptEntry(`[WORLD ${activeWorld}]`, res);
   appState.authController?.onWorldChange?.(activeWorld);
+  const defaultMode = res?.scene?.defaultMode || appState.blueprint?.defaultMode || "adventure";
+  await appState.modesController?.setMode?.(defaultMode, { silent: true, instant: true });
   await refreshSitemapAndViews();
   announce(`Switched to ${res.scene?.title || activeWorld}.`);
   return res;
@@ -906,25 +1127,92 @@ async function loadCustomWorld(sourceText, worldId = "custom") {
   appState.selectedTargetName = "";
   appState.forceSpawnReset = true;
   movePlayerToward(50, 82);
-  appState.modesController?.resetSearchState?.();
   await refreshBlueprint();
-  populateWorldPicker(appState.worlds, appState.transport);
+  appState.modesController?.resetSearchState?.(res.scene, appState.blueprint);
+  populateWorldPicker(appState.worlds, appState.transport, res.scene);
   renderScene(res);
   appendTranscriptEntry(`[COMPILE ${activeWorld}]`, res);
   appState.authController?.onWorldChange?.(activeWorld);
+  const defaultMode = res?.scene?.defaultMode || appState.blueprint?.defaultMode || null;
+  if (defaultMode) {
+    await appState.modesController?.setMode?.(defaultMode, { silent: true, instant: true });
+  }
   await refreshSitemapAndViews();
   announce(`Compiled custom world ${res.scene?.title || activeWorld}.`);
   return res;
+}
+
+function isMobileViewport() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 640px)").matches
+  );
+}
+
+function openHotspotActionSheet(thing, opts = {}) {
+  if (!dom.hotspotActionDialog || !dom.hotspotActionBody || !dom.hotspotActionTitle) {
+    return false;
+  }
+  const actions = buildMobileThingActions(thing, appState.scene, appState.blueprint, opts);
+  if (actions.length === 0) {
+    return false;
+  }
+  dom.hotspotActionTitle.textContent = thing.name || thing.id;
+
+  const nodes = [];
+  if (thing.description) {
+    const descP = document.createElement("p");
+    descP.className = "dialog-copy";
+    descP.textContent = thing.description;
+    nodes.push(descP);
+  }
+
+  const btnRow = document.createElement("div");
+  btnRow.className = "hotspot-action-list";
+  for (const act of actions) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = act.primary ? "action-btn primary-btn" : "action-btn";
+    btn.dataset.actionId = act.id;
+    btn.textContent = act.label;
+    btn.addEventListener("click", () => {
+      if (dom.hotspotActionDialog.open && typeof dom.hotspotActionDialog.close === "function") {
+        dom.hotspotActionDialog.close(act.id);
+      }
+      appState.activeVerb = act.id;
+      for (const sibling of dom.verbGrid.querySelectorAll(".verb-btn")) {
+        sibling.setAttribute("aria-pressed", String(sibling.dataset.verb === act.id));
+      }
+      updateSentenceBar();
+      void handleThingClick(thing, { ...opts, fromActionSheet: true });
+    });
+    btnRow.append(btn);
+  }
+  nodes.push(btnRow);
+  dom.hotspotActionBody.replaceChildren(...nodes);
+
+  if (typeof dom.hotspotActionDialog.showModal === "function" && !dom.hotspotActionDialog.open) {
+    dom.hotspotActionDialog.showModal();
+  } else {
+    dom.hotspotActionDialog.open = true;
+  }
+  return true;
 }
 
 async function handleThingClick(thing, opts = {}) {
   appState.selectedTargetName = thing.name;
   updateSentenceBar();
 
-  const verb = appState.activeVerb;
-  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
+  if (isMobileViewport() && !opts.fromActionSheet) {
+    if (openHotspotActionSheet(thing, opts)) {
+      return null;
+    }
+  }
 
-  if (opts.fromInventory && MAP_ITEM_IDS.has(thing.id) && (verb === "use" || verb === "examine")) {
+  const verb = appState.activeVerb;
+
+  if (opts.fromInventory && thing?.isMap === true && (verb === "use" || verb === "examine")) {
     const res = await executeStructuredAction(
       verb,
       thing.id,
@@ -936,23 +1224,25 @@ async function handleThingClick(thing, opts = {}) {
     return res;
   }
 
-  if (verb === "order" && worldId === "leftys-bar") {
+  if (verb === "order") {
+    const orderKind = findOrderCreateKind();
+    const targetKind = orderKind?.kind || thing.kind || "thing";
     const chosenName =
-      thing.kind === "drink"
+      thing.kind === targetKind
         ? thing.name
-        : dom.orderDrinkName.value.trim() || "House Special";
+        : dom.orderDrinkName.value.trim() || orderKind?.label || "House Special";
     dom.orderDrinkName.value = chosenName;
     const price = typeof thing.properties?.price === "number" ? thing.properties.price : 10;
     return executeStructuredAction(
       "order",
-      "drink",
+      targetKind,
       null,
       { name: chosenName, price },
-      `ORDER Drink "${chosenName}"`,
+      `ORDER ${orderKind?.label || targetKind} "${chosenName}"`,
     );
   }
 
-  if (verb === "read" || (verb === "edit" && thing.isContent)) {
+  if (verb === "read" || verb === "edit") {
     const res = await executeStructuredAction(
       "examine",
       thing.id,
@@ -964,10 +1254,6 @@ async function handleThingClick(thing, opts = {}) {
       editMode: verb === "edit",
     });
     return res;
-  }
-
-  if (verb === "edit") {
-    return appState.modesController?.setMode?.("wizard");
   }
 
   if (verb === "go") {
@@ -984,7 +1270,7 @@ async function handleThingClick(thing, opts = {}) {
   if (verb === "examine" && thing.isContent && res?.ok) {
     appState.readerModal?.openThing?.(thing, res?.scene || appState.scene);
   }
-  if (MAP_ITEM_IDS.has(thing.id) && verb === "use" && res?.ok) {
+  if (thing?.isMap === true && verb === "use" && res?.ok) {
     await openMapModal();
   }
   return res;
@@ -992,19 +1278,20 @@ async function handleThingClick(thing, opts = {}) {
 
 function handleSentenceExecute() {
   const verb = appState.activeVerb;
-  const worldId = appState.transport?.getWorldId?.() || "leftys-bar";
   if (verb === "look") {
     executeStructuredAction("look", null, null, {}, "LOOK");
     return;
   }
-  if (verb === "order" && worldId === "leftys-bar") {
-    const drinkName = dom.orderDrinkName.value.trim() || "Gin Fizz";
+  if (verb === "order") {
+    const orderKind = findOrderCreateKind();
+    const targetKind = orderKind?.kind || "thing";
+    const itemName = dom.orderDrinkName.value.trim() || "House Special";
     executeStructuredAction(
       "order",
-      "drink",
+      targetKind,
       null,
-      { name: drinkName, price: 12 },
-      `ORDER Drink "${drinkName}"`,
+      { name: itemName, price: 12 },
+      `ORDER ${orderKind?.label || targetKind} "${itemName}"`,
     );
     return;
   }
@@ -1021,15 +1308,16 @@ function handleSentenceExecute() {
   dom.parserInput.focus();
 }
 
-function populateWorldPicker(worlds, transport) {
+function populateWorldPicker(worlds, transport, sceneOverride = null) {
   if (!dom.worldSelect) {
     return;
   }
   const activeId = transport.getWorldId();
   const baseList = Array.isArray(worlds) && worlds.length > 0 ? worlds : [];
+  const titleHint = sceneOverride?.title || appState.scene?.title || "Custom Spec";
   const list =
-    activeId === "custom" && !baseList.some((w) => w.id === "custom")
-      ? [...baseList, { id: "custom", title: appState.scene?.title || "Custom Spec" }]
+    activeId && activeId !== "default" && !baseList.some((w) => w.id === activeId)
+      ? [...baseList, { id: activeId, title: titleHint }]
       : baseList;
   if (list.length > 0) {
     const opts = list.map((w) => {
@@ -1045,16 +1333,14 @@ function populateWorldPicker(worlds, transport) {
 
   if (transport.mode === "server") {
     dom.worldSelect.disabled = true;
-    if (dom.worldPickerNote) {
-      dom.worldPickerNote.hidden = false;
-      dom.worldPickerNote.textContent = "Server runs one --world at a time";
-    }
   } else {
     dom.worldSelect.disabled = false;
-    if (dom.worldPickerNote) {
-      dom.worldPickerNote.hidden = true;
-      dom.worldPickerNote.textContent = "";
-    }
+  }
+}
+
+function closeUtilityDialogIfOpen() {
+  if (dom.utilityDialog?.open && typeof dom.utilityDialog.close === "function") {
+    dom.utilityDialog.close("handoff");
   }
 }
 
@@ -1068,8 +1354,70 @@ function setupEventListeners() {
   });
 
   dom.openMapBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
     openMapModal();
   });
+
+  dom.headerSearchBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
+    void appState.searchModal?.open?.({ modeContext: "header" });
+  });
+
+  dom.headerOverflowBtn?.addEventListener("click", () => {
+    if (!dom.utilityDialog) return;
+    if (typeof dom.utilityDialog.showModal === "function" && !dom.utilityDialog.open) {
+      dom.utilityDialog.showModal();
+      dom.headerOverflowBtn.setAttribute("aria-expanded", "true");
+    } else {
+      dom.utilityDialog.open = true;
+      dom.headerOverflowBtn.setAttribute("aria-expanded", "true");
+    }
+  });
+
+  dom.utilityCloseBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
+  });
+
+  if (dom.utilityDialog) {
+    installDialogLightDismiss(dom.utilityDialog);
+    dom.utilityDialog.addEventListener("close", () => {
+      dom.utilityDialog.returnValue = "";
+      dom.headerOverflowBtn?.setAttribute("aria-expanded", "false");
+    });
+    // Prevent modal stacking if secondary slot buttons open #auth-dialog / #vault-dialog / #mod-browser-dialog / #conflict-dialog
+    dom.utilityDialog.addEventListener(
+      "click",
+      (ev) => {
+        const trigger = ev.target?.closest?.(
+          "#auth-open-btn, #vault-open-btn, #tracker-browse-mod-btn, #pwa-conflict-open-btn",
+        );
+        if (trigger && dom.utilityDialog.open) {
+          dom.utilityDialog.close("handoff");
+        }
+      },
+      true,
+    );
+  }
+
+  dom.vaultOpenBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
+    void appState.vaultController?.openDialog?.();
+  });
+  if (dom.vaultDialog) {
+    installDialogLightDismiss(dom.vaultDialog);
+  }
+
+  dom.hotspotActionCloseBtn?.addEventListener("click", () => {
+    if (dom.hotspotActionDialog?.open && typeof dom.hotspotActionDialog.close === "function") {
+      dom.hotspotActionDialog.close("close");
+    }
+  });
+  if (dom.hotspotActionDialog) {
+    installDialogLightDismiss(dom.hotspotActionDialog);
+    dom.hotspotActionDialog.addEventListener("close", () => {
+      dom.hotspotActionDialog.returnValue = "";
+    });
+  }
 
   dom.executeSentenceBtn.addEventListener("click", handleSentenceExecute);
   dom.orderSubmitBtn.addEventListener("click", () => {
@@ -1117,7 +1465,9 @@ function setupEventListeners() {
     appState.forceSpawnReset = true;
     movePlayerToward(50, 82);
     dom.transcript.replaceChildren();
-    appState.modesController?.resetSearchState?.();
+    await refreshBlueprint();
+    populateWorldPicker(appState.worlds, appState.transport, res?.scene || null);
+    appState.modesController?.resetSearchState?.(res?.scene, appState.blueprint);
     renderScene(res);
     appendTranscriptEntry("[RESET WORLD]", res);
     await refreshSitemapAndViews();
@@ -1150,6 +1500,7 @@ function setupEventListeners() {
   });
 
   dom.importBtn.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
     dom.importError.textContent = "";
     dom.importTextarea.value = "";
     dom.importFile.value = "";
@@ -1196,11 +1547,9 @@ function setupEventListeners() {
     const res = await appState.transport.importState(parsed);
     if (res.ok) {
       appState.forceSpawnReset = true;
-      if (dom.worldSelect) {
-        dom.worldSelect.value = appState.transport.getWorldId();
-      }
-      appState.modesController?.resetSearchState?.();
       await refreshBlueprint();
+      populateWorldPicker(appState.worlds, appState.transport, res.scene);
+      appState.modesController?.resetSearchState?.(res.scene, appState.blueprint);
     }
     renderScene(res);
     appendTranscriptEntry("[IMPORT JSON]", res);
@@ -1212,22 +1561,6 @@ function setupEventListeners() {
       announce(dom.importError.textContent);
     }
   });
-
-  if (dom.mobileAudioToggle) {
-    const audioBar = dom.mobileAudioToggle.closest(".accessible-audio-bar");
-    dom.mobileAudioToggle.addEventListener("click", () => {
-      if (!audioBar) return;
-      const expanded = audioBar.classList.toggle("mobile-expanded");
-      dom.mobileAudioToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-    });
-  }
-
-  if (dom.mobileHeaderToggle && dom.headerSecondaryDrawer) {
-    dom.mobileHeaderToggle.addEventListener("click", () => {
-      const expanded = dom.headerSecondaryDrawer.classList.toggle("mobile-expanded");
-      dom.mobileHeaderToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-    });
-  }
 }
 
 async function importPublishedState(snapshot) {
@@ -1237,11 +1570,9 @@ async function importPublishedState(snapshot) {
   const res = await appState.transport.importState(snapshot);
   if (res.ok) {
     appState.forceSpawnReset = true;
-    if (dom.worldSelect) {
-      dom.worldSelect.value = appState.transport.getWorldId();
-    }
-    appState.modesController?.resetSearchState?.();
     await refreshBlueprint();
+    populateWorldPicker(appState.worlds, appState.transport, res.scene);
+    appState.modesController?.resetSearchState?.(res.scene, appState.blueprint);
   }
   renderScene(res);
   appendTranscriptEntry("[IMPORT PUBLISHED]", res);
@@ -1250,6 +1581,7 @@ async function importPublishedState(snapshot) {
 }
 
 async function initApp() {
+  const initialExplicitMode = readModeFromLocation({ allowNull: true });
   applyDocumentGraphicsStyle(loadSavedGraphicsStyle());
   if (dom.edgeSandboxLink) {
     const isSandbox = isStaticSandboxOrigin();
@@ -1277,6 +1609,22 @@ async function initApp() {
   appState.authController = initAuthControls(window.lslApp, {
     dialogEl: dom.authDialog,
   });
+  appState.vaultController = createVaultController({
+    dialogEl: dom.vaultDialog,
+    bodyEl: dom.vaultDialogBody,
+    statusEl: dom.vaultDialogStatus,
+    closeBtnEl: dom.vaultCloseBtn,
+    app: window.lslApp,
+  });
+
+  if (dom.mobileVerbDrawer && typeof window.matchMedia === "function") {
+    const mql = window.matchMedia("(max-width: 640px)");
+    const syncVerbDrawer = () => {
+      dom.mobileVerbDrawer.open = !mql.matches;
+    };
+    syncVerbDrawer();
+    mql.addEventListener?.("change", syncVerbDrawer);
+  }
 
   appState.mapController = createMapController({
     dialogEl: dom.mapDialog,
@@ -1290,6 +1638,20 @@ async function initApp() {
     onAnnounce: announce,
   });
 
+  appState.composeModal = createComposeModalController({
+    dialogEl: dom.composeDialog,
+    titleEl: dom.composeTitle,
+    bodyEl: dom.composeBody,
+    closeBtnEl: dom.composeCloseBtn,
+    app: window.lslApp,
+    onAnnounce: announce,
+    onCreated: (res) => {
+      renderScene(res);
+      appendTranscriptEntry("[CREATE]", res);
+      void refreshSitemapAndViews();
+    },
+  });
+
   appState.readerModal = createReaderModalController({
     dialogEl: dom.readerDialog,
     titleEl: dom.readerDialogTitle,
@@ -1297,22 +1659,71 @@ async function initApp() {
     closeBtnEl: dom.readerCloseBtn,
     app: window.lslApp,
     onAnnounce: announce,
+    onCreateMissing: (targetName, sourceThing) => {
+      appState.composeModal?.open?.({
+        kind: sourceThing?.kind || "",
+        title: targetName,
+        slug: slugifyText(targetName),
+        onCreated: () => {
+          void refreshSitemapAndViews();
+        },
+      });
+    },
   });
 
-  appState.modesController = createModesController({
-    adventureView: dom.adventureView,
-    browseView: dom.browseView,
-    browseContentEl: dom.browseContent,
-    browseSidebarEl: dom.browseSidebar,
-    wizardView: dom.wizardView,
-    modeButtons: [dom.modeAdventureBtn, dom.modeBrowseBtn, dom.modeWizardBtn],
-    mapController: appState.mapController,
+  appState.searchModal = createSearchModalController({
+    dialogEl: dom.quickSearchDialog,
+    titleEl: dom.quickSearchTitle,
+    bodyEl: dom.quickSearchBody,
+    closeBtnEl: dom.quickSearchCloseBtn,
     app: window.lslApp,
-    onWorldSwitch: (worldId) => selectWorld(worldId),
     onAnnounce: announce,
-    onWizardRender: (publishSlot, ctx) =>
-      appState.authController?.mountWizardPublish?.(publishSlot, ctx),
+    onOpenReader: (thing, opts) => {
+      appState.readerModal?.openThing?.(thing, appState.scene, opts);
+    },
+    onOpenInWiki: async (thing) => {
+      await appState.modesController?.setMode?.("browse", { silent: true, instant: true });
+      appState.modesController?.openArticle?.(thing);
+    },
+    onCreateMissing: (opts) => {
+      appState.composeModal?.open?.(opts);
+    },
   });
+
+  if (dom.stageFrame && typeof globalThis.ResizeObserver === "function") {
+    const stageRo = new globalThis.ResizeObserver(() => {
+      layoutHotspotTags();
+    });
+    stageRo.observe(dom.stageFrame);
+  }
+
+  const ensureModesController = (initialMode) => {
+    if (!appState.modesController) {
+      appState.modesController = createModesController({
+        adventureView: dom.adventureView,
+        browseView: dom.browseView,
+        browseContentEl: dom.browseContent,
+        browseSidebarEl: dom.browseSidebar,
+        wizardView: dom.wizardView,
+        pagerEl: dom.modePager,
+        modeButtons: [dom.modeBrowseBtn, dom.modeAdventureBtn, dom.modeWizardBtn],
+        mapController: appState.mapController,
+        app: window.lslApp,
+        ...(initialMode ? { initialMode } : {}),
+        onModeChange: (mode) => {
+          if (mode === "adventure") {
+            layoutHotspotTags();
+          }
+        },
+        onWorldSwitch: (worldId) => selectWorld(worldId),
+        onAnnounce: announce,
+        onOpenCompose: (opts) => appState.composeModal?.open?.(opts),
+        onWizardRender: (publishSlot, ctx) =>
+          appState.authController?.mountWizardPublish?.(publishSlot, ctx),
+      });
+    }
+    return appState.modesController;
+  };
 
   try {
     const manifest = await loadStageManifest("./assets/manifest.json").catch(() => null);
@@ -1329,10 +1740,18 @@ async function initApp() {
     appState.transport = transport;
     const initRes = await transport.init();
     appState.worlds = await transport.listWorlds().catch(() => []);
-    populateWorldPicker(appState.worlds, transport);
+    populateWorldPicker(appState.worlds, transport, initRes?.scene || null);
     await refreshBlueprint();
+
+    const targetMode =
+      initialExplicitMode ||
+      initRes?.scene?.defaultMode ||
+      appState.blueprint?.defaultMode ||
+      "adventure";
+    ensureModesController(targetMode);
     renderScene(initRes);
     appendTranscriptEntry(`[INIT ${transport.modeLabel}]`, initRes);
+    await appState.modesController?.setMode?.(targetMode, { silent: true, instant: true });
 
     const pubSite = readPublishedSiteFromLocation();
     if (pubSite) {
@@ -1349,10 +1768,13 @@ async function initApp() {
           baseVersion: Number(pubResp.json.site.version ?? 1),
           baseState: structuredClone(pubResp.json.site.state),
         }).catch(() => null);
-        const requestedMode = readModeFromLocation();
-        if (requestedMode !== "adventure") {
-          await appState.modesController?.setMode?.(requestedMode, { silent: true });
-        }
+        const requestedMode =
+          initialExplicitMode ||
+          readModeFromLocation({ allowNull: true }) ||
+          appState.scene?.defaultMode ||
+          appState.blueprint?.defaultMode ||
+          "adventure";
+        await appState.modesController?.setMode?.(requestedMode, { silent: true, instant: true });
       }
     }
 
@@ -1365,6 +1787,9 @@ async function initApp() {
       messages: [err?.message || "Failed to initialize game transport."],
       diffs: [],
     });
+  } finally {
+    ensureModesController(initialExplicitMode || "adventure");
+    appState.bootReady = true;
   }
 }
 
@@ -1390,13 +1815,25 @@ window.lslApp = {
   syncSessionFlags,
   setGraphicsStyle,
   getGraphicsStyle: () => appState.graphicsStyle,
-  setMode: (mode) => appState.modesController?.setMode?.(mode),
+  setMode: (mode, opts = {}) =>
+    appState.modesController?.setMode?.(mode, { instant: true, ...opts }),
   getMode: () => appState.modesController?.getMode?.() || "adventure",
   openMap: openMapModal,
   openReader: (thing, opts) => appState.readerModal?.openThing?.(thing, appState.scene, opts),
-  getWorldId: () => appState.transport?.getWorldId?.() || "leftys-bar",
+  openCompose: (opts) => appState.composeModal?.open?.(opts),
+  openSearch: (opts) => appState.searchModal?.open?.(opts),
+  markdownExcerpt: (md, maxLen) =>
+    typeof appState.transport?.markdownExcerpt === "function"
+      ? appState.transport.markdownExcerpt(md, maxLen)
+      : fallbackMarkdownExcerpt(md, maxLen),
+  markdownToc: (md) =>
+    typeof appState.transport?.markdownToc === "function"
+      ? appState.transport.markdownToc(md)
+      : fallbackMarkdownToc(md),
+  getWorldId: () => getActiveWorldIdFallback(),
   getWorlds: () => appState.worlds,
   getScene: () => appState.scene,
+  isBootReady: () => Boolean(appState.bootReady),
   getVocabulary: () => appState.vocabulary,
   getSitemap: () => appState.sitemap,
   getBlueprint: () => appState.blueprint,
@@ -1406,6 +1843,8 @@ window.lslApp = {
   getMusicSlot: () => dom.musicSlot,
   getAuthSlot: () => dom.authSlot,
   getAuthController: () => appState.authController,
+  getVaultController: () => appState.vaultController,
+  openVault: () => appState.vaultController?.openDialog?.(),
   getSpeechController: () => appState.speechController,
   getTrackerController: () => appState.trackerController,
   getSyncController: () => appState.syncController,

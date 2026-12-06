@@ -11,7 +11,8 @@
  get-soundtrack
  export-soundtrack->mod-bytes)
 
-(require (only-in "strings.rkt" str-downcase str-contains?))
+(require (only-in "strings.rkt" str-downcase str-contains? str-trim normalize-id)
+         "world.rkt")
 
 ;; ---------------------------------------------------------------------------
 ;; ProTracker Note-to-Period Table (Amiga PAL Octaves 1..3)
@@ -308,19 +309,42 @@
       (str-contains? hay "rain")
       (str-contains? hay "midnight")))
 
-(define (soundtrack-for-room world-id room-id)
-  (define wid (if (string? world-id) world-id ""))
-  (define rid (if (string? room-id) room-id ""))
+(define (non-empty-track-str v)
+  (and (string? v)
+       (let ([t (str-trim v)])
+         (and (not (string=? t "")) t))))
+
+(define (soundtrack-for-room world-or-id [room-or-id #f])
   (cond
-    [(equal? rid "back-alley") "alley-vice"]
-    [(equal? rid "leftys-bar") "leftys-lounge"]
-    [(equal? rid "vip-lounge") "vip-velvet"]
-    [(equal? wid "blog-wiki") "space-editorial"]
-    [(equal? wid "tiny-linkedin") "rolodex-synth"]
-    [(equal? wid "oregon-trail") "space-editorial"]
-    [(equal? wid "where-is-larry") "la-midnight-rain"]
-    [(room-noir-motif? wid rid) "la-midnight-rain"]
-    [else "leftys-lounge"]))
+    [(or (world-state? world-or-id) (world-spec? world-or-id))
+     (define spec (if (world-state? world-or-id) (world-state-spec world-or-id) world-or-id))
+     (define rid-sym
+       (cond
+         [(symbol? room-or-id) room-or-id]
+         [(string? room-or-id)
+          (let ([t (str-trim room-or-id)])
+            (if (string=? t "") #f (normalize-id t)))]
+         [(world-state? world-or-id) (world-state-current-room world-or-id)]
+         [else (world-spec-initial-room spec)]))
+     (define rdef (and rid-sym (world-room spec rid-sym)))
+     (or (and rdef (non-empty-track-str (room-def-soundtrack rdef)))
+         (non-empty-track-str (world-spec-soundtrack spec))
+         (if (or (string=? (world-spec-theme spec) "noir")
+                 (and rdef
+                      (room-noir-motif? (room-def-backdrop rdef)
+                                        (symbol->string (room-def-id rdef)))))
+             "la-midnight-rain"
+             "leftys-lounge"))]
+    [else
+     (define wid (if (string? world-or-id) world-or-id ""))
+     (define rid
+       (cond
+         [(string? room-or-id) room-or-id]
+         [(symbol? room-or-id) (symbol->string room-or-id)]
+         [else ""]))
+     (if (room-noir-motif? wid rid)
+         "la-midnight-rain"
+         "leftys-lounge")]))
 
 ;; ---------------------------------------------------------------------------
 ;; Pure ProTracker "M.K." Binary .MOD Exporter

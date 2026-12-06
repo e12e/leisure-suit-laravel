@@ -7,7 +7,65 @@ import {
   buildFallbackNoticeChildren,
   buildPublicSiteRelativeUrl,
 } from "./webauthn.js";
+import {
+  deploySite,
+  exportStaticArchive,
+  listDeployments,
+  performStepUp,
+} from "./vault.js";
 import { loadSiteSyncMeta, saveSiteSyncMeta } from "../storage.js";
+
+function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
+  const btn = doc.createElement("button");
+  btn.type = "button";
+  btn.id = "wizard-download-archive-btn";
+  btn.className = "action-btn";
+  btn.textContent = "Download Static Archive (No Key Needed)";
+  btn.addEventListener("click", async () => {
+    const transport = app?.getTransport?.();
+    let snapshot = null;
+    if (transport && typeof transport.exportState === "function") {
+      try {
+        snapshot = await transport.exportState();
+      } catch {
+        snapshot = null;
+      }
+    }
+    const scene = app?.getScene?.() || {};
+    const blueprint = app?.getBlueprint?.() || {};
+    const slug =
+      publishState?.slug ||
+      currentWizardCtx?.worldId ||
+      app?.getWorldId?.() ||
+      "lsl-site";
+    const { filename, zipBytes } = exportStaticArchive({
+      worldId: currentWizardCtx?.worldId || app?.getWorldId?.() || slug,
+      slug,
+      title: scene.title || blueprint.title || slug,
+      subtitle: scene.subtitle || blueprint.subtitle || "",
+      intro: scene.intro || blueprint.intro || "",
+      lslSource: snapshot?.lslSource || blueprint.lslSource || "",
+      scene,
+      blueprint,
+      snapshot: snapshot || {},
+      markdownExcerpt: app?.markdownExcerpt,
+      markdownToc: app?.markdownToc,
+    });
+    const blob = new Blob([zipBytes], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const a = doc.createElement("a");
+    a.href = url;
+    a.download = filename;
+    doc.body?.append?.(a);
+    a.click();
+    a.remove?.();
+    URL.revokeObjectURL(url);
+    publishState.statusOk = true;
+    publishState.statusText = `Downloaded zero-key static archive (${filename}).`;
+    app?.announce?.(publishState.statusText);
+  });
+  return btn;
+}
 
 export function renderWizardPublishSlotView(ctx) {
   const {
@@ -38,7 +96,10 @@ export function renderWizardPublishSlotView(ctx) {
     const notice = doc.createElement("div");
     notice.id = "wizard-publish-fallback";
     notice.className = "auth-notice wizard-publish-notice";
-    notice.append(...buildFallbackNoticeChildren(doc, configuredEdgeUrl, fallbackReason));
+    notice.append(
+      ...buildFallbackNoticeChildren(doc, configuredEdgeUrl, fallbackReason),
+      createStaticArchiveButton(doc, app, publishState, currentWizardCtx),
+    );
     currentWizardSlot.replaceChildren(notice);
     return;
   }
@@ -55,13 +116,16 @@ export function renderWizardPublishSlotView(ctx) {
     btn.addEventListener("click", () => {
       openDialog();
     });
-    wrap.append(btn);
+    wrap.append(btn, createStaticArchiveButton(doc, app, publishState, currentWizardCtx));
     currentWizardSlot.replaceChildren(wrap);
     return;
   }
 
   const activeWorldId =
-    currentWizardCtx?.worldId || app?.getWorldId?.() || "leftys-bar";
+    currentWizardCtx?.worldId ||
+    app?.getWorldId?.() ||
+    app?.getWorlds?.()?.[0]?.id ||
+    "custom";
   const { changed } = syncWorldContext(activeWorldId);
   if (changed) {
     renderAuthSlot();
@@ -156,6 +220,146 @@ export function renderWizardPublishSlotView(ctx) {
 
   const parts = [form];
 
+  const deployBar = doc.createElement("div");
+  deployBar.className = "wizard-deploy-panel";
+
+  const archiveBtn = createStaticArchiveButton(doc, app, publishState, currentWizardCtx);
+  const vaultBtn = doc.createElement("button");
+  vaultBtn.type = "button";
+  vaultBtn.id = "wizard-open-vault-btn";
+  vaultBtn.className = "action-btn";
+  vaultBtn.textContent = "BYOK Vault & Keys";
+  vaultBtn.addEventListener("click", () => {
+    void app?.openVault?.();
+  });
+
+  const targetSelect = doc.createElement("select");
+  targetSelect.id = "wizard-deploy-target";
+  targetSelect.setAttribute("aria-label", "Permanent deployment target");
+  for (const [val, label] of [
+    ["github-pages", "GitHub Pages"],
+    ["cloudflare-pages", "Cloudflare Pages"],
+    ["neocities", "Neocities"],
+  ]) {
+    const opt = doc.createElement("option");
+    opt.value = val;
+    opt.textContent = label;
+    if ((publishState.deployTarget || "github-pages") === val) opt.selected = true;
+    targetSelect.append(opt);
+  }
+  targetSelect.addEventListener("change", () => {
+    publishState.deployTarget = targetSelect.value;
+    renderWizardPublishSlot();
+  });
+
+  const cfWrap = doc.createElement("div");
+  cfWrap.className = "field-checkbox";
+  const cfCheck = doc.createElement("input");
+  cfCheck.id = "wizard-deploy-cf-workflow";
+  cfCheck.type = "checkbox";
+  cfCheck.checked = Boolean(publishState.includeCloudflareWorkflow);
+  cfCheck.addEventListener("change", () => {
+    publishState.includeCloudflareWorkflow = Boolean(cfCheck.checked);
+  });
+  const cfLabel = doc.createElement("label");
+  cfLabel.htmlFor = "wizard-deploy-cf-workflow";
+  cfLabel.textContent = "Include Cloudflare workflow";
+  cfWrap.append(cfCheck, cfLabel);
+  cfWrap.hidden = targetSelect.value !== "github-pages";
+
+  const deployBtn = doc.createElement("button");
+  deployBtn.type = "button";
+  deployBtn.id = "wizard-deploy-permanent-btn";
+  deployBtn.className = "action-btn primary-btn";
+  deployBtn.disabled = publishState.busy;
+  deployBtn.textContent = "Deploy Permanently";
+  deployBtn.addEventListener("click", async () => {
+    const slug = String(publishState.slug || "").trim().toLowerCase();
+    if (!SLUG_RE.test(slug)) {
+      publishState.statusOk = false;
+      publishState.statusText = "Enter a valid site slug and Publish Site first.";
+      renderWizardPublishSlot();
+      return;
+    }
+    publishState.busy = true;
+    publishState.statusOk = true;
+    publishState.statusText = "Waiting for passkey step-up (deploy)...";
+    renderWizardPublishSlot();
+    try {
+      const step = await performStepUp({
+        scope: "deploy",
+        fetchImpl: ctx.fetchImpl || globalThis.fetch,
+      });
+      if (!step.ok) {
+        publishState.statusOk = false;
+        publishState.statusText = step.error || "Passkey step-up failed.";
+        return;
+      }
+      const chosenTarget = targetSelect.value;
+      const res = await deploySite({
+        slug,
+        target: chosenTarget,
+        config:
+          chosenTarget === "github-pages"
+            ? { includeCloudflareWorkflow: Boolean(publishState.includeCloudflareWorkflow) }
+            : {},
+        grantToken: step.grantToken,
+        fetchImpl: ctx.fetchImpl || globalThis.fetch,
+      });
+      if (!res.ok) {
+        publishState.statusOk = false;
+        publishState.statusText = res.error || "Permanent deploy failed.";
+        return;
+      }
+      const dep = res.json?.deployment;
+      publishState.statusOk = true;
+      publishState.statusText = dep?.destinationUrl
+        ? `Deployed to ${dep.destinationUrl}`
+        : "Permanent deployment succeeded.";
+      if (dep?.destinationUrl) {
+        publishState.publishedUrl = dep.destinationUrl;
+      }
+      const hist = await listDeployments({ slug, fetchImpl: ctx.fetchImpl || globalThis.fetch });
+      if (hist.ok && Array.isArray(hist.json?.deployments)) {
+        publishState.deployments = hist.json.deployments;
+      }
+      app?.announce?.(publishState.statusText);
+    } finally {
+      publishState.busy = false;
+      renderWizardPublishSlot();
+    }
+  });
+
+  const historyBtn = doc.createElement("button");
+  historyBtn.type = "button";
+  historyBtn.id = "wizard-deployments-refresh-btn";
+  historyBtn.className = "action-btn";
+  historyBtn.textContent = "Deployments";
+  historyBtn.addEventListener("click", async () => {
+    const slug = String(publishState.slug || "").trim().toLowerCase();
+    if (!SLUG_RE.test(slug)) return;
+    const hist = await listDeployments({ slug, fetchImpl: ctx.fetchImpl || globalThis.fetch });
+    if (hist.ok && Array.isArray(hist.json?.deployments)) {
+      publishState.deployments = hist.json.deployments;
+      renderWizardPublishSlot();
+    }
+  });
+
+  deployBar.append(archiveBtn, vaultBtn, targetSelect, cfWrap, deployBtn, historyBtn);
+  parts.push(deployBar);
+
+  if (Array.isArray(publishState.deployments) && publishState.deployments.length > 0) {
+    const histList = doc.createElement("ul");
+    histList.id = "wizard-deployments-list";
+    histList.className = "wizard-deployments-list";
+    for (const d of publishState.deployments.slice(0, 5)) {
+      const li = doc.createElement("li");
+      li.textContent = `${d.target} · ${d.status}${d.destinationUrl ? ` · ${d.destinationUrl}` : ""}`;
+      histList.append(li);
+    }
+    parts.push(histList);
+  }
+
   if (publishState.statusText) {
     const statusEl = doc.createElement("span");
     statusEl.id = "wizard-publish-status";
@@ -245,7 +449,8 @@ export async function publishSiteAction(ctx) {
     const worldTemplate =
       (typeof stateJson.worldId === "string" && stateJson.worldId) ||
       app?.getWorldId?.() ||
-      "leftys-bar";
+      app?.getWorlds?.()?.[0]?.id ||
+      "custom";
     const lslSource =
       (typeof stateJson.lslSource === "string" && stateJson.lslSource.trim()) ||
       (typeof app?.getBlueprint?.()?.lslSource === "string" &&

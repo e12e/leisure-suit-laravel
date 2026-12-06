@@ -22,20 +22,34 @@ import {
 } from "../../../../dist/js-entry.js";
 import { handleMainMcpRequest, handleSiteMcpRequest } from "./mcp.js";
 import {
+  getSessionUser,
   handleLoginOptions,
   handleLoginVerify,
   handleLogout,
   handleMe,
   handleRegisterOptions,
   handleRegisterVerify,
+  handleStepUpOptions,
+  handleStepUpVerify,
 } from "./edge/auth.js";
+import { handleGenerateDraft, handleGenerateImage } from "./edge/ai.js";
+import { handleGetSiteAsset } from "./edge/assets.js";
+import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
+import {
+  handleDeleteVaultKey,
+  handleListVaultKeys,
+  handlePutVaultKey,
+} from "./edge/vault.js";
 import {
   handleCreateMcpToken,
   handleListMcpTokens,
   handleRevokeMcpToken,
   resolveMcpAuth,
 } from "./edge/mcp-tokens.js";
-import { jsonResponse, safeDecodeURIComponent } from "./edge/security.js";
+import {
+  jsonResponse,
+  safeDecodeURIComponent,
+} from "./edge/security.js";
 import {
   SITE_ENGINE_HELPERS,
   handleCreateSite,
@@ -120,6 +134,31 @@ export default {
     if (pathname === "/api/auth/me" && method === "GET") {
       return handleMe(request, env);
     }
+    if (pathname === "/api/auth/step-up/options" && method === "POST") {
+      return handleStepUpOptions(request, env);
+    }
+    if (pathname === "/api/auth/step-up/verify" && method === "POST") {
+      return handleStepUpVerify(request, env);
+    }
+    if (pathname === "/api/vault/keys" && method === "GET") {
+      return handleListVaultKeys(request, env);
+    }
+    const vaultKeyMatch = pathname.match(/^\/api\/vault\/keys\/([^/]+)$/);
+    if (vaultKeyMatch && (method === "PUT" || method === "DELETE")) {
+      const decodedProvider = safeDecodeURIComponent(vaultKeyMatch[1]);
+      if (decodedProvider === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return method === "PUT"
+        ? handlePutVaultKey(request, env, decodedProvider)
+        : handleDeleteVaultKey(request, env, decodedProvider);
+    }
+    if (pathname === "/api/ai/generate-image" && method === "POST") {
+      return handleGenerateImage(request, env);
+    }
+    if (pathname === "/api/ai/generate-draft" && method === "POST") {
+      return handleGenerateDraft(request, env);
+    }
     if (pathname === "/api/sites" && method === "GET") {
       return handleListSites(request, env);
     }
@@ -141,6 +180,25 @@ export default {
       return handleSiteAction(request, env, decodedSlug.trim().toLowerCase());
     }
 
+    const siteDeployMatch = pathname.match(/^\/api\/sites\/([^/]+)\/deploy\/([^/]+)$/);
+    if (siteDeployMatch && method === "POST") {
+      const decodedSlug = safeDecodeURIComponent(siteDeployMatch[1]);
+      const decodedTarget = safeDecodeURIComponent(siteDeployMatch[2]);
+      if (decodedSlug === null || decodedTarget === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleDeploySite(request, env, decodedSlug, decodedTarget);
+    }
+
+    const siteDeploymentsMatch = pathname.match(/^\/api\/sites\/([^/]+)\/deployments$/);
+    if (siteDeploymentsMatch && method === "GET") {
+      const decodedSlug = safeDecodeURIComponent(siteDeploymentsMatch[1]);
+      if (decodedSlug === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleListDeployments(request, env, decodedSlug);
+    }
+
     const siteMatch = pathname.match(/^\/api\/sites\/([^/]+)$/);
     if (siteMatch && method === "GET") {
       const decodedSlug = safeDecodeURIComponent(siteMatch[1]);
@@ -148,6 +206,17 @@ export default {
         return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
       }
       return handleGetSite(request, env, decodedSlug.trim().toLowerCase());
+    }
+
+    const publicAssetMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/assets\/([^/]+)$/);
+    if (publicAssetMatch && method === "GET") {
+      return handleGetSiteAsset(
+        request,
+        env,
+        publicAssetMatch[1],
+        publicAssetMatch[2],
+        publicAssetMatch[3],
+      );
     }
 
     const publicManifestMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/manifest\.webmanifest$/);

@@ -42,7 +42,10 @@
                 ,(value->ctor-datum (room-def-description v))
                 ,(value->ctor-datum (room-def-backdrop v))
                 ,(value->ctor-datum (room-def-exits v))
-                ,(value->ctor-datum (room-def-hotspots v)))]
+                ,(value->ctor-datum (room-def-hotspots v))
+                ,(value->ctor-datum (room-def-soundtrack v))
+                ,(value->ctor-datum (room-def-visual-prompt v))
+                ,(value->ctor-datum (room-def-exit-hotspots v)))]
     [(thing-inst? v)
      `(thing-inst ,(value->ctor-datum (thing-inst-id v))
                   ,(value->ctor-datum (thing-inst-kind v))
@@ -51,7 +54,8 @@
                   ,(value->ctor-datum (thing-inst-owner-id v))
                   ,(value->ctor-datum (thing-inst-properties v))
                   ,(value->ctor-datum (thing-inst-description v))
-                  ,(value->ctor-datum (thing-inst-portable? v)))]
+                  ,(value->ctor-datum (thing-inst-portable? v))
+                  ,(value->ctor-datum (thing-inst-visual-prompt v)))]
     [(rule-def? v)
      `(rule-def ,(value->ctor-datum (rule-def-id v))
                 ,(value->ctor-datum (rule-def-phase v))
@@ -62,14 +66,21 @@
                 ,(value->ctor-datum (rule-def-priority v)))]
     [(world-spec? v)
      `(make-world-spec ,(value->ctor-datum (world-spec-title v))
-                  ,(value->ctor-datum (world-spec-intro v))
-                  ,(value->ctor-datum (world-spec-kinds v))
-                  ,(value->ctor-datum (world-spec-relations v))
-                  ,(value->ctor-datum (world-spec-rooms v))
-                  ,(value->ctor-datum (world-spec-initial-things v))
-                  ,(value->ctor-datum (world-spec-rules v))
-                  ,(value->ctor-datum (world-spec-initial-room v))
-                  ,(value->ctor-datum (world-spec-initial-flags v)))]
+                       ,(value->ctor-datum (world-spec-intro v))
+                       ,(value->ctor-datum (world-spec-kinds v))
+                       ,(value->ctor-datum (world-spec-relations v))
+                       ,(value->ctor-datum (world-spec-rooms v))
+                       ,(value->ctor-datum (world-spec-initial-things v))
+                       ,(value->ctor-datum (world-spec-rules v))
+                       ,(value->ctor-datum (world-spec-initial-room v))
+                       ,(value->ctor-datum (world-spec-initial-flags v))
+                       ,(value->ctor-datum (world-spec-subtitle v))
+                       ,(value->ctor-datum (world-spec-default-mode v))
+                       ,(value->ctor-datum (world-spec-default-scope v))
+                       ,(value->ctor-datum (world-spec-theme v))
+                       ,(value->ctor-datum (world-spec-map-title v))
+                       ,(value->ctor-datum (world-spec-soundtrack v))
+                       ,(value->ctor-datum (world-spec-status-kinds v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)

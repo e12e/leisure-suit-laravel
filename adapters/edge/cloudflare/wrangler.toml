@@ -12,3 +12,7 @@ run_worker_first = ["/api/*", "/u/*"]
 binding = "DB"
 database_name = "lsl-edge-db"
 database_id = "f2f89094-83c5-4f66-81a8-d7c4672baf33"
+
+[[r2_buckets]]
+binding = "SITE_ASSETS"
+bucket_name = "lsl-site-assets"

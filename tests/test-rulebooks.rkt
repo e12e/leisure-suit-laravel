@@ -4,6 +4,7 @@
          "../core/world.rkt"
          "../core/actions.rkt"
          "../core/rulebooks.rkt"
+         "../core/parser.rkt"
          "../lang/reader.rkt")
 
 ;; ---------------------------------------------------------------------------
@@ -640,3 +641,73 @@
   (check-equal? (hash-ref empty-map "currentRoom") "")
   (check-equal? (hash-ref empty-map "rooms") '())
   (check-equal? (hash-ref empty-map "edges") '()))
+
+(test-case "401 refusals automatically attach unlockHint and build-scene-data includes generic IR fields"
+  (define spec (make-rulebook-test-spec))
+  (define s0 (make-initial-state spec))
+  (define scene (build-scene-data s0))
+  (check-equal? (hash-ref scene "defaultMode") "adventure")
+  (check-equal? (hash-ref scene "defaultScope") "room")
+  (check-equal? (hash-ref scene "theme") "sci")
+  (check-true (hash? (hash-ref scene "mapTheme")))
+  (check-true (list? (hash-ref scene "ledgerSummary")))
+  (check-true (list? (hash-ref scene "createKinds")))
+  (define drink-ck
+    (for/first ([ck (in-list (hash-ref scene "createKinds"))]
+                #:when (equal? (hash-ref ck "kind") "drink"))
+      ck))
+  (check-not-false drink-ck)
+  (check-equal? (hash-ref drink-ck "primaryVerb") "order")
+  (check-equal? (hash-ref drink-ck "defaultRoomId") "bar")
+
+  (define deny-order (execute-action s0 (action 'order 'drink #f (hasheq 'name "Gin Fizz"))))
+  (check-false (action-result-ok? deny-order))
+  (check-equal? (action-result-status deny-order) 401)
+  (check-equal? (action-result-unlock-hint deny-order)
+                (hash "thingId" "id-card" "name" "ID Card" "verb" "use"))
+
+  (define deny-http (dispatch-http-intent s0 "GET" "/vip"))
+  (check-false (action-result-ok? deny-http))
+  (check-equal? (action-result-status deny-http) 401)
+  (check-equal? (action-result-unlock-hint deny-http)
+                (hash "thingId" "id-card" "name" "ID Card" "verb" "use")))
+
+(test-case "build-sitemap-data and action/vocabulary scale cleanly to 1,500 rooms and 5,000 things"
+  (define rooms-1500
+    (for/list ([i (in-range 1 1501)])
+      (room-def (string->symbol (format "r~a" i))
+                (format "Room ~a" i)
+                (format "/r-~a" i)
+                ""
+                ""
+                (if (< i 1500)
+                    (hasheq 'east (string->symbol (format "r~a" (+ i 1))))
+                    (hasheq))
+                (hasheq))))
+  (define room-spec
+    (world-spec "Rooms 1500" "" (list (kind-def 'thing #f '())) '() rooms-1500 '() '() 'r1 (hasheq)))
+  (define smap (build-sitemap-data (make-initial-state room-spec)))
+  (check-equal? (length (hash-ref smap "rooms")) 1500)
+  (check-equal? (length (hash-ref smap "edges")) 1499)
+
+  (define lobby (room-def 'lobby "Lobby" "/lobby" "" "" (hasheq) (hasheq)))
+  (define things-5000
+    (for/list ([i (in-range 1 5001)])
+      (thing-inst (string->symbol (format "t~a" i))
+                  'thing
+                  (format "T~a" i)
+                  'lobby
+                  #f
+                  (hasheq)
+                  ""
+                  #t)))
+  (define thing-spec
+    (world-spec "Things 5000" "" (list (kind-def 'thing #f '())) '() (list lobby) things-5000 '() 'lobby (hasheq)))
+  (define st-5000 (make-initial-state thing-spec))
+  (define vocab (valid-vocabulary st-5000))
+  (check-equal? (length (hash-ref vocab 'visible-things)) 5000)
+  (define parsed (parse-command st-5000 "examine T5000"))
+  (check-true (parse-ok? parsed))
+  (define look-res (execute-action st-5000 (action 'look #f #f (hasheq))))
+  (check-true (action-result-ok? look-res))
+  (check-equal? (length (hash-ref (action-result-scene look-res) "allThings")) 5000))

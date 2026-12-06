@@ -3,6 +3,7 @@
  */
 
 import {
+  listWorlds,
   compileLsl,
   initCustomWorld,
   initWorld,
@@ -15,8 +16,8 @@ import {
   importState,
   setSessionContext,
 } from "../../../../../dist/js-entry.js";
-import { getSessionUser } from "./auth.js";
-import { renderPublicArticleHtml, renderPublicSiteHtml } from "./render.js";
+import { ensureTrackCSchema, getSessionUser } from "./auth.js";
+import { renderPublicArticleHtml, renderPublicSiteHtml, resolveDefaultSiteMode } from "./render.js";
 import {
   FORBIDDEN_PROP_KEYS,
   HANDLE_RE,
@@ -29,16 +30,42 @@ import {
   safeDecodeURIComponent,
 } from "./security.js";
 
-const WORLD_DEFAULTS = {
-  "leftys-bar": { title: "Lefty's CRUD Bar", currentRoom: "back-alley" },
-  "blog-wiki": { title: "LSL Blog & Wiki", currentRoom: "editorial-desk" },
-  "tiny-linkedin": { title: "Tiny LinkedIn", currentRoom: "networking-lobby" },
-  "oregon-trail": { title: "The Oregon Trail (1848)", currentRoom: "independence-outpost" },
-  "where-is-larry": { title: "Where in the World Is Larry?", currentRoom: "detective-hq" },
-  custom: { title: "Custom #lang lsl World", currentRoom: "lobby" },
-};
-
 const ensuredDbs = new WeakSet();
+
+function getDefaultWorldTemplate() {
+  const worlds = listWorlds();
+  return (Array.isArray(worlds) && worlds[0]?.id) || "custom";
+}
+
+function isBundledWorld(worldId) {
+  const worlds = listWorlds();
+  return Array.isArray(worlds) && worlds.some((w) => w?.id === worldId);
+}
+
+function resolveWorldDefaults(worldTemplate, blueprint = null) {
+  if (blueprint && typeof blueprint === "object") {
+    return {
+      title: blueprint.title || worldTemplate || "Custom #lang lsl World",
+      currentRoom: blueprint.initialRoom || blueprint.routes?.[0]?.id || "lobby",
+    };
+  }
+  if (worldTemplate && worldTemplate !== "custom" && isBundledWorld(worldTemplate)) {
+    const bp = getBlueprint(worldTemplate);
+    if (bp && typeof bp === "object") {
+      return {
+        title: bp.title || worldTemplate,
+        currentRoom: bp.initialRoom || bp.routes?.[0]?.id || "lobby",
+      };
+    }
+  }
+  return {
+    title:
+      worldTemplate && worldTemplate !== "custom"
+        ? worldTemplate
+        : "Custom #lang lsl World",
+    currentRoom: "lobby",
+  };
+}
 
 export async function ensureNormalizedSchema(db) {
   if (!db || ensuredDbs.has(db)) return;
@@ -89,6 +116,7 @@ export async function ensureNormalizedSchema(db) {
       // Table already exists
     }
   }
+  await ensureTrackCSchema(db);
   ensuredDbs.add(db);
 }
 
@@ -199,14 +227,28 @@ async function ensureLazyNormalizedBackfill(env, siteRow, stateObj) {
 }
 
 export function normalizeWorldTemplate(raw) {
-  const value = typeof raw === "string" && raw.trim() ? raw.trim() : "leftys-bar";
-  return Object.hasOwn(WORLD_DEFAULTS, value) ? value : null;
+  if (raw === undefined || raw === null) {
+    return getDefaultWorldTemplate();
+  }
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const value = raw.trim();
+  if (!value) {
+    return getDefaultWorldTemplate();
+  }
+  const lower = value.toLowerCase();
+  if (lower === "custom" || isBundledWorld(lower) || SLUG_RE.test(lower)) {
+    return lower;
+  }
+  return null;
 }
 
-export function defaultStateForWorld(worldTemplate) {
-  const defaults = WORLD_DEFAULTS[worldTemplate] || WORLD_DEFAULTS["leftys-bar"];
+export function defaultStateForWorld(worldTemplate, blueprint = null) {
+  const resolvedTemplate = worldTemplate || getDefaultWorldTemplate();
+  const defaults = resolveWorldDefaults(resolvedTemplate, blueprint);
   return {
-    worldId: worldTemplate,
+    worldId: resolvedTemplate,
     currentRoom: defaults.currentRoom,
     things: [],
     relations: {},
@@ -217,9 +259,9 @@ export function defaultStateForWorld(worldTemplate) {
   };
 }
 
-export function parseStatePayload(rawState, worldTemplate) {
+export function parseStatePayload(rawState, worldTemplate, blueprint = null) {
   if (rawState === undefined || rawState === null) {
-    return defaultStateForWorld(worldTemplate);
+    return defaultStateForWorld(worldTemplate, blueprint);
   }
   let parsed = rawState;
   if (typeof rawState === "string") {
@@ -232,9 +274,10 @@ export function parseStatePayload(rawState, worldTemplate) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return null;
   }
-  const defaults = WORLD_DEFAULTS[worldTemplate] || WORLD_DEFAULTS["leftys-bar"];
+  const resolvedTemplate = worldTemplate || getDefaultWorldTemplate();
+  const defaults = resolveWorldDefaults(resolvedTemplate, blueprint);
   return {
-    worldId: typeof parsed.worldId === "string" && parsed.worldId.trim() ? parsed.worldId.trim() : worldTemplate,
+    worldId: typeof parsed.worldId === "string" && parsed.worldId.trim() ? parsed.worldId.trim() : resolvedTemplate,
     currentRoom:
       typeof parsed.currentRoom === "string" && parsed.currentRoom.trim()
         ? parsed.currentRoom.trim()
@@ -294,7 +337,7 @@ export async function upsertSiteSpecSource(env, siteId, lslSource) {
 }
 
 export async function hydrateSiteState(env, siteRow, userContext = null, lslOverride = null) {
-  const worldTemplate = siteRow.world_template || "leftys-bar";
+  const worldTemplate = siteRow.world_template || getDefaultWorldTemplate();
   const parsedState = parseStatePayload(siteRow.state_json, worldTemplate);
   const specSource =
     (typeof lslOverride === "string" && lslOverride.trim() ? lslOverride : null) ||
@@ -303,11 +346,11 @@ export async function hydrateSiteState(env, siteRow, userContext = null, lslOver
       ? parsedState.lslSource
       : null);
 
-  if (!specSource && worldTemplate === "custom") {
+  if (!specSource && !isBundledWorld(worldTemplate)) {
     return {
       isCompiled: false,
       lslSource: null,
-      state: parsedState || defaultStateForWorld("custom"),
+      state: parsedState || defaultStateForWorld(worldTemplate),
       scene: null,
       sitemap: null,
       blueprint: null,
@@ -525,7 +568,7 @@ export async function handleCreateSite(request, env) {
   const worldTemplate = normalizeWorldTemplate(body.world_template ?? body.worldTemplate);
   if (!worldTemplate) {
     return jsonResponse(
-      { ok: false, status: 400, error: "Unsupported world_template. Expected 'leftys-bar', 'blog-wiki', 'tiny-linkedin', 'oregon-trail', 'where-is-larry', or 'custom'." },
+      { ok: false, status: 400, error: "Unsupported world_template. Provide a bundled world id, 'custom', or a valid slug." },
       400,
     );
   }
@@ -550,17 +593,26 @@ export async function handleCreateSite(request, env) {
 
   let parsedState;
   const hasExplicitState = body.state_json !== undefined || body.state !== undefined;
+  if (worldTemplate !== "custom" && !isBundledWorld(worldTemplate) && !hasLslSource && !hasExplicitState) {
+    return jsonResponse(
+      { ok: false, status: 400, error: `Unknown world_template '${worldTemplate}' requires lsl_source or state_json.` },
+      400,
+    );
+  }
   if (hasExplicitState) {
-    parsedState = parseStatePayload(body.state_json ?? body.state, worldTemplate);
+    parsedState = parseStatePayload(body.state_json ?? body.state, worldTemplate, compiledSpecResult?.blueprint);
     if (!parsedState) return jsonResponse({ ok: false, status: 400, error: "state_json must be a valid JSON object." }, 400);
     if (hasLslSource && !parsedState.lslSource) parsedState.lslSource = rawLslSource;
   } else if (hasLslSource) {
     parsedState = stripTransientSessionFlags(exportState(initCustomWorld(rawLslSource, worldTemplate)));
   } else {
-    parsedState = defaultStateForWorld(worldTemplate);
+    parsedState = defaultStateForWorld(worldTemplate, compiledSpecResult?.blueprint);
   }
 
-  const defaultTitle = compiledSpecResult?.blueprint?.title || WORLD_DEFAULTS[worldTemplate]?.title || slug;
+  const defaultTitle =
+    compiledSpecResult?.blueprint?.title ||
+    resolveWorldDefaults(worldTemplate, compiledSpecResult?.blueprint).title ||
+    slug;
   const title = typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 120) : defaultTitle;
   const parsedPublished = parsePublishedFlag(body.published, 0);
   if (!parsedPublished.ok) {
@@ -589,7 +641,7 @@ export async function handleCreateSite(request, env) {
   return jsonResponse({ ok: true, status: 201, site: formatted }, 201);
 }
 
-async function findOwnedSiteOrError(env, user, slug) {
+export async function findOwnedSiteOrError(env, user, slug) {
   if (!SLUG_RE.test(slug)) {
     return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Invalid site slug." }, 400) };
   }
@@ -835,6 +887,9 @@ async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
       sitemap = hydrated.sitemap;
       blueprint = hydrated.blueprint;
     }
+  } else if (isBundledWorld(row.world_template)) {
+    blueprint = getBlueprint(row.world_template);
+    sitemap = getSitemap(initWorld(row.world_template));
   }
   await ensureLazyNormalizedBackfill(env, row, state);
   return { row, specSource, state, sitemap, blueprint };
@@ -943,8 +998,9 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
 export async function handlePublicSiteManifest(_request, env, rawHandle, rawSlug) {
   const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
   if (resolved.errorResponse) return resolved.errorResponse;
-  const { row } = resolved;
+  const { row, blueprint, state } = resolved;
   const siteParam = `@${row.handle}/${row.slug}`;
+  const defaultMode = resolveDefaultSiteMode(blueprint, state);
   const siteTitle = String(row.title || row.slug).trim() || row.slug;
   const shortName = siteTitle.slice(0, 16).trim() || row.slug.slice(0, 16);
   const manifest = {
@@ -952,7 +1008,7 @@ export async function handlePublicSiteManifest(_request, env, rawHandle, rawSlug
     name: `${siteTitle} — @${row.handle}`,
     short_name: shortName,
     description: `${siteTitle} compiled with #lang lsl (offline-capable PWA).`,
-    start_url: `/?site=${encodeURIComponent(siteParam)}&mode=browse`,
+    start_url: `/?site=${encodeURIComponent(siteParam)}&mode=${defaultMode}`,
     scope: "/",
     display: "standalone",
     background_color: "#0b0c15",

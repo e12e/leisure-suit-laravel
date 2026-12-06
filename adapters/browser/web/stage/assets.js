@@ -10,38 +10,6 @@ export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 export const GRAPHICS_STYLES = Object.freeze(["sci", "noir"]);
 export const DEFAULT_GRAPHICS_STYLE = "sci";
 
-export const EXIT_HOTSPOTS = {
-  "back-alley": {
-    west: { x: 3, y: 32, w: 11, h: 46, label: "Door -> Bar" },
-  },
-  alley: {
-    west: { x: 3, y: 32, w: 11, h: 46, label: "Door -> Bar" },
-  },
-  "leftys-bar": {
-    north: { x: 76, y: 24, w: 13, h: 40, label: "VIP -> Upstairs" },
-    east: { x: 91, y: 28, w: 8, h: 48, label: "Door -> Alley" },
-  },
-  bar: {
-    north: { x: 76, y: 24, w: 13, h: 40, label: "VIP -> Upstairs" },
-    east: { x: 91, y: 28, w: 8, h: 48, label: "Door -> Alley" },
-  },
-  "vip-lounge": {
-    south: { x: 42, y: 84, w: 16, h: 14, label: "Stairs -> Bar" },
-  },
-  vip: {
-    south: { x: 42, y: 84, w: 16, h: 14, label: "Stairs -> Bar" },
-  },
-};
-
-export const ROOM_ID_ALIASES = {
-  "editorial-desk": "site",
-  "wiki-archive": "wiki",
-  "drafts-archive": "drafts",
-  "networking-lobby": "lobby",
-  "contact-rolodex": "rolodex",
-  "cv-studio": "cv",
-};
-
 export function clamp(value, min, max) {
   const n = Number(value);
   if (!Number.isFinite(n)) {
@@ -280,13 +248,11 @@ function findDirectManifestRoomKey(manifest, roomOrSceneOrId, backdropName = nul
     return strippedRoute;
   }
 
-  // (4) Bare .lsl room ID alias fallback
+  // (4) Manifest room ID alias fallback
   if (idCandidate) {
     const mappedId = Object.prototype.hasOwnProperty.call(roomAliases, idCandidate)
       ? roomAliases[idCandidate]
-      : Object.prototype.hasOwnProperty.call(ROOM_ID_ALIASES, idCandidate)
-        ? ROOM_ID_ALIASES[idCandidate]
-        : null;
+      : null;
     if (mappedId && Object.prototype.hasOwnProperty.call(rooms, mappedId)) {
       return mappedId;
     }
@@ -300,7 +266,7 @@ function findDirectManifestRoomKey(manifest, roomOrSceneOrId, backdropName = nul
  *   1. manifest.rooms[id]
  *   2. manifest.rooms[manifest.backdropAliases[backdropFile]] or stem without .svg
  *   3. manifest.rooms[stripped room.route (/^\/+/)]
- *   4. ROOM_ID_ALIASES[id] (bare .lsl room ID fallback)
+ *   4. manifest.roomAliases[id] (bare .lsl room ID fallback)
  *   5. manifest.rooms[manifest.defaultRoom]
  */
 export function resolveRoomConfig(manifest, roomOrSceneOrId, backdropName = null) {
@@ -325,7 +291,7 @@ export function resolveRoomConfig(manifest, roomOrSceneOrId, backdropName = null
  */
 export function hasManifestRoom(manifest, roomOrSceneOrId, backdropName = null) {
   const { rawBackdrop } = parseRoomLookupInput(roomOrSceneOrId, backdropName);
-  if (/^motif:/i.test(rawBackdrop) || /^https:\/\//i.test(rawBackdrop)) {
+  if (/^motif:/i.test(rawBackdrop) || /^https:\/\//i.test(rawBackdrop) || /^asset:/i.test(rawBackdrop)) {
     return false;
   }
   return Boolean(findDirectManifestRoomKey(manifest, roomOrSceneOrId, backdropName));
@@ -365,19 +331,30 @@ export function computeHotspotOverlayRect(thing, roomHotspots, fallbackIndex = 0
 }
 
 /**
- * Compute DOM <button> exit hotspot percentage rect matching app.js conventions.
+ * Compute DOM <button> exit hotspot percentage rect from IR exitHotspots or generic grid fallback.
  */
-export function computeExitHotspotRect(dir, idx = 0, roomId = "") {
-  const hasRoom =
-    typeof roomId === "string" &&
-    Object.prototype.hasOwnProperty.call(EXIT_HOTSPOTS, roomId);
-  const layout = hasRoom ? EXIT_HOTSPOTS[roomId] : null;
-  if (
-    layout &&
+export function computeExitHotspotRect(dir, idx = 0, exitHotspots = null) {
+  const custom =
+    exitHotspots &&
+    typeof exitHotspots === "object" &&
     typeof dir === "string" &&
-    Object.prototype.hasOwnProperty.call(layout, dir)
+    Object.prototype.hasOwnProperty.call(exitHotspots, dir)
+      ? exitHotspots[dir]
+      : null;
+  if (
+    custom &&
+    Number.isFinite(Number(custom.x)) &&
+    Number.isFinite(Number(custom.y)) &&
+    Number.isFinite(Number(custom.w)) &&
+    Number.isFinite(Number(custom.h))
   ) {
-    return { ...layout[dir] };
+    return {
+      x: Number(custom.x),
+      y: Number(custom.y),
+      w: Number(custom.w),
+      h: Number(custom.h),
+      label: typeof custom.label === "string" && custom.label ? custom.label : `Go ${dir}`,
+    };
   }
   const w = 12;
   const h = 14;

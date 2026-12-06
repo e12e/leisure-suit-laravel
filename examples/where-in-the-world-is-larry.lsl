@@ -1,7 +1,14 @@
 #lang lsl
 
 Title is "Where in the World Is Larry?".
+Subtitle is "Where in the World Is Larry? — Global Geography Clues & Interpol Pursuit".
 Intro is "Leisure Suit Larry skipped out on Lefty's bar tab and fled overseas. Follow geography clues from Detective HQ across Paris, Tokyo, and Cairo, obtain the Interpol Warrant, and track Larry to his hideout.".
+Default mode is "adventure".
+Default scope is "room".
+Theme is "noir".
+Map title is "World Atlas".
+Soundtrack is "la-midnight-rain".
+Status shows Clue and Sighting.
 
 # Domain Models & Properties
 A Clue is a kind of thing.
@@ -20,29 +27,42 @@ CaseDossier relates one CaseNote to various Clues.
 Detective HQ is a room at "/hq".
 The description of Detective HQ is "ACME Gumshoe Bureau in San Francisco. Teletype ribbons report Larry boarded an international flight east across the Atlantic.".
 The backdrop of Detective HQ is "motif:detective".
+The visual prompt of Detective HQ is "1990s noir detective bureau in San Francisco with glowing world map, venetian blinds, and teletype machine.".
+The exit east of Detective HQ is at 86, 36 size 11 by 38.
 
 Paris Cafe is a room at "/paris".
 Paris Cafe is east of Detective HQ.
 The description of Paris Cafe is "Left Bank sidewalk bistro in France beside the Seine River, within sight of the iron lattice Eiffel Tower.".
 The backdrop of Paris Cafe is "motif:paris".
+The visual prompt of Paris Cafe is "Rainy Paris Left Bank sidewalk cafe beside the Seine with Eiffel Tower silhouette at dusk, noir adventure scene.".
+The exit west of Paris Cafe is at 4, 36 size 11 by 38.
+The exit east of Paris Cafe is at 86, 36 size 11 by 38.
 
 Tokyo Neon Alley is a room at "/tokyo".
 Tokyo Neon Alley is east of Paris Cafe.
 The description of Tokyo Neon Alley is "Glowing Shinjuku ramen alley in Japan beneath vertical kanji neon signs near Tokyo Station and Mount Fuji rail lines.".
 The backdrop of Tokyo Neon Alley is "motif:tokyo".
+The visual prompt of Tokyo Neon Alley is "Glowing Shinjuku ramen alley in Tokyo at midnight under vertical neon signs and rain reflections, noir adventure scene.".
+The exit west of Tokyo Neon Alley is at 4, 36 size 11 by 38.
+The exit south of Tokyo Neon Alley is at 42, 84 size 16 by 14.
 
 Cairo Bazaar is a room at "/cairo".
 Cairo Bazaar is south of Tokyo Neon Alley.
 The description of Cairo Bazaar is "Spice-scented Khan el-Khalili market in Egypt beside the Nile River, with the Great Pyramids of Giza glowing against dusk.".
 The backdrop of Cairo Bazaar is "motif:cairo".
+The visual prompt of Cairo Bazaar is "Lantern-lit Cairo Khan el-Khalili bazaar beside the Nile with Giza Pyramids against twilight sky, noir adventure scene.".
+The exit north of Cairo Bazaar is at 42, 12 size 16 by 16.
+The exit west of Cairo Bazaar is at 4, 36 size 11 by 38.
 
 Oslo Fjord Lounge is a room at "/oslo".
 Oslo Fjord Lounge is west of Cairo Bazaar.
 The description of Oslo Fjord Lounge is "Scandinavian waterfront lounge in Norway beside the Oslofjord and sloping white marble roof of the Oslo Opera House.".
 The backdrop of Oslo Fjord Lounge is "motif:oslo".
+The visual prompt of Oslo Fjord Lounge is "Nordic waterfront lounge in Oslo overlooking misty Oslofjord and white marble Opera House roof at midnight, noir adventure scene.".
+The exit east of Oslo Fjord Lounge is at 86, 36 size 11 by 38.
 
 # Initial Things, Witnesses, Clues & Hotspots
-The World Atlas is a thing in Detective HQ.
+The World Atlas is a map in Detective HQ.
 The description of The World Atlas is "ACME global flight guide mapping /hq, /paris, /tokyo, /cairo, and /oslo.".
 The hotspot of The World Atlas is at 14, 52 size 12 by 14.
 

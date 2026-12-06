@@ -53,16 +53,20 @@ function getLocationObject() {
   return globalThis.window?.location ?? globalThis.location ?? null;
 }
 
-export function readModeFromLocation() {
+export function readModeFromLocation(options = {}) {
+  const allowNull = Boolean(options?.allowNull);
   const loc = getLocationObject();
   if (!loc) {
-    return "adventure";
+    return allowNull ? null : "adventure";
   }
   if (typeof loc.hash === "string" && loc.hash.length > 1) {
-    const hashParams = new URLSearchParams(loc.hash.replace(/^#/, ""));
-    const hashMode = hashParams.get("mode");
-    if (hashMode) {
-      return normalizeMode(hashMode);
+    const rawHash = loc.hash.replace(/^#/, "");
+    if (!rawHash.startsWith("wiki/") && !rawHash.startsWith("create/")) {
+      const hashParams = new URLSearchParams(rawHash);
+      const hashMode = hashParams.get("mode");
+      if (hashMode) {
+        return normalizeMode(hashMode);
+      }
     }
   }
   if (typeof loc.search === "string" && loc.search.length > 1) {
@@ -72,26 +76,120 @@ export function readModeFromLocation() {
       return normalizeMode(queryMode);
     }
   }
-  return "adventure";
+  return allowNull ? null : "adventure";
 }
 
-export function writeModeToLocation(mode) {
+function safeHashParams(rawHash) {
+  const clean = typeof rawHash === "string" ? rawHash.replace(/^#/, "") : "";
+  if (!clean || clean.startsWith("wiki/") || clean.startsWith("create/")) {
+    return new URLSearchParams();
+  }
+  return new URLSearchParams(clean);
+}
+
+export function writeModeToLocation(mode, options = {}) {
   const loc = getLocationObject();
   if (!loc) {
     return false;
   }
+  const { push = false, stateObj = undefined, wikiSlug = undefined } = options;
   const normalized = normalizeMode(mode);
-  const rawHash = typeof loc.hash === "string" ? loc.hash.replace(/^#/, "") : "";
-  const hashParams = new URLSearchParams(rawHash);
+  const hashParams = safeHashParams(loc.hash);
   hashParams.set("mode", normalized);
+  if (normalized !== "browse" || wikiSlug === "") {
+    hashParams.delete("wiki");
+  } else if (typeof wikiSlug === "string" && wikiSlug.trim()) {
+    hashParams.set("wiki", wikiSlug.trim());
+  }
   const nextHash = `#${hashParams.toString()}`;
 
   const historyObj = globalThis.window?.history;
-  if (historyObj && typeof historyObj.replaceState === "function") {
+  if (historyObj) {
     try {
       const base = `${loc.pathname || ""}${loc.search || ""}`;
-      historyObj.replaceState(null, "", `${base}${nextHash}`);
-      return true;
+      const nextState = stateObj !== undefined ? stateObj : (historyObj.state ?? null);
+      if (push && typeof historyObj.pushState === "function") {
+        historyObj.pushState(nextState, "", `${base}${nextHash}`);
+        return true;
+      }
+      if (typeof historyObj.replaceState === "function") {
+        historyObj.replaceState(nextState, "", `${base}${nextHash}`);
+        return true;
+      }
+    } catch {
+      // Fall through to hash assignment.
+    }
+  }
+  try {
+    loc.hash = nextHash;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readWikiSlugFromLocation() {
+  const loc = getLocationObject();
+  if (!loc) {
+    return "";
+  }
+  if (typeof loc.hash === "string" && loc.hash.length > 1) {
+    const rawHash = loc.hash.replace(/^#/, "");
+    if (rawHash.startsWith("wiki/")) {
+      const rawSlug = rawHash.slice("wiki/".length);
+      try {
+        return decodeURIComponent(rawSlug).trim();
+      } catch {
+        return "";
+      }
+    }
+    const hashParams = safeHashParams(rawHash);
+    const w = hashParams.get("wiki");
+    if (w && w.trim()) {
+      return w.trim();
+    }
+  }
+  if (typeof loc.search === "string" && loc.search.length > 1) {
+    const searchParams = new URLSearchParams(loc.search);
+    const w = searchParams.get("wiki");
+    if (w && w.trim()) {
+      return w.trim();
+    }
+  }
+  return "";
+}
+
+export function writeWikiLocation(slug, options = {}) {
+  const loc = getLocationObject();
+  if (!loc) {
+    return false;
+  }
+  const { push = true, worldId = null, stateObj = null } = options;
+  const hashParams = safeHashParams(loc.hash);
+  if (worldId && !hashParams.has("world")) {
+    hashParams.set("world", String(worldId));
+  }
+  hashParams.set("mode", "browse");
+  const cleanSlug = typeof slug === "string" ? slug.trim() : "";
+  if (cleanSlug) {
+    hashParams.set("wiki", cleanSlug);
+  } else {
+    hashParams.delete("wiki");
+  }
+  const nextHash = `#${hashParams.toString()}`;
+  const base = `${loc.pathname || ""}${loc.search || ""}`;
+  const nextUrl = `${base}${nextHash}`;
+  const historyObj = globalThis.window?.history;
+  if (historyObj) {
+    try {
+      if (push && typeof historyObj.pushState === "function") {
+        historyObj.pushState(stateObj, "", nextUrl);
+        return true;
+      }
+      if (!push && typeof historyObj.replaceState === "function") {
+        historyObj.replaceState(stateObj, "", nextUrl);
+        return true;
+      }
     } catch {
       // Fall through to hash assignment.
     }
@@ -140,42 +238,179 @@ export function formatRuleSexpr(val) {
   return String(val);
 }
 
+const BASE_ABSTRACT_KINDS = new Set(["thing", "person", "scenery", "content", "map"]);
+
+function effectSetsAuthenticatedTrue(effect) {
+  if (!Array.isArray(effect) || effect.length === 0) {
+    return false;
+  }
+  if (
+    effect[0] === "set-flag" &&
+    effect[1] === "authenticated" &&
+    effect[2] === true
+  ) {
+    return true;
+  }
+  return effect.some((item) => Array.isArray(item) && effectSetsAuthenticatedTrue(item));
+}
+
 export function getPreferredCreateKinds(scene, blueprint) {
+  const rawCreateKinds =
+    Array.isArray(blueprint?.createKinds) && blueprint.createKinds.length > 0
+      ? blueprint.createKinds
+      : Array.isArray(scene?.createKinds) && scene.createKinds.length > 0
+        ? scene.createKinds
+        : null;
+
+  if (rawCreateKinds) {
+    const normalized = rawCreateKinds
+      .filter((k) => {
+        const kindName = String(k?.kind || k?.name || "").trim();
+        return kindName && kindName !== "map" && k?.parent !== "map";
+      })
+      .map((k) => {
+        const kindName = String(k.kind || k.name).trim();
+        return {
+          ...k,
+          kind: kindName,
+          name: String(k.name || kindName).trim(),
+          properties: Array.isArray(k.properties) ? k.properties : [],
+        };
+      });
+    if (normalized.length > 0) {
+      return normalized;
+    }
+  }
+
   const models =
     Array.isArray(blueprint?.models) && blueprint.models.length > 0
       ? blueprint.models
       : Object.values(scene?.kinds || {});
-  const concrete = models.filter(
-    (m) =>
-      m?.name &&
-      m.name !== "thing" &&
-      m.name !== "person" &&
-      m.name !== "scenery" &&
-      m.name !== "content",
-  );
-  return concrete.length > 0 ? concrete : models.filter((m) => m?.name);
+  const concrete = models
+    .filter(
+      (m) =>
+        m?.name &&
+        !BASE_ABSTRACT_KINDS.has(m.name) &&
+        m.parent !== "map",
+    )
+    .map((m) => ({
+      ...m,
+      kind: m.kind || m.name,
+      name: m.name,
+      properties: Array.isArray(m.properties) ? m.properties : [],
+    }));
+  if (concrete.length > 0) {
+    return concrete;
+  }
+  return models
+    .filter((m) => m?.name && m.name !== "map" && m.parent !== "map")
+    .map((m) => ({
+      ...m,
+      kind: m.kind || m.name,
+      name: m.name,
+      properties: Array.isArray(m.properties) ? m.properties : [],
+    }));
 }
 
-export function findAuthUnlockThing(scene) {
+export function findAuthUnlockThing(scene, blueprint = null, unlockHint = null) {
   const all = Array.isArray(scene?.allThings) ? scene.allThings : [];
-  return all.find((t) => t.id === "id-card" || t.id === "author-badge") || null;
+  const hint = unlockHint || scene?.unlockHint || null;
+  if (hint && typeof hint === "object" && typeof hint.thingId === "string" && hint.thingId.trim()) {
+    const matched = all.find((t) => t?.id === hint.thingId.trim());
+    if (matched) {
+      return { ...matched, unlockVerb: hint.verb || "use" };
+    }
+    return {
+      id: hint.thingId.trim(),
+      name: hint.name || hint.thingId.trim(),
+      roomId: null,
+      unlockVerb: hint.verb || "use",
+    };
+  }
+
+  const rules = Array.isArray(blueprint?.rules) ? blueprint.rules : [];
+  const unlockRules = rules.filter((r) => effectSetsAuthenticatedTrue(r?.effect));
+  for (const rule of unlockRules) {
+    const ts = rule?.targetSpec;
+    let match = null;
+    if (typeof ts === "string" && ts.trim()) {
+      match = all.find((t) => t?.id === ts.trim()) || null;
+    } else if (Array.isArray(ts) && ts.length >= 2) {
+      if (ts[0] === "id" && typeof ts[1] === "string") {
+        match = all.find((t) => t?.id === ts[1]) || null;
+      } else if (ts[0] === "kind" && typeof ts[1] === "string") {
+        const kindName = ts[1];
+        const invThings = Array.isArray(scene?.inventory) ? scene.inventory : [];
+        const roomThings = Array.isArray(scene?.things) ? scene.things : [];
+        match =
+          invThings.find((t) => t?.kind === kindName) ||
+          roomThings.find((t) => t?.kind === kindName) ||
+          all.find((t) => t?.kind === kindName) ||
+          null;
+      }
+    }
+    if (match) {
+      return { ...match, unlockVerb: rule.verb || "use" };
+    }
+  }
+
+  const keyItem = all.find((t) => t?.kind === "keyitem") || null;
+  return keyItem ? { ...keyItem, unlockVerb: "use" } : null;
 }
 
-export function resolveCreateVerbForKind(worldId, kindName, blueprint) {
+export function resolveCreateVerbForKind(worldIdOrKind, kindNameOrBlueprint, maybeBlueprint = null) {
+  const isThreeArg =
+    maybeBlueprint !== null && maybeBlueprint !== undefined
+      ? true
+      : typeof kindNameOrBlueprint === "string";
+  const kindName = isThreeArg ? kindNameOrBlueprint : worldIdOrKind;
+  const blueprint = isThreeArg ? maybeBlueprint : kindNameOrBlueprint;
+  const cleanKind = typeof kindName === "string" ? kindName.trim().toLowerCase() : "";
+  if (!cleanKind) {
+    return "create";
+  }
+
+  const createKinds = Array.isArray(blueprint?.createKinds) ? blueprint.createKinds : [];
+  const ckMatch = createKinds.find(
+    (k) =>
+      String(k?.kind || "").trim().toLowerCase() === cleanKind ||
+      String(k?.name || "").trim().toLowerCase() === cleanKind,
+  );
+  if (typeof ckMatch?.primaryVerb === "string" && ckMatch.primaryVerb.trim()) {
+    return ckMatch.primaryVerb.trim();
+  }
+
+  const matchesTargetSpec = (ts) =>
+    (Array.isArray(ts) &&
+      (ts[0] === "kind" || ts[0] === "id") &&
+      String(ts[1] || "").trim().toLowerCase() === cleanKind) ||
+    (typeof ts === "string" && ts.trim().toLowerCase() === cleanKind);
+
   const rules = Array.isArray(blueprint?.rules) ? blueprint.rules : [];
   const hasOrder = rules.some(
-    (r) => r?.verb === "order" && formatRuleSexpr(r.targetSpec).includes(kindName),
+    (r) => r?.verb === "order" && matchesTargetSpec(r.targetSpec),
   );
   const hasCreate = rules.some(
-    (r) => r?.verb === "create" && formatRuleSexpr(r.targetSpec).includes(kindName),
+    (r) => r?.verb === "create" && matchesTargetSpec(r.targetSpec),
   );
-  if ((hasOrder && !hasCreate) || (worldId === "leftys-bar" && kindName === "drink")) {
+  if (hasOrder && !hasCreate) {
     return "order";
   }
   return "create";
 }
 
-export function defaultTargetRoomForKind(kindName, scene) {
+export function defaultTargetRoomForKind(kindName, scene, blueprint = null) {
+  const createKinds = Array.isArray(blueprint?.createKinds)
+    ? blueprint.createKinds
+    : Array.isArray(scene?.createKinds)
+      ? scene.createKinds
+      : [];
+  const ckMatch = createKinds.find(
+    (k) => k?.kind === kindName || k?.name === kindName,
+  );
+  if (typeof ckMatch?.defaultRoomId === "string" && ckMatch.defaultRoomId.trim()) {
+    return ckMatch.defaultRoomId.trim();
+  }
   const allThings = Array.isArray(scene?.allThings) ? scene.allThings : [];
   const sample = allThings.find((t) => t?.kind === kindName && t.roomId);
   if (sample?.roomId) {
@@ -271,9 +506,77 @@ export function buildPropFieldInput(doc, idPrefix, propDef, initialValue) {
     input.required = true;
   }
 
+  input.name = pName;
   input.dataset.propName = pName;
   input.dataset.propType = pType;
   return { wrapper, input };
+}
+
+export async function unlockAuthWithHint(app, unlockHint = null) {
+  if (!app || typeof app.runAction !== "function") {
+    return { ok: false, status: 500, messages: ["App transport unavailable."] };
+  }
+  const scene = app.getScene?.() || {};
+  const blueprint = app.getBlueprint?.() || null;
+  const authItem = findAuthUnlockThing(scene, blueprint, unlockHint);
+  if (!authItem) {
+    return { ok: false, status: 404, messages: ["No unlock item configured for this world."] };
+  }
+  const prevRoomId = scene?.room?.id || null;
+  const roomThings = Array.isArray(scene?.things) ? scene.things : [];
+  const inventory = Array.isArray(scene?.inventory) ? scene.inventory : [];
+  const visibleOrCarried =
+    roomThings.some((t) => t?.id === authItem.id) ||
+    inventory.some((t) => t?.id === authItem.id);
+
+  if (!visibleOrCarried && authItem.roomId && authItem.roomId !== prevRoomId && typeof app.travelTo === "function") {
+    const travelRes = await app.travelTo(authItem.roomId);
+    if (!travelRes?.ok) {
+      return travelRes;
+    }
+  }
+
+  const verb = authItem.unlockVerb || "use";
+  const res = await app.runAction(
+    verb,
+    authItem.id,
+    null,
+    {},
+    `${verb.toUpperCase()} ${authItem.name || authItem.id}`,
+  );
+
+  const afterRoomId = res?.scene?.room?.id || app.getScene?.()?.room?.id || null;
+  if (res?.ok && prevRoomId && afterRoomId && prevRoomId !== afterRoomId && typeof app.travelTo === "function") {
+    await app.travelTo(prevRoomId).catch(() => null);
+  }
+  return { ok: Boolean(res?.ok), res, scene: app.getScene?.() || res?.scene || scene, authItem };
+}
+
+export function installDialogLightDismiss(dialogEl) {
+  if (!dialogEl || typeof dialogEl.addEventListener !== "function") {
+    return;
+  }
+  const hasNativeClosedBy =
+    typeof globalThis.HTMLDialogElement === "function" &&
+    "closedBy" in globalThis.HTMLDialogElement.prototype;
+  if (hasNativeClosedBy) {
+    return;
+  }
+  const outside = (e) => {
+    if (typeof dialogEl.getBoundingClientRect !== "function") return false;
+    const r = dialogEl.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  dialogEl.addEventListener("pointerdown", (e) => {
+    pressedOutside = outside(e);
+  });
+  dialogEl.addEventListener("pointerup", (e) => {
+    if (pressedOutside && outside(e) && dialogEl.open && typeof dialogEl.close === "function") {
+      dialogEl.close("backdrop");
+    }
+    pressedOutside = false;
+  });
 }
 
 export function readPropInputs(inputs) {

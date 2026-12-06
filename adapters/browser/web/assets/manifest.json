@@ -180,6 +180,14 @@
     "rolodex.svg": "rolodex",
     "cv.svg": "cv"
   },
+  "roomAliases": {
+    "editorial-desk": "site",
+    "wiki-archive": "wiki",
+    "drafts-archive": "drafts",
+    "networking-lobby": "lobby",
+    "contact-rolodex": "rolodex",
+    "cv-studio": "cv"
+  },
   "rooms": {
     "alley": {
       "id": "alley",

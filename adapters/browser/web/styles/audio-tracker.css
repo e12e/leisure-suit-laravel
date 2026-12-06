@@ -82,6 +82,7 @@
     inline-size: 84px;
     accent-color: var(--accent-amber);
     min-block-size: 44px;
+    overscroll-behavior-x: contain;
   }
 
   .tracker-btn[aria-pressed="true"] {

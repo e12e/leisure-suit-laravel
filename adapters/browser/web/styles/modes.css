@@ -10,6 +10,14 @@
   .browse-main {
     display: grid;
     gap: 0.75rem;
+    min-inline-size: 0;
+  }
+
+  .browse-sidebar,
+  .browse-records-container,
+  .records-grid,
+  .record-card {
+    min-inline-size: 0;
   }
 
   .browse-description {
@@ -352,6 +360,7 @@
     font-family: var(--font-mono);
     font-size: 0.8rem;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     max-block-size: 300px;
     white-space: pre;
     color: var(--text-primary);
@@ -404,6 +413,82 @@
   .sitemap-node-btn .map-lock-reason {
     color: var(--accent-coral);
   }
+
+  /* BYOK Vault Dialog, AI Drawer, and Permanent Deploy Panel */
+  .vault-dialog {
+    max-inline-size: min(94vw, 680px);
+  }
+
+  .vault-providers-list {
+    display: grid;
+    gap: 0.75rem;
+    margin-block-start: 0.6rem;
+  }
+
+  .vault-provider-card {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 0.75rem;
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .vault-provider-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .vault-provider-head h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    color: var(--accent-amber);
+  }
+
+  .wizard-ai-drawer {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    border-radius: 4px;
+    padding: 0.45rem 0.65rem;
+  }
+
+  .wizard-ai-drawer > summary {
+    min-block-size: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--accent-cyan);
+  }
+
+  .wizard-ai-body {
+    display: grid;
+    gap: 0.55rem;
+    padding-block-start: 0.45rem;
+  }
+
+  .wizard-deploy-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    inline-size: 100%;
+  }
+
+  .wizard-deployments-list {
+    list-style: none;
+    padding: 0;
+    margin: 0.35rem 0 0;
+    display: grid;
+    gap: 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    inline-size: 100%;
+  }
 }
 
 /* Wiki Reader, Markdown, Backlinks, and Fixtures Strip */
@@ -426,6 +511,11 @@
 .markdown-prose {
   line-height: 1.6;
   margin: 0.75rem 0 1rem;
+  max-inline-size: 65ch;
+}
+
+.article-reader .markdown-prose {
+  max-inline-size: 65ch;
 }
 
 .markdown-prose h1,
@@ -441,6 +531,90 @@
   border-radius: 0.4rem;
   padding: 0.65rem 0.85rem;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.markdown-prose pre code {
+  overscroll-behavior-x: contain;
+}
+
+.record-card-title-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}
+
+.article-drawer > summary {
+  min-block-size: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--accent-amber);
+}
+
+.article-more-menu {
+  position: relative;
+}
+
+.article-more-menu > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.article-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block-start: 0.4rem;
+}
+
+.toc-list {
+  display: grid;
+  gap: 0.25rem;
+  margin-block-start: 0.4rem;
+}
+
+.toc-list a {
+  color: var(--accent-cyan);
+  text-decoration: underline;
+  min-block-size: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.toc-level-3 {
+  padding-inline-start: 1rem;
+}
+
+.compose-meta-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.wikilink-suggestions,
+.catalog-results,
+.hotspot-action-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block-start: 0.4rem;
+}
+
+.catalog-results {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.browse-records-container {
+  display: grid;
+  gap: 0.75rem;
 }
 
 .markdown-prose code {
@@ -535,20 +709,29 @@
 }
 
 @media (max-width: 640px) {
-  /* Hide crowded floating labels over small phone plates; reveal readable label on focus/hover/active */
-  .hotspot-btn:not(.exit-hotspot) .hotspot-tag {
-    display: none;
-  }
-
-  .hotspot-btn:is(:hover, :focus-visible, :active) .hotspot-tag {
-    display: inline-flex;
-    position: relative;
-    z-index: 8;
+  /* Keep mobile stage hotspot labels readable and bounded inside #stage-frame */
+  .hotspot-tag {
+    display: inline-block;
+    font-size: 0.625rem;
+    line-height: 1.15;
+    padding-block: 0.1rem;
+    padding-inline: 0.28rem;
+    max-inline-size: 13ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: rgba(10, 12, 22, 0.88);
+    pointer-events: none;
   }
 
   .exit-hotspot .hotspot-tag {
-    font-size: 0.64rem;
-    padding-inline: 0.24rem;
+    font-size: 0.625rem;
+    padding-inline: 0.26rem;
+    max-inline-size: 14ch;
+  }
+
+  .compose-meta-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -635,6 +818,7 @@
   }
 
   .verb-btn[aria-pressed="true"],
+  .mode-btn[aria-selected="true"],
   .mode-btn[aria-pressed="true"],
   .template-btn[aria-pressed="true"],
   .speech-btn[aria-pressed="true"],

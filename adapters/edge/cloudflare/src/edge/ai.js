@@ -1,0 +1,507 @@
+/**
+ * Allowlisted Server-Side AI Proxy (Gemini v1beta/interactions + OpenRouter chat/completions).
+ * Enforces zero-SSRF host allowlist, model allowlists, secret scrubbing, and R2 asset validation.
+ */
+
+import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
+import { storeVerifiedSiteAsset } from "./assets.js";
+import {
+  SLUG_RE,
+  assertAllowedUpstreamUrl,
+  checkRateLimit,
+  hasForbiddenEndpointOverride,
+  jsonResponse,
+  readJsonBody,
+  scrubBoundedDetail,
+  scrubSecrets,
+} from "./security.js";
+import { findOwnedSiteOrError } from "./sites.js";
+import { base64ToBytes, isMasterKeyConfigured, resolveProviderSecret } from "./vault.js";
+
+export const GEMINI_INTERACTIONS_URL =
+  "https://generativelanguage.googleapis.com/v1beta/interactions";
+export const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
+
+export const IMAGE_MODELS = new Set(["gemini-3.1-flash-image", "gemini-3-pro-image"]);
+export const GEMINI_DRAFT_MODELS = new Set(["gemini-4-hydrogen"]);
+export const OPENROUTER_DRAFT_MODELS = new Set([
+  "anthropic/claude-3.5-sonnet",
+  "anthropic/claude-3.7-sonnet",
+  "google/gemini-2.5-flash",
+  "google/gemini-2.5-pro",
+  "openai/gpt-4o",
+  "openai/gpt-4o-mini",
+  "meta-llama/llama-3.3-70b-instruct",
+  "deepseek/deepseek-chat",
+  "qwen/qwen-2.5-72b-instruct",
+]);
+
+const ASSET_KINDS = new Set(["plate", "sprite", "attachment"]);
+const DRAFT_MODES = new Set(["markdown", "lsl"]);
+
+function extractGeminiImageBase64(payload) {
+  if (!payload || typeof payload !== "object") return null;
+
+  const candidates = [];
+  if (Array.isArray(payload.outputs)) {
+    candidates.push(...payload.outputs);
+  }
+  if (Array.isArray(payload.steps)) {
+    for (const step of payload.steps) {
+      if (Array.isArray(step?.outputs)) candidates.push(...step.outputs);
+      if (Array.isArray(step?.content)) candidates.push(...step.content);
+    }
+  }
+  if (payload.output_image && typeof payload.output_image === "object") {
+    candidates.push(payload.output_image);
+  }
+
+  for (const item of candidates) {
+    if (!item || typeof item !== "object") continue;
+    const rawB64 =
+      (typeof item.data === "string" && item.data) ||
+      (typeof item.inlineData?.data === "string" && item.inlineData.data) ||
+      (typeof item.inline_data?.data === "string" && item.inline_data.data) ||
+      null;
+    if (rawB64) {
+      return rawB64;
+    }
+  }
+  return null;
+}
+
+function extractGeminiDraftText(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  if (typeof payload.output_text === "string" && payload.output_text.trim()) {
+    return payload.output_text;
+  }
+
+  const parts = [];
+  const collectFrom = (items) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (!item || typeof item !== "object") continue;
+      if (typeof item.text === "string" && item.text) {
+        parts.push(item.text);
+      } else if (typeof item.content === "string" && item.content) {
+        parts.push(item.content);
+      }
+    }
+  };
+
+  collectFrom(payload.outputs);
+  if (parts.length === 0 && Array.isArray(payload.steps)) {
+    for (const step of payload.steps) {
+      collectFrom(step?.outputs);
+      collectFrom(step?.content);
+    }
+  }
+  return parts.join("\n").trim();
+}
+
+async function readUpstreamErrorDetail(response, secretsToScrub) {
+  let raw = "";
+  try {
+    raw = await response.text();
+  } catch {
+    raw = "";
+  }
+  const bounded = raw.slice(0, 16384);
+  const scrubbed = scrubBoundedDetail(bounded, secretsToScrub, 500);
+  return scrubbed || `Upstream provider returned HTTP ${response.status}.`;
+}
+
+export async function handleGenerateImage(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  if (!isMasterKeyConfigured(env)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "MASTER_KEY_UNCONFIGURED",
+        error: "BYOK vault master key is not configured.",
+      },
+      503,
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  if (hasForbiddenEndpointOverride(body)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        code: "SSRF_FORBIDDEN",
+        error: "Custom upstream endpoints are not permitted.",
+      },
+      400,
+    );
+  }
+
+  const siteSlug = typeof body.siteSlug === "string" ? body.siteSlug.trim().toLowerCase() : "";
+  if (!SLUG_RE.test(siteSlug)) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid or missing siteSlug." }, 400);
+  }
+
+  const model =
+    typeof body.model === "string" && body.model.trim()
+      ? body.model.trim()
+      : "gemini-3.1-flash-image";
+  if (!IMAGE_MODELS.has(model)) {
+    return jsonResponse(
+      { ok: false, status: 400, code: "DISALLOWED_MODEL", error: `Unsupported image model: ${model}` },
+      400,
+    );
+  }
+
+  const assetKind =
+    typeof body.assetKind === "string" && body.assetKind.trim()
+      ? body.assetKind.trim()
+      : "plate";
+  if (!ASSET_KINDS.has(assetKind)) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid assetKind." }, 400);
+  }
+
+  const roomId = typeof body.roomId === "string" ? body.roomId.trim().slice(0, 128) : "";
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt || prompt.length > 4000) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "prompt must be a non-empty string up to 4000 characters." },
+      400,
+    );
+  }
+
+  await ensureTrackCSchema(env.DB);
+  const owned = await findOwnedSiteOrError(env, user, siteSlug);
+  if (owned.errorResponse) return owned.errorResponse;
+
+  if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.put !== "function") {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "R2_UNCONFIGURED",
+        error: "R2 SITE_ASSETS bucket is not configured.",
+      },
+      503,
+    );
+  }
+
+  const rate = checkRateLimit(`ai-img:${user.id}`, 30, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Image generation rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds) },
+    );
+  }
+
+  const secret = await resolveProviderSecret(env, user, "gemini");
+  if (!secret.ok) {
+    return jsonResponse(
+      { ok: false, status: secret.status, code: secret.code, error: secret.error },
+      secret.status,
+    );
+  }
+
+  if (!assertAllowedUpstreamUrl(GEMINI_INTERACTIONS_URL)) {
+    return jsonResponse({ ok: false, status: 400, error: "Disallowed upstream host." }, 400);
+  }
+
+  let upstreamRes;
+  try {
+    upstreamRes = await fetch(GEMINI_INTERACTIONS_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": secret.apiKey,
+      },
+      body: JSON.stringify({
+        model,
+        input: [{ type: "text", text: prompt }],
+      }),
+    });
+  } catch (err) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: scrubSecrets(err?.message || "Upstream image generation failed.", [secret.apiKey]),
+      },
+      502,
+    );
+  }
+
+  if (!upstreamRes.ok) {
+    const detail = await readUpstreamErrorDetail(upstreamRes, [secret.apiKey]);
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: `Gemini image request failed (${upstreamRes.status}): ${detail}`,
+      },
+      502,
+    );
+  }
+
+  let payload;
+  try {
+    payload = await upstreamRes.json();
+  } catch {
+    return jsonResponse({ ok: false, status: 502, error: "Invalid JSON from Gemini API." }, 502);
+  }
+
+  const b64Image = extractGeminiImageBase64(payload);
+  if (!b64Image) {
+    return jsonResponse(
+      { ok: false, status: 422, code: "INVALID_IMAGE_BYTES", error: "Upstream response contained no image bytes." },
+      422,
+    );
+  }
+
+  let imgBytes;
+  try {
+    imgBytes = base64ToBytes(b64Image);
+  } catch {
+    return jsonResponse(
+      { ok: false, status: 422, code: "INVALID_IMAGE_BYTES", error: "Upstream image base64 decoding failed." },
+      422,
+    );
+  }
+
+  const stored = await storeVerifiedSiteAsset(env, {
+    user,
+    siteSlug,
+    roomId,
+    assetKind,
+    bytes: imgBytes,
+    promptSummary: prompt.slice(0, 200),
+    provider: "gemini",
+    model,
+  });
+  if (!stored.ok) {
+    return jsonResponse(
+      { ok: false, status: stored.status, code: stored.code, error: stored.error },
+      stored.status,
+    );
+  }
+
+  await env.DB.prepare(
+    "UPDATE user_secrets SET last_used_at = datetime('now') WHERE user_id = ? AND provider = 'gemini'",
+  )
+    .bind(user.id)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    asset: stored.asset,
+  });
+}
+
+export async function handleGenerateDraft(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  if (!isMasterKeyConfigured(env)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "MASTER_KEY_UNCONFIGURED",
+        error: "BYOK vault master key is not configured.",
+      },
+      503,
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  if (hasForbiddenEndpointOverride(body)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        code: "SSRF_FORBIDDEN",
+        error: "Custom upstream endpoints are not permitted.",
+      },
+      400,
+    );
+  }
+
+  const provider =
+    typeof body.provider === "string" && body.provider.trim()
+      ? body.provider.trim().toLowerCase()
+      : "gemini";
+  if (provider !== "gemini" && provider !== "openrouter") {
+    return jsonResponse({ ok: false, status: 400, error: "Unsupported AI draft provider." }, 400);
+  }
+
+  const model =
+    typeof body.model === "string" && body.model.trim()
+      ? body.model.trim()
+      : provider === "gemini"
+        ? "gemini-4-hydrogen"
+        : "anthropic/claude-3.5-sonnet";
+
+  const allowedModels = provider === "gemini" ? GEMINI_DRAFT_MODELS : OPENROUTER_DRAFT_MODELS;
+  if (!allowedModels.has(model)) {
+    return jsonResponse(
+      { ok: false, status: 400, code: "DISALLOWED_MODEL", error: `Unsupported draft model: ${model}` },
+      400,
+    );
+  }
+
+  const mode =
+    typeof body.mode === "string" && body.mode.trim()
+      ? body.mode.trim().toLowerCase()
+      : "markdown";
+  if (!DRAFT_MODES.has(mode)) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid draft mode." }, 400);
+  }
+
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt || prompt.length > 8000) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "prompt must be a non-empty string up to 8000 characters." },
+      400,
+    );
+  }
+
+  await ensureTrackCSchema(env.DB);
+  if (body.siteSlug !== undefined && body.siteSlug !== null && String(body.siteSlug).trim() !== "") {
+    const siteSlug = String(body.siteSlug).trim().toLowerCase();
+    const owned = await findOwnedSiteOrError(env, user, siteSlug);
+    if (owned.errorResponse) return owned.errorResponse;
+  }
+
+  const rate = checkRateLimit(`ai-draft:${user.id}`, 60, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Draft generation rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds) },
+    );
+  }
+
+  const secret = await resolveProviderSecret(env, user, provider);
+  if (!secret.ok) {
+    return jsonResponse(
+      { ok: false, status: secret.status, code: secret.code, error: secret.error },
+      secret.status,
+    );
+  }
+
+  const systemInstruction =
+    mode === "lsl"
+      ? "Generate clean #lang lsl world specification syntax only. Do not include secrets or executable HTML."
+      : "Generate clean Markdown wiki prose with optional [[slug|Label]] wikilinks. Do not include executable HTML or scripts.";
+
+  const targetUrl = provider === "gemini" ? GEMINI_INTERACTIONS_URL : OPENROUTER_CHAT_URL;
+  if (!assertAllowedUpstreamUrl(targetUrl)) {
+    return jsonResponse({ ok: false, status: 400, error: "Disallowed upstream host." }, 400);
+  }
+
+  const reqInit =
+    provider === "gemini"
+      ? {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-goog-api-key": secret.apiKey,
+          },
+          body: JSON.stringify({
+            model,
+            system_instruction: systemInstruction,
+            input: prompt,
+          }),
+        }
+      : {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${secret.apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: systemInstruction },
+              { role: "user", content: prompt },
+            ],
+          }),
+        };
+
+  let upstreamRes;
+  try {
+    upstreamRes = await fetch(targetUrl, reqInit);
+  } catch (err) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: scrubSecrets(err?.message || "Upstream draft request failed.", [secret.apiKey]),
+      },
+      502,
+    );
+  }
+
+  if (!upstreamRes.ok) {
+    const detail = await readUpstreamErrorDetail(upstreamRes, [secret.apiKey]);
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: `AI draft request failed (${upstreamRes.status}): ${detail}`,
+      },
+      502,
+    );
+  }
+
+  let payload;
+  try {
+    payload = await upstreamRes.json();
+  } catch {
+    return jsonResponse({ ok: false, status: 502, error: "Invalid JSON from upstream AI API." }, 502);
+  }
+
+  const content =
+    provider === "gemini"
+      ? extractGeminiDraftText(payload)
+      : String(payload?.choices?.[0]?.message?.content || "").trim();
+
+  if (!content) {
+    return jsonResponse({ ok: false, status: 502, error: "Upstream AI returned empty content." }, 502);
+  }
+
+  await env.DB.prepare(
+    "UPDATE user_secrets SET last_used_at = datetime('now') WHERE user_id = ? AND provider = ?",
+  )
+    .bind(user.id, provider)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    mode,
+    content,
+    model,
+    provider,
+  });
+}

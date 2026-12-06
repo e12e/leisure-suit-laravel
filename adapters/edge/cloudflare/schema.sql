@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS passkey_credentials (
 CREATE TABLE IF NOT EXISTS auth_challenges (
   id TEXT PRIMARY KEY,
   challenge TEXT NOT NULL UNIQUE,
-  ceremony TEXT NOT NULL CHECK (ceremony IN ('registration', 'authentication')),
+  ceremony TEXT NOT NULL CHECK (ceremony IN ('registration', 'authentication', 'step_up')),
   user_id TEXT,
   handle TEXT,
   display_name TEXT,
@@ -119,3 +119,71 @@ CREATE INDEX IF NOT EXISTS idx_sites_published ON sites(published);
 CREATE INDEX IF NOT EXISTS idx_site_records_kind ON site_records(site_id, kind);
 CREATE INDEX IF NOT EXISTS idx_site_records_slug ON site_records(site_id, slug);
 CREATE INDEX IF NOT EXISTS idx_site_revisions_rec ON site_revisions(site_id, record_id);
+
+CREATE TABLE IF NOT EXISTS user_secrets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK (provider IN (
+    'gemini',
+    'openrouter',
+    'cloudflare_pages',
+    'github_pages',
+    'neocities'
+  )),
+  scheme TEXT NOT NULL DEFAULT 'worker-hkdf-v1' CHECK (scheme IN ('worker-hkdf-v1', 'webauthn-prf-v1')),
+  bound_credential_id TEXT NOT NULL REFERENCES passkey_credentials(id) ON DELETE CASCADE,
+  key_version INTEGER NOT NULL DEFAULT 1,
+  iv_b64 TEXT NOT NULL,
+  ciphertext_b64 TEXT NOT NULL,
+  key_hint TEXT NOT NULL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_used_at TEXT,
+  UNIQUE (user_id, provider)
+);
+
+CREATE TABLE IF NOT EXISTS step_up_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  credential_id TEXT NOT NULL REFERENCES passkey_credentials(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL CHECK (scope IN ('vault_write', 'deploy', 'ai_generate')),
+  grant_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS site_assets (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  site_slug TEXT NOT NULL,
+  room_id TEXT NOT NULL DEFAULT '',
+  asset_kind TEXT NOT NULL CHECK (asset_kind IN ('plate', 'sprite', 'attachment')),
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp', 'image/jpeg')),
+  byte_size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  r2_key TEXT NOT NULL UNIQUE,
+  prompt_summary TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL DEFAULT 'gemini',
+  model TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS site_deployments (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  site_slug TEXT NOT NULL,
+  target TEXT NOT NULL CHECK (target IN ('github_pages', 'cloudflare_pages', 'neocities')),
+  destination_url TEXT NOT NULL DEFAULT '',
+  external_ref TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('pending', 'succeeded', 'failed')),
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_secrets_user ON user_secrets(user_id);
+CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at);
+CREATE INDEX IF NOT EXISTS idx_site_assets_owner_slug ON site_assets(owner_user_id, site_slug);
+CREATE INDEX IF NOT EXISTS idx_site_deployments_owner_slug ON site_deployments(owner_user_id, site_slug);

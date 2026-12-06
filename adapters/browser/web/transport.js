@@ -11,6 +11,10 @@ import {
   loadState,
   clearState,
 } from "./storage.js";
+import {
+  fallbackMarkdownExcerpt,
+  fallbackMarkdownToc,
+} from "./modes/markdown.js";
 
 export { DEFAULT_WORLD_ID };
 
@@ -38,10 +42,12 @@ export function readWorldIdFromLocation() {
 
   if (typeof loc.hash === "string" && loc.hash.length > 1) {
     const hashBody = loc.hash.startsWith("#") ? loc.hash.slice(1) : loc.hash;
-    const hashParams = new URLSearchParams(hashBody);
-    const hashWorld = hashParams.get("world");
-    if (hashWorld && hashWorld.trim()) {
-      return hashWorld.trim();
+    if (!hashBody.startsWith("wiki/") && !hashBody.startsWith("create/")) {
+      const hashParams = new URLSearchParams(hashBody);
+      const hashWorld = hashParams.get("world");
+      if (hashWorld && hashWorld.trim()) {
+        return hashWorld.trim();
+      }
     }
   }
 
@@ -86,7 +92,10 @@ export function writeWorldIdToLocation(worldId) {
 
   const normalized = normalizeWorldId(worldId);
   const rawHash = typeof loc.hash === "string" ? loc.hash.replace(/^#/, "") : "";
-  const hashParams = new URLSearchParams(rawHash);
+  const hashParams =
+    !rawHash || rawHash.startsWith("wiki/") || rawHash.startsWith("create/")
+      ? new URLSearchParams()
+      : new URLSearchParams(rawHash);
   hashParams.set("world", normalized);
   const nextHash = `#${hashParams.toString()}`;
 
@@ -94,7 +103,7 @@ export function writeWorldIdToLocation(worldId) {
   if (historyObj && typeof historyObj.replaceState === "function") {
     try {
       const base = `${loc.pathname || ""}${loc.search || ""}`;
-      historyObj.replaceState(null, "", `${base}${nextHash}`);
+      historyObj.replaceState(historyObj.state ?? null, "", `${base}${nextHash}`);
       return true;
     } catch {
       // Fall through to hash assignment if replaceState throws.
@@ -109,24 +118,17 @@ export function writeWorldIdToLocation(worldId) {
   }
 }
 
-function inferWorldIdFromTitle(title) {
+function slugifyWorldTitle(title, scene = null) {
+  const explicit =
+    typeof scene?.worldId === "string" && scene.worldId.trim()
+      ? scene.worldId.trim()
+      : "";
+  if (explicit) {
+    return explicit;
+  }
   const clean = typeof title === "string" ? title.trim().toLowerCase() : "";
-  if (clean.includes("oregon")) {
-    return "oregon-trail";
-  }
-  if (clean.includes("where in the world") || clean.includes("where is larry")) {
-    return "where-is-larry";
-  }
-  if (clean.includes("blog") || clean.includes("wiki")) {
-    return "blog-wiki";
-  }
-  if (clean.includes("linkedin")) {
-    return "tiny-linkedin";
-  }
-  if (clean.includes("lefty") || clean.includes("crud bar")) {
-    return "leftys-bar";
-  }
-  return DEFAULT_WORLD_ID;
+  const slug = clean.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug || DEFAULT_WORLD_ID;
 }
 
 function normalizeEnvelope(raw, fallbackStatus = 200) {
@@ -138,6 +140,11 @@ function normalizeEnvelope(raw, fallbackStatus = 200) {
     : [];
   const diffs = Array.isArray(payload.diffs) ? payload.diffs : [];
   const candidates = Array.isArray(payload.candidates) ? payload.candidates : undefined;
+  const results = Array.isArray(payload.results) ? payload.results : undefined;
+  const unlockHint =
+    payload.unlockHint && typeof payload.unlockHint === "object" && !Array.isArray(payload.unlockHint)
+      ? payload.unlockHint
+      : undefined;
   return {
     ok,
     status,
@@ -146,6 +153,8 @@ function normalizeEnvelope(raw, fallbackStatus = 200) {
     scene: payload.scene ?? null,
     vocabulary: payload.vocabulary ?? null,
     ...(candidates ? { candidates } : {}),
+    ...(results ? { results } : {}),
+    ...(unlockHint ? { unlockHint } : {}),
   };
 }
 
@@ -177,15 +186,15 @@ export class ServerApiTransport {
     this.lastScene = this.initialPayload?.scene ?? null;
     this.worldId =
       this.explicitWorldId ||
-      inferWorldIdFromTitle(this.lastScene?.title);
+      slugifyWorldTitle(this.lastScene?.title, this.lastScene);
   }
 
   getWorldId() {
     if (this.explicitWorldId) {
       return this.explicitWorldId;
     }
-    if (this.lastScene?.title) {
-      this.worldId = inferWorldIdFromTitle(this.lastScene.title);
+    if (this.lastScene?.title || this.lastScene?.worldId) {
+      this.worldId = slugifyWorldTitle(this.lastScene.title, this.lastScene);
     }
     return this.worldId;
   }
@@ -193,8 +202,8 @@ export class ServerApiTransport {
   async init() {
     if (this.initialPayload && this.initialPayload.scene) {
       this.lastScene = this.initialPayload.scene;
-      if (!this.explicitWorldId && this.lastScene?.title) {
-        this.worldId = inferWorldIdFromTitle(this.lastScene.title);
+      if (!this.explicitWorldId && (this.lastScene?.title || this.lastScene?.worldId)) {
+        this.worldId = slugifyWorldTitle(this.lastScene.title, this.lastScene);
       }
       return normalizeEnvelope(
         {
@@ -281,8 +290,8 @@ export class ServerApiTransport {
     }
     if (data?.scene) {
       this.lastScene = data.scene;
-      if (!this.explicitWorldId && data.scene.title) {
-        this.worldId = inferWorldIdFromTitle(data.scene.title);
+      if (!this.explicitWorldId && (data.scene.title || data.scene.worldId)) {
+        this.worldId = slugifyWorldTitle(data.scene.title, data.scene);
       }
     }
     return normalizeEnvelope(
@@ -372,7 +381,13 @@ export class ServerApiTransport {
     return {
       worldId: this.getWorldId(),
       title: scene.title || "Leisure Suit Laravel",
+      subtitle: scene.subtitle || "",
       intro: scene.intro || "",
+      defaultMode: scene.defaultMode || "adventure",
+      defaultScope: scene.defaultScope || "room",
+      theme: scene.theme || "sci",
+      mapTheme: scene.mapTheme || null,
+      createKinds: Array.isArray(scene.createKinds) ? scene.createKinds : [],
       initialRoom: scene.room?.id || null,
       routes: Array.isArray(sitemap?.rooms) ? sitemap.rooms : [],
       models: Object.values(scene.kinds || {}),
@@ -380,6 +395,14 @@ export class ServerApiTransport {
       rules: [],
       lslSource: "",
     };
+  }
+
+  markdownExcerpt(md, maxLen = 160) {
+    return fallbackMarkdownExcerpt(md, maxLen);
+  }
+
+  markdownToc(md) {
+    return fallbackMarkdownToc(md);
   }
 
   async runCommand(cmd) {
@@ -517,13 +540,10 @@ export class LocalRacketScriptTransport {
     if (!this.mod) {
       this.mod = await this.entryLoader();
     }
-    const worlds = this.mod.listWorlds();
-    if (
-      this.worldId !== "custom" &&
-      Array.isArray(worlds) &&
-      !worlds.some((w) => w.id === this.worldId)
-    ) {
-      this.worldId = DEFAULT_WORLD_ID;
+    if (!this.worldId || this.worldId === DEFAULT_WORLD_ID) {
+      const worlds = this.mod.listWorlds();
+      const firstWorldId = Array.isArray(worlds) && worlds[0]?.id ? worlds[0].id : DEFAULT_WORLD_ID;
+      this.worldId = firstWorldId;
     }
     return this.mod;
   }
@@ -548,16 +568,31 @@ export class LocalRacketScriptTransport {
 
     const mod = await this.ensureLoaded();
     const worlds = mod.listWorlds();
-    if (this.worldId !== "custom" && !worlds.some((w) => w.id === this.worldId)) {
-      this.worldId = DEFAULT_WORLD_ID;
+    const firstWorldId = Array.isArray(worlds) && worlds[0]?.id ? worlds[0].id : DEFAULT_WORLD_ID;
+    if (!this.worldId || this.worldId === DEFAULT_WORLD_ID) {
+      this.worldId = firstWorldId;
     }
+
+    const isBundled = Array.isArray(worlds) && worlds.some((w) => w.id === this.worldId);
 
     this.state = null;
     let restored = false;
     try {
       const saved = await loadState(this.worldId);
-      if (saved && typeof saved === "object" && typeof saved.currentRoom === "string") {
-        const candidate = mod.importState(saved, this.worldId);
+      const hasSavedCustomSource =
+        typeof saved?.lslSource === "string" && saved.lslSource.trim().length > 0;
+      if (
+        saved &&
+        typeof saved === "object" &&
+        typeof saved.currentRoom === "string" &&
+        (hasSavedCustomSource || isBundled)
+      ) {
+        const candidate =
+          hasSavedCustomSource &&
+          typeof mod.importState !== "function" &&
+          typeof mod.initCustomWorld === "function"
+            ? mod.initCustomWorld(saved.lslSource, this.worldId)
+            : mod.importState(saved, this.worldId === DEFAULT_WORLD_ID ? null : this.worldId);
         const candidateScene = mod.getScene(candidate);
         if (
           candidateScene &&
@@ -574,10 +609,10 @@ export class LocalRacketScriptTransport {
     }
 
     if (!this.state) {
-      if (this.worldId === "custom") {
-        this.worldId = DEFAULT_WORLD_ID;
+      if (!isBundled) {
+        this.worldId = firstWorldId;
       }
-      this.state = mod.initWorld(this.worldId);
+      this.state = mod.initWorld(this.worldId === DEFAULT_WORLD_ID ? null : this.worldId);
       await this.persistCurrentState();
     }
 
@@ -613,7 +648,13 @@ export class LocalRacketScriptTransport {
     const mod = await this.ensureLoaded();
     const requested = typeof worldId === "string" ? worldId.trim() : "";
     const worlds = mod.listWorlds();
-    if (!requested || !worlds.some((w) => w.id === requested)) {
+    const isBundled = Array.isArray(worlds) && worlds.some((w) => w.id === requested);
+    let hasSavedCustom = false;
+    if (requested && !isBundled) {
+      const saved = await loadState(requested).catch(() => null);
+      hasSavedCustom = typeof saved?.lslSource === "string" && saved.lslSource.trim().length > 0;
+    }
+    if (!requested || (!isBundled && !hasSavedCustom)) {
       const current = this.state ? await this.getScene() : await this.init();
       return normalizeEnvelope(
         {
@@ -676,10 +717,41 @@ export class LocalRacketScriptTransport {
   async getBlueprint(worldId = null) {
     const mod = await this.ensureLoaded();
     const requested = typeof worldId === "string" && worldId.trim() ? worldId.trim() : null;
-    if (this.state && (!requested || requested === this.worldId)) {
+    if (!requested) {
+      if (!this.state) {
+        await this.init();
+      }
       return mod.getBlueprint(this.state);
     }
-    return mod.getBlueprint(requested || this.worldId);
+    if (this.state && requested === this.worldId) {
+      return mod.getBlueprint(this.state);
+    }
+    const worlds = mod.listWorlds();
+    if (!Array.isArray(worlds) || !worlds.some((w) => w.id === requested)) {
+      const saved = await loadState(requested).catch(() => null);
+      if (typeof saved?.lslSource === "string" && saved.lslSource.trim()) {
+        const restoredState =
+          typeof mod.importState === "function"
+            ? mod.importState(saved, requested)
+            : mod.initCustomWorld(saved.lslSource, requested);
+        return mod.getBlueprint(restoredState);
+      }
+    }
+    return mod.getBlueprint(requested);
+  }
+
+  markdownExcerpt(md, maxLen = 160) {
+    if (typeof this.mod?.markdownExcerpt === "function") {
+      return this.mod.markdownExcerpt(md, maxLen);
+    }
+    return fallbackMarkdownExcerpt(md, maxLen);
+  }
+
+  markdownToc(md) {
+    if (typeof this.mod?.markdownToc === "function") {
+      return this.mod.markdownToc(md);
+    }
+    return fallbackMarkdownToc(md);
   }
 
   async compileLsl(sourceText) {
@@ -745,8 +817,9 @@ export class LocalRacketScriptTransport {
       };
     }
 
-    const targetWorld =
+    const rawTarget =
       typeof worldId === "string" && worldId.trim() ? worldId.trim() : "custom";
+    const targetWorld = rawTarget === DEFAULT_WORLD_ID ? "custom" : rawTarget;
     this.worldId = targetWorld;
     this.state = mod.initCustomWorld(src, targetWorld);
     if (this.sessionContext?.authenticated && typeof mod.setSessionContext === "function") {
@@ -817,19 +890,19 @@ export class LocalRacketScriptTransport {
 
   async reset() {
     const mod = await this.ensureLoaded();
-    const prevExport = this.state ? mod.exportState(this.state) : null;
+    const prevExport = this.state
+      ? mod.exportState(this.state)
+      : await loadState(this.worldId).catch(() => null);
+    const worlds = mod.listWorlds();
+    const firstWorldId = Array.isArray(worlds) && worlds[0]?.id ? worlds[0].id : DEFAULT_WORLD_ID;
     await clearState(this.worldId);
-    if (
-      this.worldId === "custom" &&
-      typeof prevExport?.lslSource === "string" &&
-      prevExport.lslSource.trim()
-    ) {
-      this.state = mod.initCustomWorld(prevExport.lslSource, "custom");
+    if (typeof prevExport?.lslSource === "string" && prevExport.lslSource.trim()) {
+      this.state = mod.initCustomWorld(prevExport.lslSource, this.worldId);
     } else {
-      if (this.worldId === "custom") {
-        this.worldId = DEFAULT_WORLD_ID;
+      if (!Array.isArray(worlds) || !worlds.some((w) => w.id === this.worldId)) {
+        this.worldId = firstWorldId;
       }
-      this.state = mod.initWorld(this.worldId);
+      this.state = mod.initWorld(this.worldId === DEFAULT_WORLD_ID ? null : this.worldId);
     }
     await this.persistCurrentState();
     const scene = mod.getScene(this.state);
@@ -874,9 +947,12 @@ export class LocalRacketScriptTransport {
     try {
       const objWorld =
         typeof obj.worldId === "string" && obj.worldId.trim() ? obj.worldId.trim() : null;
-      const targetWorld = objWorld || this.worldId;
+      const worlds = mod.listWorlds();
+      const fallbackWorld = Array.isArray(worlds) && worlds[0]?.id ? worlds[0].id : null;
+      const targetWorld =
+        objWorld || (this.worldId === DEFAULT_WORLD_ID ? fallbackWorld : this.worldId);
       const nextState = mod.importState(obj, targetWorld);
-      this.worldId = targetWorld;
+      this.worldId = targetWorld || fallbackWorld || DEFAULT_WORLD_ID;
       this.state = nextState;
       await this.persistCurrentState();
       writeWorldIdToLocation(this.worldId);

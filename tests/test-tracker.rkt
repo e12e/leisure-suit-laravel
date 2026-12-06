@@ -1,7 +1,11 @@
 #lang racket/base
 
 (require rackunit
-         "../core/tracker.rkt")
+         "../core/world.rkt"
+         "../core/tracker.rkt"
+         (prefix-in bar: "../examples/leftys-crud-bar.lsl")
+         (prefix-in blog: "../examples/blog-wiki.lsl")
+         (prefix-in linkedin: "../examples/tiny-linkedin.lsl"))
 
 (test-case "protracker period and frequency conversions"
   (check-equal? (note->period "C-2") 428)
@@ -23,12 +27,25 @@
   (check-not-false (member "rolodex-synth" ids))
   (check-not-false (member "la-midnight-rain" ids))
 
-  (check-equal? (soundtrack-for-room "leftys-bar" "back-alley") "alley-vice")
-  (check-equal? (soundtrack-for-room "leftys-bar" "leftys-bar") "leftys-lounge")
-  (check-equal? (soundtrack-for-room "leftys-bar" "vip-lounge") "vip-velvet")
-  (check-equal? (soundtrack-for-room "blog-wiki" "editorial-desk") "space-editorial")
-  (check-equal? (soundtrack-for-room "tiny-linkedin" "networking-lobby") "rolodex-synth")
+  (check-equal? (soundtrack-for-room bar:world-spec 'back-alley) "alley-vice")
+  (check-equal? (soundtrack-for-room bar:world-spec 'leftys-bar) "leftys-lounge")
+  (check-equal? (soundtrack-for-room bar:world-spec 'vip-lounge) "vip-velvet")
+  (check-equal? (soundtrack-for-room blog:world-spec 'editorial-desk) "space-editorial")
+  (check-equal? (soundtrack-for-room linkedin:world-spec 'networking-lobby) "rolodex-synth")
   (check-equal? (soundtrack-for-room "custom" "midnight-diner") "la-midnight-rain")
+
+  ;; Custom world-spec IR override works without hardcoded world IDs
+  (define custom-spec
+    (world-spec "Synth Cafe" ""
+                (list (kind-def 'thing #f '())) '()
+                (list (room-def 'patio "Patio" "/patio" "" "patio.svg" (hasheq) (hasheq)
+                                "vip-velvet" #f (hasheq))
+                      (room-def 'hall "Hall" "/hall" "" "hall.svg" (hasheq) (hasheq)))
+                '() '() 'patio (hasheq)
+                "" "adventure" "room" "noir" "" "rolodex-synth" '()))
+  (check-equal? (soundtrack-for-room custom-spec 'patio) "vip-velvet")
+  (check-equal? (soundtrack-for-room custom-spec 'hall) "rolodex-synth")
+  (check-equal? (soundtrack-for-room (make-initial-state custom-spec) #f) "vip-velvet")
 
   (for-each (lambda (id)
               (define song (get-soundtrack id))

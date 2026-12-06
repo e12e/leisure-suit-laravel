@@ -11,53 +11,36 @@
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-const MAP_THEMES = {
-  "leftys-bar": {
-    worldId: "leftys-bar",
-    title: "Bar Map",
-    buttonLabel: "Bar Map",
-    subtitle: "Hand-drawn floorplan of Lefty's CRUD Bar (/alley, /bar, /vip).",
-  },
-  "blog-wiki": {
-    worldId: "blog-wiki",
-    title: "Table of Contents",
-    buttonLabel: "Table of Contents",
-    subtitle: "Editorial site directory (/site, /wiki, /drafts).",
-  },
-  "tiny-linkedin": {
-    worldId: "tiny-linkedin",
-    title: "Yellow Pages",
-    buttonLabel: "Yellow Pages",
-    subtitle: "Professional directory routes (/lobby, /rolodex, /cv).",
-  },
-  "oregon-trail": {
-    worldId: "oregon-trail",
-    title: "Oregon Trail Map",
-    buttonLabel: "Trail Map",
-    subtitle: "1848 emigrant route from Independence, MO (/independence) west to Willamette Valley (/willamette-valley).",
-  },
-  "where-is-larry": {
-    worldId: "where-is-larry",
-    title: "World Atlas",
-    buttonLabel: "World Atlas",
-    subtitle: "Global flight clue network (/hq -> /paris -> /tokyo -> /cairo -> /oslo).",
-  },
-};
-
 export function getMapThemeForWorld(worldId, scene = null) {
-  const key = typeof worldId === "string" ? worldId.trim() : "";
-  if (Object.prototype.hasOwnProperty.call(MAP_THEMES, key)) {
-    return { ...MAP_THEMES[key] };
+  const key = typeof worldId === "string" && worldId.trim() ? worldId.trim() : "custom";
+  const irTheme =
+    scene?.mapTheme && typeof scene.mapTheme === "object" ? scene.mapTheme : null;
+  if (irTheme && (irTheme.title || irTheme.buttonLabel || irTheme.subtitle)) {
+    return {
+      worldId: key,
+      title: irTheme.title || `${scene?.title || "Site"} Map`,
+      buttonLabel: irTheme.buttonLabel || irTheme.title || "Site Map",
+      subtitle:
+        irTheme.subtitle ||
+        (typeof scene?.subtitle === "string" && scene.subtitle.trim()) ||
+        (typeof scene?.intro === "string" && scene.intro.trim()) ||
+        "Room and HTTP route directory.",
+      theme: irTheme.theme || scene?.theme || "sci",
+    };
   }
   const worldTitle =
     typeof scene?.title === "string" && scene.title.trim()
       ? scene.title.trim()
       : "Site";
   return {
-    worldId: key || "custom",
+    worldId: key,
     title: `${worldTitle} Map`,
     buttonLabel: "Site Map",
-    subtitle: "Room and HTTP route directory.",
+    subtitle:
+      (typeof scene?.subtitle === "string" && scene.subtitle.trim()) ||
+      (typeof scene?.intro === "string" && scene.intro.trim()) ||
+      "Room and HTTP route directory.",
+    theme: (typeof scene?.theme === "string" && scene.theme.trim()) || "sci",
   };
 }
 
@@ -382,7 +365,7 @@ export function createMapController(options = {}) {
   } = options;
 
   let lastSitemap = null;
-  let lastTheme = getMapThemeForWorld("leftys-bar");
+  let lastTheme = getMapThemeForWorld("default");
   let sidebarStatusEl = null;
 
   function announce(msg) {

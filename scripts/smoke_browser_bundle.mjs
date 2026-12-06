@@ -38,6 +38,8 @@ import {
   createAuthController,
 } from "../dist/auth.js";
 import { classifyMicError, initSpeechControls } from "../dist/speech.js";
+import { compileStaticBundle, createStoredZipBytes } from "../dist/static-bundle.js";
+import { createVaultController, performStepUp, saveVaultKey } from "../dist/auth/vault.js";
 
 function assertPlainJsValue(val, path = "root") {
   if (val === null || typeof val === "boolean" || typeof val === "number" || typeof val === "string") {
@@ -438,9 +440,9 @@ function createEntryLoader() {
   });
 }
 
-assert.equal(getMapThemeForWorld("leftys-bar").buttonLabel, "Bar Map");
-assert.equal(getMapThemeForWorld("blog-wiki").buttonLabel, "Table of Contents");
-assert.equal(getMapThemeForWorld("tiny-linkedin").buttonLabel, "Yellow Pages");
+assert.equal(getMapThemeForWorld("leftys-bar", getScene(initWorld("leftys-bar"))).buttonLabel, "Bar Map");
+assert.equal(getMapThemeForWorld("blog-wiki", getScene(initWorld("blog-wiki"))).buttonLabel, "Table of Contents");
+assert.equal(getMapThemeForWorld("tiny-linkedin", getScene(initWorld("tiny-linkedin"))).buttonLabel, "Yellow Pages");
 assert.equal(isSafeHttpUrl("https://racket-lang.org"), true);
 assert.equal(isSafeHttpUrl("javascript:alert(1)"), false);
 assert.equal(isSafeMailto("grace@hopper.example.org"), true);
@@ -530,7 +532,7 @@ const modesCtrl = createModesController({
 });
 
 // Test Map modal & 401 guard in leftys-bar
-mapCtrl.openModal(currentSitemap, getMapThemeForWorld("leftys-bar"));
+mapCtrl.openModal(currentSitemap, getMapThemeForWorld("leftys-bar", currentEnvelope.scene));
 assert.equal(mapDialog.open, true);
 assert.ok(mapBody.querySelector("svg")?.getAttribute("aria-hidden") === "true");
 const vipBtn = mapBody.querySelectorAll("button").find((b) => b.dataset.roomId === "vip-lounge");
@@ -543,7 +545,7 @@ assert.ok(mapStatus.textContent.includes("401"));
 await appBridge.runAction("take", "id-card", null, {});
 await appBridge.runAction("use", "id-card", null, {});
 currentSitemap = await transport.getSitemap();
-mapCtrl.openModal(currentSitemap, getMapThemeForWorld("leftys-bar"));
+mapCtrl.openModal(currentSitemap, getMapThemeForWorld("leftys-bar", currentEnvelope.scene));
 const vipUnlockedBtn = mapBody.querySelectorAll("button").find((b) => b.dataset.roomId === "vip-lounge");
 await vipUnlockedBtn.click();
 assert.equal(mapDialog.open, false, "Successful Quick Travel must close map modal");
@@ -551,9 +553,9 @@ assert.equal(currentEnvelope.scene.room.id, "vip-lounge");
 
 // Switch to Browse mode in leftys-bar + test search with null/false roomId handling
 await modesCtrl.setMode("browse");
-assert.equal(adventureView.hidden, true);
-assert.equal(browseView.hidden, false);
-assert.equal(wizardView.hidden, true);
+assert.equal(adventureView.inert, true);
+assert.equal(browseView.inert, false);
+assert.equal(wizardView.inert, true);
 assert.ok(browseSidebar.querySelectorAll("button").some((b) => b.getAttribute("aria-current") === "location"));
 const searchInput = browseContent.querySelector("#browse-search-input");
 const searchForm = browseContent.querySelector("#browse-search-form");
@@ -564,7 +566,7 @@ assert.ok(browseContent.textContent.includes("Inventory"), "Inventory search hit
 
 // Switch to Wizard mode in leftys-bar: order drink, update price, delete cross-room drink
 await modesCtrl.setMode("wizard");
-assert.equal(wizardView.hidden, false);
+assert.equal(wizardView.inert, false);
 assert.ok(wizardView.querySelector("#wizard-publish-slot"), "Wizard must include #wizard-publish-slot for PR 26");
 assert.ok(wizardView.querySelector("#lsl-source-preview").textContent.includes("#lang lsl"));
 const createForm = wizardView.querySelector("#wizard-create-form");
@@ -674,7 +676,7 @@ assert.ok(links.some((a) => a.getAttribute("href") === "https://hopper.example.o
 assert.ok(links.some((a) => a.getAttribute("href") === "mailto:grace@hopper.example.org"));
 
 // Verify Yellow Pages map & Tiny LinkedIn Wizard numeric Experience CRUD
-mapCtrl.openModal(currentSitemap, getMapThemeForWorld("tiny-linkedin"));
+mapCtrl.openModal(currentSitemap, getMapThemeForWorld("tiny-linkedin", currentEnvelope.scene));
 assert.equal(mapTitle.textContent, "Yellow Pages");
 mapCtrl.closeModal();
 
@@ -2780,8 +2782,8 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   assert.equal(lines[3].result.structuredContent.blueprint.title, "Stdio Test");
 
   // Oregon Trail & Where in the World Is Larry? bundle + map themes + rulebooks
-  assert.equal(getMapThemeForWorld("oregon-trail").buttonLabel, "Trail Map");
-  assert.equal(getMapThemeForWorld("where-is-larry").buttonLabel, "World Atlas");
+  assert.equal(getMapThemeForWorld("oregon-trail", getScene(initWorld("oregon-trail"))).buttonLabel, "Trail Map");
+  assert.equal(getMapThemeForWorld("where-is-larry", getScene(initWorld("where-is-larry"))).buttonLabel, "World Atlas");
 
   let oregonState = initWorld("oregon-trail");
   assert.equal(getScene(oregonState).room.id, "independence-outpost");
@@ -2799,6 +2801,25 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   assert.equal(runCommand(parisRes.state, "east").status, 401);
   huntState = runCommand(parisRes.state, "use Bistro Receipt").state;
   assert.equal(getScene(runCommand(huntState, "east").state).room.id, "tokyo-neon-alley");
+
+  // 17. Track C3: dist/static-bundle.js, dist/auth/vault.js, and #vault-dialog DOM checks
+  assert.ok(indexHtml.includes('id="vault-dialog"'), "Expected #vault-dialog in dist/index.html");
+  assert.ok(indexHtml.includes('id="vault-open-btn"'), "Expected #vault-open-btn in dist/index.html");
+  assert.equal(typeof createVaultController, "function");
+  assert.equal(typeof performStepUp, "function");
+  assert.equal(typeof saveVaultKey, "function");
+
+  const bundlePreview = compileStaticBundle({
+    worldId: "oregon-trail",
+    lslSource: 'Title is "Trail Smoke".\nOutpost is a room.\n',
+    scene: getScene(oregonState),
+    blueprint: getBlueprint(oregonState),
+    snapshot: exportState(oregonState),
+  });
+  assert.ok(bundlePreview.files["index.html"].includes("./manifest.webmanifest"));
+  assert.ok(bundlePreview.files["sw.js"].includes("./index.html"));
+  const zipBytes = createStoredZipBytes(bundlePreview.files);
+  assert.ok(zipBytes instanceof Uint8Array && zipBytes.byteLength > 100);
 }
 
 console.log("smoke_browser_bundle.mjs: all assertions passed");

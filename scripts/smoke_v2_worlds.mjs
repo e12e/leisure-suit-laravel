@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import {
   listWorlds,
   initWorld,
+  compileLsl,
+  initCustomWorld,
   getScene,
   getVocabulary,
   getSitemap,
@@ -11,6 +13,8 @@ import {
   getBlueprint,
   exportState,
   importState,
+  markdownExcerpt,
+  markdownToc,
 } from "../dist/js-entry.js";
 import {
   DB_NAME,
@@ -285,6 +289,124 @@ assert.equal(getBlueprint().worldId, "leftys-bar");
   assert.deepEqual(searchWorld(barState, Object.create(null)), []);
 }
 
+// A7. M1 Iteration 2 regressions: compileLsl on all 5 examples + 25KB LSL, markdownExcerpt/markdownToc on 25KB MD & edge inputs
+{
+  for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry"]) {
+    const bp = getBlueprint(wid);
+    const compiled = compileLsl(bp.lslSource);
+    assert.equal(compiled.ok, true, `compileLsl failed for ${wid}`);
+    assertPlainJsValue(compiled.blueprint, `compiled.${wid}`);
+    const customState = initCustomWorld(bp.lslSource, wid);
+    assert.equal(getScene(customState).title, bp.title);
+    const exported = JSON.parse(JSON.stringify(exportState(customState)));
+    const reimported = importState(exported, wid);
+    assert.equal(getScene(reimported).title, bp.title);
+  }
+
+  // Synthetic 25KB+ LSL source (320 items)
+  const items = [];
+  for (let i = 1; i <= 320; i += 1) {
+    items.push(`Item_${i} is a thing in Lobby.\nThe description of Item_${i} is "Description for item ${i}.".\n`);
+  }
+  const largeLsl = `Title is "Large World".\nLobby is a room at "/lobby".\nThe player starts in Lobby.\n${items.join("")}`;
+  assert.ok(largeLsl.length > 25000);
+  const largeCompiled = compileLsl(largeLsl);
+  assert.equal(largeCompiled.ok, true);
+  const largeState = initCustomWorld(largeLsl, "large-world");
+  assert.equal(getScene(largeState).allThings.length, 320);
+
+  // Markdown edge cases & 25KB stress
+  assert.equal(
+    markdownExcerpt("See [first] and then [second](https://example.com).", 160),
+    "See [first] and then second."
+  );
+  assert.equal(markdownExcerpt(123), "");
+  assert.equal(markdownExcerpt({}), "");
+  assert.equal(markdownExcerpt(null), "");
+  assert.equal(markdownExcerpt(undefined), "");
+  assert.deepEqual(markdownToc(123), []);
+  assert.deepEqual(markdownToc({}), []);
+  assert.deepEqual(markdownToc(null), []);
+  assert.deepEqual(markdownToc(undefined), []);
+  assert.equal(markdownExcerpt("Hello world", Infinity), "Hello world");
+  assert.equal(markdownExcerpt("Hello world", NaN), "Hello world");
+
+  const largeMd = "## Section Heading\n\nPortable **compiler** notes with [ref] and [link](https://example.com) plus [[wiki|Wiki]].\n\n".repeat(250);
+  assert.ok(largeMd.length > 24000);
+  const largeEx = markdownExcerpt(largeMd, 160);
+  assert.ok(largeEx.length <= 160 && largeEx.includes("Section Heading"));
+  const largeToc = markdownToc(largeMd);
+  assert.equal(largeToc.length, 250);
+  assert.equal(largeToc[0].anchor, "section-heading");
+  assert.equal(largeToc[1].anchor, "section-heading-2");
+}
+
+// A8. M1 Iteration 3 regressions: 5,000-thing scale, 1,500-room sitemap, rule override, O(N) markdown sigils
+{
+  const lines5k = ['Title is "Five Thousand Things".', 'Lobby is a room at "/lobby".', "The player starts in Lobby."];
+  for (let i = 1; i <= 5000; i += 1) {
+    lines5k.push(`T${i} is a thing in Lobby.`);
+  }
+  const src5k = `${lines5k.join("\n")}\n`;
+  const st5k = initCustomWorld(src5k, "smoke-5000");
+  assert.equal(getScene(st5k).allThings.length, 5000);
+  assert.equal(getVocabulary(st5k)["visible-things"].length, 5000);
+  assert.equal(runAction(st5k, "look").ok, true);
+  assert.equal(runCommand(st5k, "look").ok, true);
+  assert.equal(searchWorld(st5k, "T5000").length, 1);
+  assert.equal(searchWorld(st5k, "T").length, 5000);
+
+  const lines1500 = ['Title is "Fifteen Hundred Rooms".'];
+  for (let i = 1; i <= 1500; i += 1) {
+    lines1500.push(`R${i} is a room at "/r-${i}".`);
+  }
+  const st1500 = initCustomWorld(`${lines1500.join("\n")}\n`, "smoke-1500-rooms");
+  assert.equal(getSitemap(st1500).rooms.length, 1500);
+
+  const overrideBefore = initCustomWorld(
+    `Title is "Override Before".
+Lobby is a room.
+Key1 is a KeyItem in Lobby.
+Instead of using a KeyItem: say "Custom key handler.".
+Include "adventure".
+The player starts in Lobby.
+`,
+    "override-before"
+  );
+  const resBefore = runAction(overrideBefore, "use", "key1");
+  assert.equal(resBefore.ok, true);
+  assert.deepEqual(resBefore.messages, ["Custom key handler."]);
+  assert.equal(resBefore.scene.flags.authenticated, undefined);
+
+  const overrideAfter = initCustomWorld(
+    `Title is "Override After".
+Include "adventure".
+Lobby is a room.
+Key1 is a KeyItem in Lobby.
+Instead of using a KeyItem: say "Custom key handler after.".
+The player starts in Lobby.
+`,
+    "override-after"
+  );
+  const resAfter = runAction(overrideAfter, "use", "key1");
+  assert.equal(resAfter.ok, true);
+  assert.deepEqual(resAfter.messages, ["Custom key handler after."]);
+  assert.equal(resAfter.scene.flags.authenticated, undefined);
+
+  for (const [input, expected] of [
+    ["[".repeat(50000), `${"[".repeat(157)}...`],
+    ["*".repeat(50000), ""],
+    ["`".repeat(50000), ""],
+    ["~".repeat(50000), ""],
+  ]) {
+    const t0 = performance.now();
+    const out = markdownExcerpt(input, 160);
+    const dt = performance.now() - t0;
+    assert.equal(out, expected);
+    assert.ok(dt < 200, `markdownExcerpt sigil stress took ${dt.toFixed(1)} ms`);
+  }
+}
+
 // ===========================================================================
 // Part B: dist/storage.js Per-World Persistence (Memory, localStorage, IndexedDB)
 // ===========================================================================
@@ -293,11 +415,11 @@ assert.equal(DB_NAME, "lsl-leftys-db");
 assert.equal(DB_VERSION, 2);
 assert.equal(STORE_NAME, "saves");
 assert.equal(RECORD_KEY, "current");
-assert.equal(DEFAULT_WORLD_ID, "leftys-bar");
-assert.equal(normalizeWorldId(null), "leftys-bar");
-assert.equal(normalizeWorldId("  "), "leftys-bar");
+assert.equal(DEFAULT_WORLD_ID, "default");
+assert.equal(normalizeWorldId(null), "default");
+assert.equal(normalizeWorldId("  "), "default");
 assert.equal(normalizeWorldId(" blog-wiki "), "blog-wiki");
-assert.equal(recordKeyForWorld(), "current:leftys-bar");
+assert.equal(recordKeyForWorld(), "current:default");
 assert.equal(recordKeyForWorld("tiny-linkedin"), "current:tiny-linkedin");
 
 // B1. In-memory fallback isolation
@@ -334,13 +456,13 @@ await clearState("tiny-linkedin");
   try {
     await saveState({ currentRoom: "leftys-bar", tag: "ls-bar" });
     await saveState({ currentRoom: "wiki-archive", tag: "ls-wiki" }, "blog-wiki");
-    assert.ok(lsStore.has(`${DB_NAME}:${STORE_NAME}:current:leftys-bar`));
+    assert.ok(lsStore.has(`${DB_NAME}:${STORE_NAME}:current:default`));
     assert.ok(lsStore.has(`${DB_NAME}:${STORE_NAME}:current:blog-wiki`));
     assert.equal((await loadState()).tag, "ls-bar");
     assert.equal((await loadState("blog-wiki")).tag, "ls-wiki");
     await clearState("blog-wiki");
     assert.equal(lsStore.has(`${DB_NAME}:${STORE_NAME}:current:blog-wiki`), false);
-    assert.equal(lsStore.has(`${DB_NAME}:${STORE_NAME}:current:leftys-bar`), true);
+    assert.equal(lsStore.has(`${DB_NAME}:${STORE_NAME}:current:default`), true);
     await clearState();
   } finally {
     if (prevLocalStorage === undefined) {
@@ -419,13 +541,13 @@ await clearState("tiny-linkedin");
   try {
     await saveState({ currentRoom: "vip-lounge", tag: "idb-bar" });
     await saveState({ currentRoom: "cv-studio", tag: "idb-li" }, "tiny-linkedin");
-    assert.equal(idbData.get("current:leftys-bar").tag, "idb-bar");
+    assert.equal(idbData.get("current:default").tag, "idb-bar");
     assert.equal(idbData.get("current:tiny-linkedin").tag, "idb-li");
     assert.equal((await loadState()).tag, "idb-bar");
     assert.equal((await loadState("tiny-linkedin")).tag, "idb-li");
     await clearState("tiny-linkedin");
     assert.equal(idbData.has("current:tiny-linkedin"), false);
-    assert.equal(idbData.has("current:leftys-bar"), true);
+    assert.equal(idbData.has("current:default"), true);
     await clearState();
 
     // Iteration 2 regression: saveState(null) under IndexedDB must clear stale localStorage too

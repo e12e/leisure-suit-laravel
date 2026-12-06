@@ -4,7 +4,13 @@
  */
 
 import { computeBacklinks, renderMarkdownDom } from "./modes/markdown.js";
-import { buildPropFieldInput, readPropInputs } from "./modes/helpers.js";
+import {
+  buildPropFieldInput,
+  findAuthUnlockThing,
+  installDialogLightDismiss,
+  readPropInputs,
+  unlockAuthWithHint,
+} from "./modes/helpers.js";
 
 export function createReaderModalController({
   dialogEl,
@@ -13,12 +19,16 @@ export function createReaderModalController({
   closeBtnEl = null,
   app = null,
   onAnnounce = null,
+  onCreateMissing = null,
 } = {}) {
   const state = {
     currentThingId: "",
     editMode: false,
     statusText: "",
     statusOk: true,
+    unlockHint: null,
+    draftValues: {},
+    submitting: false,
   };
 
   function announce(msg) {
@@ -48,11 +58,20 @@ export function createReaderModalController({
   if (closeBtnEl) {
     closeBtnEl.addEventListener("click", close);
   }
+  if (dialogEl) {
+    installDialogLightDismiss(dialogEl);
+    dialogEl.addEventListener("close", () => {
+      if ("returnValue" in dialogEl) {
+        dialogEl.returnValue = "";
+      }
+    });
+  }
 
   function renderThing(thing, scene) {
     if (!dialogEl || !titleEl || !bodyEl || !thing) return;
     const doc = bodyEl.ownerDocument || dialogEl.ownerDocument || globalThis.document;
     const activeScene = scene || app?.getScene?.() || {};
+    const blueprint = app?.getBlueprint?.() || null;
     const allThings = Array.isArray(activeScene.allThings) ? activeScene.allThings : [];
     const props = thing.properties && typeof thing.properties === "object" ? thing.properties : {};
     const displayTitle = String(props.title || props.role || props.name || thing.name || thing.id);
@@ -87,6 +106,10 @@ export function createReaderModalController({
     editToggleBtn.addEventListener("click", () => {
       state.editMode = !state.editMode;
       state.statusText = "";
+      state.unlockHint = null;
+      if (!state.editMode) {
+        state.draftValues = {};
+      }
       renderThing(thing, app?.getScene?.() || activeScene);
     });
     bar.append(meta, editToggleBtn);
@@ -97,6 +120,37 @@ export function createReaderModalController({
       statusP.className = state.statusOk ? "wizard-status-ok" : "dialog-error";
       statusP.textContent = state.statusText;
       nodes.push(statusP);
+
+      const authenticated = Boolean(activeScene?.flags?.authenticated);
+      const authItem = findAuthUnlockThing(activeScene, blueprint, state.unlockHint);
+      if (!state.statusOk && !authenticated && authItem) {
+        const unlockRow = doc.createElement("div");
+        unlockRow.className = "dialog-actions";
+        const unlockBtn = doc.createElement("button");
+        unlockBtn.type = "button";
+        unlockBtn.id = "reader-unlock-btn";
+        unlockBtn.className = "action-btn primary-btn";
+        const vLabel =
+          (authItem.unlockVerb || "use").charAt(0).toUpperCase() +
+          (authItem.unlockVerb || "use").slice(1);
+        unlockBtn.textContent = `${vLabel} ${authItem.name} (Unlock)`;
+        unlockBtn.addEventListener("click", async () => {
+          const unlockRes = await unlockAuthWithHint(app, state.unlockHint);
+          state.statusOk = Boolean(unlockRes?.ok);
+          state.statusText = unlockRes?.ok
+            ? `${unlockRes.res?.messages?.[0] || "Unlocked."} Save your changes below.`
+            : unlockRes?.res?.messages?.[0] || "Unlock failed.";
+          if (unlockRes?.ok) {
+            state.unlockHint = null;
+          }
+          const nextScene = unlockRes?.scene || app?.getScene?.() || activeScene;
+          const refreshed = nextScene.allThings?.find((t) => t.id === thing.id) || thing;
+          renderThing(refreshed, nextScene);
+          announce(state.statusText);
+        });
+        unlockRow.append(unlockBtn);
+        nodes.push(unlockRow);
+      }
     }
 
     if (state.editMode) {
@@ -107,7 +161,17 @@ export function createReaderModalController({
       const kindProps = Array.isArray(kindDef?.properties) ? kindDef.properties : [];
       const inputs = [];
       for (const pd of kindProps) {
-        const { wrapper, input } = buildPropFieldInput(doc, "reader-edit", pd, props[pd.name]);
+        const hasDraft = Object.prototype.hasOwnProperty.call(state.draftValues, pd.name);
+        const initVal = hasDraft ? state.draftValues[pd.name] : props[pd.name];
+        const { wrapper, input } = buildPropFieldInput(doc, "reader-edit", pd, initVal);
+        input.addEventListener?.("input", () => {
+          state.draftValues[pd.name] =
+            input.dataset.propType === "boolean" ? Boolean(input.checked) : String(input.value ?? "");
+        });
+        input.addEventListener?.("change", () => {
+          state.draftValues[pd.name] =
+            input.dataset.propType === "boolean" ? Boolean(input.checked) : String(input.value ?? "");
+        });
         inputs.push(input);
         form.append(wrapper);
       }
@@ -115,11 +179,19 @@ export function createReaderModalController({
       saveBtn.type = "submit";
       saveBtn.id = "reader-edit-save-btn";
       saveBtn.className = "action-btn primary-btn";
+      saveBtn.disabled = Boolean(state.submitting);
       saveBtn.textContent = "Save Revision";
       form.append(saveBtn);
 
       form.addEventListener("submit", async (ev) => {
         ev.preventDefault();
+        if (state.submitting) return;
+        for (const inp of inputs) {
+          const pName = inp.dataset?.propName;
+          if (!pName) continue;
+          state.draftValues[pName] =
+            inp.dataset.propType === "boolean" ? Boolean(inp.checked) : String(inp.value ?? "");
+        }
         const parsed = readPropInputs(inputs);
         if (parsed.error) {
           state.statusOk = false;
@@ -127,23 +199,33 @@ export function createReaderModalController({
           renderThing(thing, app?.getScene?.() || activeScene);
           return;
         }
-        const res = await app?.runAction?.(
-          "update",
-          thing.id,
-          null,
-          parsed.payload,
-          `UPDATE ${thing.name}`,
-        );
-        state.statusOk = Boolean(res?.ok);
-        state.statusText =
-          res?.messages?.[0] || (res?.ok ? "Revision saved." : "Update refused.");
-        if (res?.ok) {
-          state.editMode = false;
+        state.submitting = true;
+        saveBtn.disabled = true;
+        try {
+          const res = await app?.runAction?.(
+            "update",
+            thing.id,
+            null,
+            parsed.payload,
+            `UPDATE ${thing.name}`,
+          );
+          state.submitting = false;
+          state.statusOk = Boolean(res?.ok);
+          state.statusText =
+            res?.messages?.[0] || (res?.ok ? "Revision saved." : "Update refused.");
+          state.unlockHint = res?.ok ? null : res?.unlockHint || null;
+          if (res?.ok) {
+            state.editMode = false;
+            state.draftValues = {};
+          }
+          const nextScene = res?.scene || app?.getScene?.() || activeScene;
+          const refreshed = nextScene.allThings?.find((t) => t.id === thing.id) || thing;
+          renderThing(refreshed, nextScene);
+          announce(state.statusText);
+        } finally {
+          state.submitting = false;
+          saveBtn.disabled = false;
         }
-        const nextScene = res?.scene || app?.getScene?.() || activeScene;
-        const refreshed = nextScene.allThings?.find((t) => t.id === thing.id) || thing;
-        renderThing(refreshed, nextScene);
-        announce(state.statusText);
       });
       nodes.push(form);
     } else {
@@ -152,23 +234,30 @@ export function createReaderModalController({
         onWikilink: (resolved) => {
           state.editMode = false;
           state.statusText = "";
+          state.unlockHint = null;
+          state.draftValues = {};
           renderThing(resolved, app?.getScene?.() || activeScene);
           announce(`Opened ${resolved.properties?.title || resolved.name}.`);
         },
         onMissingWikilink: (targetName) => {
+          if (typeof onCreateMissing === "function") {
+            close();
+            onCreateMissing(targetName, thing);
+            return;
+          }
           state.statusOk = false;
-          state.statusText = `Page "${targetName}" does not exist yet. Switch to Wizard to create it.`;
+          state.statusText = `Page "${targetName}" does not exist yet.`;
           renderThing(thing, app?.getScene?.() || activeScene);
         },
       });
       nodes.push(prose);
     }
 
-    const backSec = doc.createElement("section");
-    backSec.className = "article-subsection";
-    const backH3 = doc.createElement("h3");
-    backH3.textContent = `Backlinks (${inbound.length})`;
-    backSec.append(backH3);
+    const backSec = doc.createElement("details");
+    backSec.className = "article-subsection article-drawer";
+    const backSummary = doc.createElement("summary");
+    backSummary.textContent = `Backlinks (${inbound.length})`;
+    backSec.append(backSummary);
     if (inbound.length > 0) {
       const ul = doc.createElement("ul");
       ul.className = "backlinks-list";
@@ -182,6 +271,8 @@ export function createReaderModalController({
           const target = allThings.find((t) => t.id === ref.id);
           if (target) {
             state.editMode = false;
+            state.draftValues = {};
+            state.unlockHint = null;
             renderThing(target, app?.getScene?.() || activeScene);
           }
         });
@@ -197,11 +288,11 @@ export function createReaderModalController({
     }
     nodes.push(backSec);
 
-    const revSec = doc.createElement("section");
-    revSec.className = "article-subsection";
-    const revH3 = doc.createElement("h3");
-    revH3.textContent = `Revision History (${revisions.length})`;
-    revSec.append(revH3);
+    const revSec = doc.createElement("details");
+    revSec.className = "article-subsection article-drawer";
+    const revSummary = doc.createElement("summary");
+    revSummary.textContent = `Revision History (${revisions.length})`;
+    revSec.append(revSummary);
     if (revisions.length > 0) {
       const ul = doc.createElement("ul");
       ul.className = "revision-list";
@@ -224,6 +315,9 @@ export function createReaderModalController({
     state.editMode = Boolean(opts.editMode);
     state.statusText = "";
     state.statusOk = true;
+    state.unlockHint = null;
+    state.draftValues = {};
+    state.submitting = false;
     renderThing(thing, scene);
     openDialog();
   }

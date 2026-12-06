@@ -1,7 +1,14 @@
 #lang lsl
 
 Title is "Lefty's CRUD Bar".
+Subtitle is "Sierra AGI/SCI + RESTful CRUD Adventure".
 Intro is "Welcome to Lefty's CRUD Bar. Find your ID card in the back alley, flash it to unlock the bar tab, and step upstairs to the VIP Lounge.".
+Default mode is "adventure".
+Default scope is "room".
+Theme is "sci".
+Map title is "Bar Map".
+Soundtrack is "leftys-lounge".
+Status shows Guest and Drink.
 
 # Domain Models & Properties
 A Drink is a kind of thing.
@@ -17,16 +24,26 @@ Tab relates one Guest to various Drinks.
 Leftys Bar is a room at "/bar".
 The description of Leftys Bar is "A dim mahogany bar lit by amber neon. Lefty polishes glasses behind the counter while Larry waits by the brass rail.".
 The backdrop of Leftys Bar is "bar.svg".
+The soundtrack of Leftys Bar is "leftys-lounge".
+The visual prompt of Leftys Bar is "Dim mahogany 1980s lounge bar lit by warm amber neon and brass rails, pixel art adventure scene.".
+The exit north of Leftys Bar is at 76, 24 size 13 by 40.
+The exit east of Leftys Bar is at 91, 28 size 8 by 48.
 
 The Back Alley is a room at "/alley".
 The Back Alley is east of Leftys Bar.
 The description of The Back Alley is "A damp brick alley behind Lefty's Bar. Rain glistens beside a dented dumpster and the glowing bar door to the west.".
 The backdrop of The Back Alley is "alley.svg".
+The soundtrack of The Back Alley is "alley-vice".
+The visual prompt of The Back Alley is "Rain-slick brick alley behind a neon tavern at midnight with dumpster and glowing doorway, pixel art adventure scene.".
+The exit west of The Back Alley is at 3, 32 size 11 by 46.
 
 The VIP Lounge is a room at "/vip".
 The VIP Lounge is north of Leftys Bar.
 The description of The VIP Lounge is "A velvet-draped mezzanine overlooking the bar, reserved for authenticated patrons.".
 The backdrop of The VIP Lounge is "vip.svg".
+The soundtrack of The VIP Lounge is "vip-velvet".
+The visual prompt of The VIP Lounge is "Velvet-draped upstairs mezzanine lounge with brass lamps and leather ledger table, pixel art adventure scene.".
+The exit south of The VIP Lounge is at 42, 84 size 16 by 14.
 
 # Initial Things & Sierra Hotspots
 The ID Card is a thing in The Back Alley.
@@ -37,7 +54,7 @@ The Dumpster is a scenery in The Back Alley.
 The description of The Dumpster is "A rusted steel dumpster smelling faintly of stale hops.".
 The hotspot of The Dumpster is at 16, 48 size 26 by 34.
 
-The Bar Map is a thing in The Back Alley.
+The Bar Map is a map in The Back Alley.
 The description of The Bar Map is "A hand-inked floorplan of Lefty's: /alley (The Back Alley, east), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope).".
 The hotspot of The Bar Map is at 78, 38 size 12 by 16.
 

@@ -409,7 +409,8 @@ export function createAuthController(options = {}) {
       (typeof worldId === "string" && worldId.trim()) ||
       currentWizardCtx?.worldId ||
       app?.getWorldId?.() ||
-      "leftys-bar";
+      app?.getWorlds?.()?.[0]?.id ||
+      "custom";
     let changed = false;
     if (!publishState.slugDirty) {
       if (publishState.lastWorldId && publishState.lastWorldId !== nextWorldId) {

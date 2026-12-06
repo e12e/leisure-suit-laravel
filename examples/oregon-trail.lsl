@@ -1,7 +1,14 @@
 #lang lsl
 
 Title is "The Oregon Trail (1848)".
+Subtitle is "The Oregon Trail (1848) — Wagon Supplies, River Crossings & Historical Journal".
 Intro is "Independence, Missouri, April 1848. Outfit your prairie schooner, ford the Kansas River, pass Chimney Rock and Fort Laramie, cross South Pass over the Continental Divide, and reach Willamette Valley in Oregon.".
+Default mode is "adventure".
+Default scope is "room".
+Theme is "parchment".
+Map title is "Trail Map".
+Soundtrack is "space-editorial".
+Status shows Supply and JournalEntry.
 
 # Domain Models & Properties
 A Supply is a kind of thing.
@@ -20,34 +27,50 @@ WagonCargo relates one Traveler to various Supplies.
 Independence Outpost is a room at "/independence".
 The description of Independence Outpost is "April 1848 jumping-off town on the Missouri frontier. Wagons gather beside Matt's General Store before heading west onto the plains.".
 The backdrop of Independence Outpost is "motif:frontier".
+The visual prompt of Independence Outpost is "1848 Independence Missouri frontier outfitting outpost with prairie schooner wagons, parchment watercolor illustration.".
+The exit west of Independence Outpost is at 8, 42 size 12 by 36.
 
 Kansas River Crossing is a room at "/kansas-river".
 Kansas River Crossing is west of Independence Outpost.
 The description of Kansas River Crossing is "Mile 102: wide muddy waters of the Kansas River block the trail. Emigrants inspect wagon caulking or pay Ferryman Boone to cross safely.".
 The backdrop of Kansas River Crossing is "motif:river".
+The visual prompt of Kansas River Crossing is "Wide muddy Kansas River ferry crossing with timber flatboat and prairie bluffs in 1848, parchment watercolor illustration.".
+The exit east of Kansas River Crossing is at 84, 42 size 12 by 36.
+The exit west of Kansas River Crossing is at 8, 42 size 12 by 36.
 
 Chimney Rock is a room at "/chimney-rock".
 Chimney Rock is west of Kansas River Crossing.
 The description of Chimney Rock is "Mile 554: a 325-foot clay and sandstone spire rising above the North Platte Valley in western Nebraska.".
 The backdrop of Chimney Rock is "motif:prairie".
+The visual prompt of Chimney Rock is "Towering clay and sandstone Chimney Rock spire above western Nebraska prairie at sunset, parchment watercolor illustration.".
+The exit east of Chimney Rock is at 84, 42 size 12 by 36.
+The exit west of Chimney Rock is at 8, 42 size 12 by 36.
 
 Fort Laramie is a room at "/fort-laramie".
 Fort Laramie is west of Chimney Rock.
 The description of Fort Laramie is "Mile 640: timber palisade trading post at the confluence of the Laramie and North Platte Rivers before the mountain climb.".
 The backdrop of Fort Laramie is "motif:fort".
+The visual prompt of Fort Laramie is "Timber palisade trading post Fort Laramie beside the Laramie and North Platte Rivers, parchment watercolor illustration.".
+The exit east of Fort Laramie is at 84, 42 size 12 by 36.
+The exit west of Fort Laramie is at 8, 42 size 12 by 36.
 
 South Pass is a room at "/south-pass".
 South Pass is west of Fort Laramie.
 The description of South Pass is "Mile 932: broad 7,550-foot saddle through the Wind River Range crossing the Continental Divide into Oregon watershed.".
 The backdrop of South Pass is "motif:mountain".
+The visual prompt of South Pass is "High alpine saddle South Pass across the Wind River Range Continental Divide with snow squalls, parchment watercolor illustration.".
+The exit east of South Pass is at 84, 42 size 12 by 36.
+The exit west of South Pass is at 8, 42 size 12 by 36.
 
 Willamette Valley is a room at "/willamette-valley".
 Willamette Valley is west of South Pass.
 The description of Willamette Valley is "Mile 2,040: fertile green Oregon territory meadows awaiting your prairie schooner and homestead charter.".
 The backdrop of Willamette Valley is "motif:valley".
+The visual prompt of Willamette Valley is "Lush green Willamette Valley meadows and homestead cabins in Oregon Territory 1848, parchment watercolor illustration.".
+The exit east of Willamette Valley is at 84, 42 size 12 by 36.
 
 # Initial Things, Party, Landmarks & Hotspots
-The Trail Map is a thing in Independence Outpost.
+The Trail Map is a map in Independence Outpost.
 The description of The Trail Map is "1848 emigrant guide showing /independence, /kansas-river, /chimney-rock, /fort-laramie, /south-pass, and /willamette-valley.".
 The hotspot of The Trail Map is at 14, 52 size 12 by 14.
 

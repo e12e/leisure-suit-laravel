@@ -29,6 +29,8 @@ REQUIRED_EXPORTS = (
     "exportState",
     "importState",
     "setSessionContext",
+    "markdownExcerpt",
+    "markdownToc",
 )
 
 REQUIRED_WEB_FILES = (
@@ -43,12 +45,16 @@ REQUIRED_WEB_FILES = (
     "transport.js",
     "speech.js",
     "auth.js",
+    "auth/vault.js",
+    "static-bundle.js",
     "visuals.js",
     "mod-parser.js",
     "mod-browser.js",
     "tracker.js",
     "sync.js",
     "pwa.js",
+    "pub-audio.js",
+    "pub-wiki.js",
     "manifest.webmanifest",
     "sw.js",
     "assets/pwa-icon.svg",

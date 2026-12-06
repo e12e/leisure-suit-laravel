@@ -334,13 +334,121 @@ export function parseCreationOptionsFromJSONFallback(json) {
 
 export function parseRequestOptionsFromJSONFallback(json) {
   const src = json && typeof json === "object" ? json : {};
-  return {
+  const next = {
     ...src,
     challenge: base64UrlToUint8Array(src.challenge),
     ...(Array.isArray(src.allowCredentials)
       ? { allowCredentials: decodeDescriptorList(src.allowCredentials) }
       : {}),
   };
+  if (src.extensions && typeof src.extensions === "object") {
+    const ext = { ...src.extensions };
+    if (ext.prf && typeof ext.prf === "object") {
+      const prf = { ...ext.prf };
+      if (prf.eval && typeof prf.eval === "object") {
+        prf.eval = {
+          ...prf.eval,
+          ...(prf.eval.first !== undefined
+            ? { first: base64UrlToUint8Array(prf.eval.first) }
+            : {}),
+          ...(prf.eval.second !== undefined
+            ? { second: base64UrlToUint8Array(prf.eval.second) }
+            : {}),
+        };
+      }
+      ext.prf = prf;
+    }
+    next.extensions = ext;
+  }
+  return next;
+}
+
+export function parseRequestOptionsWithPrf(
+  json,
+  pkc = typeof PublicKeyCredential !== "undefined" ? PublicKeyCredential : null,
+) {
+  const src = json && typeof json === "object" ? json : {};
+  let parsed = null;
+  if (typeof pkc?.parseRequestOptionsFromJSON === "function") {
+    try {
+      parsed = pkc.parseRequestOptionsFromJSON(src);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object") {
+    parsed = parseRequestOptionsFromJSONFallback(src);
+  }
+  if (src.extensions?.prf || parsed.extensions?.prf) {
+    const fallback = parseRequestOptionsFromJSONFallback({
+      challenge: src.challenge || "",
+      extensions: src.extensions,
+    });
+    const existingExt =
+      parsed.extensions && typeof parsed.extensions === "object" ? { ...parsed.extensions } : {};
+    const rawPrf = existingExt.prf;
+    if (!rawPrf || typeof rawPrf !== "object") {
+      if (fallback.extensions?.prf) {
+        existingExt.prf = fallback.extensions.prf;
+      }
+    } else {
+      const nextPrf = { ...rawPrf };
+      const evalObj =
+        nextPrf.eval && typeof nextPrf.eval === "object"
+          ? { ...nextPrf.eval }
+          : fallback.extensions?.prf?.eval
+            ? { ...fallback.extensions.prf.eval }
+            : null;
+      if (evalObj) {
+        if (typeof evalObj.first === "string") {
+          evalObj.first = base64UrlToUint8Array(evalObj.first);
+        } else if (evalObj.first === undefined && fallback.extensions?.prf?.eval?.first !== undefined) {
+          evalObj.first = fallback.extensions.prf.eval.first;
+        }
+        if (typeof evalObj.second === "string") {
+          evalObj.second = base64UrlToUint8Array(evalObj.second);
+        } else if (evalObj.second === undefined && fallback.extensions?.prf?.eval?.second !== undefined) {
+          evalObj.second = fallback.extensions.prf.eval.second;
+        }
+        nextPrf.eval = evalObj;
+      }
+      existingExt.prf = nextPrf;
+    }
+    parsed = {
+      ...parsed,
+      extensions: existingExt,
+    };
+  }
+  return parsed;
+}
+
+export function extractPrfBytesFromCredential(credential) {
+  if (!credential || typeof credential !== "object") return null;
+  let ext = null;
+  if (typeof credential.getClientExtensionResults === "function") {
+    try {
+      ext = credential.getClientExtensionResults();
+    } catch {
+      ext = null;
+    }
+  } else if (credential.clientExtensionResults && typeof credential.clientExtensionResults === "object") {
+    ext = credential.clientExtensionResults;
+  }
+  const first = ext?.prf?.results?.first;
+  if (!first) return null;
+  if (first instanceof Uint8Array) return first;
+  if (first instanceof ArrayBuffer) return new Uint8Array(first);
+  if (ArrayBuffer.isView(first)) {
+    return new Uint8Array(first.buffer, first.byteOffset, first.byteLength);
+  }
+  if (typeof first === "string" && first.trim()) {
+    try {
+      return base64UrlToUint8Array(first);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function tryInstallMethod(target, prop, fn) {

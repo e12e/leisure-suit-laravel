@@ -36,6 +36,17 @@ test("computeWorldVerbs tailors SCUMM verbs per world domain", () => {
   ).map((v) => v.id);
   assert.ok(larryVerbs.includes("search"));
   assert.equal(larryVerbs.includes("order"), false);
+
+  const customDinerVerbs = computeWorldVerbs(
+    { allThings: [{ id: "pie", kind: "dish", isContent: false }] },
+    {
+      worldId: "custom-diner-42",
+      rules: [],
+      createKinds: [{ kind: "dish", primaryVerb: "order" }],
+    },
+  ).map((v) => v.id);
+  assert.ok(customDinerVerbs.includes("order"));
+  assert.ok(customDinerVerbs.includes("search"));
 });
 
 test("groupRoomHotspots keeps <=6 items flat and groups 7+ content items into an archive-shelf", () => {

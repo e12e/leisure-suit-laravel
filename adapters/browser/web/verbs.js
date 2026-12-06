@@ -26,25 +26,27 @@ export function computeWorldVerbs(scene, blueprint) {
   const ruleVerbs = new Set(rules.map((r) => String(r?.verb || "").toLowerCase()).filter(Boolean));
   const allThings = Array.isArray(scene?.allThings) ? scene.allThings : [];
   const hasContent = allThings.some((t) => t?.isContent === true);
-  const worldId = blueprint?.worldId || "";
+  const createKinds = Array.isArray(blueprint?.createKinds)
+    ? blueprint.createKinds
+    : Array.isArray(scene?.createKinds)
+      ? scene.createKinds
+      : [];
 
   if (hasContent) {
     add("read", "READ");
     add("edit", "EDIT");
   }
-  if (ruleVerbs.has("order") || worldId === "leftys-bar") {
+  if (ruleVerbs.has("order") || createKinds.some((ck) => ck?.primaryVerb === "order")) {
     add("order", "ORDER");
   }
   if (ruleVerbs.has("create") || hasContent) {
     add("create", "CREATE");
   }
-  if (ruleVerbs.has("search") || worldId === "where-is-larry" || worldId === "tiny-linkedin") {
-    add("search", "SEARCH");
-  }
+  add("search", "SEARCH");
   if (ruleVerbs.has("update") && !hasContent) {
     add("edit", "EDIT");
   }
-  if (ruleVerbs.has("delete") || worldId === "leftys-bar") {
+  if (ruleVerbs.has("delete")) {
     add("delete", "DELETE");
   }
 
@@ -77,4 +79,67 @@ export function groupRoomHotspots(things, maxDirect = 6) {
       items: overflow,
     },
   };
+}
+
+export function buildMobileThingActions(thing, scene = null, blueprint = null, opts = {}) {
+  if (!thing || typeof thing !== "object") {
+    return [];
+  }
+  const actions = [];
+  const seen = new Set();
+  const add = (id, label, primary = false) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    actions.push({ id, label, primary });
+  };
+
+  const rules = Array.isArray(blueprint?.rules) ? blueprint.rules : [];
+  const ruleVerbs = new Set(
+    rules.map((r) => String(r?.verb || "").toLowerCase()).filter(Boolean),
+  );
+  const createKinds = Array.isArray(blueprint?.createKinds)
+    ? blueprint.createKinds
+    : Array.isArray(scene?.createKinds)
+      ? scene.createKinds
+      : [];
+
+  if (thing.isContent) {
+    add("read", "Read", true);
+    add("edit", "Edit");
+    add("examine", "Examine");
+  } else if (thing.isMap) {
+    add("use", "Use", true);
+    add("examine", "Examine");
+  } else if (thing.isPerson || thing.kind === "person") {
+    add("talk", "Talk", true);
+    add("examine", "Examine");
+    add("use", "Use");
+  } else if (thing.portable && !opts.fromInventory) {
+    add("take", "Take", true);
+    add("use", "Use");
+    add("examine", "Examine");
+  } else if (thing.portable && opts.fromInventory) {
+    add("use", "Use", true);
+    add("examine", "Examine");
+  } else {
+    add("examine", "Examine", true);
+    add("use", "Use");
+  }
+
+  const orderKind = createKinds.find((ck) => ck?.primaryVerb === "order");
+  if (
+    (ruleVerbs.has("order") || orderKind) &&
+    (thing.kind === orderKind?.kind || thing.isPerson || thing.kind === "person")
+  ) {
+    add("order", "Order");
+  }
+
+  if (
+    ruleVerbs.has("delete") &&
+    (thing.isContent || createKinds.some((ck) => ck?.kind === thing.kind))
+  ) {
+    add("delete", "Delete");
+  }
+
+  return actions;
 }

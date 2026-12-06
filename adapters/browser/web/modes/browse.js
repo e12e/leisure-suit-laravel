@@ -1,23 +1,141 @@
 /**
  * Browse / Wiki Reader View (modes/browse.js):
- * - Separates content records from stage fixtures/guards when content kinds exist.
- * - Provides dedicated Article Reader with safe Markdown, clickable [[wikilinks]],
- *   redlink creation jump, Backlinks panel, Revision History & Restore, and inline Edit.
+ * - Driven 100% by compiled #lang lsl IR (defaultScope, createKinds, markdownExcerpt, markdownToc).
+ * - Zero-ejection Wiki directory, live instant search, + New <Kind>, inline [[redlink]] creation,
+ *   65ch Article Reader, collapsible On This Page TOC, Backlinks/Revisions <details> drawers,
+ *   and history.pushState / popstate navigation.
  */
 
 import { getMapThemeForWorld } from "../map.js";
-import { computeBacklinks, renderMarkdownDom } from "./markdown.js";
+import {
+  computeBacklinks,
+  fallbackMarkdownExcerpt,
+  fallbackMarkdownToc,
+  renderMarkdownDom,
+} from "./markdown.js";
 import {
   buildPropFieldInput,
   findAuthUnlockThing,
+  getPreferredCreateKinds,
   getRoomRouteMap,
   isSafeHttpUrl,
   isSafeMailto,
   readPropInputs,
+  readWikiSlugFromLocation,
   slugifyText,
+  unlockAuthWithHint,
+  writeWikiLocation,
 } from "./helpers.js";
 
-function renderBrowseRecordCard(doc, thing, scene, roomMap, ctx) {
+function getExcerpt(app, text, maxLen = 160) {
+  const raw = String(text ?? "");
+  if (!raw.trim()) return "";
+  if (typeof app?.markdownExcerpt === "function") {
+    return app.markdownExcerpt(raw, maxLen);
+  }
+  return fallbackMarkdownExcerpt(raw, maxLen);
+}
+
+function getToc(app, text) {
+  const raw = String(text ?? "");
+  if (!raw.trim()) return [];
+  if (typeof app?.markdownToc === "function") {
+    return app.markdownToc(raw);
+  }
+  return fallbackMarkdownToc(raw);
+}
+
+function buildArticleHref(worldId, thing) {
+  const slug = encodeURIComponent(String(thing?.properties?.slug || thing?.id || ""));
+  const wid = worldId ? `world=${encodeURIComponent(worldId)}&` : "";
+  return `#${wid}mode=browse&wiki=${slug}`;
+}
+
+function isModifiedClick(ev) {
+  return Boolean(
+    ev?.metaKey ||
+      ev?.ctrlKey ||
+      ev?.shiftKey ||
+      (typeof ev?.button === "number" && ev.button !== 0),
+  );
+}
+
+function openComposeOrFallback(ctx, opts) {
+  if (typeof ctx?.openComposeModal === "function") {
+    ctx.openComposeModal(opts);
+    return;
+  }
+  if (typeof ctx?.app?.openCompose === "function") {
+    ctx.app.openCompose(opts);
+    return;
+  }
+  ctx?.prefillWizardCreate?.(opts?.kind, opts);
+}
+
+function navigateToArticle(ctx, thing, opts = {}) {
+  if (typeof ctx?.openArticle === "function") {
+    ctx.openArticle(thing, opts);
+    return;
+  }
+  const { browseState } = ctx;
+  const slug = String(thing?.properties?.slug || thing?.id || "");
+  const worldId = ctx?.app?.getWorldId?.() || "";
+  browseState.lastTriggerThingId = opts.triggerThingId || thing.id;
+  browseState.selectedThingId = thing.id;
+  browseState.inlineEdit = Boolean(opts.editMode);
+  browseState.inlineSubmitting = false;
+  browseState.inlineDraftValues = {};
+  browseState.inlineUnlockHint = null;
+  browseState.readerStatus = "";
+  browseState.readerOk = true;
+  browseState.pendingFocusTarget = "article";
+  if (opts.pushHistory !== false) {
+    browseState.historyDepth = (browseState.historyDepth || 0) + 1;
+    writeWikiLocation(slug, {
+      push: true,
+      worldId,
+      stateObj: {
+        mode: "browse",
+        worldId,
+        wikiSlug: slug,
+        thingId: thing.id,
+        depth: browseState.historyDepth,
+      },
+    });
+  }
+  renderBrowseView(ctx);
+}
+
+function goBackToDirectory(ctx) {
+  if (typeof ctx?.goBackFromArticle === "function") {
+    ctx.goBackFromArticle();
+    return;
+  }
+  const { browseState } = ctx;
+  const worldId = ctx?.app?.getWorldId?.() || "";
+  if (
+    browseState.historyDepth > 0 &&
+    typeof globalThis.window?.history?.back === "function"
+  ) {
+    globalThis.window.history.back();
+    return;
+  }
+  browseState.selectedThingId = "";
+  browseState.inlineEdit = false;
+  browseState.inlineSubmitting = false;
+  browseState.inlineDraftValues = {};
+  browseState.inlineUnlockHint = null;
+  browseState.readerStatus = "";
+  browseState.pendingFocusTarget = "index";
+  writeWikiLocation("", {
+    push: true,
+    worldId,
+    stateObj: { mode: "browse", worldId, wikiSlug: "", depth: 0 },
+  });
+  renderBrowseView(ctx);
+}
+
+function renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx) {
   const card = doc.createElement("article");
   card.className = "record-card";
   card.dataset.kind = thing.kind || "thing";
@@ -25,15 +143,32 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, ctx) {
 
   const props =
     thing.properties && typeof thing.properties === "object" ? thing.properties : {};
+  const titleText = String(
+    props.title || props.role || props.name || thing.name || thing.id,
+  );
+  const readable = Boolean(thing.isContent || props.body || props.summary);
 
   const top = doc.createElement("div");
   top.className = "record-card-header";
 
   const titleEl = doc.createElement("h4");
   titleEl.className = "record-card-title";
-  titleEl.textContent = String(
-    props.title || props.role || props.name || thing.name || thing.id,
-  );
+  if (readable) {
+    const titleLink = doc.createElement("a");
+    titleLink.href = buildArticleHref(worldId, thing);
+    titleLink.className = "record-card-title-link";
+    titleLink.dataset.readThingId = thing.id;
+    titleLink.textContent = titleText;
+    titleLink.addEventListener("click", (ev) => {
+      if (isModifiedClick(ev)) return;
+      ev?.preventDefault?.();
+      navigateToArticle(ctx, thing, { triggerThingId: thing.id });
+      ctx.announce?.(`Opened ${titleText}.`);
+    });
+    titleEl.append(titleLink);
+  } else {
+    titleEl.textContent = titleText;
+  }
 
   const badges = doc.createElement("div");
   badges.className = "record-badges";
@@ -83,17 +218,11 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, ctx) {
     card.append(subP);
   }
 
-  if (props.slug) {
-    const slugP = doc.createElement("p");
-    slugP.className = "record-meta-line";
-    slugP.textContent = `Slug: ${props.slug}`;
-    card.append(slugP);
-  }
-
-  if (props.body || props.summary) {
+  const excerptSource = props.body || props.summary || thing.description || "";
+  if (excerptSource) {
     const bodyP = doc.createElement("p");
     bodyP.className = "record-body";
-    bodyP.textContent = String(props.body || props.summary);
+    bodyP.textContent = getExcerpt(ctx.app, excerptSource, 160);
     card.append(bodyP);
   }
 
@@ -102,13 +231,6 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, ctx) {
     skillsP.className = "record-meta-line";
     skillsP.textContent = `Skills: ${props.skills}`;
     card.append(skillsP);
-  }
-
-  if (thing.description) {
-    const descP = doc.createElement("p");
-    descP.className = "record-description";
-    descP.textContent = String(thing.description);
-    card.append(descP);
   }
 
   const rawUrl = props.website || props.url;
@@ -154,54 +276,34 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, ctx) {
   const locSpan = doc.createElement("span");
   locSpan.className = "record-provenance";
   if (thing.ownerId === "player" || !thing.roomId) {
-    locSpan.textContent = `Inventory · id:${thing.id}`;
+    locSpan.textContent = "Inventory";
   } else {
     const roomInfo = roomMap.get(thing.roomId);
-    locSpan.textContent = `${roomInfo?.route || thing.roomId} · id:${thing.id}`;
+    locSpan.textContent = roomInfo?.name || roomInfo?.route || thing.roomId;
   }
 
   const actions = doc.createElement("div");
   actions.className = "record-actions";
 
-  if (thing.isContent || props.body || props.summary) {
+  if (readable) {
     const readBtn = doc.createElement("button");
     readBtn.type = "button";
     readBtn.className = "action-btn primary-btn";
     readBtn.dataset.readThingId = thing.id;
     readBtn.textContent = "Read Article";
     readBtn.addEventListener("click", () => {
-      ctx.browseState.selectedThingId = thing.id;
-      ctx.browseState.inlineEdit = false;
-      ctx.browseState.readerStatus = "";
-      renderBrowseView(ctx);
-      ctx.announce(`Opened ${titleEl.textContent}.`);
+      navigateToArticle(ctx, thing, { triggerThingId: thing.id });
+      ctx.announce?.(`Opened ${titleText}.`);
     });
     actions.append(readBtn);
   }
 
-  const inspectBtn = doc.createElement("button");
-  inspectBtn.type = "button";
-  inspectBtn.className = "action-btn";
-  inspectBtn.textContent = "Inspect in Adventure";
-  inspectBtn.addEventListener("click", () => {
-    ctx.inspectThingInAdventure(thing.id, thing.roomId || null);
-  });
-
-  const editBtn = doc.createElement("button");
-  editBtn.type = "button";
-  editBtn.className = "action-btn";
-  editBtn.textContent = "Edit in Wizard";
-  editBtn.addEventListener("click", () => {
-    ctx.openThingInWizard(thing.id);
-  });
-
-  actions.append(inspectBtn, editBtn);
   footer.append(locSpan, actions);
   card.append(footer);
   return card;
 }
 
-function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
+function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThings, worldId, ctx) {
   const { app, browseState, announce } = ctx;
   const props =
     thing.properties && typeof thing.properties === "object" ? thing.properties : {};
@@ -213,6 +315,8 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
   const revisions = Array.isArray(scene?.revisions?.[thing.id])
     ? scene.revisions[thing.id]
     : [];
+
+  doc.title = `${titleText} — ${scene?.title || "Wiki"} | Leisure Suit Laravel`;
 
   const panel = doc.createElement("article");
   panel.id = "browse-article-reader";
@@ -226,12 +330,10 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
   backBtn.type = "button";
   backBtn.id = "article-back-btn";
   backBtn.className = "action-btn";
-  backBtn.textContent = "Back to Directory";
+  const stackLen = Array.isArray(browseState.articleStack) ? browseState.articleStack.length : 0;
+  backBtn.textContent = stackLen > 1 || browseState.historyDepth > 1 ? "Back" : "Back to Directory";
   backBtn.addEventListener("click", () => {
-    browseState.selectedThingId = "";
-    browseState.inlineEdit = false;
-    browseState.readerStatus = "";
-    renderBrowseView(ctx);
+    goBackToDirectory(ctx);
   });
 
   const actionGroup = doc.createElement("div");
@@ -245,8 +347,21 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
   inlineEditBtn.addEventListener("click", () => {
     browseState.inlineEdit = !browseState.inlineEdit;
     browseState.readerStatus = "";
+    browseState.inlineUnlockHint = null;
+    if (!browseState.inlineEdit) {
+      browseState.inlineDraftValues = {};
+    }
     renderBrowseView(ctx);
   });
+
+  const moreMenu = doc.createElement("details");
+  moreMenu.className = "article-more-menu";
+  const moreSummary = doc.createElement("summary");
+  moreSummary.className = "action-btn";
+  moreSummary.setAttribute("aria-label", "More article actions");
+  moreSummary.textContent = "⋯";
+  const moreList = doc.createElement("div");
+  moreList.className = "article-more-actions";
 
   const advBtn = doc.createElement("button");
   advBtn.type = "button";
@@ -256,13 +371,24 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
     ctx.inspectThingInAdventure(thing.id, thing.roomId || null);
   });
 
-  actionGroup.append(inlineEditBtn, advBtn);
+  const wizBtn = doc.createElement("button");
+  wizBtn.type = "button";
+  wizBtn.className = "action-btn";
+  wizBtn.textContent = "Edit in Wizard";
+  wizBtn.addEventListener("click", () => {
+    ctx.openThingInWizard(thing.id);
+  });
+
+  moreList.append(advBtn, wizBtn);
+  moreMenu.append(moreSummary, moreList);
+  actionGroup.append(inlineEditBtn, moreMenu);
   topBar.append(backBtn, actionGroup);
   panel.append(topBar);
 
   const h3 = doc.createElement("h3");
   h3.id = "article-reader-title";
   h3.className = "article-reader-heading";
+  h3.tabIndex = -1;
   h3.textContent = titleText;
   panel.append(h3);
 
@@ -272,7 +398,7 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
   metaLine.textContent = [
     thing.kind,
     props.slug ? `/${props.slug}` : "",
-    rInfo?.route || "",
+    rInfo?.name || rInfo?.route || "",
     typeof props.published === "boolean"
       ? props.published
         ? "Published"
@@ -288,7 +414,35 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
     statusP.className = browseState.readerOk ? "wizard-status-ok" : "dialog-error";
     statusP.textContent = browseState.readerStatus;
     panel.append(statusP);
+
+    const authenticated = Boolean(scene?.flags?.authenticated);
+    const authItem = findAuthUnlockThing(scene, blueprint, browseState.inlineUnlockHint);
+    if (!browseState.readerOk && !authenticated && authItem) {
+      const unlockBtn = doc.createElement("button");
+      unlockBtn.type = "button";
+      unlockBtn.id = "article-inline-unlock-btn";
+      unlockBtn.className = "action-btn primary-btn";
+      const vLabel =
+        (authItem.unlockVerb || "use").charAt(0).toUpperCase() +
+        (authItem.unlockVerb || "use").slice(1);
+      unlockBtn.textContent = `${vLabel} ${authItem.name} (Unlock)`;
+      unlockBtn.addEventListener("click", async () => {
+        const unlockRes = await unlockAuthWithHint(app, browseState.inlineUnlockHint);
+        browseState.readerOk = Boolean(unlockRes?.ok);
+        browseState.readerStatus = unlockRes?.ok
+          ? `${unlockRes.res?.messages?.[0] || "Unlocked."} Click Save Revision to apply.`
+          : unlockRes?.res?.messages?.[0] || "Unlock failed.";
+        if (unlockRes?.ok) {
+          browseState.inlineUnlockHint = null;
+        }
+        renderBrowseView(ctx);
+        announce?.(browseState.readerStatus);
+      });
+      panel.append(unlockBtn);
+    }
   }
+
+  const bodyText = String(props.body || props.summary || thing.description || "");
 
   if (browseState.inlineEdit) {
     const editForm = doc.createElement("form");
@@ -298,12 +452,25 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
     const kindProps = Array.isArray(kindDef?.properties) ? kindDef.properties : [];
     const propInputs = [];
     for (const pd of kindProps) {
+      const hasDraft = Object.prototype.hasOwnProperty.call(
+        browseState.inlineDraftValues || {},
+        pd.name,
+      );
+      const initVal = hasDraft ? browseState.inlineDraftValues[pd.name] : props[pd.name];
       const { wrapper, input } = buildPropFieldInput(
         doc,
         "article-edit",
         pd,
-        props[pd.name],
+        initVal,
       );
+      input.addEventListener?.("input", () => {
+        browseState.inlineDraftValues[pd.name] =
+          input.dataset.propType === "boolean" ? Boolean(input.checked) : String(input.value ?? "");
+      });
+      input.addEventListener?.("change", () => {
+        browseState.inlineDraftValues[pd.name] =
+          input.dataset.propType === "boolean" ? Boolean(input.checked) : String(input.value ?? "");
+      });
       propInputs.push(input);
       editForm.append(wrapper);
     }
@@ -311,63 +478,127 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
     saveBtn.type = "submit";
     saveBtn.id = "article-inline-save-btn";
     saveBtn.className = "action-btn primary-btn";
+    saveBtn.disabled = Boolean(browseState.inlineSubmitting);
     saveBtn.textContent = "Save Revision";
     editForm.append(saveBtn);
 
     editForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      if (browseState.inlineSubmitting) return;
+      for (const inp of propInputs) {
+        const pName = inp.dataset?.propName;
+        if (!pName) continue;
+        browseState.inlineDraftValues[pName] =
+          inp.dataset.propType === "boolean" ? Boolean(inp.checked) : String(inp.value ?? "");
+      }
       const parsed = readPropInputs(propInputs);
       if (parsed.error) {
         browseState.readerOk = false;
         browseState.readerStatus = parsed.error;
         renderBrowseView(ctx);
-        announce(parsed.error);
+        announce?.(parsed.error);
         return;
       }
-      const res = await app.runAction(
-        "update",
-        thing.id,
-        null,
-        parsed.payload,
-        `UPDATE ${thing.name}`,
-      );
-      browseState.readerOk = Boolean(res?.ok);
-      browseState.readerStatus =
-        res?.messages?.[0] || (res?.ok ? "Revision saved." : "Update refused.");
-      if (res?.ok) {
-        browseState.inlineEdit = false;
+      browseState.inlineSubmitting = true;
+      saveBtn.disabled = true;
+      try {
+        const res = await app.runAction(
+          "update",
+          thing.id,
+          null,
+          parsed.payload,
+          `UPDATE ${thing.name}`,
+        );
+        browseState.inlineSubmitting = false;
+        browseState.readerOk = Boolean(res?.ok);
+        browseState.readerStatus =
+          res?.messages?.[0] || (res?.ok ? "Revision saved." : "Update refused.");
+        browseState.inlineUnlockHint = res?.ok ? null : res?.unlockHint || null;
+        if (res?.ok) {
+          browseState.inlineEdit = false;
+          browseState.inlineDraftValues = {};
+        }
+        renderBrowseView(ctx);
+        announce?.(browseState.readerStatus);
+      } finally {
+        browseState.inlineSubmitting = false;
+        saveBtn.disabled = false;
       }
-      renderBrowseView(ctx);
-      announce(browseState.readerStatus);
     });
     panel.append(editForm);
   } else {
-    const bodyText = String(props.body || props.summary || thing.description || "");
+    const toc = getToc(app, bodyText);
+    if (toc.length > 0) {
+      const tocDetails = doc.createElement("details");
+      tocDetails.className = "article-subsection article-toc article-drawer";
+      const tocSummary = doc.createElement("summary");
+      tocSummary.textContent = `On This Page (${toc.length})`;
+      tocDetails.append(tocSummary);
+
+      const nav = doc.createElement("nav");
+      nav.setAttribute("aria-label", "On this page");
+      const ul = doc.createElement("ul");
+      ul.className = "toc-list";
+      for (const entry of toc) {
+        const li = doc.createElement("li");
+        li.className = `toc-level-${entry.level}`;
+        const a = doc.createElement("a");
+        a.href = `#${entry.anchor}`;
+        a.textContent = entry.text;
+        a.addEventListener("click", (ev) => {
+          ev?.preventDefault?.();
+          let targetHeading = null;
+          if (typeof doc.getElementById === "function") {
+            const byId = doc.getElementById(entry.anchor);
+            if (byId && (!panel.contains || panel.contains(byId))) {
+              targetHeading = byId;
+            }
+          }
+          if (!targetHeading && typeof panel.querySelector === "function") {
+            const escaped =
+              typeof globalThis.CSS?.escape === "function"
+                ? globalThis.CSS.escape(entry.anchor)
+                : entry.anchor;
+            targetHeading = panel.querySelector(`#${escaped}`);
+          }
+          targetHeading?.scrollIntoView?.({ block: "start" });
+          targetHeading?.focus?.({ preventScroll: true });
+        });
+        li.append(a);
+        ul.append(li);
+      }
+      nav.append(ul);
+      tocDetails.append(nav);
+      panel.append(tocDetails);
+    }
+
     const prose = renderMarkdownDom(doc, bodyText, allThings, {
+      buildWikiHref: (resolved) => buildArticleHref(worldId, resolved),
       onWikilink: (resolved) => {
-        browseState.selectedThingId = resolved.id;
-        browseState.inlineEdit = false;
-        browseState.readerStatus = "";
-        renderBrowseView(ctx);
-        announce(`Navigated to ${resolved.properties?.title || resolved.name}.`);
+        navigateToArticle(ctx, resolved);
+        announce?.(`Navigated to ${resolved.properties?.title || resolved.name}.`);
       },
       onMissingWikilink: (targetName) => {
-        ctx.prefillWizardCreate(thing.kind, {
+        openComposeOrFallback(ctx, {
+          kind: thing.kind,
           title: targetName,
           slug: slugifyText(targetName),
+          onCreated: () => {
+            renderBrowseView(ctx);
+          },
         });
-        announce(`Drafting missing page "${targetName}" in Wizard.`);
+        announce?.(`Creating missing page "${targetName}".`);
       },
     });
     panel.append(prose);
   }
 
-  // Backlinks section
-  const backSec = doc.createElement("section");
-  backSec.className = "article-subsection";
-  const backH4 = doc.createElement("h4");
-  backH4.textContent = `Backlinks (${inbound.length})`;
-  backSec.append(backH4);
+  // Collapsible Backlinks drawer
+  const backSec = doc.createElement("details");
+  backSec.className = "article-subsection article-drawer";
+  const backSummary = doc.createElement("summary");
+  backSummary.textContent = `Backlinks (${inbound.length})`;
+  backSec.append(backSummary);
   if (inbound.length === 0) {
     const noneP = doc.createElement("p");
     noneP.className = "hint-text";
@@ -383,10 +614,10 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
       linkBtn.className = "action-btn";
       linkBtn.textContent = ref.title || ref.name;
       linkBtn.addEventListener("click", () => {
-        browseState.selectedThingId = ref.id;
-        browseState.inlineEdit = false;
-        browseState.readerStatus = "";
-        renderBrowseView(ctx);
+        const target = allThings.find((t) => t.id === ref.id);
+        if (target) {
+          navigateToArticle(ctx, target);
+        }
       });
       li.append(linkBtn);
       ul.append(li);
@@ -395,12 +626,12 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
   }
   panel.append(backSec);
 
-  // Revision history section
-  const revSec = doc.createElement("section");
-  revSec.className = "article-subsection";
-  const revH4 = doc.createElement("h4");
-  revH4.textContent = `Revision History (${revisions.length})`;
-  revSec.append(revH4);
+  // Collapsible Revision History drawer
+  const revSec = doc.createElement("details");
+  revSec.className = "article-subsection article-drawer";
+  const revSummary = doc.createElement("summary");
+  revSummary.textContent = `Revision History (${revisions.length})`;
+  revSec.append(revSummary);
   if (revisions.length === 0) {
     const noneR = doc.createElement("p");
     noneR.className = "hint-text";
@@ -409,10 +640,11 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
   } else {
     const ul = doc.createElement("ul");
     ul.className = "revision-list";
-    revisions.slice(0, 10).forEach((rev, idx) => {
+    const recentRevisions = [...revisions].reverse().slice(0, 10);
+    recentRevisions.forEach((rev, idx) => {
       const li = doc.createElement("li");
       const label = doc.createElement("span");
-      label.textContent = `Revision #${rev.version || idx + 1}: ${String(rev.properties?.title || rev.name || thing.name)}`;
+      label.textContent = `Revision #${rev.version || revisions.length - idx}: ${String(rev.properties?.title || rev.name || thing.name)}`;
       const restoreBtn = doc.createElement("button");
       restoreBtn.type = "button";
       restoreBtn.className = "action-btn";
@@ -423,13 +655,14 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
           thing.id,
           null,
           rev.properties || {},
-          `RESTORE ${thing.name} rev ${rev.version || idx + 1}`,
+          `RESTORE ${thing.name} rev ${rev.version || revisions.length - idx}`,
         );
         browseState.readerOk = Boolean(res?.ok);
         browseState.readerStatus =
           res?.messages?.[0] || (res?.ok ? "Revision restored." : "Restore refused.");
+        browseState.inlineUnlockHint = res?.ok ? null : res?.unlockHint || null;
         renderBrowseView(ctx);
-        announce(browseState.readerStatus);
+        announce?.(browseState.readerStatus);
       });
       li.append(label, restoreBtn);
       ul.append(li);
@@ -439,6 +672,50 @@ function renderArticleReaderPanel(doc, thing, scene, roomMap, allThings, ctx) {
   panel.append(revSec);
 
   return panel;
+}
+
+function matchesPrimaryQuery(thing, queryText, kindFilter, roomMap) {
+  if (kindFilter && thing?.kind !== kindFilter) {
+    return false;
+  }
+  const q = String(queryText || "").trim().toLowerCase();
+  if (!q) return true;
+  const props = thing?.properties && typeof thing.properties === "object" ? thing.properties : {};
+  const roomInfo = thing?.roomId ? roomMap?.get?.(thing.roomId) : null;
+  const haystack = [
+    thing?.name,
+    thing?.kind,
+    thing?.description,
+    props.title,
+    props.slug,
+    props.headline,
+    props.company,
+    props.skills,
+    props.role,
+    roomInfo?.name,
+    roomInfo?.route,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(q);
+}
+
+function matchesLiveQuery(thing, queryText, kindFilter, roomMap) {
+  if (matchesPrimaryQuery(thing, queryText, kindFilter, roomMap)) {
+    return true;
+  }
+  if (kindFilter && thing?.kind !== kindFilter) {
+    return false;
+  }
+  const q = String(queryText || "").trim().toLowerCase();
+  if (!q) return true;
+  const props = thing?.properties && typeof thing.properties === "object" ? thing.properties : {};
+  const haystack = [props.body, props.summary]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(q);
 }
 
 export function renderBrowseView(ctx) {
@@ -461,20 +738,98 @@ export function renderBrowseView(ctx) {
   }
   const doc = browseContentEl.ownerDocument || document;
   const sitemap = app?.getSitemap?.();
-  const worldId = app?.getWorldId?.() || "leftys-bar";
+  const blueprint = app?.getBlueprint?.() || null;
+  const worldId =
+    app?.getWorldId?.() ||
+    blueprint?.worldId ||
+    app?.getWorlds?.()?.[0]?.id ||
+    "";
   const room = scene.room || {};
   const roomMap = getRoomRouteMap(sitemap, scene);
   const authenticated = Boolean(scene?.flags?.authenticated);
   const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
   const roomThings = Array.isArray(scene.things) ? scene.things : [];
   const hasContentKinds = allThings.some((t) => t.isContent === true);
-  const authItem = findAuthUnlockThing(scene);
+  const createKinds = getPreferredCreateKinds(scene, blueprint);
+  const primaryCreateKind =
+    createKinds.find((k) => k.isContent) || createKinds[0] || null;
+  const primaryKindLabel = primaryCreateKind?.label || primaryCreateKind?.kind || "Page";
+
+  if (!browseState.scope) {
+    browseState.scope =
+      scene.defaultScope ||
+      blueprint?.defaultScope ||
+      (hasContentKinds ? "all" : "room");
+  }
+
+  if (!browseState.initialWikiSeeded) {
+    browseState.initialWikiSeeded = true;
+    const urlSlug = readWikiSlugFromLocation();
+    if (urlSlug && !browseState.selectedThingId) {
+      const matched = allThings.find(
+        (t) =>
+          t.id === urlSlug ||
+          t.properties?.slug === urlSlug ||
+          slugifyText(t.properties?.title || t.name) === urlSlug,
+      );
+      if (matched) {
+        browseState.selectedThingId = matched.id;
+        if (!Array.isArray(browseState.articleStack) || browseState.articleStack.length === 0) {
+          browseState.articleStack = [
+            {
+              thingId: matched.id,
+              slug: String(matched.properties?.slug || matched.id),
+              depth: 0,
+              entrySeq: 0,
+            },
+          ];
+          browseState.hasDirectoryBehind = false;
+        }
+      }
+    }
+  }
+
+  const selectedThing = browseState.selectedThingId
+    ? allThings.find((t) => t.id === browseState.selectedThingId)
+    : null;
+
+  if (selectedThing) {
+    const readerPanel = renderArticleReaderPanel(
+      doc,
+      selectedThing,
+      scene,
+      blueprint,
+      roomMap,
+      allThings,
+      worldId,
+      ctx,
+    );
+    browseContentEl.replaceChildren(readerPanel);
+    if (browseState.pendingFocusTarget === "article") {
+      browseState.pendingFocusTarget = "";
+      const focusTarget =
+        readerPanel.querySelector("#article-back-btn") ||
+        readerPanel.querySelector("#article-reader-title");
+      focusTarget?.focus?.({ preventScroll: true });
+    }
+    if (mapController && browseSidebarEl) {
+      const theme = getMapThemeForWorld(worldId, scene);
+      mapController.renderSidebar(sitemap, theme, browseSidebarEl);
+    }
+    return;
+  }
+
+  doc.title = `${scene.title || "Browse Site"} | Leisure Suit Laravel`;
+
+  const authItem = findAuthUnlockThing(
+    scene,
+    blueprint,
+    app?.getLastResponse?.()?.unlockHint,
+  );
   const authVisible =
     authItem &&
     (roomThings.some((t) => t.id === authItem.id) ||
       (Array.isArray(scene.inventory) && scene.inventory.some((t) => t.id === authItem.id)));
-
-  const sections = [];
 
   // 1. Route Header
   const headerPanel = doc.createElement("section");
@@ -485,15 +840,42 @@ export function renderBrowseView(ctx) {
   titleBar.className = "section-bar";
   const h2 = doc.createElement("h2");
   h2.id = "browse-heading";
-  h2.textContent = room.name || scene.title || "Browse Site";
+  h2.tabIndex = -1;
+  h2.textContent =
+    browseState.scope === "all" && !browseState.roomFilter
+      ? scene.title || room.name || "Wiki Directory"
+      : room.name || scene.title || "Browse Site";
+
+  const headerRight = doc.createElement("div");
+  headerRight.className = "record-actions";
   const routePill = doc.createElement("span");
   routePill.className = "route-pill";
   routePill.textContent = room.route || "/";
-  titleBar.append(h2, routePill);
+  headerRight.append(routePill);
+
+  if (primaryCreateKind) {
+    const newBtn = doc.createElement("button");
+    newBtn.type = "button";
+    newBtn.id = "browse-new-record-btn";
+    newBtn.className = "action-btn primary-btn";
+    newBtn.textContent = `+ New ${primaryKindLabel}`;
+    newBtn.addEventListener("click", () => {
+      openComposeOrFallback(ctx, {
+        kind: primaryCreateKind.kind,
+        onCreated: () => renderBrowseView(ctx),
+      });
+    });
+    headerRight.append(newBtn);
+  }
+
+  titleBar.append(h2, headerRight);
 
   const descP = doc.createElement("p");
   descP.className = "browse-description";
-  descP.textContent = room.description || scene.intro || "";
+  descP.textContent =
+    browseState.scope === "all"
+      ? scene.subtitle || scene.intro || room.description || ""
+      : room.description || scene.intro || "";
 
   const metaRow = doc.createElement("div");
   metaRow.className = "browse-meta-row";
@@ -504,29 +886,30 @@ export function renderBrowseView(ctx) {
   metaRow.append(authBadge);
 
   if (!authenticated && authItem) {
-    if (authVisible) {
-      const unlockBtn = doc.createElement("button");
-      unlockBtn.type = "button";
-      unlockBtn.className = "action-btn";
-      unlockBtn.textContent = `Use ${authItem.name} (Unlock)`;
-      unlockBtn.addEventListener("click", async () => {
-        const res = await app.runAction("use", authItem.id, null, {}, `USE ${authItem.name}`);
-        announce(res?.messages?.[0] || "Authenticated.");
-      });
-      metaRow.append(unlockBtn);
-    } else {
+    const unlockVerb = authItem.unlockVerb || "use";
+    const unlockVerbLabel = unlockVerb.charAt(0).toUpperCase() + unlockVerb.slice(1);
+    const unlockBtn = doc.createElement("button");
+    unlockBtn.type = "button";
+    unlockBtn.className = "action-btn";
+    unlockBtn.textContent = `${unlockVerbLabel} ${authItem.name} (Unlock)`;
+    unlockBtn.addEventListener("click", async () => {
+      const unlockRes = await unlockAuthWithHint(app, null);
+      announce?.(unlockRes?.res?.messages?.[0] || "Authenticated.");
+      renderBrowseView(ctx);
+    });
+    metaRow.append(unlockBtn);
+    if (!authVisible) {
       const hintSpan = doc.createElement("span");
       hintSpan.className = "hint-text";
       const locInfo = roomMap.get(authItem.roomId);
-      hintSpan.textContent = `Auth item (${authItem.name}) is at ${locInfo?.route || authItem.roomId || "world"}.`;
+      hintSpan.textContent = `(${locInfo?.route || authItem.roomId || "world"})`;
       metaRow.append(hintSpan);
     }
   }
 
   headerPanel.append(titleBar, descP, metaRow);
-  sections.push(headerPanel);
 
-  // 2. Search & Scope Controls
+  // 2. Search & Category Pills Controls (kept mounted while #browse-records-container updates live)
   const searchPanel = doc.createElement("section");
   searchPanel.className = "panel browse-controls";
   searchPanel.setAttribute("aria-label", "Search and filter records");
@@ -543,8 +926,8 @@ export function renderBrowseView(ctx) {
   const qInput = doc.createElement("input");
   qInput.id = "browse-search-input";
   qInput.type = "search";
-  qInput.value = searchState.query;
-  qInput.placeholder = "compiler, bourbon, drafts...";
+  qInput.value = searchState.query || browseState.filterQuery || "";
+  qInput.placeholder = "Filter or search pages...";
   qField.append(qLabel, qInput);
 
   const kField = doc.createElement("div");
@@ -567,6 +950,7 @@ export function renderBrowseView(ctx) {
     }
     kSelect.append(opt);
   }
+  kSelect.value = searchState.kind || "";
   kField.append(kLabel, kSelect);
 
   const btnGroup = doc.createElement("div");
@@ -582,215 +966,191 @@ export function renderBrowseView(ctx) {
   clearBtn.id = "browse-search-clear-btn";
   clearBtn.className = "action-btn";
   clearBtn.textContent = "Clear";
-  clearBtn.addEventListener("click", () => {
-    searchState.query = "";
-    searchState.kind = "";
-    searchState.active = false;
-    searchState.hits = [];
-    searchState.error = "";
-    renderBrowseView(ctx);
-    announce("Search cleared.");
-  });
 
   btnGroup.append(searchBtn, clearBtn);
   searchForm.append(qField, kField, btnGroup);
 
-  searchForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const q = qInput.value.trim();
-    const k = kSelect.value.trim();
-    searchState.query = q;
-    searchState.kind = k;
-    if (!q) {
-      searchState.active = false;
-      searchState.hits = [];
-      searchState.error = "";
-      renderBrowseView(ctx);
-      return;
-    }
-    try {
-      const transport = app?.getTransport?.();
-      const hits = await transport.search(q, k || null);
-      searchState.active = true;
-      searchState.hits = Array.isArray(hits) ? hits : [];
-      searchState.error = "";
-      renderBrowseView(ctx);
-      announce(`Found ${searchState.hits.length} search results for ${q}.`);
-    } catch (err) {
-      searchState.active = true;
-      searchState.hits = [];
-      searchState.error = err?.message || "Search failed.";
-      renderBrowseView(ctx);
-      announce(searchState.error);
-    }
-  });
-
   const scopeBar = doc.createElement("div");
   scopeBar.className = "browse-scope-bar";
   scopeBar.setAttribute("role", "group");
-  scopeBar.setAttribute("aria-label", "Record scope");
+  scopeBar.setAttribute("aria-label", "Category and route filters");
 
-  const roomScopeBtn = doc.createElement("button");
-  roomScopeBtn.type = "button";
-  roomScopeBtn.className = "action-btn";
-  roomScopeBtn.setAttribute("aria-pressed", String(browseState.scope === "room"));
-  roomScopeBtn.textContent = `Current route (${roomThings.length})`;
-  roomScopeBtn.addEventListener("click", () => {
-    browseState.scope = "room";
-    browseState.selectedThingId = "";
-    renderBrowseView(ctx);
-  });
+  const recordsContainer = doc.createElement("div");
+  recordsContainer.id = "browse-records-container";
+  recordsContainer.className = "browse-records-container";
 
-  const allScopeBtn = doc.createElement("button");
-  allScopeBtn.type = "button";
-  allScopeBtn.className = "action-btn";
-  allScopeBtn.setAttribute("aria-pressed", String(browseState.scope === "all"));
-  allScopeBtn.textContent = `All site records (${allThings.length})`;
-  allScopeBtn.addEventListener("click", () => {
-    browseState.scope = "all";
-    browseState.selectedThingId = "";
-    renderBrowseView(ctx);
-  });
-
-  scopeBar.append(roomScopeBtn, allScopeBtn);
-  searchPanel.append(searchForm, scopeBar);
-  sections.push(searchPanel);
-
-  // 3. Search Results (when active)
-  if (searchState.active) {
-    const resultsPanel = doc.createElement("section");
-    resultsPanel.className = "panel browse-search-results";
-    resultsPanel.setAttribute("aria-labelledby", "browse-search-heading");
-
-    const rBar = doc.createElement("div");
-    rBar.className = "section-bar";
-    const rH3 = doc.createElement("h3");
-    rH3.id = "browse-search-heading";
-    rH3.textContent = `Search Results for "${searchState.query}"`;
-    const rCount = doc.createElement("span");
-    rCount.className = "route-pill";
-    rCount.textContent = `${searchState.hits.length} hits`;
-    rBar.append(rH3, rCount);
-    resultsPanel.append(rBar);
-
-    if (searchState.error) {
-      const errP = doc.createElement("p");
-      errP.className = "dialog-error";
-      errP.textContent = searchState.error;
-      resultsPanel.append(errP);
+  const pillButtons = [];
+  const updatePillAria = () => {
+    for (const p of pillButtons) {
+      const isActive =
+        p.dataset.pillType === "room"
+          ? browseState.roomFilter === p.dataset.roomId
+          : !browseState.roomFilter && browseState.scope === p.dataset.scope;
+      p.setAttribute("aria-pressed", String(Boolean(isActive)));
     }
-    if (searchState.hits.length === 0) {
-      if (!searchState.error) {
-        const emptyP = doc.createElement("p");
-        emptyP.className = "empty-note";
-        emptyP.textContent = "No matching records found.";
-        resultsPanel.append(emptyP);
-      }
-    } else {
-      const hitList = doc.createElement("div");
-      hitList.className = "records-grid";
-      for (const hit of searchState.hits) {
-        const hitCard = doc.createElement("article");
-        hitCard.className = "record-card search-hit-card";
+  };
 
-        const hTop = doc.createElement("div");
-        hTop.className = "record-card-header";
-        const hTitle = doc.createElement("h4");
-        hTitle.className = "record-card-title";
-        hTitle.textContent = String(hit.title || hit.id);
-        const hKind = doc.createElement("span");
-        hKind.className = "route-pill";
-        hKind.textContent = String(hit.kind || "thing");
-        hTop.append(hTitle, hKind);
+  const renderRecordsRegion = () => {
+    const regionNodes = [];
 
-        const snipP = doc.createElement("p");
-        snipP.className = "record-body";
-        snipP.textContent = String(hit.snippet || "");
+    if (searchState.active) {
+      const resultsPanel = doc.createElement("section");
+      resultsPanel.className = "panel browse-search-results";
+      resultsPanel.setAttribute("aria-labelledby", "browse-search-heading");
 
-        const hitLoc = doc.createElement("p");
-        hitLoc.className = "record-provenance";
-        if (!hit.roomId) {
-          hitLoc.textContent = "Location: Inventory";
-        } else {
-          const rInfo = roomMap.get(hit.roomId);
-          hitLoc.textContent = `Route: ${rInfo?.route || hit.roomId}`;
-        }
+      const rBar = doc.createElement("div");
+      rBar.className = "section-bar";
+      const rH3 = doc.createElement("h3");
+      rH3.id = "browse-search-heading";
+      rH3.textContent = `Search Results for "${searchState.submittedQuery || searchState.query}"`;
+      const rCount = doc.createElement("span");
+      rCount.className = "route-pill";
+      rCount.textContent = `${searchState.hits.length} hits`;
+      rBar.append(rH3, rCount);
+      resultsPanel.append(rBar);
 
-        const hitActions = doc.createElement("div");
-        hitActions.className = "record-actions";
-        if (hit.roomId && hit.roomId !== room.id) {
-          const goBtn = doc.createElement("button");
-          goBtn.type = "button";
-          goBtn.className = "action-btn";
-          goBtn.textContent = "Go to Route";
-          goBtn.addEventListener("click", async () => {
-            searchState.error = "";
-            const res = await app.travelTo(hit.roomId);
-            if (!res?.ok) {
-              const status = res?.status ?? 401;
-              const reason = res?.messages?.[0] || "Travel refused.";
-              searchState.error = `HTTP ${status}: ${reason}`;
-              renderBrowseView(ctx);
-              announce(reason);
+      if (searchState.error) {
+        const errP = doc.createElement("p");
+        errP.className = "dialog-error";
+        errP.textContent = searchState.error;
+        resultsPanel.append(errP);
+
+        if (!authenticated && (searchState.unlockHint || authItem)) {
+          const unlockBtn = doc.createElement("button");
+          unlockBtn.type = "button";
+          unlockBtn.className = "action-btn primary-btn";
+          const targetAuth = authItem || searchState.unlockHint;
+          const vLabel =
+            (targetAuth.unlockVerb || targetAuth.verb || "use").charAt(0).toUpperCase() +
+            (targetAuth.unlockVerb || targetAuth.verb || "use").slice(1);
+          unlockBtn.textContent = `${vLabel} ${targetAuth.name} (Unlock)`;
+          unlockBtn.addEventListener("click", async () => {
+            const unlockRes = await unlockAuthWithHint(app, searchState.unlockHint);
+            if (unlockRes?.ok) {
+              searchState.error = "";
+              searchState.unlockHint = null;
             }
-          });
-          hitActions.append(goBtn);
-        }
-
-        const matchedThing = allThings.find((t) => t.id === hit.id);
-        if (matchedThing?.isContent) {
-          const readHitBtn = doc.createElement("button");
-          readHitBtn.type = "button";
-          readHitBtn.className = "action-btn primary-btn";
-          readHitBtn.textContent = "Read Article";
-          readHitBtn.addEventListener("click", () => {
-            browseState.selectedThingId = hit.id;
-            browseState.inlineEdit = false;
             renderBrowseView(ctx);
           });
-          hitActions.append(readHitBtn);
+          resultsPanel.append(unlockBtn);
         }
-
-        const inspBtn = doc.createElement("button");
-        inspBtn.type = "button";
-        inspBtn.className = "action-btn";
-        inspBtn.textContent = "Inspect in Adventure";
-        inspBtn.addEventListener("click", () => {
-          ctx.inspectThingInAdventure(hit.id, hit.roomId || null);
-        });
-
-        const edBtn = doc.createElement("button");
-        edBtn.type = "button";
-        edBtn.className = "action-btn";
-        edBtn.textContent = "Edit in Wizard";
-        edBtn.addEventListener("click", () => {
-          ctx.openThingInWizard(hit.id);
-        });
-
-        hitActions.append(inspBtn, edBtn);
-        hitCard.append(hTop, snipP, hitLoc, hitActions);
-        hitList.append(hitCard);
       }
-      resultsPanel.append(hitList);
+
+      if (searchState.hits.length === 0) {
+        if (!searchState.error) {
+          const emptyP = doc.createElement("p");
+          emptyP.className = "empty-note";
+          emptyP.textContent = `No matching records for "${searchState.query}".`;
+          resultsPanel.append(emptyP);
+
+          if (primaryCreateKind && searchState.query) {
+            const createHitBtn = doc.createElement("button");
+            createHitBtn.type = "button";
+            createHitBtn.className = "action-btn primary-btn";
+            createHitBtn.textContent = `+ Create ${primaryKindLabel} "${searchState.query}"`;
+            createHitBtn.addEventListener("click", () => {
+              openComposeOrFallback(ctx, {
+                kind: searchState.kind || primaryCreateKind.kind,
+                title: searchState.query,
+                slug: slugifyText(searchState.query),
+                onCreated: () => renderBrowseView(ctx),
+              });
+            });
+            resultsPanel.append(createHitBtn);
+          }
+        }
+      } else {
+        const hitList = doc.createElement("div");
+        hitList.className = "records-grid";
+        for (const hit of searchState.hits) {
+          const hitCard = doc.createElement("article");
+          hitCard.className = "record-card search-hit-card";
+
+          const hTop = doc.createElement("div");
+          hTop.className = "record-card-header";
+          const hTitle = doc.createElement("h4");
+          hTitle.className = "record-card-title";
+          hTitle.textContent = String(hit.title || hit.id);
+          const hKind = doc.createElement("span");
+          hKind.className = "route-pill";
+          hKind.textContent = String(hit.kind || "thing");
+          hTop.append(hTitle, hKind);
+
+          const snipP = doc.createElement("p");
+          snipP.className = "record-body";
+          snipP.textContent = getExcerpt(ctx.app, hit.snippet || "", 140);
+
+          const hitLoc = doc.createElement("p");
+          hitLoc.className = "record-provenance";
+          if (!hit.roomId) {
+            hitLoc.textContent = "Inventory";
+          } else {
+            const rInfo = roomMap.get(hit.roomId);
+            hitLoc.textContent = rInfo?.name || rInfo?.route || hit.roomId;
+          }
+
+          const hitActions = doc.createElement("div");
+          hitActions.className = "record-actions";
+          if (hit.roomId && hit.roomId !== room.id) {
+            const goBtn = doc.createElement("button");
+            goBtn.type = "button";
+            goBtn.className = "action-btn";
+            goBtn.textContent = "Go to Route";
+            goBtn.addEventListener("click", async () => {
+              searchState.error = "";
+              searchState.unlockHint = null;
+              const res = await app.travelTo(hit.roomId);
+              if (!res?.ok) {
+                const status = res?.status ?? 401;
+                const reason = res?.messages?.[0] || "Travel refused.";
+                searchState.error = `HTTP ${status}: ${reason}`;
+                searchState.unlockHint = res?.unlockHint || null;
+                renderBrowseView(ctx);
+                announce?.(reason);
+              }
+            });
+            hitActions.append(goBtn);
+          }
+
+          const matchedThing = allThings.find((t) => t.id === hit.id);
+          if (matchedThing?.isContent || matchedThing?.properties?.body) {
+            const readHitBtn = doc.createElement("button");
+            readHitBtn.type = "button";
+            readHitBtn.className = "action-btn primary-btn";
+            readHitBtn.dataset.readThingId = hit.id;
+            readHitBtn.textContent = "Read Article";
+            readHitBtn.addEventListener("click", () => {
+              navigateToArticle(ctx, matchedThing);
+            });
+            hitActions.append(readHitBtn);
+          }
+
+          hitCard.append(hTop, snipP, hitLoc, hitActions);
+          hitList.append(hitCard);
+        }
+        resultsPanel.append(hitList);
+      }
+
+      regionNodes.push(resultsPanel);
     }
 
-    sections.push(resultsPanel);
-  }
-
-  // 4. Dedicated Article Reader OR Live Content Grid + Room Fixtures
-  const selectedThing = browseState.selectedThingId
-    ? allThings.find((t) => t.id === browseState.selectedThingId)
-    : null;
-
-  if (selectedThing) {
-    sections.push(
-      renderArticleReaderPanel(doc, selectedThing, scene, roomMap, allThings, ctx),
-    );
-  } else {
-    const baseList = browseState.scope === "all" ? allThings : roomThings;
-    const listToShow = hasContentKinds
+    const baseList = browseState.roomFilter
+      ? allThings.filter((t) => t.roomId === browseState.roomFilter)
+      : browseState.scope === "all"
+        ? allThings
+        : roomThings;
+    const contentFiltered = hasContentKinds
       ? baseList.filter((t) => t.isContent !== false)
       : baseList;
+    const primaryMatches = contentFiltered.filter((t) =>
+      matchesPrimaryQuery(t, browseState.filterQuery, searchState.kind, roomMap),
+    );
+    const listToShow =
+      browseState.filterQuery.trim() && primaryMatches.length > 0
+        ? primaryMatches
+        : contentFiltered.filter((t) =>
+            matchesLiveQuery(t, browseState.filterQuery, searchState.kind, roomMap),
+          );
     const fixtures = hasContentKinds
       ? roomThings.filter((t) => t.isContent === false)
       : [];
@@ -803,10 +1163,15 @@ export function renderBrowseView(ctx) {
     recBar.className = "section-bar";
     const recH3 = doc.createElement("h3");
     recH3.id = "browse-records-heading";
-    recH3.textContent =
-      browseState.scope === "all"
-        ? "All Content Records"
-        : `Records at ${room.route || "/"}`;
+    if (browseState.roomFilter) {
+      const rInfo = roomMap.get(browseState.roomFilter);
+      recH3.textContent = `${rInfo?.name || browseState.roomFilter}`;
+    } else {
+      recH3.textContent =
+        browseState.scope === "all"
+          ? "All Content Records"
+          : `Records at ${room.route || "/"}`;
+    }
     const recCount = doc.createElement("span");
     recCount.className = "route-pill";
     recCount.textContent = `${listToShow.length} items`;
@@ -814,20 +1179,41 @@ export function renderBrowseView(ctx) {
     recordsPanel.append(recBar);
 
     if (listToShow.length === 0) {
+      const activeQ = (browseState.filterQuery || searchState.query || "").trim();
       const emptyP = doc.createElement("p");
       emptyP.className = "empty-note";
-      emptyP.textContent =
-        "No content articles on this route yet. Switch to Wizard / Build Site to create one.";
+      emptyP.textContent = activeQ
+        ? `No matching records found for "${activeQ}".`
+        : "No content articles in this section yet.";
       recordsPanel.append(emptyP);
+
+      if (primaryCreateKind) {
+        const createEmptyBtn = doc.createElement("button");
+        createEmptyBtn.type = "button";
+        createEmptyBtn.className = "action-btn primary-btn";
+        createEmptyBtn.textContent = activeQ
+          ? `+ Create ${primaryKindLabel} "${activeQ}"`
+          : `+ New ${primaryKindLabel}`;
+        createEmptyBtn.addEventListener("click", () => {
+          openComposeOrFallback(ctx, {
+            kind: searchState.kind || primaryCreateKind.kind,
+            title: activeQ,
+            slug: slugifyText(activeQ),
+            roomId: browseState.roomFilter || undefined,
+            onCreated: () => renderBrowseView(ctx),
+          });
+        });
+        recordsPanel.append(createEmptyBtn);
+      }
     } else {
       const grid = doc.createElement("div");
       grid.className = "records-grid";
       for (const thing of listToShow) {
-        grid.append(renderBrowseRecordCard(doc, thing, scene, roomMap, ctx));
+        grid.append(renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx));
       }
       recordsPanel.append(grid);
     }
-    sections.push(recordsPanel);
+    regionNodes.push(recordsPanel);
 
     if (fixtures.length > 0) {
       const fixStrip = doc.createElement("section");
@@ -848,11 +1234,223 @@ export function renderBrowseView(ctx) {
         fixRow.append(chipBtn);
       }
       fixStrip.append(fixH3, fixRow);
-      sections.push(fixStrip);
+      regionNodes.push(fixStrip);
     }
-  }
 
-  browseContentEl.replaceChildren(...sections);
+    recordsContainer.replaceChildren(...regionNodes);
+  };
+
+  // Build scope & room/category filter pills
+  const contentAllCount = (hasContentKinds
+    ? allThings.filter((t) => t.isContent !== false)
+    : allThings
+  ).length;
+  const contentRoomCount = (hasContentKinds
+    ? roomThings.filter((t) => t.isContent !== false)
+    : roomThings
+  ).length;
+
+  const allScopeBtn = doc.createElement("button");
+  allScopeBtn.type = "button";
+  allScopeBtn.className = "action-btn";
+  allScopeBtn.dataset.pillType = "scope";
+  allScopeBtn.dataset.scope = "all";
+  allScopeBtn.textContent = `All (${contentAllCount})`;
+  allScopeBtn.addEventListener("click", () => {
+    browseState.scope = "all";
+    browseState.roomFilter = "";
+    browseState.selectedThingId = "";
+    updatePillAria();
+    renderRecordsRegion();
+  });
+  pillButtons.push(allScopeBtn);
+  scopeBar.append(allScopeBtn);
+
+  const roomScopeBtn = doc.createElement("button");
+  roomScopeBtn.type = "button";
+  roomScopeBtn.className = "action-btn";
+  roomScopeBtn.dataset.pillType = "scope";
+  roomScopeBtn.dataset.scope = "room";
+  roomScopeBtn.textContent = `Current route (${contentRoomCount})`;
+  roomScopeBtn.addEventListener("click", () => {
+    browseState.scope = "room";
+    browseState.roomFilter = "";
+    browseState.selectedThingId = "";
+    updatePillAria();
+    renderRecordsRegion();
+  });
+  pillButtons.push(roomScopeBtn);
+  scopeBar.append(roomScopeBtn);
+
+  const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
+  for (const r of rooms) {
+    const count = allThings.filter(
+      (t) => t.roomId === r.id && (!hasContentKinds || t.isContent !== false),
+    ).length;
+    const rPill = doc.createElement("button");
+    rPill.type = "button";
+    rPill.className = "action-btn";
+    rPill.dataset.pillType = "room";
+    rPill.dataset.roomId = r.id;
+    rPill.textContent = `${r.name || r.id} (${count})`;
+    rPill.addEventListener("click", () => {
+      browseState.scope = "all";
+      browseState.roomFilter = r.id;
+      browseState.selectedThingId = "";
+      updatePillAria();
+      renderRecordsRegion();
+    });
+    pillButtons.push(rPill);
+    scopeBar.append(rPill);
+  }
+  updatePillAria();
+
+  const runServerSearch = async (q, k) => {
+    const seq = (searchState.requestSeq = (searchState.requestSeq || 0) + 1);
+    if (!q) {
+      searchState.pendingQuery = "";
+      searchState.pendingKind = "";
+      searchState.active = false;
+      searchState.hits = [];
+      searchState.error = "";
+      searchState.unlockHint = null;
+      searchState.submittedQuery = "";
+      searchState.submittedKind = "";
+      renderRecordsRegion();
+      return;
+    }
+    searchState.pendingQuery = q;
+    searchState.pendingKind = k || "";
+    try {
+      const transport = app?.getTransport?.();
+      const hits = await transport.search(q, k || null);
+      if (seq !== searchState.requestSeq) return;
+      searchState.pendingQuery = "";
+      searchState.pendingKind = "";
+      searchState.active = true;
+      searchState.submittedQuery = q;
+      searchState.submittedKind = k || "";
+      searchState.hits = Array.isArray(hits) ? hits : [];
+      searchState.error = "";
+      searchState.unlockHint = null;
+      renderRecordsRegion();
+      announce?.(`Found ${searchState.hits.length} search results for ${q}.`);
+    } catch (err) {
+      if (seq !== searchState.requestSeq) return;
+      searchState.pendingQuery = "";
+      searchState.pendingKind = "";
+      searchState.active = true;
+      searchState.submittedQuery = q;
+      searchState.submittedKind = k || "";
+      searchState.hits = [];
+      searchState.error = err?.message || "Search failed.";
+      renderRecordsRegion();
+      announce?.(searchState.error);
+    }
+  };
+
+  qInput.addEventListener("input", () => {
+    const val = String(qInput.value ?? "");
+    const trimmed = val.trim();
+    browseState.filterQuery = val;
+    searchState.query = trimmed;
+    const isPending = Boolean(searchState.pendingQuery);
+    const matchesSubmitted =
+      !isPending && searchState.active && trimmed === (searchState.submittedQuery || "");
+    const matchesPending =
+      isPending && trimmed === searchState.pendingQuery;
+    if (!trimmed || (!matchesSubmitted && !matchesPending)) {
+      searchState.requestSeq = (searchState.requestSeq || 0) + 1;
+      searchState.pendingQuery = "";
+      searchState.pendingKind = "";
+      searchState.active = false;
+      searchState.hits = [];
+      searchState.error = "";
+      searchState.unlockHint = null;
+      searchState.submittedQuery = "";
+      searchState.submittedKind = "";
+    }
+    renderRecordsRegion();
+  });
+
+  kSelect.addEventListener("change", () => {
+    searchState.kind = kSelect.value.trim();
+    const isPending = Boolean(searchState.pendingQuery);
+    const matchesSubmitted =
+      !isPending && searchState.active && searchState.kind === (searchState.submittedKind || "");
+    const matchesPending =
+      isPending && searchState.kind === (searchState.pendingKind || "");
+    if (!matchesSubmitted && !matchesPending) {
+      searchState.requestSeq = (searchState.requestSeq || 0) + 1;
+      searchState.pendingQuery = "";
+      searchState.pendingKind = "";
+      searchState.active = false;
+      searchState.hits = [];
+      searchState.error = "";
+      searchState.unlockHint = null;
+      searchState.submittedQuery = "";
+      searchState.submittedKind = "";
+    }
+    renderRecordsRegion();
+  });
+
+  clearBtn.addEventListener("click", () => {
+    qInput.value = "";
+    kSelect.value = "";
+    browseState.filterQuery = "";
+    searchState.requestSeq = (searchState.requestSeq || 0) + 1;
+    searchState.query = "";
+    searchState.kind = "";
+    searchState.submittedQuery = "";
+    searchState.submittedKind = "";
+    searchState.pendingQuery = "";
+    searchState.pendingKind = "";
+    searchState.active = false;
+    searchState.hits = [];
+    searchState.error = "";
+    searchState.unlockHint = null;
+    renderRecordsRegion();
+    announce?.("Search cleared.");
+  });
+
+  searchForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const q = qInput.value.trim();
+    const k = kSelect.value.trim();
+    browseState.filterQuery = q;
+    searchState.query = q;
+    searchState.kind = k;
+    await runServerSearch(q, k);
+  });
+
+  searchPanel.append(searchForm, scopeBar);
+  renderRecordsRegion();
+
+  browseContentEl.replaceChildren(headerPanel, searchPanel, recordsContainer);
+
+  if (browseState.pendingFocusTarget === "index") {
+    browseState.pendingFocusTarget = "";
+    let returnEl = null;
+    if (browseState.lastTriggerThingId) {
+      const rawId = String(browseState.lastTriggerThingId);
+      const escaped =
+        typeof globalThis.CSS?.escape === "function"
+          ? globalThis.CSS.escape(rawId)
+          : rawId.replace(/(["\\])/g, "\\$1");
+      try {
+        returnEl = browseContentEl.querySelector(`[data-read-thing-id="${escaped}"]`);
+      } catch {
+        returnEl = null;
+      }
+      if (!returnEl && typeof browseContentEl.querySelectorAll === "function") {
+        returnEl =
+          Array.from(browseContentEl.querySelectorAll("[data-read-thing-id]")).find(
+            (el) => el?.dataset?.readThingId === rawId,
+          ) || null;
+      }
+    }
+    (returnEl || h2)?.focus?.({ preventScroll: true });
+  }
 
   if (mapController && browseSidebarEl) {
     const theme = getMapThemeForWorld(worldId, scene);

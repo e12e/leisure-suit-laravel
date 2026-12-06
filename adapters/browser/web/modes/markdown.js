@@ -29,12 +29,132 @@ function isSafeHref(rawUrl) {
   }
 }
 
+function isSafeImageHref(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed, "https://lsl.invalid");
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeLookupKey(text) {
   return String(text || "")
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+function encodeWikiSlug(resolved) {
+  const rawSlug = String(resolved?.properties?.slug || resolved?.id || "").trim();
+  if (
+    !rawSlug ||
+    rawSlug === "." ||
+    rawSlug === ".." ||
+    /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(rawSlug)
+  ) {
+    const fallback = normalizeLookupKey(resolved?.id) || normalizeLookupKey(rawSlug) || "record";
+    return encodeURIComponent(fallback);
+  }
+  return encodeURIComponent(rawSlug);
+}
+
+export function slugifyHeadingAnchor(text) {
+  const slug = String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "section";
+}
+
+function stripAtxTrailingHashes(raw) {
+  return String(raw || "").replace(/(?:^|\s)#+\s*$/, "").trim();
+}
+
+function tokensRawPlainText(inlines) {
+  return (Array.isArray(inlines) ? inlines : [])
+    .map((tok) => {
+      if (!tok) return "";
+      if (tok.kind === "wikilink") return tok.label || "";
+      if (tok.kind === "link") return tok.children ? tokensRawPlainText(tok.children) : (tok.label || "");
+      if (tok.kind === "image") return tok.alt || "";
+      if (tok.children) return tokensRawPlainText(tok.children);
+      return tok.text || "";
+    })
+    .join("");
+}
+
+const EMPTY_LOOKUP = new Map();
+
+function stripInlineMarkdownPlain(text) {
+  return tokensRawPlainText(tokenizeInline(String(text || ""), EMPTY_LOOKUP));
+}
+
+export function fallbackMarkdownExcerpt(md, maxLen = 160) {
+  if (typeof md !== "string") return "";
+  const limit = Number.isFinite(maxLen) && maxLen > 0 ? Math.floor(maxLen) : 160;
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  let inCode = false;
+  const parts = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("```")) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode || !trimmed) continue;
+    const hMatch = line.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
+    const stripped = hMatch
+      ? stripAtxTrailingHashes(hMatch[2])
+      : line
+          .replace(/^\s*>\s?/, "")
+          .replace(/^\s*[-*+]\s+/, "")
+          .replace(/^\s*\d+\.\s+/, "");
+    const plain = stripInlineMarkdownPlain(stripped).replace(/\s+/g, " ").trim();
+    if (plain) parts.push(plain);
+  }
+  const joined = parts.join(" ").replace(/\s+/g, " ").trim();
+  if (joined.length <= limit) return joined;
+  const slice = joined.slice(0, Math.max(0, limit - 3));
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace > Math.floor(limit / 2) ? lastSpace : slice.length;
+  return `${slice.slice(0, cut).trim()}...`;
+}
+
+export function fallbackMarkdownToc(md) {
+  if (typeof md !== "string") return [];
+  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  let inCode = false;
+  const seen = new Map();
+  const out = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("```")) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    const m = line.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
+    if (!m) continue;
+    const cleanHeading = stripAtxTrailingHashes(m[2]);
+    const text = stripInlineMarkdownPlain(cleanHeading).replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    const base = slugifyHeadingAnchor(text);
+    const cnt = (seen.get(base) || 0) + 1;
+    seen.set(base, cnt);
+    const anchor = cnt === 1 ? base : `${base}-${cnt}`;
+    out.push({ level: m[1].length, text, anchor });
+  }
+  return out;
+}
+
+function inlinesPlainText(inlines) {
+  return tokensRawPlainText(inlines).replace(/\s+/g, " ").trim();
 }
 
 function buildLookupMap(pageIndex) {
@@ -110,56 +230,189 @@ export function computeBacklinks(records) {
   return backlinks;
 }
 
-const INLINE_PATTERN =
-  /(`[^`\n]+`|\[\[[^\[\]]+?\]\]|\[[^\]]+\]\([^)\s]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+function makeCachedFinder(str, needle) {
+  let cachedFrom = str.length + 1;
+  let cachedRes = -1;
+  return (pos) => {
+    if (pos >= str.length) return -1;
+    if (pos >= cachedFrom && (cachedRes === -1 || pos <= cachedRes)) {
+      return cachedRes;
+    }
+    const res = str.indexOf(needle, pos);
+    cachedFrom = pos;
+    cachedRes = res;
+    return res;
+  };
+}
 
-function tokenizeInline(rawText, lookup) {
+function tokenizeInline(rawText, lookup, depth = 0) {
   const text = String(rawText || "");
+  if (!text) return [];
+  const len = text.length;
+  const findBacktick = makeCachedFinder(text, "`");
+  const findWikiClose = makeCachedFinder(text, "]]");
+  const findRbracket = makeCachedFinder(text, "]");
+  const findRparen = makeCachedFinder(text, ")");
+  const findBoldClose = makeCachedFinder(text, "**");
+  const findStrikeClose = makeCachedFinder(text, "~~");
+  const findStar = makeCachedFinder(text, "*");
+
   const tokens = [];
-  let cursor = 0;
-  INLINE_PATTERN.lastIndex = 0;
-  let match;
+  let i = 0;
 
-  while ((match = INLINE_PATTERN.exec(text)) !== null) {
-    if (match.index > cursor) {
-      tokens.push({ kind: "text", text: text.slice(cursor, match.index) });
-    }
-    const raw = match[0];
-    if (raw.startsWith("`")) {
-      tokens.push({ kind: "code", text: raw.slice(1, -1) });
-    } else if (raw.startsWith("[[")) {
-      const inner = raw.slice(2, -2).trim();
-      const barIdx = inner.indexOf("|");
-      const target = barIdx >= 0 ? inner.slice(0, barIdx).trim() : inner;
-      const label =
-        barIdx >= 0 ? inner.slice(barIdx + 1).trim() || target : target;
-      const resolved = lookup.get(normalizeLookupKey(target));
-      tokens.push({
-        kind: "wikilink",
-        target,
-        label,
-        resolved: resolved || null,
-      });
-    } else if (raw.startsWith("[")) {
-      const sepIdx = raw.indexOf("](");
-      const label = raw.slice(1, sepIdx);
-      const url = raw.slice(sepIdx + 2, -1);
-      if (isSafeHref(url)) {
-        tokens.push({ kind: "link", label, url: url.trim() });
-      } else {
-        tokens.push({ kind: "text", text: label });
+  while (i < len) {
+    const ch = text[i];
+
+    if (ch === "`") {
+      const close = findBacktick(i + 1);
+      if (close > i + 1 && !text.slice(i + 1, close).includes("\n")) {
+        tokens.push({ kind: "code", text: text.slice(i + 1, close) });
+        i = close + 1;
+        continue;
       }
-    } else if (raw.startsWith("**")) {
-      tokens.push({ kind: "bold", text: raw.slice(2, -2) });
-    } else if (raw.startsWith("*")) {
-      tokens.push({ kind: "italic", text: raw.slice(1, -1) });
+      tokens.push({ kind: "text", text: "`" });
+      i += 1;
+      continue;
     }
-    cursor = match.index + raw.length;
+
+    if (ch === "[" && text[i + 1] === "[") {
+      const close = findWikiClose(i + 2);
+      if (close !== -1) {
+        const rawInner = text.slice(i + 2, close);
+        if (!rawInner.includes("[") && !rawInner.includes("]") && !rawInner.includes("\n")) {
+          const inner = rawInner.trim();
+          if (inner) {
+            const barIdx = inner.indexOf("|");
+            const target = barIdx >= 0 ? inner.slice(0, barIdx).trim() : inner;
+            const label = barIdx >= 0 ? inner.slice(barIdx + 1).trim() || target : target;
+            if (target) {
+              const resolved = lookup.get(normalizeLookupKey(target)) || null;
+              tokens.push({ kind: "wikilink", target, label, resolved });
+              i = close + 2;
+              continue;
+            }
+          }
+        }
+      }
+      tokens.push({ kind: "text", text: "[" });
+      i += 1;
+      continue;
+    }
+
+    if (ch === "!" && text[i + 1] === "[") {
+      const rb = findRbracket(i + 2);
+      if (rb !== -1 && text[rb + 1] === "(") {
+        const close = findRparen(rb + 2);
+        const alt = text.slice(i + 2, rb);
+        const url = close !== -1 ? text.slice(rb + 2, close) : "";
+        if (close !== -1 && !alt.includes("\n") && url.length > 0 && !/[\s\n]/.test(url)) {
+          if (isSafeImageHref(url)) {
+            tokens.push({ kind: "image", alt, url: url.trim() });
+          } else {
+            tokens.push({ kind: "text", text: alt });
+          }
+          i = close + 1;
+          continue;
+        }
+      }
+      tokens.push({ kind: "text", text: "!" });
+      i += 1;
+      continue;
+    }
+
+    if (ch === "[") {
+      const rb = findRbracket(i + 1);
+      if (rb !== -1 && text[rb + 1] === "(") {
+        const close = findRparen(rb + 2);
+        const label = text.slice(i + 1, rb);
+        const url = close !== -1 ? text.slice(rb + 2, close) : "";
+        if (
+          close !== -1 &&
+          label.length > 0 &&
+          !label.includes("\n") &&
+          !label.includes("[") &&
+          url.length > 0 &&
+          !/[\s\n]/.test(url)
+        ) {
+          if (isSafeHref(url)) {
+            const children =
+              depth < 4
+                ? tokenizeInline(label, lookup, depth + 1)
+                : [{ kind: "text", text: label }];
+            tokens.push({ kind: "link", label, children, url: url.trim() });
+          } else {
+            tokens.push({ kind: "text", text: label });
+          }
+          i = close + 1;
+          continue;
+        }
+      }
+      tokens.push({ kind: "text", text: "[" });
+      i += 1;
+      continue;
+    }
+
+    if (ch === "*" && text[i + 1] === "*") {
+      const close = findBoldClose(i + 2);
+      if (close > i + 2 && !text.slice(i + 2, close).includes("\n")) {
+        const inner = text.slice(i + 2, close);
+        const children =
+          depth < 4
+            ? tokenizeInline(inner, lookup, depth + 1)
+            : [{ kind: "text", text: inner }];
+        tokens.push({ kind: "bold", children });
+        i = close + 2;
+        continue;
+      }
+      tokens.push({ kind: "text", text: "*" });
+      i += 1;
+      continue;
+    }
+
+    if (ch === "~" && text[i + 1] === "~") {
+      const close = findStrikeClose(i + 2);
+      if (close > i + 2 && !text.slice(i + 2, close).includes("\n")) {
+        const inner = text.slice(i + 2, close);
+        const children =
+          depth < 4
+            ? tokenizeInline(inner, lookup, depth + 1)
+            : [{ kind: "text", text: inner }];
+        tokens.push({ kind: "strike", children });
+        i = close + 2;
+        continue;
+      }
+      tokens.push({ kind: "text", text: "~" });
+      i += 1;
+      continue;
+    }
+
+    if (ch === "*") {
+      const close = findStar(i + 1);
+      if (close > i + 1 && !text.slice(i + 1, close).includes("\n")) {
+        const inner = text.slice(i + 1, close);
+        const children =
+          depth < 4
+            ? tokenizeInline(inner, lookup, depth + 1)
+            : [{ kind: "text", text: inner }];
+        tokens.push({ kind: "italic", children });
+        i = close + 1;
+        continue;
+      }
+      tokens.push({ kind: "text", text: "*" });
+      i += 1;
+      continue;
+    }
+
+    let j = i + 1;
+    while (j < len) {
+      const c = text[j];
+      if (c === "`" || c === "[" || c === "!" || c === "*" || c === "~") break;
+      j += 1;
+    }
+    tokens.push({ kind: "text", text: text.slice(i, j) });
+    i = j;
   }
 
-  if (cursor < text.length) {
-    tokens.push({ kind: "text", text: text.slice(cursor) });
-  }
   return tokens;
 }
 
@@ -238,15 +491,16 @@ function parseMarkdownBlocks(mdText, lookup) {
       continue;
     }
 
-    const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
+    const headingMatch = line.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
     if (headingMatch) {
       flushPara();
       flushList();
       flushQuote();
+      const headingText = stripAtxTrailingHashes(headingMatch[2]);
       blocks.push({
         kind: "heading",
         level: headingMatch[1].length,
-        inlines: tokenizeInline(headingMatch[2], lookup),
+        inlines: tokenizeInline(headingText, lookup),
       });
       continue;
     }
@@ -284,17 +538,22 @@ function serializeInline(tok) {
     case "code":
       return `<code>${escapeHtml(tok.text)}</code>`;
     case "bold":
-      return `<strong>${escapeHtml(tok.text)}</strong>`;
+      return `<strong>${(tok.children || []).map(serializeInline).join("")}</strong>`;
     case "italic":
-      return `<em>${escapeHtml(tok.text)}</em>`;
+      return `<em>${(tok.children || []).map(serializeInline).join("")}</em>`;
+    case "strike":
+      return `<del>${(tok.children || []).map(serializeInline).join("")}</del>`;
+    case "image":
+      return `<img src="${escapeHtml(tok.url)}" alt="${escapeHtml(tok.alt)}">`;
     case "link": {
       const isExt = /^https?:/i.test(tok.url);
       const rel = isExt ? ` target="_blank" rel="noopener noreferrer"` : "";
-      return `<a href="${escapeHtml(tok.url)}"${rel}>${escapeHtml(tok.label)}</a>`;
+      const innerHtml = tok.children ? tok.children.map(serializeInline).join("") : escapeHtml(tok.label);
+      return `<a href="${escapeHtml(tok.url)}"${rel}>${innerHtml}</a>`;
     }
     case "wikilink": {
       if (tok.resolved) {
-        const slug = escapeHtml(tok.resolved.properties?.slug || tok.resolved.id);
+        const slug = escapeHtml(encodeWikiSlug(tok.resolved));
         return `<a href="#wiki/${slug}" class="wikilink" data-wikilink="${escapeHtml(tok.resolved.id)}">${escapeHtml(tok.label)}</a>`;
       }
       return `<a href="#create/${escapeHtml(normalizeLookupKey(tok.target))}" class="wikilink wikilink-missing" data-wikilink-missing="${escapeHtml(tok.target)}">${escapeHtml(tok.label)}</a>`;
@@ -307,11 +566,17 @@ function serializeInline(tok) {
 export function renderMarkdown(mdText, pageIndex = []) {
   const lookup = buildLookupMap(pageIndex);
   const blocks = parseMarkdownBlocks(mdText, lookup);
+  const seenAnchors = new Map();
   return blocks
     .map((block) => {
       switch (block.kind) {
-        case "heading":
-          return `<h${block.level}>${block.inlines.map(serializeInline).join("")}</h${block.level}>`;
+        case "heading": {
+          const base = slugifyHeadingAnchor(inlinesPlainText(block.inlines));
+          const cnt = (seenAnchors.get(base) || 0) + 1;
+          seenAnchors.set(base, cnt);
+          const anchor = cnt === 1 ? base : `${base}-${cnt}`;
+          return `<h${block.level} id="${escapeHtml(anchor)}">${block.inlines.map(serializeInline).join("")}</h${block.level}>`;
+        }
         case "paragraph":
           return `<p>${block.inlines.map(serializeInline).join("")}</p>`;
         case "list":
@@ -339,11 +604,20 @@ function appendInlineNodes(doc, parent, inlines, handlers) {
         span.textContent = tok.text;
         parent.append(span);
       }
-    } else if (tok.kind === "code" || tok.kind === "bold" || tok.kind === "italic") {
-      const tag = tok.kind === "code" ? "code" : tok.kind === "bold" ? "strong" : "em";
-      const el = doc.createElement(tag);
+    } else if (tok.kind === "code") {
+      const el = doc.createElement("code");
       el.textContent = tok.text;
       parent.append(el);
+    } else if (tok.kind === "bold" || tok.kind === "italic" || tok.kind === "strike") {
+      const tag = tok.kind === "bold" ? "strong" : tok.kind === "italic" ? "em" : "del";
+      const el = doc.createElement(tag);
+      appendInlineNodes(doc, el, tok.children || [], handlers);
+      parent.append(el);
+    } else if (tok.kind === "image") {
+      const img = doc.createElement("img");
+      img.src = tok.url;
+      img.alt = tok.alt;
+      parent.append(img);
     } else if (tok.kind === "link") {
       const a = doc.createElement("a");
       a.href = tok.url;
@@ -351,18 +625,28 @@ function appendInlineNodes(doc, parent, inlines, handlers) {
         a.target = "_blank";
         a.rel = "noopener noreferrer";
       }
-      a.textContent = tok.label;
+      if (tok.children) {
+        appendInlineNodes(doc, a, tok.children, handlers);
+      } else {
+        a.textContent = tok.label;
+      }
       parent.append(a);
     } else if (tok.kind === "wikilink") {
       const a = doc.createElement("a");
       if (tok.resolved) {
-        const slug = tok.resolved.properties?.slug || tok.resolved.id;
-        a.href = `#wiki/${slug}`;
+        const slug = encodeWikiSlug(tok.resolved);
+        a.href =
+          typeof handlers?.buildWikiHref === "function"
+            ? handlers.buildWikiHref(tok.resolved, tok)
+            : `#wiki/${slug}`;
         a.className = "wikilink";
         a.dataset.wikilink = tok.resolved.id;
         a.textContent = tok.label;
         a.addEventListener("click", (ev) => {
-          ev.preventDefault();
+          if (ev?.metaKey || ev?.ctrlKey || ev?.shiftKey || (typeof ev?.button === "number" && ev.button !== 0)) {
+            return;
+          }
+          ev?.preventDefault?.();
           handlers?.onWikilink?.(tok.resolved, tok);
         });
       } else {
@@ -371,7 +655,10 @@ function appendInlineNodes(doc, parent, inlines, handlers) {
         a.dataset.wikilinkMissing = tok.target;
         a.textContent = tok.label;
         a.addEventListener("click", (ev) => {
-          ev.preventDefault();
+          if (ev?.metaKey || ev?.ctrlKey || ev?.shiftKey || (typeof ev?.button === "number" && ev.button !== 0)) {
+            return;
+          }
+          ev?.preventDefault?.();
           handlers?.onMissingWikilink?.(tok.target, tok);
         });
       }
@@ -385,9 +672,16 @@ export function renderMarkdownDom(doc, mdText, pageIndex = [], handlers = {}) {
   container.className = "markdown-prose";
   const lookup = buildLookupMap(pageIndex);
   const blocks = parseMarkdownBlocks(mdText, lookup);
+  const seenAnchors = new Map();
   for (const block of blocks) {
     if (block.kind === "heading") {
       const h = doc.createElement(`h${block.level}`);
+      const base = slugifyHeadingAnchor(inlinesPlainText(block.inlines));
+      const cnt = (seenAnchors.get(base) || 0) + 1;
+      seenAnchors.set(base, cnt);
+      const anchor = cnt === 1 ? base : `${base}-${cnt}`;
+      h.id = anchor;
+      h.tabIndex = -1;
       appendInlineNodes(doc, h, block.inlines, handlers);
       container.append(h);
     } else if (block.kind === "paragraph") {

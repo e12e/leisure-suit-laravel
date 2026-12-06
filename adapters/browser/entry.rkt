@@ -7,6 +7,7 @@
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
          "../../core/search.rkt"
+         "../../core/format.rkt"
          "../../core/tracker.rkt"
          "../../core/lsl-compiler.rkt"
          (prefix-in bar: "../../examples/leftys-crud-bar.lsl")
@@ -32,7 +33,9 @@
  soundtrackForRoom
  exportState
  importState
- setSessionContext)
+ setSessionContext
+ markdownExcerpt
+ markdownToc)
 
 ;; ---------------------------------------------------------------------------
 ;; Compile-Time .lsl Source Embedding (Zero Runtime FS Dependencies)
@@ -124,7 +127,7 @@
     [(string? v) (js-string v)]
     [(hash? v)
      (define obj ($/obj))
-     (for-each
+     (safe-for-each
       (lambda (p)
         (define k (car p))
         (define jk
@@ -138,13 +141,13 @@
      obj]
     [(list? v)
      (define arr ($/array))
-     (for-each (lambda (item) ($$ arr.push (rkt->js item))) v)
+     (safe-for-each (lambda (item) ($$ arr.push (rkt->js item))) v)
      arr]
     [(pair? v)
      ($/array (rkt->js (car v)) (rkt->js (cdr v)))]
     [(vector? v)
      (define arr ($/array))
-     (for-each (lambda (item) ($$ arr.push (rkt->js item))) (vector->list v))
+     (safe-for-each (lambda (item) ($$ arr.push (rkt->js item))) (vector->list v))
      arr]
     [($/typeof v "string") v]
     [(void? v) $/null]
@@ -160,13 +163,13 @@
     [(string? v) (js-string v)]
     [(list? v)
      (define arr ($/array))
-     (for-each (lambda (item) ($$ arr.push (sexpr->js item))) v)
+     (safe-for-each (lambda (item) ($$ arr.push (sexpr->js item))) v)
      arr]
     [(pair? v)
      ($/array (sexpr->js (car v)) (sexpr->js (cdr v)))]
     [(vector? v)
      (define arr ($/array))
-     (for-each (lambda (item) ($$ arr.push (sexpr->js item))) (vector->list v))
+     (safe-for-each (lambda (item) ($$ arr.push (sexpr->js item))) (vector->list v))
      arr]
     [(hash? v) (rkt->js v)]
     [(procedure? v) (js-string "<procedure>")]
@@ -181,17 +184,24 @@
     [($/typeof v "number") v]
     [($/typeof v "string") (js-string->string v)]
     [(js-array? v)
-     (map js->rkt (js-array->list v))]
+     (safe-map js->rkt (js-array->list v))]
     [(js-object? v)
      (define keys (($ ($ 'Object) 'keys) v))
      (define len ($ keys 'length))
-     (let loop ([i 0] [acc (hash)])
-       (if (>= i len)
-           acc
-           (let* ([jk ($ keys i)]
-                  [rk (js-string->string jk)]
-                  [rv (js->rkt ($ v jk))])
-             (loop (+ i 1) (hash-set acc rk rv)))))]
+     (define i 0)
+     (define acc (hash))
+     (run-iterative
+      (lambda () (< i len))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 16) (< i len))
+            (define jk ($ keys i))
+            (define rk (js-string->string jk))
+            (define rv (js->rkt ($ v jk)))
+            (set! acc (hash-set acc rk rv))
+            (set! i (+ i 1))
+            (inner (+ k 1))))))
+     acc]
     [else v]))
 
 (define (js-text->rkt v)
@@ -266,7 +276,7 @@
 
 (define (exits->js exits)
   (define obj ($/obj))
-  (for-each
+  (safe-for-each
    (lambda (p)
      (define k (if (symbol? (car p)) (symbol->string (car p)) (format "~a" (car p))))
      (define v (if (symbol? (cdr p)) (symbol->string (cdr p)) (format "~a" (cdr p))))
@@ -276,7 +286,7 @@
 
 (define (hotspots->js hotspots)
   (define obj ($/obj))
-  (for-each
+  (safe-for-each
    (lambda (p)
      (define k (if (symbol? (car p)) (symbol->string (car p)) (format "~a" (car p))))
      (define hs (cdr p))
@@ -296,7 +306,7 @@
 
 (define (prop-defs->js prop-defs)
   (define arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (pd)
      ($$ arr.push
          ($/obj
@@ -311,7 +321,40 @@
 ;; Response Envelope Formatting
 ;; ---------------------------------------------------------------------------
 
-(define (make-envelope ok? status messages diffs world-id ws [lsl-source #f] [extra-candidates #f])
+(define (search-results->js results)
+  (define arr ($/array))
+  (safe-for-each
+   (lambda (item)
+     (define rid (hash-ref item "roomId" #f))
+     ($$ arr.push
+         ($/obj
+          [id (js-string (hash-ref item "id" ""))]
+          [kind (js-string (hash-ref item "kind" ""))]
+          [title (js-string (hash-ref item "title" ""))]
+          [slug (js-string (hash-ref item "slug" ""))]
+          [roomId (if (and (string? rid) (not (string=? rid ""))) (js-string rid) $/null)]
+          [snippet (js-string (hash-ref item "snippet" ""))]
+          [isContent (if (hash-ref item "isContent" #f) #t #f)])))
+   results)
+  arr)
+
+(define (create-kinds->js cks)
+  (define arr ($/array))
+  (safe-for-each
+   (lambda (ck)
+     (define dr (hash-ref ck "defaultRoomId" #f))
+     ($$ arr.push
+         ($/obj
+          [kind (js-string (hash-ref ck "kind" ""))]
+          [label (js-string (hash-ref ck "label" ""))]
+          [primaryVerb (js-string (hash-ref ck "primaryVerb" "create"))]
+          [defaultRoomId (if (and (string? dr) (not (string=? dr ""))) (js-string dr) $/null)]
+          [isContent (if (hash-ref ck "isContent" #f) #t #f)]
+          [properties (rkt->js (hash-ref ck "properties" '()))])))
+   cks)
+  arr)
+
+(define (make-envelope ok? status messages diffs world-id ws [lsl-source #f] [extra-candidates #f] [results-list #f] [unlock-hint #f])
   (define wrapped (wrapped-state world-id ws lsl-source))
   (define base
     ($/obj
@@ -324,6 +367,10 @@
      [state wrapped]))
   (when extra-candidates
     ($/:= ($ base 'candidates) (rkt->js extra-candidates)))
+  (when (list? results-list)
+    ($/:= ($ base 'results) (search-results->js results-list)))
+  (when (hash? unlock-hint)
+    ($/:= ($ base 'unlockHint) (rkt->js unlock-hint)))
   base)
 
 (define (action-result->js world-id res [lsl-source #f])
@@ -333,7 +380,10 @@
                  (action-result-diffs res)
                  world-id
                  (action-result-state res)
-                 lsl-source))
+                 lsl-source
+                 #f
+                 (action-result-results res)
+                 (action-result-unlock-hint res)))
 
 ;; ---------------------------------------------------------------------------
 ;; Exported Browser Bridge API
@@ -341,11 +391,11 @@
 
 (define (listWorlds)
   (define arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (entry)
      (define spec (world-entry-spec entry))
      (define kinds-arr ($/array))
-     (for-each
+     (safe-for-each
       (lambda (kd)
         ($$ kinds-arr.push (js-string (symbol->string (kind-def-name kd)))))
       (world-kinds-list spec))
@@ -353,8 +403,12 @@
          ($/obj
           [id (js-string (world-entry-id entry))]
           [title (js-string (world-spec-title spec))]
+          [subtitle (js-string (world-spec-subtitle spec))]
           [intro (js-string (world-spec-intro spec))]
-          [routeCount (length (world-rooms-list spec))]
+          [defaultMode (js-string (world-spec-default-mode spec))]
+          [defaultScope (js-string (world-spec-default-scope spec))]
+          [theme (js-string (world-spec-theme spec))]
+          [routeCount (safe-length (world-rooms-list spec))]
           [kinds kinds-arr])))
    world-entries)
   arr)
@@ -367,8 +421,10 @@
 
 (define (spec->blueprint-js wid spec lsl-source-str)
   (define routes-arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (r)
+     (define rst (room-def-soundtrack r))
+     (define rvp (room-def-visual-prompt r))
      ($$ routes-arr.push
          ($/obj
           [id (js-string (symbol->string (room-def-id r)))]
@@ -377,11 +433,21 @@
           [description (js-string (room-def-description r))]
           [backdrop (js-string (room-def-backdrop r))]
           [exits (exits->js (room-def-exits r))]
-          [hotspots (hotspots->js (room-def-hotspots r))])))
+          [hotspots (hotspots->js (room-def-hotspots r))]
+          [soundtrack (if (and (string? rst) (not (string=? (str-trim rst) ""))) (js-string rst) $/null)]
+          [visualPrompt (if (and (string? rvp) (not (string=? (str-trim rvp) ""))) (js-string rvp) $/null)]
+          [exitHotspots (hotspots->js (room-def-exit-hotspots r))])))
    (world-rooms-list spec))
 
+  (define raw-kinds (world-kinds-list spec))
+  (define ordered-kinds
+    (safe-append
+     (safe-filter (lambda (kd) (memq (kind-def-name kd) '(thing content person scenery))) raw-kinds)
+     (safe-append
+      (safe-filter (lambda (kd) (not (memq (kind-def-name kd) '(thing content person scenery map)))) raw-kinds)
+      (safe-filter (lambda (kd) (eq? (kind-def-name kd) 'map)) raw-kinds))))
   (define models-arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (kd)
      (define kname (kind-def-name kd))
      (define parent (kind-def-parent kd))
@@ -391,10 +457,10 @@
           [parent (if parent (js-string (symbol->string parent)) $/null)]
           [properties (prop-defs->js (world-kind-properties spec kname))]
           [ownProperties (prop-defs->js (kind-def-properties kd))])))
-   (world-kinds-list spec))
+   ordered-kinds)
 
   (define rels-arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (rd)
      ($$ rels-arr.push
          ($/obj
@@ -405,7 +471,7 @@
    (world-spec-relations spec))
 
   (define rules-arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (r)
      (define rv (rule-def-verb r))
      ($$ rules-arr.push
@@ -420,10 +486,18 @@
    (world-spec-rules spec))
 
   (define init-room (world-spec-initial-room spec))
+  (define st-str (str-trim (world-spec-soundtrack spec)))
   ($/obj
    [worldId (js-string wid)]
    [title (js-string (world-spec-title spec))]
+   [subtitle (js-string (world-spec-subtitle spec))]
    [intro (js-string (world-spec-intro spec))]
+   [defaultMode (js-string (world-spec-default-mode spec))]
+   [defaultScope (js-string (world-spec-default-scope spec))]
+   [theme (js-string (world-spec-theme spec))]
+   [soundtrack (if (string=? st-str "") $/null (js-string st-str))]
+   [mapTheme (rkt->js (build-map-theme-data spec))]
+   [createKinds (create-kinds->js (build-create-kinds spec))]
    [initialRoom (if init-room (js-string (symbol->string init-room)) $/null)]
    [routes routes-arr]
    [models models-arr]
@@ -433,7 +507,7 @@
 
 (define (compile-errors->js errs)
   (define arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (e)
      ($$ arr.push
          ($/obj
@@ -491,21 +565,32 @@
 
 (define (searchWorld state [query ""] [kind #f])
   (define-values (_wid ws) (unwrap-world-id+state state))
+  (define spec (world-state-spec ws))
   (define q-str (js-text->rkt query))
   (define kind-val (js-arg->target kind))
   (define hits (search-world ws q-str kind-val))
   (define arr ($/array))
-  (for-each
+  (safe-for-each
    (lambda (h)
      (define rid (search-hit-room-id h))
+     (define t (world-get-thing ws (search-hit-id h)))
+     (define raw-slug (and t (hash-ref (thing-inst-properties t) 'slug #f)))
+     (define slug-str
+       (if (and (string? raw-slug) (> (string-length (str-trim raw-slug)) 0))
+           (str-trim raw-slug)
+           (symbol->string (search-hit-id h))))
+     (define is-content?
+       (if (and t (world-kind-is-content? spec (thing-inst-kind t))) #t #f))
      ($$ arr.push
          ($/obj
           [id (js-string (symbol->string (search-hit-id h)))]
           [kind (js-string (symbol->string (search-hit-kind h)))]
           [title (js-string (search-hit-title h))]
+          [slug (js-string slug-str)]
           [roomId (if rid (js-string (symbol->string rid)) $/null)]
           [score (search-hit-score h)]
-          [snippet (js-string (search-hit-snippet h))])))
+          [snippet (js-string (search-hit-snippet h))]
+          [isContent is-content?])))
    hits)
   arr)
 
@@ -682,7 +767,55 @@
   (define sid (js-text->rkt song-id))
   (rkt->js (get-soundtrack sid)))
 
-(define (soundtrackForRoom world-id room-id)
-  (define wid (js-text->rkt world-id))
-  (define rid (js-text->rkt room-id))
-  (js-string (soundtrack-for-room wid rid)))
+(define (soundtrackForRoom world-or-state [room-id #f])
+  (cond
+    [(or (wrapped-state? world-or-state) (world-state? world-or-state))
+     (define-values (_wid ws) (unwrap-world-id+state world-or-state))
+     (define rid
+       (if (or (not room-id) ($/null? room-id) (not ($/defined? room-id)))
+           #f
+           (js-text->rkt room-id)))
+     (js-string (soundtrack-for-room ws rid))]
+    [else
+     (define wid (js-text->rkt world-or-state))
+     (define rid (js-text->rkt room-id))
+     (define entry (find-world-entry wid))
+     (if entry
+         (js-string (soundtrack-for-room (world-entry-spec entry) rid))
+         (js-string (soundtrack-for-room wid rid)))]))
+
+;; ---------------------------------------------------------------------------
+;; Portable Markdown Helpers (ADR 0017)
+;; ---------------------------------------------------------------------------
+
+(define (js-strict-str->rkt v)
+  (cond
+    [(string? v) v]
+    [($/typeof v "string") (js-string->string v)]
+    [(and v (not ($/null? v)) ($/defined? v) ($/instanceof v ($ 'String)))
+     (js-string->string ($$ v.toString))]
+    [else #f]))
+
+(define (markdownExcerpt md [max-len #f])
+  (define s (js-strict-str->rkt md))
+  (if (not s)
+      (js-string "")
+      (let ([n (if (and (number? max-len) (> max-len 0) (< max-len +inf.0))
+                   max-len
+                   160)])
+        (js-string (markdown->excerpt s n)))))
+
+(define (markdownToc md)
+  (define s (js-strict-str->rkt md))
+  (define arr ($/array))
+  (when s
+    (define entries (markdown->toc s))
+    (safe-for-each
+     (lambda (item)
+       ($$ arr.push
+           ($/obj
+            [level (car item)]
+            [text (js-string (cadr item))]
+            [anchor (js-string (caddr item))])))
+     entries))
+  arr)
