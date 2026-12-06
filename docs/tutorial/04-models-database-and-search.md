@@ -1,15 +1,15 @@
 # 04. Models, Database, and Search
 
-This chapter mirrors `laravel/rust-framework/docs/models.md`, `model-relationships.md`, `migrations.md`, and `search.md`. Laravel for Rust annotates structs with `#[model]`, `#[belongs_to]`, and `#[has_many]` over SQLx with forward-only `laravel::db::migrations!(...)`. *Leisure Suit Laravel* declares `Kind` hierarchies, typed `has` properties, and `relates` cardinalities directly in `#lang lsl`, compiling them to pure portable structs in `core/world.rkt` and SQLite + FTS5 tables in `adapters/server/db.rkt`.
+This chapter maps standard PHP Laravel (`laravel.com/docs/eloquent`, `eloquent-relationships`, `migrations`, and `scout`) to `#lang lsl`. PHP Laravel pairs Eloquent `Model` classes (`$fillable`, `belongsTo`, `hasMany`) with schema builder migrations (`php artisan migrate`) and Laravel Scout full-text queries. *Leisure Suit Laravel* declares `Kind` hierarchies, typed `has` properties, and `relates` cardinalities directly in `#lang lsl`, compiling them to pure portable structs in `core/world.rkt` and SQLite + FTS5 tables in `adapters/server/db.rkt`.
 
 ## Crosswalk
 
-| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Models and Types | `#[model] pub struct` (`i64`, `String`, `bool`) | `A <Kind> is a kind of <Parent>.` + `has a <text\|number\|boolean> called <prop>` |
-| Relationships | `#[belongs_to]`, `#[has_many]`, explicit `.with()` | `<Rel> relates <one\|various> <K1> to <one\|various> <K2>.` |
-| Schema Migrations | `laravel::db::migrations!(...)` + `laravel migrate` | `migrate-world-db!` (`lsl_meta`, `lsl_entities`, `lsl_relations`, kind/join tables, `lsl_search_fts`) |
-| Full-Text Search | `laravel::db` queries and `db::query!` macro | Portable `core/search.rkt` (`search-world`) + SQLite FTS5 (`GET /api/search`) |
+| Models and Types | Eloquent `Model` + casts (`string`, `integer`, `boolean`) | `A <Kind> is a kind of <Parent>.` + `has a <text\|number\|boolean> called <prop>` |
+| Relationships | `belongsTo()`, `hasMany()`, eager `.with()` loading | `<Rel> relates <one\|various> <K1> to <one\|various> <K2>.` |
+| Schema Migrations | `Schema::create(...)` + `php artisan migrate` | `migrate-world-db!` (`lsl_meta`, `lsl_entities`, `lsl_relations`, kind/join tables, `lsl_search_fts`) |
+| Full-Text Search | Laravel Scout (`Model::search(...)`) / `whereFullText` | Portable `core/search.rkt` (`search-world`) + SQLite FTS5 (`GET /api/search`) |
 
 ## Defining Kinds and Typed Properties
 

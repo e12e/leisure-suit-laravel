@@ -1,16 +1,16 @@
 # 01. Installation, CLI, and Structure
 
-This chapter mirrors `laravel/rust-framework/docs/installation.md`, `development.md`, and `structure.md`. It covers local toolchain setup, package linking, repository directory layout, the `artisan` CLI, and the initial `#lang lsl` world module.
+This chapter maps standard PHP Laravel (`laravel.com/docs/installation`, `artisan`, and directory structure) to `#lang lsl`. It covers local toolchain setup, package linking, repository directory layout, the `artisan` CLI, and the initial `#lang lsl` world module.
 
 ## Crosswalk
 
-| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Toolchain Manager | `rustup` (Rust >= 1.99), Node.js LTS, Git | `mise` (Python 3 + Node 24), Racket v9.3 CS, `raco` |
-| Project Scaffolding | `laravel new <app> --rust` | `info.rkt` (`collection "lsl"`) + `mise run setup-pkg` |
-| App Entrypoint | `src/app.rs` (`main() -> ExitCode`) | Any `.lsl` file starting with `#lang lsl` |
-| Dev CLI | `laravel dev`, `laravel migrate`, `laravel test` | `mise run artisan`, `mise run serve`, `mise run test` |
-| Directory Root | `crates/`, `src/routes/`, `database/migrations/`, `resources/views/` | `lang/`, `core/`, `adapters/`, `examples/`, `scripts/`, `tests/` |
+| Toolchain Manager | PHP 8.x, Composer, Node.js, Git | `mise` (Python 3 + Node 24), Racket v9.3 CS, `raco` |
+| Project Scaffolding | `laravel new <app>` / `composer create-project` | `info.rkt` (`collection "lsl"`) + `mise run setup-pkg` |
+| App Entrypoint | `bootstrap/app.php` + `public/index.php` | Any `.lsl` file starting with `#lang lsl` |
+| Dev CLI | `php artisan serve`, `php artisan migrate`, `php artisan test` | `mise run artisan`, `mise run serve`, `mise run test` |
+| Directory Root | `app/`, `routes/`, `database/migrations/`, `resources/views/` | `lang/`, `core/`, `adapters/`, `examples/`, `scripts/`, `tests/` |
 
 ## Prerequisites and Toolchain
 

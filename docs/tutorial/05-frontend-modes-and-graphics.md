@@ -1,20 +1,20 @@
 # 05. Frontend Modes and Graphics
 
-This chapter mirrors `laravel/rust-framework/docs/inertia.md`, `views.md`, and `templates.md`. Laravel for Rust combines Inertia.js (`inertia::render`, `HandleInertiaRequests::share`) with MiniJinja templates and Vite asset manifests. *Leisure Suit Laravel* compiles `core/` and all showcase worlds to ES6 JavaScript via RacketScript (`adapters/browser/entry.rkt`) and renders them through three synchronized interfaces over one live world state, backed by a five-layer Canvas 2D SCI stage.
+This chapter maps standard PHP Laravel (`laravel.com/docs/blade`, `vite`, and Inertia.js) to `#lang lsl`. PHP Laravel typically combines Blade views or `Inertia::render(...)` props with `@vite(...)` asset bundles. *Leisure Suit Laravel* compiles `core/` and all showcase worlds to ES6 JavaScript via RacketScript (`adapters/browser/entry.rkt`) and renders them through three synchronized interfaces over one live world state, backed by a five-layer Canvas 2D SCI stage.
 
 ## Crosswalk
 
-| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Backend-to-SPA Bridge | `inertia::render("Page", props!)` | `adapters/browser/entry.rkt` (`#lang racketscript/base`, 11 ES6 exports) |
-| Asset Bundle Manifest | Vite manifest + `typegen` | `scripts/build_browser.py` (`dist/js-entry.js`) + `assets/manifest.json` |
-| Page Views and Templates | MiniJinja templates + React/Vue/Svelte SPA | `modes.js` + `modes/` (`Adventure` / `Browse Site` / `Wizard / Build Site`), `verbs.js`, `reader-modal.js`, `map.js` |
-| Static Asset Discipline | Asset URL helpers (`asset!`) | Strictly relative `./...` paths enforced by `build_browser.py` and `check_assets.py` |
-| Visual Stage | DOM/CSS components | `stage.js` (`stage/{assets,sprite,particles,renderer}.js`) 5-layer 1280x720 Canvas 2D SCI renderer + `<button>` hotspots |
+| Backend-to-SPA Bridge | `Inertia::render('Page', $props)` | `adapters/browser/entry.rkt` (`#lang racketscript/base`, 19 ES6 exports) |
+| Asset Bundle Manifest | `@vite(...)` + `public/build/manifest.json` | `scripts/build_browser.py` (`dist/js-entry.js`) + `assets/manifest.json` |
+| Page Views and Templates | Blade views or Inertia React/Vue pages | `modes.js` + `modes/` (`Adventure` / `Browse Site` / `Wizard / Build Site`), `verbs.js`, `reader-modal.js`, `map.js` |
+| Static Asset Discipline | `Vite::asset(...)` / `asset(...)` helpers | Strictly relative `./...` paths enforced by `build_browser.py` and `check_assets.py` |
+| Visual Stage | HTML/CSS components | `stage.js` (`stage/{assets,sprite,particles,renderer}.js`) 5-layer 1280x720 Canvas 2D SCI renderer + `<button>` hotspots |
 
 ## Portable Core to ES6 JS via RacketScript
 
-`adapters/browser/entry.rkt` (`#lang racketscript/base`) embeds the 5 showcase worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`) via `include-lsl-source` alongside runtime `compileLsl`/`initCustomWorld` and exports the JS bridge API (including `listWorlds`, `initWorld`, `compileLsl`, `initCustomWorld`, `getScene`, `getVocabulary`, `getSitemap`, `searchWorld`, `runCommand`, `runAction`, `getBlueprint`, `listSoundtracks`, `getSoundtrack`, `soundtrackForRoom`, `exportState`, `importState`, and `setSessionContext`).
+`adapters/browser/entry.rkt` (`#lang racketscript/base`) embeds the 6 showcase worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`, `rss-reader.lsl`) via `include-lsl-source` alongside runtime `compileLsl`/`initCustomWorld` and exports the JS bridge API (including `listWorlds`, `initWorld`, `compileLsl`, `initCustomWorld`, `getScene`, `getVocabulary`, `getSitemap`, `searchWorld`, `runCommand`, `runAction`, `getBlueprint`, `listSoundtracks`, `getSoundtrack`, `soundtrackForRoom`, `exportState`, `importState`, `setSessionContext`, `markdownExcerpt`, and `markdownToc`).
 
 - `listWorlds()`
 - `initWorld(worldId)`

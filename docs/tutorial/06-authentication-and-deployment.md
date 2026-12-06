@@ -1,16 +1,16 @@
 # 06. Authentication and Deployment
 
-This chapter mirrors `laravel/rust-framework/docs/authentication.md`, `authorization.md`, and `deployment.md`. Laravel for Rust combines stateful `User` session guards and policy traits (`Authorize`) with single-binary release builds (`cargo build --release`). *Leisure Suit Laravel* separates in-world authorization (`authenticated` player state + `Before`/`Check` rulebooks) from multi-user edge authentication (Cloudflare Workers + D1 Passkeys via `@simplewebauthn/server`), while supporting both static GitHub Pages sandboxes and same-origin Edge deployments.
+This chapter maps standard PHP Laravel (`laravel.com/docs/authentication`, `authorization`, and `deployment`) to `#lang lsl`. PHP Laravel pairs session/Sanctum `User` authentication and `Gate`/`Policy` classes (`$this->authorize(...)`) with server deployments on Laravel Forge or Laravel Cloud. *Leisure Suit Laravel* separates in-world authorization (`authenticated` and `owner` player rules in `Before`/`Check` rulebooks) from multi-user edge authentication (Cloudflare Workers + D1 Passkeys via `@simplewebauthn/server`), while supporting both static GitHub Pages sandboxes and same-origin Edge deployments.
 
 ## Crosswalk
 
-| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| User / Session Guard | `User` model + `Authenticate` middleware | World `authenticated` flag + Edge `sessions` (`lsl_session` cookie) |
-| Authorization Rules | Policy traits and `can:` / `Authorize` gates | `Before` and `Check` `refuse 401`/`403` + Edge `owner_user_id` ownership check |
-| Credential Storage | Hashed passwords / API tokens in SQLx | `passkey_credentials` (WebAuthn public key + counter) in Cloudflare D1 |
-| Static / Local Deploy | Local `laravel dev` | Native `artisan serve` or static GitHub Pages (`dist/` + `IndexedDB`) |
-| Cloud Production Deploy | `cargo build --release` + Laravel Cloud | Cloudflare Workers + D1 (`adapters/edge/cloudflare/wrangler.toml`) |
+| User / Session Guard | `User` model + `auth` / Sanctum middleware | World `authenticated` flag + Edge `sessions` (`lsl_session` cookie) |
+| Authorization Rules | `Gate::define` / `Policy` classes and `can:` middleware | `Before` and `Check` `refuse 401`/`403` + Edge `owner_user_id` ownership check |
+| Credential Storage | `users` password hashes / Sanctum `personal_access_tokens` | `passkey_credentials` (WebAuthn public key + counter) in Cloudflare D1 |
+| Static / Local Deploy | Local `php artisan serve` | Native `artisan serve` or static GitHub Pages (`dist/` + `IndexedDB`) |
+| Cloud Production Deploy | Laravel Forge / Laravel Cloud | Cloudflare Workers + D1 (`adapters/edge/cloudflare/wrangler.toml`) |
 
 ## World-Level Authentication and Authorization
 

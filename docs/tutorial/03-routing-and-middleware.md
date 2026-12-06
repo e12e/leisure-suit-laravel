@@ -1,16 +1,16 @@
 # 03. Routing and Middleware
 
-This chapter mirrors `laravel/rust-framework/docs/routing.md`, `middleware.md`, and `urls.md`. Where Laravel for Rust declares explicit routes in `src/routes/web.rs` and `src/routes/api.rs` with middleware groups and a `route!` URL macro, `#lang lsl` derives HTTP routes and middleware tables directly from room declarations, kind definitions, and `Before`/`Check` rules.
+This chapter maps standard PHP Laravel (`laravel.com/docs/routing`, `middleware`, and `urls`) to `#lang lsl`. Where PHP Laravel declares explicit routes in `routes/web.php` and `routes/api.php` with `Route::resource(...)`, middleware groups, and the `route(...)` helper, `#lang lsl` derives HTTP routes and middleware tables directly from room declarations, kind definitions, and `Before`/`Check` rules.
 
 ## Crosswalk
 
-| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Route Definitions | `src/routes/web.rs`, `src/routes/api.rs` (Axum `get`, `post`, `put`, `patch`, `delete`) | `is a room at "/..."` + kind pluralization in `dispatch-http-intent` |
-| Route Parameters | `Params<u32>`, `{model:slug}` route model binding | `/<room>/<kinds>/:id` (`PUT`/`PATCH`/`DELETE`/`GET`) |
-| Middleware | `Authenticate`, `Authorize`, global/`web` groups | `Before` and `Check` rules (`when ...: refuse 401 with "..."`) |
-| Route Inspection | Router table / `route!` macro | `artisan route:list`, `(build-sitemap-data state)`, `GET /api/sitemap` |
-| Navigation / Links | `redirect`, `route!(concerts::show, id)` | Cardinal exits (`north`/`south`/`east`/`west`) and `travel` verb (`map.js`) |
+| Route Definitions | `routes/web.php`, `routes/api.php` (`Route::get`, `Route::post`, `Route::resource`) | `is a room at "/..."` + kind pluralization in `dispatch-http-intent` |
+| Route Parameters | Typed params and `{model:slug}` route model binding | `/<room>/<kinds>/:id` (`PUT`/`PATCH`/`DELETE`/`GET`) |
+| Middleware | `auth`, `can:...`, `web`/`api` middleware groups | `Before` and `Check` rules (`when ...: refuse 401 with "..."`) |
+| Route Inspection | `php artisan route:list` / `route(...)` helper | `artisan route:list`, `(build-sitemap-data state)`, `GET /api/sitemap` |
+| Navigation / Links | `redirect()->route(...)` | Cardinal exits (`north`/`south`/`east`/`west`) and `travel` verb (`map.js`) |
 
 ## Rooms as URL Routes
 

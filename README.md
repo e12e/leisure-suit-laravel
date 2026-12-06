@@ -51,7 +51,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 ## Repository Documents
 
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
-- [`docs/tutorial/README.md`](docs/tutorial/README.md) — 8-chapter tutorial (`01-installation.md` through `08-rss-reader.md`) mirroring `laravel/rust-framework/docs/` with a concept crosswalk, Tiny LinkedIn build-along, and RSS Reader build guide
+- [`docs/tutorial/README.md`](docs/tutorial/README.md) — 9-chapter tutorial (`01-installation.md` through `09-chirper.md`) mapping PHP Laravel (`laravel.com/docs` and the official *Chirper* Bootcamp) to `#lang lsl`, with Tiny LinkedIn, RSS Reader (`08-rss-reader.md`), and Chirper (`09-chirper.md`) build guides
 - [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, v3 (Waves A–E), and v4 (Waves 1–6)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit

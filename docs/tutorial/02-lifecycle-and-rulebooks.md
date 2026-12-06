@@ -1,16 +1,16 @@
 # 02. Lifecycle and Rulebooks
 
-This chapter mirrors `laravel/rust-framework/docs/lifecycle.md` and `handlers.md`. In Laravel for Rust, Tokio accepts requests and dispatches them through global and group middleware into async Axum handlers using `Inject<T>` and typed input extractors. In *Leisure Suit Laravel*, every interface (parser, HTTP router, SCUMM grid, and voice/AI translator) compiles to the same immutable `(action verb direct indirect payload)` struct processed by a deterministic five-phase rulebook pipeline.
+This chapter maps standard PHP Laravel (`laravel.com/docs/lifecycle` and `controllers`) to `#lang lsl`. In PHP Laravel, `public/index.php` boots the HTTP Kernel, passes an `Illuminate\Http\Request` through middleware and Form Request validation into a controller method, and returns a `Response`. In *Leisure Suit Laravel*, every interface (parser, HTTP router, SCUMM grid, and voice/AI translator) compiles to the same immutable `(action verb direct indirect payload)` struct processed by a deterministic five-phase rulebook pipeline.
 
 ## Crosswalk
 
-| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| App Bootstrap | `Application::configure().with_routing(...).run()` | `lang/reader.rkt` -> `core/lsl-compiler.rkt` emits `world-spec` + `(make-world-state)` |
-| Request Container | Axum `Request`, `Params<T>`, `#[laravel::input]` | `(struct action (verb direct indirect payload))` |
-| Handler Response | JSON, MiniJinja view, or redirect | `(struct action-result (ok? status state messages diffs scene))` |
-| Execution Pipeline | Global -> route match -> group middleware -> handler -> response | `Before` -> `Check` -> `Instead` -> `Carry out` -> `Report` |
-| Short-Circuit / Abort | Middleware returns `401`/`403` early | `Before` or `Check` `refuse <status> with "..."` returns unchanged `state` |
+| App Bootstrap | `bootstrap/app.php` (`Application::configure()->withRouting(...)->create()`) | `lang/reader.rkt` -> `core/lsl-compiler.rkt` emits `world-spec` + `(make-world-state)` |
+| Request Container | `Illuminate\Http\Request`, route parameters, `FormRequest` | `(struct action (verb direct indirect payload))` |
+| Handler Response | JSON, Blade/Inertia response, or redirect | `(struct action-result (ok? status state messages diffs scene))` |
+| Execution Pipeline | Global middleware -> route match -> route middleware -> controller -> response | `Before` -> `Check` -> `Instead` -> `Carry out` -> `Report` |
+| Short-Circuit / Abort | Middleware or `abort(401)` returns early | `Before` or `Check` `refuse <status> with "..."` returns unchanged `state` |
 
 ## Application Bootstrap
 

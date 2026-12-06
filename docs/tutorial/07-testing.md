@@ -1,16 +1,16 @@
 # 07. Testing and Verification Gates
 
-This chapter mirrors `laravel/rust-framework/docs/testing.md`. Laravel for Rust provides `#[laravel::test]` with an in-memory `Application` test client, database refresh, and assertions without binding TCP ports. *Leisure Suit Laravel* uses a multi-runtime verification suite covering Racket `rackunit`, RacketScript ES6 compilation, Node 24 browser and Canvas stage smoke tests, offline Cloudflare D1 + WebAuthn cryptography tests, and Python stdlib hygiene, asset, and tutorial gates.
+This chapter maps standard PHP Laravel (`laravel.com/docs/testing`, `http-tests`, and `database-testing`) to `#lang lsl`. PHP Laravel provides PHPUnit and Pest feature tests (`RefreshDatabase`, `$this->actingAs($user)->post(...)`, `php artisan test`). *Leisure Suit Laravel* uses a multi-runtime verification suite covering Racket `rackunit`, RacketScript ES6 compilation, Node 24 browser and Canvas stage smoke tests, offline Cloudflare D1 + WebAuthn cryptography tests, and Python stdlib hygiene, asset, and tutorial gates.
 
 ## Crosswalk
 
-| Aspect | Laravel for Rust (`laravel/rust-framework`) | Leisure Suit Laravel (`#lang lsl`) |
+| Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Unit and Integration Tests | `#[laravel::test]` + `cargo test` | `mise run test` (`raco test tests/`) + `mise run test-unit` (`tests/unit/*.test.mjs`) |
-| Cross-Target Portability | `cargo check` across targets | `racket scripts/check_racks.rkt <module>` |
-| Frontend Bundle & E2E Smoke | Frontend build + asset manifest checks | `mise run build-browser` + `mise run smoke-browser` + `mise run test-gherkin` + `smoke_v2_worlds.mjs` + `test-stage-smoke.mjs` |
-| Auth / Edge Tests | Test client auth assertions | `mise run test-edge` (`node scripts/test_edge_worker.mjs` with `node:sqlite` D1 shim) |
-| Hygiene, Assets, Docs | CI lint and format checks | `check_repo_hygiene.py`, `check_assets.py`, `check_tutorial_snippets.py` |
+| Unit and Integration Tests | PHPUnit / Pest + `php artisan test` | `mise run test` (`raco test tests/`) + `mise run test-unit` (`tests/unit/*.test.mjs`) |
+| Cross-Target Portability | Multiple PHP / DB test environments | `racket scripts/check_racks.rkt <module>` |
+| Frontend Bundle & E2E Smoke | Vite build + Laravel Dusk browser tests | `mise run build-browser` + `mise run smoke-browser` + `mise run test-gherkin` + `smoke_v2_worlds.mjs` + `test-stage-smoke.mjs` |
+| Auth / Edge Tests | `$this->actingAs($user)` HTTP feature tests | `mise run test-edge` (`node scripts/test_edge_worker.mjs` with `node:sqlite` D1 shim) |
+| Hygiene, Assets, Docs | Pint / Larastan checks | `check_repo_hygiene.py`, `check_assets.py`, `check_tutorial_snippets.py` |
 
 ## Racket Unit and Integration Suites
 

@@ -3952,4 +3952,85 @@ Building the browser ES6 bundle via `mise run build-browser`.
 
 _Tools invoked: `run_command`_
 
-_Tools invoked: `run_command` x11, `read_file` x3, `edit_file` x3_
+#### Assistant (2026-12-06 09:36 UTC)
+
+Added the `#lang lsl` RSS Reader showcase world (`rss-reader`) and step-by-step tutorial chapter, registered cleanly with zero world-specific JavaScript under ADR 0017, committed as `8622c80` and pushed to `main`.
+
+### Added Files
+
+- [examples/rss-reader.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/rss-reader.lsl) — *LSL Wire Reader* specification:
+  - Metadata: `Default mode is "browse"`, `Default scope is "all"`, `Theme is "editorial"`, `Map title is "Feed Index"`, `Soundtrack is "space-editorial"`, `Status shows Feed and Article`.
+  - Schema & relation: `Feed` (`kind of thing` with `required` `title`, `unique` `feed-url`, `category`, `subscribed`), `Article` (`kind of content` with `required` `title`, `unique` `slug`, `link`, `markdown` `body` with `[[wikilinks]]`, `published-on`, `read`, `starred`), and `FeedItem` (`one` `Feed` to `various` `Articles`).
+  - Routes & procedural backdrops: `Inbox Desk` (`/inbox`, `motif:office`), `Subscriptions Shelf` (`/feeds`, `motif:archive`), `Saved Vault` (`/saved`, `motif:studio`), `The Feed Index` (`map`), `The Reader Pass`, and `Mina`, with `exit ... at ... size ...`, `hotspot`, and `visual prompt` declarations.
+  - Rulebooks: `Before` `401` guards on `creating`/`updating`/`deleting` `Feed` and `Article` when unauthenticated, `Check entering Saved Vault` guard, `The Reader Pass` unlock rule, `record revision` on updates, and `Report` summaries.
+- [docs/tutorial/08-rss-reader.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/08-rss-reader.md) — Progressive 6-step tutorial constructing the RSS Reader from initial metadata and `/inbox` through models, multi-room routes, seeded feeds/articles, auth rulebooks, CLI inspection, testing, registration, and deployment. Every `lsl` code block is a standalone `#lang lsl` module.
+- [tests/test-rss-reader.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-rss-reader.rkt) — Racket tests covering `#lang lsl` and runtime `compile-lsl-source`, schema/relation structure, routes, `401` guards, `The Reader Pass` unlock flow, `422` uniqueness enforcement on `feed-url` and `slug`, and `search-world`.
+
+### Updated Files
+
+- [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt) — Embedded `rss-reader.lsl` and added `(world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)`.
+- [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) & [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) — Linked Chapter 08 and documented all six showcase worlds.
+- [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml), [tests/test-examples-v2.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-examples-v2.rkt), [tests/unit/no-world-special-cases.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/no-world-special-cases.test.mjs), [scripts/smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs), [scripts/smoke_v2_worlds.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_v2_worlds.mjs), [scripts/test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs), [tests/e2e/suites/tier3-pairwise.e2e.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/suites/tier3-pairwise.e2e.mjs), [tests/e2e/suites/tier4-workloads.e2e.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/suites/tier4-workloads.e2e.mjs), [tests/e2e/suites/lsl-ir-bundle.e2e.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/suites/lsl-ir-bundle.e2e.mjs) — Updated showcase lists, `racks` portability checks, and ADR 0017 guardrail regexes for 6 worlds.
+- [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) — Regenerated via `mise run export-transcript`.
+
+### Verification Results
+
+- `mise run artisan -- --world examples/rss-reader.lsl route:list`: exit `0` (`/inbox`, `/feeds`, `/saved`, resource routes, `401` middleware summary).
+- `mise x -- python3 scripts/check_tutorial_snippets.py`: exit `0` (verified 12 `#lang lsl` snippets across all 9 tutorial files under both `#lang lsl` and `racks`).
+- `mise run test`: exit `0` (`142 tests passed`, including `tests/test-rss-reader.rkt` and `racks` compilation of all 6 `.lsl` examples in `tests/test-examples-v2.rkt`).
+- `mise run build-browser`: exit `0` (built ES6 bundle into `dist/`).
+- `mise run smoke-browser` and `mise x -- node scripts/smoke_v2_worlds.mjs`: exit `0`.
+- `mise run test-unit`: exit `0` (`102` passing tests, including `no-world-special-cases.test.mjs`).
+- `mise run test-gherkin`: exit `0` (`8` scenarios passed).
+- `mise x -- node tests/test-stage-smoke.mjs`: exit `0`.
+- `mise run test-edge`: exit `0`.
+- `mise x -- python3 scripts/check_assets.py`: exit `0`.
+- `mise run check-hygiene`: exit `0` (`0` secret patterns, `0` forbidden artifacts, `0` host paths).
+
+_Tools invoked: `run_command` x16, `read_file` x3, `edit_file` x3, `update_steps` x2_
+
+### Turn 69 — User (2026-12-06 01:14 UTC)
+
+Probably remove tutorial that lean on Laravel for rust - unless it can be made useful. Perhaps original PHP Laravel has a tutorial that make sense to re-create for lsl?
+
+#### Assistant (2026-12-06 09:37 UTC)
+
+### Assessment of Current `docs/tutorial/01`–`07`
+
+The underlying technical material in [docs/tutorial/01-installation.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/01-installation.md) through [docs/tutorial/07-testing.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/07-testing.md) documents real `#lang lsl` internals (Racket toolchain, rulebook pipeline, HTTP dispatch, SQLite/FTS5, browser modes, Edge passkeys, verification gates), while the chapter framing and crosswalk tables lean on `laravel/rust-framework` (Tokio, Axum, SQLx, MiniJinja).
+
+### Original PHP Laravel Equivalents That Fit `#lang lsl`
+
+1. **Official PHP Laravel Bootcamp — *Chirper*** (`laravel.com/learn`, `github.com/laravel/bootcamp`):
+   - The canonical official PHP Laravel step-by-step tutorial builds a microblogging app (**Chirper**) across:
+     1. Installation and initial `/chirps` route
+     2. Creating Chirps (model, validation, `POST` resource route)
+     3. Showing Chirps (`Author` / `belongsTo` relation, feed listing)
+     4. Editing Chirps (`PUT`/`PATCH`, authorization policy, revision history)
+     5. Deleting Chirps (`DELETE`, policy guard)
+     6. Events/notifications (`Report` rules) and testing/deployment
+   - It maps directly onto `#lang lsl` concepts (`Author` as `person`, `Chirp` as `content`, `Authorship` relation, `Before` rules as Laravel Policies including `owned by player` / `authenticated`, `Carry out` as controller actions, `Report` as post-action events).
+
+2. **Re-anchoring `01`–`07` to Standard PHP Laravel** (instead of `laravel/rust-framework`):
+   - Keep the existing 7-chapter architecture handbook and Tiny LinkedIn build-along, replacing the Rust/Tokio/Axum/SQLx crosswalks with standard PHP Laravel (`artisan`, Request Lifecycle, `routes/web.php` + Middleware, Eloquent + Migrations + Scout, Blade/Inertia, Policies/Gates, PHPUnit/Pest).
+
+3. **Dropping `01`–`07` in favor of standalone build-along tutorials**:
+   - Remove the Rust-mirrored handbook chapters (`01`–`07`) and keep `docs/tutorial/` focused on practical step-by-step `#lang lsl` app tutorials (for example, *Chirper* plus the existing [08-rss-reader.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/08-rss-reader.md)).
+
+How would you like to restructure `docs/tutorial/`?
+
+_Tools invoked: `enter_plan_mode`, `read_file` x3, `search_web` x2, `ask_question`_
+
+#### Assistant (2026-12-06 12:59 UTC)
+
+Running `scripts/check_tutorial_snippets.py` across all nine tutorial chapters (`01` through `09`).
+
+_Tools invoked: `run_command` x8, `read_file` x7, `exit_plan_mode`, `update_steps` x4, `edit_file` x11, `write_file` x3_
+
+#### Assistant (2026-12-06 13:01 UTC)
+
+Running the Racket test suite via `mise run test` (`tests/test-chirper.rkt` included); `mise run test-unit` passed (102/102).
+
+_Tools invoked: `run_command` x2_
+
+_Tools invoked: `run_command`_
