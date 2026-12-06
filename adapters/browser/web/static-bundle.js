@@ -5,6 +5,7 @@
  * and synchronous stored ZIP bytes for zero-key offline archive export.
  */
 
+import { isSafeHttpUrl } from "./modes/helpers.js";
 import {
   computeBacklinks,
   escapeHtml,
@@ -221,6 +222,13 @@ function baseCssText() {
       margin: 0.75rem 0;
     }
     .wikilink-missing { color: #fca5a5; text-decoration-style: dashed; }
+    .static-footer {
+      margin-top: 2rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
   `.trim();
 }
 
@@ -330,6 +338,15 @@ export function compileStaticBundle(options = {}) {
     String(opts.intro || scene.intro || blueprint.intro || ""),
     knownSecrets,
   );
+
+  const rawSponsorCandidate = scrubHostAndSecrets(
+    String(opts.sponsorUrl || rawSnapshot.sponsorUrl || "").trim().slice(0, 512),
+    knownSecrets,
+  );
+  const safeSponsorUrl = isSafeHttpUrl(rawSponsorCandidate) ? rawSponsorCandidate : "";
+  const staticFooterHtml = safeSponsorUrl
+    ? `\n    <footer class="static-footer"><a href="${escapeHtml(safeSponsorUrl)}" target="_blank" rel="noopener noreferrer">Support This Project</a></footer>`
+    : "";
 
   const files = {};
 
@@ -549,7 +566,7 @@ export function compileStaticBundle(options = {}) {
     </header>
     ${tocHtml}
     <article class="prose">${bodyHtml || `<p>${escapeHtml(fallbackDesc)}</p>`}</article>
-    ${backlinksHtml}
+    ${backlinksHtml}${staticFooterHtml}
   </div>
 </body>
 </html>
@@ -602,7 +619,7 @@ export function compileStaticBundle(options = {}) {
     ${backdropImgHtml}
     <main class="card-grid">
       ${cardsHtml}
-    </main>
+    </main>${staticFooterHtml}
   </div>
 </body>
 </html>

@@ -251,6 +251,7 @@ export function renderPublicSiteHtml({
   sitemap = null,
   blueprint = null,
   sponsorUrl = "",
+  sponsorLabel = "Sponsor Hosting",
 }) {
   const things = Array.isArray(state?.things) ? state.things : [];
   const log = Array.isArray(state?.log) ? state.log : [];
@@ -375,7 +376,9 @@ export function renderPublicSiteHtml({
     </details>`;
 
   const safeSponsor = isSafeHttpUrl(String(sponsorUrl || "").trim())
-    ? ` &middot; <a href="${escapeHtml(String(sponsorUrl).trim())}" target="_blank" rel="noopener noreferrer">Sponsor Hosting</a>`
+    ? ` &middot; <a href="${escapeHtml(String(sponsorUrl).trim())}" target="_blank" rel="noopener noreferrer">${escapeHtml(
+        sponsorLabel || "Sponsor Hosting",
+      )}</a>`
     : "";
 
   const footerHtml = renderFooterDrawers({
@@ -402,6 +405,7 @@ export function renderPublicArticleHtml({
   revisions = [],
   updatedAt,
   sponsorUrl = "",
+  sponsorLabel = "Sponsor Hosting",
 }) {
   const encHandle = encodeURIComponent(handle);
   const encSlug = encodeURIComponent(slug);
@@ -479,7 +483,9 @@ export function renderPublicArticleHtml({
     ${revisionsHtml}`;
 
   const safeSponsor = isSafeHttpUrl(String(sponsorUrl || "").trim())
-    ? ` &middot; <a href="${escapeHtml(String(sponsorUrl).trim())}" target="_blank" rel="noopener noreferrer">Sponsor Hosting</a>`
+    ? ` &middot; <a href="${escapeHtml(String(sponsorUrl).trim())}" target="_blank" rel="noopener noreferrer">${escapeHtml(
+        sponsorLabel || "Sponsor Hosting",
+      )}</a>`
     : "";
 
   const footerHtml = renderFooterDrawers({

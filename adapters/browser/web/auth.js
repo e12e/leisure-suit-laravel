@@ -104,6 +104,7 @@ export function createAuthController(options = {}) {
     slugDirty: false,
     lastWorldId: "",
     published: true,
+    sponsorUrl: "",
     sites: [],
     statusText: "",
     statusOk: true,

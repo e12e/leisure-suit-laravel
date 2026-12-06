@@ -4,6 +4,7 @@
          racket/file
          racket/port
          racket/string
+         json
          db
          (except-in "../core/world.rkt" world-spec)
          "../adapters/server/db.rkt"
@@ -314,3 +315,105 @@
                 #:err err-noarg)
    1)
   (check-true (string-contains? (get-output-string err-noarg) "Missing path argument")))
+
+(test-case "export and import round-trip world state, FTS5 search, and embedded lslSource"
+  (define tmp-src-db (path->string (make-temporary-file "lsl-cli-export-src-~a.sqlite")))
+  (define tmp-dst-db (path->string (make-temporary-file "lsl-cli-import-dst-~a.sqlite")))
+  (define tmp-json (path->string (make-temporary-file "lsl-cli-snap-~a.json")))
+  (define tmp-lsl (path->string (make-temporary-file "lsl-cli-extract-~a.lsl")))
+  (dynamic-wind
+    void
+    (lambda ()
+      (check-equal?
+       (run-artisan (list "migrate" "--db" tmp-src-db "--fresh")
+                    #:spec world-spec
+                    #:out (open-output-string)
+                    #:err (open-output-string))
+       0)
+      (check-equal?
+       (run-artisan (list "tinker" "--db" tmp-src-db "--eval" "take id card")
+                    #:spec world-spec
+                    #:out (open-output-string)
+                    #:err (open-output-string))
+       0)
+      (check-equal?
+       (run-artisan (list "tinker" "--db" tmp-src-db "--eval" "use id card")
+                    #:spec world-spec
+                    #:out (open-output-string)
+                    #:err (open-output-string))
+       0)
+      (check-equal?
+       (run-artisan (list "tinker" "--db" tmp-src-db "--eval" "go west")
+                    #:spec world-spec
+                    #:out (open-output-string)
+                    #:err (open-output-string))
+       0)
+      (check-equal?
+       (run-artisan (list "tinker" "--db" tmp-src-db "--eval" "order Martini")
+                    #:spec world-spec
+                    #:out (open-output-string)
+                    #:err (open-output-string))
+       0)
+
+      ;; Export snapshot to JSON file
+      (define exp-out (open-output-string))
+      (define exp-err (open-output-string))
+      (check-equal?
+       (run-artisan (list "export" "--db" tmp-src-db "--out" tmp-json)
+                    #:spec world-spec
+                    #:out exp-out
+                    #:err exp-err)
+       0)
+      (check-equal? (get-output-string exp-err) "")
+      (check-true (string-contains? (get-output-string exp-out) "Exported snapshot"))
+
+      ;; Annotate exported JSON with lslSource and null fields as browser Export JSON produces
+      (define exported-jsexpr (call-with-input-file tmp-json read-json))
+      (check-equal? (hash-ref exported-jsexpr 'currentRoom) "leftys-bar")
+      (define with-lsl
+        (hash-set exported-jsexpr 'lslSource "#lang lsl\nTitle is \"Extracted World\".\n"))
+      (call-with-output-file tmp-json
+        #:exists 'replace
+        (lambda (p) (write-json with-lsl p)))
+
+      ;; Import into fresh destination DB + extract lslSource
+      (define imp-out (open-output-string))
+      (define imp-err (open-output-string))
+      (check-equal?
+       (run-artisan (list "import" "--from" tmp-json "--db" tmp-dst-db "--fresh" "--extract-world" tmp-lsl)
+                    #:spec world-spec
+                    #:out imp-out
+                    #:err imp-err)
+       0)
+      (check-equal? (get-output-string imp-err) "")
+      (check-true (string-contains? (get-output-string imp-out) "Imported"))
+      (check-true (string-contains? (file->string tmp-lsl) "Extracted World"))
+
+      ;; Verify destination SQLite state and FTS5 hits match modified state
+      (define conn-dst (sqlite3-connect #:database tmp-dst-db))
+      (dynamic-wind
+        void
+        (lambda ()
+          (define st (load-world-state conn-dst world-spec))
+          (check-equal? (world-state-current-room st) 'leftys-bar)
+          (check-true (world-flag st 'authenticated #f))
+          (define martini-hits (search-world-db conn-dst st "Martini"))
+          (check-true (pair? martini-hits)))
+        (lambda ()
+          (disconnect conn-dst)))
+
+      ;; Reject mismatched room snapshot cleanly
+      (call-with-output-file tmp-json
+        #:exists 'replace
+        (lambda (p) (write-json (hash-set exported-jsexpr 'currentRoom "nonexistent-room") p)))
+      (define bad-err (open-output-string))
+      (check-equal?
+       (run-artisan (list "import" "--from" tmp-json "--db" tmp-dst-db "--fresh")
+                    #:spec world-spec
+                    #:out (open-output-string)
+                    #:err bad-err)
+       1)
+      (check-true (string-contains? (get-output-string bad-err) "does not exist")))
+    (lambda ()
+      (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
+                (list tmp-src-db tmp-dst-db tmp-json tmp-lsl)))))

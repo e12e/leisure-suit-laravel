@@ -9,6 +9,7 @@ import {
   renderPublicArticleHtml,
   renderPublicSiteHtml,
 } from "../../adapters/edge/cloudflare/src/edge/render.js";
+import { buildStaticBundle } from "../../adapters/browser/web/static-bundle.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
@@ -79,6 +80,48 @@ test("SSR renderPublicSiteHtml and renderPublicArticleHtml support configurable 
     sponsorUrl: "https://github.com/sponsors/e12e",
   });
   assert.ok(articleSafeSponsor.includes('href="https://github.com/sponsors/e12e"'));
+
+  const perSiteOverride = renderPublicSiteHtml({
+    handle: "bob",
+    displayName: "Bob",
+    slug: "bob-wiki",
+    title: "Bob Wiki",
+    worldTemplate: "blog-wiki",
+    state: { currentRoom: "wiki-home", things: [sampleRecord], log: [], sponsorUrl: "https://github.com/sponsors/bob" },
+    updatedAt: "2026-12-06T00:00:00Z",
+    sponsorUrl: "https://github.com/sponsors/bob",
+    sponsorLabel: "Support This Project",
+  });
+  assert.ok(perSiteOverride.includes('href="https://github.com/sponsors/bob"'));
+  assert.ok(perSiteOverride.includes(">Support This Project</a>"));
+  assert.equal(perSiteOverride.includes("Sponsor Hosting"), false);
+
+  const bundleWithSponsor = buildStaticBundle({
+    worldId: "blog-wiki",
+    title: "Bob Wiki",
+    slug: "bob-wiki",
+    snapshot: {
+      currentRoom: "wiki-home",
+      things: [sampleRecord],
+      sponsorUrl: "https://github.com/sponsors/bob",
+    },
+  });
+  assert.ok(bundleWithSponsor.files["index.html"].includes('href="https://github.com/sponsors/bob"'));
+  assert.ok(bundleWithSponsor.files["index.html"].includes(">Support This Project</a>"));
+  assert.ok(bundleWithSponsor.files["p/home-note.html"].includes('href="https://github.com/sponsors/bob"'));
+
+  const bundleUnsafeSponsor = buildStaticBundle({
+    worldId: "blog-wiki",
+    title: "Bob Wiki",
+    slug: "bob-wiki",
+    snapshot: {
+      currentRoom: "wiki-home",
+      things: [sampleRecord],
+      sponsorUrl: "javascript:alert(1)",
+    },
+  });
+  assert.equal(bundleUnsafeSponsor.files["index.html"].includes("Support This Project"), false);
+  assert.equal(bundleUnsafeSponsor.files["index.html"].includes("javascript:alert"), false);
 });
 
 test("Self-hosting artifacts, FUNDING.yml, wrangler.example.toml, and portable Racket launcher exist and are clean", () => {

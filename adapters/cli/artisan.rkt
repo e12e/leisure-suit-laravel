@@ -1,10 +1,12 @@
 #lang racket/base
 
 (require racket/cmdline
+         racket/file
          racket/path
          racket/string
          racket/format
          racket/runtime-path
+         json
          db
          (except-in "../../core/world.rkt" world-spec)
          "../../core/actions.rkt"
@@ -420,6 +422,142 @@
         (displayln "HTTP server not yet wired; implement PR 9 (adapters/server/main.rkt)" out)
         0])]))
 
+(define (data-keys->jsexpr v)
+  (cond
+    [(hash? v)
+     (for/fold ([acc (hasheq)])
+               ([(k val) (in-hash v)])
+       (define sym-k
+         (cond
+           [(symbol? k) k]
+           [(string? k) (string->symbol k)]
+           [else (string->symbol (format "~a" k))]))
+       (hash-set acc sym-k (data-keys->jsexpr val)))]
+    [(list? v) (map data-keys->jsexpr v)]
+    [(symbol? v)
+     (if (eq? v 'null) 'null (symbol->string v))]
+    [else v]))
+
+(define (jsexpr-keys->string v)
+  (cond
+    [(hash? v)
+     (for/fold ([acc (hash)])
+               ([(k val) (in-hash v)])
+       (define str-k
+         (cond
+           [(string? k) k]
+           [(symbol? k) (symbol->string k)]
+           [else (format "~a" k)]))
+       (hash-set acc str-k (jsexpr-keys->string val)))]
+    [(list? v) (map jsexpr-keys->string v)]
+    [(eq? v 'null) #f]
+    [else v]))
+
+(define (cmd-export sub-args spec out _err)
+  (define db-path default-db-path)
+  (define out-path #f)
+  (command-line
+   #:program "artisan export"
+   #:argv sub-args
+   #:once-each
+   [("--db") path "SQLite database path or :memory: (default: lsl-world.sqlite)"
+             (set! db-path path)]
+   [("--out") path "Output JSON snapshot path (default: stdout)"
+              (set! out-path path)]
+   #:args ()
+   (void))
+  (define conn (open-world-db db-path spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define state (load-world-state conn spec))
+      (define payload (data-keys->jsexpr (world-state->data state)))
+      (define json-str (string-append (jsexpr->string payload) "\n"))
+      (if out-path
+          (begin
+            (call-with-output-file out-path
+              #:exists 'replace
+              (lambda (p) (display json-str p)))
+            (fprintf out "Exported snapshot (~a entities) to ~a.~n"
+                     (length (world-things-list state))
+                     out-path))
+          (display json-str out))
+      0)
+    (lambda ()
+      (disconnect conn))))
+
+(define (cmd-import sub-args spec out _err)
+  (define db-path default-db-path)
+  (define from-path #f)
+  (define fresh? #f)
+  (define extract-world-path #f)
+  (command-line
+   #:program "artisan import"
+   #:argv sub-args
+   #:once-each
+   [("--from") path "Input JSON snapshot path (required)"
+               (set! from-path path)]
+   [("--db") path "SQLite database path or :memory: (default: lsl-world.sqlite)"
+             (set! db-path path)]
+   [("--fresh") "Drop all world tables before migrating and importing"
+                (set! fresh? #t)]
+   [("--extract-world") path "Optional output path for embedded lslSource"
+                        (set! extract-world-path path)]
+   #:args ()
+   (void))
+  (unless (and (string? from-path) (not (string=? (string-trim from-path) "")))
+    (raise-user-error 'import "Missing required --from <snapshot.json> argument."))
+  (unless (file-exists? from-path)
+    (raise-user-error 'import "Snapshot file not found: ~a" from-path))
+  (define parsed
+    (with-handlers ([exn:fail?
+                     (lambda (e)
+                       (raise-user-error 'import "Invalid JSON in ~a: ~a" from-path (exn-message e)))])
+      (call-with-input-file from-path read-json)))
+  (unless (hash? parsed)
+    (raise-user-error 'import "Snapshot JSON in ~a must be a JSON object." from-path))
+  (define str-data (jsexpr-keys->string parsed))
+  (define current-room-raw (hash-ref str-data "currentRoom" #f))
+  (define things-raw (hash-ref str-data "things" #f))
+  (unless (and (string? current-room-raw)
+               (not (string=? (string-trim current-room-raw) ""))
+               (list? things-raw))
+    (raise-user-error 'import
+                      "Snapshot JSON in ~a must be an LSL world snapshot (missing currentRoom or things)."
+                      from-path))
+  (define lsl-src (hash-ref str-data "lslSource" #f))
+  (when (and extract-world-path
+             (string? lsl-src)
+             (not (string=? (string-trim lsl-src) "")))
+    (call-with-output-file extract-world-path
+      #:exists 'replace
+      (lambda (p)
+        (display lsl-src p)
+        (unless (string-suffix? lsl-src "\n")
+          (newline p)))))
+  (define imported-state (data->world-state spec str-data))
+  (define room-sym (world-state-current-room imported-state))
+  (unless (world-room spec room-sym)
+    (raise-user-error 'import
+                      "Snapshot currentRoom '~a' does not exist in target world '~a'."
+                      room-sym
+                      (world-spec-title spec)))
+  (define conn (connect-sqlite db-path))
+  (dynamic-wind
+    void
+    (lambda ()
+      (migrate-world-db! conn spec #:fresh? fresh?)
+      (save-world-state! conn imported-state)
+      (fprintf out
+               "Imported ~a entities (room: ~a) into ~a~a.~n"
+               (length (world-things-list imported-state))
+               room-sym
+               db-path
+               (if fresh? " [fresh]" ""))
+      0)
+    (lambda ()
+      (disconnect conn))))
+
 ;; ---------------------------------------------------------------------------
 ;; CLI Entry Point
 ;; ---------------------------------------------------------------------------
@@ -431,6 +569,8 @@
   (displayln "Commands:" out)
   (displayln "  route:list                      List derived routes and Before/Check middleware" out)
   (displayln "  migrate [--db path] [--fresh]   Migrate and seed SQLite world database" out)
+  (displayln "  import --from json [--db path]  Import browser/CLI JSON snapshot into SQLite" out)
+  (displayln "  export [--db path] [--out json] Export SQLite world state as portable JSON" out)
   (displayln "  tinker [--db path] [--eval cmd] Evaluate commands against SQLite world state" out)
   (displayln "  serve [--port 8080] [--db path] Start native HTTP server" out))
 
@@ -450,7 +590,7 @@
        (when (string=? (string-trim val) "")
          (raise-user-error 'artisan "Missing path argument for --world=."))
        (loop (cdr rest) val kept-rev)]
-      [(and (member (car rest) '("--db" "--port" "--eval"))
+      [(and (member (car rest) '("--db" "--port" "--eval" "--from" "--out" "--extract-world"))
             (pair? (cdr rest)))
        (loop (cddr rest) world-path (cons (cadr rest) (cons (car rest) kept-rev)))]
       [else
@@ -483,6 +623,8 @@
          (cond
            [(string=? cmd "route:list") (cmd-route-list sub-args active-spec out err)]
            [(string=? cmd "migrate") (cmd-migrate sub-args active-spec out err)]
+           [(string=? cmd "import") (cmd-import sub-args active-spec out err)]
+           [(string=? cmd "export") (cmd-export sub-args active-spec out err)]
            [(string=? cmd "tinker") (cmd-tinker sub-args active-spec out err)]
            [(string=? cmd "serve") (cmd-serve sub-args active-spec out err serve-fn)]
            [else

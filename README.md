@@ -28,7 +28,9 @@ The static GitHub Pages bundle compiles `core/` and all showcase `#lang lsl` wor
 
 ## Support Hosting & Infrastructure
 
-*Leisure Suit Laravel* is free to self-host on your own hardware or Cloudflare account. If you use the hosted demos (`lsl.updraft.work`, Cloudflare D1/R2, CI/CD, and AI tooling), sponsorships help cover domain, cloud, and tooling costs:
+*Leisure Suit Laravel* is free to self-host on your own hardware or Cloudflare account. If you build and publish a project using our hosted Edge app (`https://lsl.updraft.work/`), you can set your own **Project Support / Sponsor URL** in **Build -> Publish Site** so your published pages and static exports link to your own sponsor page (100% goes to your project; we take nothing).
+
+If you want to help cover upstream hosting, domain, CI/CD, and AI tooling costs for this repository and its public demo infrastructure:
 
 - **GitHub Sponsors:** <https://github.com/sponsors/e12e> (also configured in [`.github/FUNDING.yml`](.github/FUNDING.yml))
 

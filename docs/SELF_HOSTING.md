@@ -186,5 +186,45 @@ Do **not** deploy with the repository's committed `adapters/edge/cloudflare/wran
 You have three ways to ship your own `#lang lsl` application without modifying `adapters/browser/entry.rkt`:
 
 1. **Direct Native / Docker Hosting:** Pass `--world path/to/my-app.lsl` (or `-e LSL_WORLD=...` in Docker).
-2. **Live Spec Studio + Export Static ZIP:** Paste `my-app.lsl` into **Build -> Live #lang lsl Studio**, compile, populate records, and click **Download Static Bundle (.zip)** to get standalone static HTML for any web host.
-3. **Edge Multi-Tenant Publish:** Sign in with a Passkey on your Edge Worker (`Path 3`) and publish directly to `/u/<handle>/<slug>` with Markdown SSR, `[[wikilinks]]`, backlinks, revisions, MCP JSON-RPC, and optional permanent deployers (`GitHub Pages`, `Cloudflare Pages`, `Neocities`).
+2. **Live Spec Studio + Export Static ZIP:** Paste `my-app.lsl` into **Build -> Live #lang lsl Studio**, compile, populate records, and click **Download Static Archive (No Key Needed)** to get standalone static HTML for any web host.
+3. **Edge Multi-Tenant Publish:** Sign in with a Passkey on your Edge Worker (`Path 3`) or on `https://lsl.updraft.work/` and publish directly to `/u/<handle>/<slug>` with Markdown SSR, `[[wikilinks]]`, backlinks, revisions, MCP JSON-RPC, and optional permanent deployers (`GitHub Pages`, `Cloudflare Pages`, `Neocities`).
+
+---
+
+## Promoting from Local Browser Storage (`IndexedDB`) to Shared Storage
+
+You can start prototyping a wiki or application locally in any browser (`IndexedDB`) with zero account setup, enter your pages manually, and later promote the exact live data to shared persistent hosting:
+
+### A. Browser `IndexedDB` -> Hosted or Self-Hosted Cloudflare Edge (`D1`)
+- **Same origin (`https://lsl.updraft.work/` or your own Edge Worker):** Sign in or register a Passkey (`Settings -> Account & Sync`), open **Build**, set your slug (plus your optional **Project Support / Sponsor URL**), and click **Publish Site**. Your live `IndexedDB` state and custom `.lsl` source upload directly to shared Cloudflare `D1` tables (`/u/<handle>/<slug>`).
+- **Separate origin (`https://e12e.github.io/leisure-suit-laravel/` or a local static folder):** Open **Settings -> Save Data -> Export JSON** to download `<world>-save.json`, visit your Edge URL, click **Settings -> Save Data -> Import JSON**, sign in with a Passkey, and click **Publish Site**.
+
+### B. Browser `IndexedDB` -> Native Racket Server (`SQLite + FTS5`) or Docker
+1. In your browser session, click **Settings -> Save Data -> Export JSON** to download `<world>-save.json`.
+2. Import the exported JSON directly into SQLite (and optionally extract an embedded custom `#lang lsl` spec):
+   ```text
+   mise run artisan -- --world examples/blog-wiki.lsl import --from blog-wiki-save.json --db lsl-world.sqlite --fresh
+   ```
+   For a custom `.lsl` world authored in Live Spec Studio:
+   ```text
+   mise run artisan -- --world examples/blog-wiki.lsl import --from custom-save.json --extract-world my-wiki.lsl --db lsl-world.sqlite
+   mise run artisan -- --world my-wiki.lsl import --from custom-save.json --db lsl-world.sqlite --fresh
+   ```
+3. Start the server pointing at the seeded SQLite database:
+   ```text
+   mise run serve -- --world my-wiki.lsl --db lsl-world.sqlite
+   ```
+4. Export portable JSON back out of SQLite at any time for backups or promotion to Edge:
+   ```text
+   mise run artisan -- --world my-wiki.lsl export --db lsl-world.sqlite --out backup.json
+   ```
+
+---
+
+## Per-Site User-Owned Sponsorship Links
+
+If you fork this project, self-host it, or host your own `.lsl` site on our infrastructure (`https://lsl.updraft.work/`):
+
+- In **Build -> Publish Site**, set **Project Support / Sponsor URL (optional)** to your own GitHub Sponsors, Open Collective, or support URL (e.g. `https://github.com/sponsors/<your-handle>`).
+- Your support link appears with **Support This Project** on your published `/u/<handle>/<slug>` pages, in downloaded static HTML ZIP exports, and in permanent deployments (`GitHub Pages`, `Cloudflare Pages`, `Neocities`).
+- All contributions go directly to your project—our hosted instance takes nothing.

@@ -324,6 +324,9 @@ export function parseStatePayload(rawState, worldTemplate, blueprint = null) {
     ...(typeof parsed.lslSource === "string" && parsed.lslSource.trim()
       ? { lslSource: parsed.lslSource }
       : {}),
+    ...(typeof parsed.sponsorUrl === "string" && parsed.sponsorUrl.trim()
+      ? { sponsorUrl: parsed.sponsorUrl.trim().slice(0, 512) }
+      : {}),
   };
 }
 
@@ -409,11 +412,16 @@ export async function hydrateSiteState(env, siteRow, userContext = null, lslOver
     wrapped = setSessionContext(wrapped, String(userContext.id), String(userContext.handle || ""), true);
   }
 
+  const baseExported = stripTransientSessionFlags(exportState(wrapped));
+  const sponsorUrl =
+    typeof parsedState?.sponsorUrl === "string" && parsedState.sponsorUrl.trim()
+      ? parsedState.sponsorUrl.trim().slice(0, 512)
+      : "";
   return {
     isCompiled: Boolean(specSource),
     lslSource: specSource,
     wrapped,
-    state: stripTransientSessionFlags(exportState(wrapped)),
+    state: sponsorUrl ? { ...baseExported, sponsorUrl } : baseExported,
     scene: getScene(wrapped),
     sitemap: getSitemap(wrapped),
     blueprint: getBlueprint(wrapped),
@@ -836,6 +844,9 @@ export async function handleSiteAction(request, env, slug) {
       );
     }
     nextState = stripTransientSessionFlags(exportState(execRes.state));
+    if (hydrated.state?.sponsorUrl && !nextState.sponsorUrl) {
+      nextState.sponsorUrl = hydrated.state.sponsorUrl;
+    }
     engineScene = execRes.scene || null;
     engineBlueprint = getBlueprint(execRes.state);
     messages = Array.isArray(execRes.messages) ? execRes.messages : [];
@@ -1020,6 +1031,13 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
     });
   }
 
+  const siteSponsor =
+    typeof state?.sponsorUrl === "string" ? state.sponsorUrl.trim().slice(0, 512) : "";
+  const envSponsor =
+    typeof env?.SPONSOR_URL === "string" ? env.SPONSOR_URL.trim().slice(0, 512) : "";
+  const resolvedSponsorUrl = siteSponsor || envSponsor;
+  const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
+
   return htmlResponse(
     renderPublicSiteHtml({
       handle: row.handle,
@@ -1032,7 +1050,8 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
       hasTrailingSlash: url.pathname.endsWith("/"),
       sitemap,
       blueprint,
-      sponsorUrl: typeof env?.SPONSOR_URL === "string" ? env.SPONSOR_URL.trim() : "",
+      sponsorUrl: resolvedSponsorUrl,
+      sponsorLabel: resolvedSponsorLabel,
     }),
   );
 }
@@ -1057,6 +1076,13 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
     return jsonResponse({ ok: false, status: 404, error: "Article not found." }, 404);
   }
   const revisions = Array.isArray(state?.revisions?.[record.id]) ? state.revisions[record.id] : [];
+  const siteSponsor =
+    typeof state?.sponsorUrl === "string" ? state.sponsorUrl.trim().slice(0, 512) : "";
+  const envSponsor =
+    typeof env?.SPONSOR_URL === "string" ? env.SPONSOR_URL.trim().slice(0, 512) : "";
+  const resolvedSponsorUrl = siteSponsor || envSponsor;
+  const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
+
   return htmlResponse(
     renderPublicArticleHtml({
       handle: row.handle,
@@ -1067,7 +1093,8 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
       allThings: things,
       revisions,
       updatedAt: row.updated_at,
-      sponsorUrl: typeof env?.SPONSOR_URL === "string" ? env.SPONSOR_URL.trim() : "",
+      sponsorUrl: resolvedSponsorUrl,
+      sponsorLabel: resolvedSponsorLabel,
     }),
   );
 }

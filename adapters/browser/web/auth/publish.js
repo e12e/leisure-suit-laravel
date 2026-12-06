@@ -2,6 +2,7 @@
  * Wizard Edge Site Publishing & Loader Actions.
  */
 
+import { isSafeHttpUrl } from "../modes/helpers.js";
 import {
   SLUG_RE,
   buildFallbackNoticeChildren,
@@ -45,6 +46,10 @@ function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
       subtitle: scene.subtitle || blueprint.subtitle || "",
       intro: scene.intro || blueprint.intro || "",
       lslSource: snapshot?.lslSource || blueprint.lslSource || "",
+      sponsorUrl:
+        (typeof publishState?.sponsorUrl === "string" && publishState.sponsorUrl.trim()) ||
+        (typeof snapshot?.sponsorUrl === "string" && snapshot.sponsorUrl.trim()) ||
+        "",
       scene,
       blueprint,
       snapshot: snapshot || {},
@@ -168,6 +173,28 @@ export function renderWizardPublishSlotView(ctx) {
   pubLabel.textContent = "Published";
   pubWrap.append(pubCheck, pubLabel);
   form.append(pubWrap);
+
+  const sponsorWrap = doc.createElement("div");
+  sponsorWrap.className = "wizard-publish-field";
+  const sponsorLabel = doc.createElement("label");
+  sponsorLabel.htmlFor = "wizard-publish-sponsor-url";
+  sponsorLabel.textContent = "Project Support / Sponsor URL (optional)";
+  const sponsorInput = doc.createElement("input");
+  sponsorInput.id = "wizard-publish-sponsor-url";
+  sponsorInput.name = "sponsorUrl";
+  sponsorInput.type = "url";
+  sponsorInput.value = publishState.sponsorUrl || "";
+  sponsorInput.placeholder = "https://github.com/sponsors/your-handle";
+  sponsorInput.maxLength = 512;
+  sponsorInput.addEventListener("input", () => {
+    publishState.sponsorUrl = sponsorInput.value;
+  });
+  const sponsorHint = doc.createElement("p");
+  sponsorHint.className = "hint-text";
+  sponsorHint.textContent =
+    "Optional: add your own GitHub Sponsors or support link to your published site and static exports. 100% goes to your project — we take nothing.";
+  sponsorWrap.append(sponsorLabel, sponsorInput, sponsorHint);
+  form.append(sponsorWrap);
 
   const isExisting = publishState.sites.some(
     (s) => s.slug === publishState.slug.trim().toLowerCase(),
@@ -458,11 +485,26 @@ export async function publishSiteAction(ctx) {
       "";
     const title = app?.getScene?.()?.title || worldTemplate;
     const isPublished = Boolean(publishState.published);
+    const trimmedSponsor =
+      typeof publishState.sponsorUrl === "string"
+        ? publishState.sponsorUrl.trim().slice(0, 512)
+        : "";
+    if (trimmedSponsor && !isSafeHttpUrl(trimmedSponsor)) {
+      publishState.statusText = "Support URL must start with https:// or http://.";
+      publishState.statusOk = false;
+      return { ok: false, status: 400, error: publishState.statusText };
+    }
+    const nextStateJson = { ...stateJson };
+    if (trimmedSponsor) {
+      nextStateJson.sponsorUrl = trimmedSponsor;
+    } else {
+      delete nextStateJson.sponsorUrl;
+    }
 
     const sitePayload = {
       title,
       world_template: worldTemplate,
-      state_json: stateJson,
+      state_json: nextStateJson,
       published: isPublished,
       ...(worldTemplate === "custom" && lslSource ? { lsl_source: lslSource } : {}),
     };
@@ -476,7 +518,7 @@ export async function publishSiteAction(ctx) {
         slug,
         title,
         worldTemplate,
-        stateJson,
+        stateJson: nextStateJson,
         lslSource,
         published: isPublished,
         expectedVersion: syncMeta?.baseVersion,
@@ -698,6 +740,8 @@ export async function loadPublishedSiteAction(ctx, slug) {
   publishState.slug = site.slug;
   publishState.slugDirty = true;
   publishState.published = Boolean(site.published);
+  publishState.sponsorUrl =
+    typeof site.state?.sponsorUrl === "string" ? site.state.sponsorUrl : "";
   publishState.publishedUrl = site.published
     ? buildPublicSiteRelativeUrl(activeHandle || getSessionState().user?.handle, site.slug)
     : "";

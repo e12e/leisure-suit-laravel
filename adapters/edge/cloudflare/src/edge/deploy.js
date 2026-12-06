@@ -692,6 +692,7 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
     blueprint: hydrated.blueprint || {},
     scene: hydrated.scene || {},
     snapshot: hydrated.state || {},
+    sponsorUrl: hydrated.state?.sponsorUrl || "",
     generatedAssets,
     includeWorkflows: target === "github-pages" && resolved.config.includeWorkflows,
     includeCloudflareWorkflow:
