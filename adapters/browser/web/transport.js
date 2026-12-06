@@ -522,7 +522,7 @@ export class LocalRacketScriptTransport {
     this.modeLabel = "LOCAL ES6 + IndexedDB";
     this.mod = null;
     this.state = null;
-    this.sessionContext = { authenticated: false, userId: null, handle: null };
+    this.sessionContext = { authenticated: false, userId: null, handle: null, role: null };
     this.worldId = normalizeWorldId(
       options.worldId ?? readWorldIdFromLocation() ?? DEFAULT_WORLD_ID,
     );
@@ -622,6 +622,7 @@ export class LocalRacketScriptTransport {
         this.sessionContext.userId || "",
         this.sessionContext.handle || "",
         true,
+        this.sessionContext.role || "",
       );
     }
 
@@ -767,13 +768,15 @@ export class LocalRacketScriptTransport {
     const authenticated = Boolean(session?.authenticated);
     const userId = session?.userId ? String(session.userId) : "";
     const handle = session?.handle ? String(session.handle) : "";
+    const role = session?.role ? String(session.role) : "";
     this.sessionContext = {
       authenticated,
       userId: userId || null,
       handle: handle || null,
+      role: role || null,
     };
     if (typeof mod.setSessionContext === "function") {
-      this.state = mod.setSessionContext(this.state, userId, handle, authenticated);
+      this.state = mod.setSessionContext(this.state, userId, handle, authenticated, role);
     }
     return normalizeEnvelope(
       {
@@ -828,6 +831,7 @@ export class LocalRacketScriptTransport {
         this.sessionContext.userId || "",
         this.sessionContext.handle || "",
         true,
+        this.sessionContext.role || "",
       );
     }
     await this.persistCurrentState();

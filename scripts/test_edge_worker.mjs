@@ -2648,6 +2648,244 @@ async function main() {
     }
   }
 
+  // 7. Track Auth Baseline Review: recovery codes, passkey lifecycle, ADMIN_HANDLES role, logout-all, and Sec-Fetch-Site CSRF
+  {
+    const secDb = createD1Shim(schemaSql);
+    const SEC_ORIGIN = "https://lsl.updraft.work";
+    const SEC_RP_ID = "lsl.updraft.work";
+    const secMasterB64 = crypto.randomBytes(32).toString("base64");
+    const secEnv = {
+      DB: secDb,
+      WEBAUTHN_RP_ID: SEC_RP_ID,
+      WEBAUTHN_ORIGIN: SEC_ORIGIN,
+      ADMIN_HANDLES: "e12e",
+      BYOK_MASTER_KEY: secMasterB64,
+    };
+
+    // Sec-Fetch-Site: cross-site and mismatched Origin rejected on auth + site mutations
+    const crossSiteReg = await callJson(secEnv, SEC_ORIGIN, "/api/auth/register/options", {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site" },
+      body: { handle: "e12e" },
+    });
+    assert.equal(crossSiteReg.status, 403);
+
+    const badOriginLogin = await callJson(secEnv, SEC_ORIGIN, "/api/auth/login/options", {
+      method: "POST",
+      headers: { origin: "https://evil.example" },
+      body: {},
+    });
+    assert.equal(badOriginLogin.status, 403);
+
+    // First user registration returns 8 recovery codes, rpId, and ADMIN_HANDLES -> role: "admin"
+    const rOpts1 = await callJson(secEnv, SEC_ORIGIN, "/api/auth/register/options", {
+      method: "POST",
+      headers: { origin: SEC_ORIGIN, "sec-fetch-site": "same-origin" },
+      body: { handle: "e12e", displayName: "Admin User" },
+    });
+    assert.equal(rOpts1.status, 200);
+    assert.equal(rOpts1.json.rpId, SEC_RP_ID);
+    const auth1 = createVirtualAuthenticator(0);
+    const rVer1 = await callJson(secEnv, SEC_ORIGIN, "/api/auth/register/verify", {
+      method: "POST",
+      headers: { origin: SEC_ORIGIN, "sec-fetch-site": "same-origin" },
+      body: {
+        challengeId: rOpts1.json.challengeId,
+        label: "MacBook Touch ID",
+        response: auth1.createRegistrationResponse(rOpts1.json.options, {
+          origin: SEC_ORIGIN,
+          rpId: SEC_RP_ID,
+        }),
+      },
+    });
+    assert.equal(rVer1.status, 200);
+    assert.equal(rVer1.json.user.role, "admin");
+    assert.equal(rVer1.json.rpId, SEC_RP_ID);
+    assert.equal(Array.isArray(rVer1.json.recoveryCodes), true);
+    assert.equal(rVer1.json.recoveryCodes.length, 8);
+    const cookie1 = rVer1.response.headers.get("set-cookie").split(";")[0];
+
+    const meAdmin = await callJson(secEnv, SEC_ORIGIN, "/api/auth/me", { method: "GET", cookie: cookie1 });
+    assert.equal(meAdmin.status, 200);
+    assert.equal(meAdmin.json.user.role, "admin");
+
+    // Cross-site POST /api/sites blocked 403
+    const crossSiteCreate = await callJson(secEnv, SEC_ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: cookie1,
+      headers: { "sec-fetch-site": "cross-site" },
+      body: { slug: "sec-blocked", title: "Blocked", world_template: "blog-wiki" },
+    });
+    assert.equal(crossSiteCreate.status, 403);
+
+    // List passkeys shows initial passkey + 8 recovery codes remaining, and deleting last passkey refuses 409 LAST_PASSKEY
+    const list1 = await callJson(secEnv, SEC_ORIGIN, "/api/auth/passkeys", { method: "GET", cookie: cookie1 });
+    assert.equal(list1.status, 200);
+    assert.equal(list1.json.passkeys.length, 1);
+    assert.equal(list1.json.passkeys[0].rpId, SEC_RP_ID);
+    assert.equal(list1.json.passkeys[0].label, "MacBook Touch ID");
+    assert.equal(list1.json.passkeys[0].rpMismatch, false);
+    assert.equal(list1.json.remainingRecoveryCodes, 8);
+
+    const mintSecStepUp = async (cookie, auth, scope = "account_security") => {
+      const sOpts = await callJson(secEnv, SEC_ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        cookie,
+        headers: { origin: SEC_ORIGIN },
+        body: { scope },
+      });
+      assert.equal(sOpts.status, 200);
+      const sVer = await callJson(secEnv, SEC_ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie,
+        headers: { origin: SEC_ORIGIN },
+        body: {
+          challengeId: sOpts.json.challengeId,
+          scope,
+          response: auth.createAuthenticationResponse(sOpts.json.options, {
+            origin: SEC_ORIGIN,
+            rpId: SEC_RP_ID,
+            uv: true,
+          }),
+        },
+      });
+      assert.equal(sVer.status, 200);
+      return sVer.json.grantToken;
+    };
+
+    const grant1 = await mintSecStepUp(cookie1, auth1);
+    const delLast = await callJson(
+      secEnv,
+      SEC_ORIGIN,
+      `/api/auth/passkeys/${encodeURIComponent(list1.json.passkeys[0].id)}`,
+      {
+        method: "DELETE",
+        cookie: cookie1,
+        headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grant1 },
+      },
+    );
+    assert.equal(delLast.status, 409);
+    assert.equal(delLast.json.code, "LAST_PASSKEY");
+
+    // Add a backup passkey
+    const rOptsBackup = await callJson(secEnv, SEC_ORIGIN, "/api/auth/register/options", {
+      method: "POST",
+      cookie: cookie1,
+      headers: { origin: SEC_ORIGIN },
+      body: { handle: "e12e", displayName: "Admin User" },
+    });
+    assert.equal(rOptsBackup.status, 200);
+    const authBackup = createVirtualAuthenticator(0);
+    const rVerBackup = await callJson(secEnv, SEC_ORIGIN, "/api/auth/register/verify", {
+      method: "POST",
+      cookie: cookie1,
+      headers: { origin: SEC_ORIGIN },
+      body: {
+        challengeId: rOptsBackup.json.challengeId,
+        label: "YubiKey Backup",
+        response: authBackup.createRegistrationResponse(rOptsBackup.json.options, {
+          origin: SEC_ORIGIN,
+          rpId: SEC_RP_ID,
+        }),
+      },
+    });
+    assert.equal(rVerBackup.status, 200);
+    assert.equal(rVerBackup.json.recoveryCodes, undefined);
+
+    // Bind a vault secret to passkey #1 to verify BOUND_SECRETS_EXIST guard on delete
+    const vaultGrant1 = await mintSecStepUp(cookie1, auth1, "vault_write");
+    const putVault1 = await callJson(secEnv, SEC_ORIGIN, "/api/vault/keys/neocities", {
+      method: "PUT",
+      cookie: cookie1,
+      headers: { origin: SEC_ORIGIN, "x-lsl-stepup": vaultGrant1 },
+      body: { apiKey: "neocities-test-secret-0001", metadata: { sitename: "testsite" } },
+    });
+    assert.equal(putVault1.status, 200);
+
+    const list2 = await callJson(secEnv, SEC_ORIGIN, "/api/auth/passkeys", { method: "GET", cookie: cookie1 });
+    assert.equal(list2.status, 200);
+    assert.equal(list2.json.passkeys.length, 2);
+    assert.equal(list2.json.passkeys.find((p) => p.id === rVer1.json.credentialId).boundSecretsCount, 1);
+
+    // Recover using single-use recovery code -> rotates prior sessions, refuses replay
+    const recRes = await callJson(secEnv, SEC_ORIGIN, "/api/auth/recovery/verify", {
+      method: "POST",
+      headers: { origin: SEC_ORIGIN },
+      body: { handle: "e12e", code: rVer1.json.recoveryCodes[0].toLowerCase() },
+    });
+    assert.equal(recRes.status, 200);
+    assert.equal(recRes.json.recovered, true);
+    assert.equal(recRes.json.remainingRecoveryCodes, 7);
+    assert.equal(recRes.json.user.role, "admin");
+    const recCookie = recRes.response.headers.get("set-cookie").split(";")[0];
+
+    const oldSessionAfterRecovery = await callJson(secEnv, SEC_ORIGIN, "/api/auth/me", {
+      method: "GET",
+      cookie: cookie1,
+    });
+    assert.equal(oldSessionAfterRecovery.json.authenticated, false);
+
+    const recReplay = await callJson(secEnv, SEC_ORIGIN, "/api/auth/recovery/verify", {
+      method: "POST",
+      headers: { origin: SEC_ORIGIN },
+      body: { handle: "e12e", code: rVer1.json.recoveryCodes[0] },
+    });
+    assert.equal(recReplay.status, 401);
+
+    // Regenerate recovery codes with step-up scope account_security
+    const grantRec = await mintSecStepUp(recCookie, authBackup);
+    const regenRes = await callJson(secEnv, SEC_ORIGIN, "/api/auth/recovery-codes/regenerate", {
+      method: "POST",
+      cookie: recCookie,
+      headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grantRec },
+      body: {},
+    });
+    assert.equal(regenRes.status, 200);
+    assert.equal(regenRes.json.recoveryCodes.length, 8);
+
+    // Deleting passkey #1 without ?confirm=true rejects 409 BOUND_SECRETS_EXIST; ?confirm=true succeeds
+    const delUnconfirmed = await callJson(
+      secEnv,
+      SEC_ORIGIN,
+      `/api/auth/passkeys/${encodeURIComponent(rVer1.json.credentialId)}`,
+      {
+        method: "DELETE",
+        cookie: recCookie,
+        headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grantRec },
+      },
+    );
+    assert.equal(delUnconfirmed.status, 409);
+    assert.equal(delUnconfirmed.json.code, "BOUND_SECRETS_EXIST");
+
+    const delFirst = await callJson(
+      secEnv,
+      SEC_ORIGIN,
+      `/api/auth/passkeys/${encodeURIComponent(rVer1.json.credentialId)}?confirm=true`,
+      {
+        method: "DELETE",
+        cookie: recCookie,
+        headers: { origin: SEC_ORIGIN, "x-lsl-stepup": grantRec },
+      },
+    );
+    assert.equal(delFirst.status, 200);
+    assert.equal(delFirst.json.deleted, true);
+
+    // Logout all invalidates recovered session
+    const logoutAllRes = await callJson(secEnv, SEC_ORIGIN, "/api/auth/logout-all", {
+      method: "POST",
+      cookie: recCookie,
+      headers: { origin: SEC_ORIGIN },
+      body: {},
+    });
+    assert.equal(logoutAllRes.status, 200);
+    assert.equal(logoutAllRes.json.loggedOutAll, true);
+    const afterLogoutAll = await callJson(secEnv, SEC_ORIGIN, "/api/auth/me", {
+      method: "GET",
+      cookie: recCookie,
+    });
+    assert.equal(afterLogoutAll.json.authenticated, false);
+  }
+
   console.log("[ok] edge worker WebAuthn, D1 shim, normalized records/revisions, interactive wiki routes, MCP tools, and security tests passed");
 }
 

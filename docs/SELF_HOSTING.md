@@ -59,6 +59,10 @@ Before choosing a host, understand where wiki pages, posts, and game state live 
    ```
    - `default-static-dir` automatically selects `dist/` when `dist/index.html` exists (falling back to `adapters/browser/web` if unbuilt).
    - Keep `--listen-ip 127.0.0.1` when placing Caddy or Nginx in front; use `--listen-ip 0.0.0.0` only on trusted private networks or containers.
+   - **Lock down mutations and CORS for public deployments:** set `LSL_ADMIN_TOKEN` (or `--admin-token`) and `LSL_CORS_ORIGIN` (or `--cors-origin`) so `POST /api/action`, `POST /api/intent`, `POST /api/voice`, `POST /api/reset`, mutating `/api/mcp` tools (`run_world_command`, `run_world_action`), and non-`GET` world routes require `Authorization: Bearer <token>` and enforce `session-auth-enforced` against in-world flag spoofing:
+     ```text
+     LSL_ADMIN_TOKEN=replace-with-random-secret LSL_CORS_ORIGIN=https://wiki.example.com mise run serve -- --world my-wiki.lsl --db /var/lib/lsl/world.sqlite
+     ```
 
 #### Example Caddy Reverse Proxy (`/etc/caddy/Caddyfile`)
 ```text
@@ -151,11 +155,16 @@ Do **not** deploy with the repository's committed `adapters/edge/cloudflare/wran
    ```text
    npx --prefix adapters/edge/cloudflare wrangler d1 execute my-lsl-edge-db --remote --file adapters/edge/cloudflare/schema.sql
    ```
-5. **Configure optional BYOK encryption secret (for per-user AI / permanent deploy vault):**
-   Generate a random 32-byte base64 key and store it as a Wrangler secret:
-   ```text
-   npx --prefix adapters/edge/cloudflare wrangler secret put BYOK_MASTER_KEY
-   ```
+5. **Configure optional BYOK encryption secret, RP pinning, and admin bootstrap handles:**
+   - Generate a random 32-byte base64 key for the BYOK AI/deploy vault:
+     ```text
+     npx --prefix adapters/edge/cloudflare wrangler secret put BYOK_MASTER_KEY
+     ```
+   - Set `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`, and `ADMIN_HANDLES` in `wrangler.toml` so WebAuthn passkeys stay pinned to your production domain and specified handles receive the `admin` role.
+   - Save the **8 single-use recovery codes** shown at account registration (or regenerate them in **Account -> Regenerate Recovery Codes**). If you migrate domains later and need to wipe stale credentials on D1, use:
+     ```text
+     mise x -- python3 scripts/reset_edge_passkeys.py --remote --mode credentials-only --dry-run
+     ```
 6. **Keep spend bounded at \$0/month:**
    - Ensure the public `r2.dev` bucket URL remains **disabled** so all asset reads flow through Worker quotas and `caches.default`:
      ```text

@@ -25,9 +25,61 @@ const SESSION_COOKIE_NAME = "lsl_session";
 const STEP_UP_TTL_MS = 120 * 1000;
 const STEP_UP_TTL_SECONDS = 120;
 const STEP_UP_COOKIE_NAME = "lsl_stepup";
-export const STEP_UP_SCOPES = new Set(["vault_write", "deploy", "ai_generate"]);
+export const STEP_UP_SCOPES = new Set(["vault_write", "deploy", "ai_generate", "account_security"]);
 export const DEFAULT_MAX_TOTAL_USERS = 200;
 export const DEFAULT_MAX_ACTIVE_CHALLENGES = 1000;
+const RECOVERY_CODE_COUNT = 8;
+const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function resolveAdminHandleSet(env) {
+  const raw = String(env?.ADMIN_HANDLES || "");
+  const out = new Set();
+  for (const part of raw.split(",")) {
+    const clean = part.trim().toLowerCase();
+    if (clean) out.add(clean);
+  }
+  return out;
+}
+
+export function resolveEffectiveRole(handle, storedRole, env) {
+  const normalizedRole = String(storedRole || "").trim().toLowerCase();
+  if (normalizedRole === "admin") {
+    return "admin";
+  }
+  const normalizedHandle = String(handle || "").trim().toLowerCase();
+  if (normalizedHandle && resolveAdminHandleSet(env).has(normalizedHandle)) {
+    return "admin";
+  }
+  return "user";
+}
+
+function generateRecoveryCodePlaintext() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  let chars = "";
+  for (let i = 0; i < 12; i += 1) {
+    chars += RECOVERY_ALPHABET[bytes[i] & 31];
+  }
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+function normalizeRecoveryCode(raw) {
+  return String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+async function generateRecoveryCodeBatch(userId) {
+  const plaintext = [];
+  const entries = [];
+  for (let i = 0; i < RECOVERY_CODE_COUNT; i += 1) {
+    const code = generateRecoveryCodePlaintext();
+    const codeHash = await sha256Hex(normalizeRecoveryCode(code));
+    plaintext.push(code);
+    entries.push({ id: crypto.randomUUID(), userId, codeHash });
+  }
+  return { plaintext, entries };
+}
 
 function positiveLimit(raw, fallback) {
   const n = Number(raw);
@@ -141,9 +193,16 @@ export async function ensureTrackCSchema(db) {
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
       credential_id TEXT NOT NULL REFERENCES passkey_credentials(id) ON DELETE CASCADE,
-      scope TEXT NOT NULL CHECK (scope IN ('vault_write', 'deploy', 'ai_generate')),
+      scope TEXT NOT NULL CHECK (scope IN ('vault_write', 'deploy', 'ai_generate', 'account_security')),
       grant_hash TEXT NOT NULL UNIQUE,
       expires_at INTEGER NOT NULL,
+      consumed_at INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS user_recovery_codes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL UNIQUE,
       consumed_at INTEGER,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`,
@@ -177,6 +236,7 @@ export async function ensureTrackCSchema(db) {
 
   const indexDdls = [
     "CREATE INDEX IF NOT EXISTS idx_user_secrets_user ON user_secrets(user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_user_recovery_codes_user ON user_recovery_codes(user_id)",
     "CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at)",
     "CREATE INDEX IF NOT EXISTS idx_site_assets_owner_slug ON site_assets(owner_user_id, site_slug)",
     "CREATE INDEX IF NOT EXISTS idx_site_deployments_owner_slug ON site_deployments(owner_user_id, site_slug)",
@@ -201,6 +261,65 @@ export async function ensureTrackCSchema(db) {
     }
   }
 
+  let grantsRow = null;
+  try {
+    grantsRow = await db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'step_up_grants'")
+      .first();
+  } catch {
+    grantsRow = null;
+  }
+  if (grantsRow && typeof grantsRow.sql === "string" && !grantsRow.sql.includes("'account_security'")) {
+    const grantMigrationSqls = [
+      "DROP TABLE IF EXISTS step_up_grants__sec_mig",
+      `CREATE TABLE step_up_grants__sec_mig (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        credential_id TEXT NOT NULL REFERENCES passkey_credentials(id) ON DELETE CASCADE,
+        scope TEXT NOT NULL CHECK (scope IN ('vault_write', 'deploy', 'ai_generate', 'account_security')),
+        grant_hash TEXT NOT NULL UNIQUE,
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `INSERT INTO step_up_grants__sec_mig (
+        id, user_id, session_id, credential_id, scope, grant_hash, expires_at, consumed_at, created_at
+      )
+      SELECT id, user_id, session_id, credential_id, scope, grant_hash, expires_at, consumed_at, created_at
+      FROM step_up_grants`,
+      "DROP TABLE step_up_grants",
+      "ALTER TABLE step_up_grants__sec_mig RENAME TO step_up_grants",
+      "CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at)",
+    ];
+    for (const sql of grantMigrationSqls) {
+      await db.prepare(sql).run();
+    }
+  }
+
+  try {
+    const userColsRes = await db.prepare("PRAGMA table_info(users)").all();
+    const userColNames = new Set((userColsRes?.results || []).map((c) => c.name));
+    if (userColNames.size > 0 && !userColNames.has("role")) {
+      await db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'").run();
+    }
+  } catch {
+    // Column already present or PRAGMA unsupported
+  }
+
+  try {
+    const credColsRes = await db.prepare("PRAGMA table_info(passkey_credentials)").all();
+    const credColNames = new Set((credColsRes?.results || []).map((c) => c.name));
+    if (credColNames.size > 0 && !credColNames.has("rp_id")) {
+      await db.prepare("ALTER TABLE passkey_credentials ADD COLUMN rp_id TEXT NOT NULL DEFAULT ''").run();
+    }
+    if (credColNames.size > 0 && !credColNames.has("label")) {
+      await db.prepare("ALTER TABLE passkey_credentials ADD COLUMN label TEXT NOT NULL DEFAULT ''").run();
+    }
+  } catch {
+    // Columns already present or PRAGMA unsupported
+  }
+
   ensuredTrackCDbs.add(db);
 }
 
@@ -220,6 +339,13 @@ function buildStepUpCookie(token, maxAgeSeconds = STEP_UP_TTL_SECONDS) {
 }
 
 export function assertSameOrigin(request, env) {
+  const secFetchSite = request.headers.get("sec-fetch-site");
+  if (typeof secFetchSite === "string" && secFetchSite.trim().toLowerCase() === "cross-site") {
+    return jsonResponse(
+      { ok: false, status: 403, error: "Forbidden: cross-site request rejected." },
+      403,
+    );
+  }
   const rawOrigin = request.headers.get("origin");
   if (!rawOrigin) return null;
   const normalizedOrigin = rawOrigin.trim().replace(/\/+$/, "");
@@ -293,16 +419,21 @@ async function createSession(env, userId) {
 }
 
 export async function getSessionUser(request, env) {
+  await ensureTrackCSchema(env.DB);
   const token = readCookie(request, SESSION_COOKIE_NAME);
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
   const row = await env.DB.prepare(
-    "SELECT u.id, u.handle, u.display_name, u.passkey_user_id, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+    "SELECT u.id, u.handle, u.display_name, u.passkey_user_id, u.role, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
   )
     .bind(tokenHash, now)
     .first();
-  return row || null;
+  if (!row) return null;
+  return {
+    ...row,
+    role: resolveEffectiveRole(row.handle, row.role, env),
+  };
 }
 
 async function findPendingChallenge(env, { challengeId, clientChallenge, ceremony }) {
@@ -380,6 +511,9 @@ async function consumeChallengeBestEffort(env, { challengeId, clientChallenge, c
 }
 
 export async function handleRegisterOptions(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   const rate = await checkEdgeRateLimit(env, "RL_AUTH", `reg:${clientIp(request)}`, 60, 60_000);
   if (!rate.ok) {
     return jsonResponse(
@@ -499,6 +633,9 @@ export async function handleRegisterOptions(request, env) {
 }
 
 export async function handleRegisterVerify(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   const body = await readJsonBody(request);
   if (!body || !body.response || typeof body.response !== "object") {
     return jsonResponse({ ok: false, status: 400, error: "Missing WebAuthn registration response." }, 400);
@@ -565,7 +702,7 @@ export async function handleRegisterVerify(request, env) {
   }
 
   const existingUser = await env.DB.prepare(
-    "SELECT id, handle, display_name, passkey_user_id FROM users WHERE handle = ?",
+    "SELECT id, handle, display_name, passkey_user_id, role FROM users WHERE handle = ?",
   )
     .bind(ch.handle)
     .first();
@@ -579,9 +716,12 @@ export async function handleRegisterVerify(request, env) {
   const aaguid = regInfo.aaguid || "00000000-0000-0000-0000-000000000000";
   const transportsJson = JSON.stringify(transports);
   const counter = Number(regInfo.credential.counter || 0);
+  const credLabel = typeof body.label === "string" ? body.label.trim().slice(0, 64) : "";
 
   let userId;
   let displayName;
+  let effectiveRole;
+  let recoveryCodes = null;
 
   if (!ch.user_id) {
     if (existingUser) {
@@ -589,13 +729,16 @@ export async function handleRegisterVerify(request, env) {
     }
     userId = crypto.randomUUID();
     displayName = ch.display_name || ch.handle;
+    effectiveRole = resolveEffectiveRole(ch.handle, "user", env);
+    const codeBatch = await generateRecoveryCodeBatch(userId);
+    recoveryCodes = codeBatch.plaintext;
     try {
       await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO users (id, handle, display_name, passkey_user_id) VALUES (?, ?, ?, ?)",
-        ).bind(userId, ch.handle, displayName, ch.passkey_user_id),
+          "INSERT INTO users (id, handle, display_name, passkey_user_id, role) VALUES (?, ?, ?, ?, ?)",
+        ).bind(userId, ch.handle, displayName, ch.passkey_user_id, effectiveRole),
         env.DB.prepare(
-          "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter, rp_id, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).bind(
           regInfo.credential.id,
           userId,
@@ -606,6 +749,13 @@ export async function handleRegisterVerify(request, env) {
           aaguid,
           transportsJson,
           counter,
+          rpID,
+          credLabel,
+        ),
+        ...codeBatch.entries.map((entry) =>
+          env.DB.prepare(
+            "INSERT INTO user_recovery_codes (id, user_id, code_hash) VALUES (?, ?, ?)",
+          ).bind(entry.id, entry.userId, entry.codeHash),
         ),
       ]);
     } catch (err) {
@@ -631,9 +781,10 @@ export async function handleRegisterVerify(request, env) {
     }
     userId = existingUser.id;
     displayName = existingUser.display_name;
+    effectiveRole = resolveEffectiveRole(ch.handle, existingUser.role, env);
     try {
       await env.DB.prepare(
-        "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter, rp_id, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
         .bind(
           regInfo.credential.id,
@@ -645,6 +796,8 @@ export async function handleRegisterVerify(request, env) {
           aaguid,
           transportsJson,
           counter,
+          rpID,
+          credLabel,
         )
         .run();
     } catch (err) {
@@ -662,8 +815,10 @@ export async function handleRegisterVerify(request, env) {
       ok: true,
       status: 200,
       verified: true,
-      user: { id: userId, handle: ch.handle, displayName },
+      rpId: rpID,
+      user: { id: userId, handle: ch.handle, displayName, role: effectiveRole },
       credentialId: regInfo.credential.id,
+      ...(recoveryCodes ? { recoveryCodes } : {}),
     },
     200,
     { "Set-Cookie": buildSessionCookie(session.token) },
@@ -671,6 +826,9 @@ export async function handleRegisterVerify(request, env) {
 }
 
 export async function handleLoginOptions(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   const rate = await checkEdgeRateLimit(env, "RL_AUTH", `login:${clientIp(request)}`, 60, 60_000);
   if (!rate.ok) {
     return jsonResponse(
@@ -705,6 +863,9 @@ export async function handleLoginOptions(request, env) {
 }
 
 export async function handleLoginVerify(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   const body = await readJsonBody(request);
   if (!body || !body.response || typeof body.response !== "object") {
     return jsonResponse({ ok: false, status: 400, error: "Missing WebAuthn authentication response." }, 400);
@@ -717,7 +878,7 @@ export async function handleLoginVerify(request, env) {
 
   const clientChallenge = extractChallengeFromResponse(body.response);
   const credRow = await env.DB.prepare(
-    "SELECT c.id, c.user_id, c.passkey_user_id, c.credential_public_key, c.transports, c.counter, u.handle, u.display_name FROM passkey_credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
+    "SELECT c.id, c.user_id, c.passkey_user_id, c.credential_public_key, c.transports, c.counter, c.rp_id, u.handle, u.display_name, u.role FROM passkey_credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
   )
     .bind(credentialId)
     .first();
@@ -775,18 +936,25 @@ export async function handleLoginVerify(request, env) {
 
   const newCounter = Number(verification.authenticationInfo.newCounter ?? credRow.counter);
   await env.DB.prepare(
-    "UPDATE passkey_credentials SET counter = ?, last_used_at = datetime('now') WHERE id = ?",
+    "UPDATE passkey_credentials SET counter = ?, rp_id = CASE WHEN rp_id = '' THEN ? ELSE rp_id END, last_used_at = datetime('now') WHERE id = ?",
   )
-    .bind(newCounter, credRow.id)
+    .bind(newCounter, rpID, credRow.id)
     .run();
 
+  const effectiveRole = resolveEffectiveRole(credRow.handle, credRow.role, env);
   const session = await createSession(env, credRow.user_id);
   return jsonResponse(
     {
       ok: true,
       status: 200,
       verified: true,
-      user: { id: credRow.user_id, handle: credRow.handle, displayName: credRow.display_name },
+      rpId: rpID,
+      user: {
+        id: credRow.user_id,
+        handle: credRow.handle,
+        displayName: credRow.display_name,
+        role: effectiveRole,
+      },
       credentialId: credRow.id,
     },
     200,
@@ -795,6 +963,8 @@ export async function handleLoginVerify(request, env) {
 }
 
 export async function handleLogout(request, env) {
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   const token = readCookie(request, SESSION_COOKIE_NAME);
   if (token) {
     const tokenHash = await sha256Hex(token);
@@ -810,6 +980,28 @@ export async function handleLogout(request, env) {
   );
 }
 
+export async function handleLogoutAll(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
+    env.DB.prepare("DELETE FROM step_up_grants WHERE user_id = ?").bind(user.id),
+  ]);
+  const headers = new Headers();
+  headers.append("Set-Cookie", buildSessionCookie("", 0));
+  headers.append("Set-Cookie", buildStepUpCookie("", 0));
+  return jsonResponse(
+    { ok: true, status: 200, authenticated: false, loggedOutAll: true, user: null },
+    200,
+    headers,
+  );
+}
+
 export async function handleMe(request, env) {
   const user = await getSessionUser(request, env);
   return jsonResponse({
@@ -817,7 +1009,7 @@ export async function handleMe(request, env) {
     status: 200,
     authenticated: Boolean(user),
     user: user
-      ? { id: user.id, handle: user.handle, displayName: user.display_name }
+      ? { id: user.id, handle: user.handle, displayName: user.display_name, role: user.role }
       : null,
   });
 }
@@ -848,7 +1040,11 @@ export async function handleStepUpOptions(request, env) {
   const scope = typeof body.scope === "string" ? body.scope.trim() : "";
   if (!STEP_UP_SCOPES.has(scope)) {
     return jsonResponse(
-      { ok: false, status: 400, error: "Invalid step-up scope. Expected vault_write, deploy, or ai_generate." },
+      {
+        ok: false,
+        status: 400,
+        error: "Invalid step-up scope. Expected vault_write, deploy, ai_generate, or account_security.",
+      },
       400,
     );
   }
@@ -1116,4 +1312,253 @@ export async function requireStepUp(request, env, sessionUser, requiredScope) {
       403,
     ),
   };
+}
+
+export async function handleListPasskeys(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const { rpID } = getRpContext(request, env);
+  const credsRes = await env.DB.prepare(
+    `SELECT c.id, c.rp_id, c.label, c.aaguid, c.credential_device_type, c.credential_backed_up,
+            c.registered_at, c.last_used_at,
+            (SELECT COUNT(*) FROM user_secrets s WHERE s.bound_credential_id = c.id AND s.user_id = c.user_id) AS bound_secrets_count
+     FROM passkey_credentials c
+     WHERE c.user_id = ?
+     ORDER BY c.registered_at ASC`,
+  )
+    .bind(user.id)
+    .all();
+  const remRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM user_recovery_codes WHERE user_id = ? AND consumed_at IS NULL",
+  )
+    .bind(user.id)
+    .first();
+
+  const passkeys = (credsRes?.results || []).map((row) => ({
+    id: row.id,
+    rpId: row.rp_id || "",
+    label: row.label || "",
+    aaguid: row.aaguid || "00000000-0000-0000-0000-000000000000",
+    deviceType: row.credential_device_type || "singleDevice",
+    backedUp: Boolean(row.credential_backed_up),
+    registeredAt: row.registered_at || null,
+    lastUsedAt: row.last_used_at || null,
+    boundSecretsCount: Number(row.bound_secrets_count || 0),
+    rpMismatch: Boolean(row.rp_id && row.rp_id !== rpID),
+  }));
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    rpId: rpID,
+    passkeys,
+    remainingRecoveryCodes: Number(remRow?.cnt || 0),
+  });
+}
+
+export async function handleDeletePasskey(request, env, rawCredentialId) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const stepUp = await requireStepUp(request, env, user, "account_security");
+  if (!stepUp.ok) return stepUp.errorResponse;
+
+  const credentialId = String(rawCredentialId || "").trim();
+  if (!credentialId) {
+    return jsonResponse({ ok: false, status: 400, error: "Missing credential ID." }, 400);
+  }
+
+  const credRow = await env.DB.prepare(
+    "SELECT id, user_id FROM passkey_credentials WHERE id = ?",
+  )
+    .bind(credentialId)
+    .first();
+  if (!credRow) {
+    return jsonResponse({ ok: false, status: 404, error: "Passkey credential not found." }, 404);
+  }
+  if (credRow.user_id !== user.id) {
+    return jsonResponse({ ok: false, status: 403, error: "Forbidden: credential belongs to another user." }, 403);
+  }
+
+  const countRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM passkey_credentials WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first();
+  if (Number(countRow?.cnt || 0) <= 1) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 409,
+        code: "LAST_PASSKEY",
+        error: "Cannot revoke your last remaining passkey. Add a backup passkey first.",
+      },
+      409,
+    );
+  }
+
+  const secretsRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM user_secrets WHERE user_id = ? AND bound_credential_id = ?",
+  )
+    .bind(user.id, credentialId)
+    .first();
+  const boundSecretsCount = Number(secretsRow?.cnt || 0);
+  const confirm = new URL(request.url).searchParams.get("confirm") === "true";
+  if (boundSecretsCount > 0 && !confirm) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 409,
+        code: "BOUND_SECRETS_EXIST",
+        boundSecretsCount,
+        error: `This passkey binds ${boundSecretsCount} vaulted secret(s). Pass ?confirm=true to revoke it and delete those bound secrets.`,
+      },
+      409,
+    );
+  }
+
+  await env.DB.prepare(
+    "DELETE FROM passkey_credentials WHERE id = ? AND user_id = ?",
+  )
+    .bind(credentialId, user.id)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    deleted: true,
+    id: credentialId,
+  });
+}
+
+export async function handleRegenerateRecoveryCodes(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const stepUp = await requireStepUp(request, env, user, "account_security");
+  if (!stepUp.ok) return stepUp.errorResponse;
+
+  const codeBatch = await generateRecoveryCodeBatch(user.id);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM user_recovery_codes WHERE user_id = ?").bind(user.id),
+    ...codeBatch.entries.map((entry) =>
+      env.DB.prepare(
+        "INSERT INTO user_recovery_codes (id, user_id, code_hash) VALUES (?, ?, ?)",
+      ).bind(entry.id, entry.userId, entry.codeHash),
+    ),
+  ]);
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    recoveryCodes: codeBatch.plaintext,
+  });
+}
+
+export async function handleRecoveryVerify(request, env) {
+  await ensureTrackCSchema(env.DB);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  const ip = clientIp(request);
+  const ipRate = await checkEdgeRateLimit(env, "RL_AUTH", `rec_ip:${ip}`, 20, 60_000);
+  if (!ipRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many recovery attempts." },
+      429,
+      { "Retry-After": String(ipRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const handle = String(body.handle ?? "").trim().toLowerCase();
+  const normalizedCode = normalizeRecoveryCode(body.code ?? "");
+  if (!HANDLE_RE.test(handle) || normalizedCode.length < 8) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Valid handle and recovery code are required." },
+      400,
+    );
+  }
+
+  const acctRate = await checkEdgeRateLimit(env, "RL_AUTH", `rec_h:${ip}:${handle}`, 10, 60_000);
+  if (!acctRate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Too many recovery attempts for this account." },
+      429,
+      { "Retry-After": String(acctRate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const userRow = await env.DB.prepare(
+    "SELECT id, handle, display_name, passkey_user_id, role FROM users WHERE handle = ?",
+  )
+    .bind(handle)
+    .first();
+  if (!userRow) {
+    return jsonResponse(
+      { ok: false, status: 401, code: "INVALID_RECOVERY_CODE", error: "Invalid handle or recovery code." },
+      401,
+    );
+  }
+
+  const codeHash = await sha256Hex(normalizedCode);
+  const now = Date.now();
+  const consumed = await env.DB.prepare(
+    "UPDATE user_recovery_codes SET consumed_at = ? WHERE user_id = ? AND code_hash = ? AND consumed_at IS NULL RETURNING id",
+  )
+    .bind(now, userRow.id, codeHash)
+    .first();
+
+  if (!consumed) {
+    return jsonResponse(
+      { ok: false, status: 401, code: "INVALID_RECOVERY_CODE", error: "Invalid handle or recovery code." },
+      401,
+    );
+  }
+
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userRow.id),
+    env.DB.prepare("DELETE FROM step_up_grants WHERE user_id = ?").bind(userRow.id),
+  ]);
+
+  const session = await createSession(env, userRow.id);
+  const remRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM user_recovery_codes WHERE user_id = ? AND consumed_at IS NULL",
+  )
+    .bind(userRow.id)
+    .first();
+  const effectiveRole = resolveEffectiveRole(userRow.handle, userRow.role, env);
+
+  return jsonResponse(
+    {
+      ok: true,
+      status: 200,
+      verified: true,
+      recovered: true,
+      remainingRecoveryCodes: Number(remRow?.cnt || 0),
+      user: {
+        id: userRow.id,
+        handle: userRow.handle,
+        displayName: userRow.display_name,
+        role: effectiveRole,
+      },
+    },
+    200,
+    { "Set-Cookie": buildSessionCookie(session.token) },
+  );
 }

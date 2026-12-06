@@ -411,6 +411,54 @@
         <button type="submit" id="auth-register-btn" class="action-btn">Register Passkey</button>
       </div>
     </form>
+    <details id="auth-recovery-section" class="auth-recovery-section">
+      <summary>Lost your passkey? Recover with a code</summary>
+      <div class="auth-recovery-fields">
+        <div class="dialog-field">
+          <label for="auth-recovery-handle">Account handle</label>
+          <input
+            id="auth-recovery-handle"
+            type="text"
+            autocomplete="username"
+            placeholder="ada"
+            maxlength="32"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+          >
+        </div>
+        <div class="dialog-field">
+          <label for="auth-recovery-code">Single-use recovery code</label>
+          <input
+            id="auth-recovery-code"
+            type="text"
+            autocomplete="one-time-code"
+            placeholder="XXXX-XXXX-XXXX"
+            maxlength="32"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
+          >
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="auth-recovery-submit-btn" class="action-btn">Recover Account</button>
+        </div>
+      </div>
+    </details>
+    <section id="auth-account-panel" class="auth-account-panel" hidden>
+      <p id="auth-account-summary" class="dialog-copy"></p>
+      <div id="auth-recovery-codes-box" class="auth-recovery-codes-box" hidden>
+        <p class="auth-recovery-codes-title">Save these single-use recovery codes now (shown once):</p>
+        <pre id="auth-recovery-codes-list" class="auth-recovery-codes-list"></pre>
+        <button type="button" id="auth-copy-codes-btn" class="action-btn">Copy Recovery Codes</button>
+      </div>
+      <div id="auth-passkey-list" class="auth-passkey-list"></div>
+      <div class="dialog-actions">
+        <button type="button" id="auth-add-passkey-btn" class="action-btn primary-btn">Add Backup Passkey</button>
+        <button type="button" id="auth-regen-codes-btn" class="action-btn">Regenerate Recovery Codes</button>
+        <button type="button" id="auth-logout-all-btn" class="action-btn">Sign Out All Devices</button>
+      </div>
+    </section>
     <p id="auth-dialog-status" class="dialog-error" role="status"></p>
   </dialog>
 

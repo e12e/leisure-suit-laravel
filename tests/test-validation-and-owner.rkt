@@ -3,6 +3,7 @@
 (require rackunit
          "../core/world.rkt"
          "../core/actions.rkt"
+         "../core/effects.rkt"
          "../core/rulebooks.rkt"
          "../core/lsl-compiler.rkt")
 
@@ -141,3 +142,67 @@ LSL
   (check-true (action-result-ok? alice-del))
   (check-equal? (action-result-status alice-del) 200)
   (check-false (world-get-thing (action-result-state alice-del) 'post-valid)))
+
+(define role-world-src #<<LSL
+Title is "Role & Session Enforcement Test".
+Intro is "Testing admin, editor, and session-auth-enforced predicates.".
+
+A badge is a kind of thing.
+The keycard is a badge in the lobby.
+The lobby is a room at "/lobby".
+The secret-vault is a room at "/vault".
+secret-vault is north of lobby.
+The player starts in the lobby.
+
+Before entering secret-vault when the player is not admin:
+  refuse 403 with "Admins only.".
+
+Before updating a badge when the player is not editor:
+  refuse 403 with "Editors or admins only.".
+
+Instead of using keycard:
+  set authenticated to true and
+  set admin to true and
+  say "Badge swiped.".
+LSL
+)
+
+(test-case "Admin/editor predicates and session-auth-enforced prevent in-world role spoofing"
+  (define res (compile-lsl-source role-world-src))
+  (check-true (lsl-compile-result-ok? res) (format "~a" (lsl-compile-result-errors res)))
+  (define st0 (make-initial-state (lsl-compile-result-spec res)))
+
+  ;; Offline sandbox mode (session-auth-enforced unset): demo badge unlocks admin flag
+  (define go-denied (execute-action st0 (action 'go 'north #f (hasheq))))
+  (check-equal? (action-result-status go-denied) 403)
+  (define swipe-ok (execute-action st0 (action 'use 'keycard #f (hasheq))))
+  (check-true (action-result-ok? swipe-ok))
+  (define go-unlocked (execute-action (action-result-state swipe-ok) (action 'go 'north #f (hasheq))))
+  (check-true (action-result-ok? go-unlocked))
+
+  ;; Server-enforced guest session: badge swipe cannot spoof authenticated/admin
+  (define st-enforced-guest
+    (world-set-flag (world-set-flag st0 'session-role "guest") 'session-auth-enforced #t))
+  (define spoof-try (execute-action st-enforced-guest (action 'use 'keycard #f (hasheq))))
+  (check-false (action-result-ok? spoof-try))
+  (check-equal? (action-result-status spoof-try) 403)
+  (check-false (player-is-admin? st-enforced-guest))
+  (check-false (player-is-editor? st-enforced-guest))
+
+  ;; Enforced editor can update badge, cannot enter admin vault
+  (define st-editor
+    (world-set-flag (world-set-flag st0 'session-role "editor") 'session-auth-enforced #t))
+  (check-true (player-is-editor? st-editor))
+  (check-false (player-is-admin? st-editor))
+  (define ed-upd (execute-action st-editor (action 'update 'keycard #f (hasheq 'description "Checked"))))
+  (check-true (action-result-ok? ed-upd))
+  (define ed-vault (execute-action st-editor (action 'go 'north #f (hasheq))))
+  (check-equal? (action-result-status ed-vault) 403)
+
+  ;; Enforced admin can enter admin vault
+  (define st-admin
+    (world-set-flag (world-set-flag st0 'session-role "admin") 'session-auth-enforced #t))
+  (check-true (player-is-admin? st-admin))
+  (check-true (player-is-editor? st-admin))
+  (define admin-vault (execute-action st-admin (action 'go 'north #f (hasheq))))
+  (check-true (action-result-ok? admin-vault)))

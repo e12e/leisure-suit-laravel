@@ -723,30 +723,50 @@
                                  (world-entry-id entry)))))))
      (wrapped-state (world-entry-id entry) ws #f)]))
 
-(define (setSessionContext state [user-id #f] [handle #f] [authenticated #f])
+(define (setSessionContext state [user-id #f] [handle #f] [authenticated #f] [role #f] [auth-enforced #f])
   (define-values (wid ws lsl-src) (unwrap-world-session state))
   (define uid-str (js-text->rkt user-id))
   (define handle-str (js-text->rkt handle))
+  (define role-str (js-text->rkt role))
   (define auth? (if authenticated #t #f))
+  (define enforced? (if auth-enforced #t #f))
   (define cur-flags (world-state-flags ws))
   (define had-session?
     (or (hash-has-key? cur-flags 'session-user-id)
-        (hash-has-key? cur-flags 'session-handle)))
+        (hash-has-key? cur-flags 'session-handle)
+        (hash-has-key? cur-flags 'session-role)))
+  (define base-flags
+    (let* ([f0 (hash-remove
+                (hash-remove
+                 (hash-remove cur-flags 'session-user-id)
+                 'session-handle)
+                'session-role)]
+           [f1 (if enforced?
+                   (hash-set f0 'session-auth-enforced #t)
+                   (hash-remove f0 'session-auth-enforced))])
+      f1))
   (define next-flags
     (cond
       [auth?
-       (define f1 (hash-set cur-flags 'authenticated #t))
+       (define f1 (hash-set base-flags 'authenticated #t))
        (define f2
          (if (not (string=? (str-trim uid-str) ""))
              (hash-set f1 'session-user-id (str-trim uid-str))
              f1))
-       (if (not (string=? (str-trim handle-str) ""))
-           (hash-set f2 'session-handle (str-trim handle-str))
-           f2)]
+       (define f3
+         (if (not (string=? (str-trim handle-str) ""))
+             (hash-set f2 'session-handle (str-trim handle-str))
+             f2))
+       (if (not (string=? (str-trim role-str) ""))
+           (hash-set f3 'session-role (str-trim role-str))
+           f3)]
       [else
-       (define f1 (hash-remove (hash-remove cur-flags 'session-user-id) 'session-handle))
-       (if had-session?
-           (hash-set f1 'authenticated #f)
+       (define f1
+         (if (or had-session? enforced?)
+             (hash-set base-flags 'authenticated #f)
+             base-flags))
+       (if (not (string=? (str-trim role-str) ""))
+           (hash-set f1 'session-role (str-trim role-str))
            f1)]))
   (wrapped-state
    wid

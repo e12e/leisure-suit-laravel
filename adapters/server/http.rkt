@@ -80,13 +80,99 @@
              [else (values #f "JSON body must be an object.")])))]))
 
 ;; ---------------------------------------------------------------------------
-;; HTTP Request & Response Helpers
+;; HTTP Request, Auth & CORS Helpers
 ;; ---------------------------------------------------------------------------
 
-(define cors-headers
-  (list (make-header #"Access-Control-Allow-Origin" #"*")
-        (make-header #"Access-Control-Allow-Methods" #"GET, POST, PUT, PATCH, DELETE, OPTIONS")
-        (make-header #"Access-Control-Allow-Headers" #"Content-Type")))
+(define (normalize-optional-string val)
+  (cond
+    [(not val) #f]
+    [(string? val)
+     (let ([trimmed (str-trim val)])
+       (if (string=? trimmed "") #f trimmed))]
+    [else #f]))
+
+(define (make-cors-headers cors-origin admin-token)
+  (define origin-bytes
+    (if cors-origin
+        (string->bytes/utf-8 cors-origin)
+        #"*"))
+  (define allow-headers-bytes
+    (if (or cors-origin admin-token)
+        #"Content-Type, Authorization"
+        #"Content-Type"))
+  (define base
+    (list (make-header #"Access-Control-Allow-Origin" origin-bytes)
+          (make-header #"Access-Control-Allow-Methods" #"GET, POST, PUT, PATCH, DELETE, OPTIONS")
+          (make-header #"Access-Control-Allow-Headers" allow-headers-bytes)))
+  (if cors-origin
+      (append base (list (make-header #"Vary" #"Origin")))
+      base))
+
+(define (constant-time-bytes=? a b)
+  (define len-a (bytes-length a))
+  (define len-b (bytes-length b))
+  (define max-len (max len-a len-b))
+  (let loop ([i 0] [diff (if (= len-a len-b) 0 1)])
+    (if (= i max-len)
+        (= diff 0)
+        (let ([ba (if (< i len-a) (bytes-ref a i) 0)]
+              [bb (if (< i len-b) (bytes-ref b i) 0)])
+          (loop (+ i 1) (bitwise-ior diff (bitwise-xor ba bb)))))))
+
+(define (extract-bearer-token req)
+  (let loop ([hs (request-headers/raw req)])
+    (cond
+      [(null? hs) #f]
+      [(string=? (string-downcase (bytes->string/utf-8 (header-field (car hs))))
+                 "authorization")
+       (define raw (str-trim (bytes->string/utf-8 (header-value (car hs)))))
+       (define m (regexp-match #px"(?i:^Bearer\\s+(.+)$)" raw))
+       (and m (str-trim (cadr m)))]
+      [else (loop (cdr hs))])))
+
+(define (authorized-bearer? req expected-token)
+  (and expected-token
+       (let ([provided (extract-bearer-token req)])
+         (and provided
+              (constant-time-bytes=? (string->bytes/utf-8 provided)
+                                     (string->bytes/utf-8 expected-token))))))
+
+(define (strip-transient-session-flags state #:strip-authenticated? [strip-auth? #f])
+  (define flags (world-state-flags state))
+  (define clean0
+    (hash-remove
+     (hash-remove
+      (hash-remove
+       (hash-remove flags 'session-user-id)
+       'session-handle)
+      'session-role)
+     'session-auth-enforced))
+  (define clean
+    (if strip-auth?
+        (hash-remove clean0 'authenticated)
+        clean0))
+  (world-state (world-state-spec state)
+               (world-state-current-room state)
+               (world-state-things state)
+               (world-state-relations state)
+               clean
+               (world-state-next-id state)
+               (world-state-log state)))
+
+(define (apply-server-session-flags state admin-token? bearer-ok?)
+  (if (not admin-token?)
+      state
+      (let* ([f0 (world-state-flags state)]
+             [f1 (hash-set f0 'authenticated (if bearer-ok? #t #f))]
+             [f2 (hash-set f1 'session-role (if bearer-ok? "admin" "guest"))]
+             [f3 (hash-set f2 'session-auth-enforced #t)])
+        (world-state (world-state-spec state)
+                     (world-state-current-room state)
+                     (world-state-things state)
+                     (world-state-relations state)
+                     f3
+                     (world-state-next-id state)
+                     (world-state-log state)))))
 
 (define (status->reason-bytes status)
   (case status
@@ -245,9 +331,16 @@
       (hash-set base 'vocabulary (->jsexpr (valid-vocabulary st)))
       base))
 
-(define (finish-action-response conn res #:include-vocab? [include-vocab? #t] #:headers [headers '()])
+(define (finish-action-response conn res
+                                #:include-vocab? [include-vocab? #t]
+                                #:headers [headers '()]
+                                #:strip-session-flags? [strip-session? #f])
   (when (action-result-ok? res)
-    (save-world-state! conn (action-result-state res)))
+    (define st-to-save
+      (if strip-session?
+          (strip-transient-session-flags (action-result-state res) #:strip-authenticated? #t)
+          (action-result-state res)))
+    (save-world-state! conn st-to-save))
   (json-response (action-result-status res)
                  (action-result->payload res #:include-vocab? include-vocab?)
                  headers))
@@ -265,12 +358,15 @@
                      base)
                  headers))
 
-(define (run-command-string conn state raw-cmd headers)
+(define (run-command-string conn state raw-cmd headers #:strip-session-flags? [strip-session? #f])
   (define parsed (parse-command state raw-cmd))
   (cond
     [(parse-ok? parsed)
      (define res (execute-action state (parse-ok-action parsed)))
-     (finish-action-response conn res #:include-vocab? #t #:headers headers)]
+     (finish-action-response conn res
+                             #:include-vocab? #t
+                             #:headers headers
+                             #:strip-session-flags? strip-session?)]
     [(parse-ambiguous? parsed)
      (json-response 400
                     (hasheq 'ok #f
@@ -293,12 +389,12 @@
     [(string? val) (if (string=? (str-trim val) "") #f val)]
     [else val]))
 
-(define (handle-api-action conn state body headers)
+(define (handle-api-action conn state body headers #:strip-session-flags? [strip-session? #f])
   (define cmd (hash-ref body 'command #f))
   (define verb-raw (hash-ref body 'verb #f))
   (cond
     [(and cmd (string? cmd))
-     (run-command-string conn state cmd headers)]
+     (run-command-string conn state cmd headers #:strip-session-flags? strip-session?)]
     [verb-raw
      (define verb-sym (as-sym verb-raw))
      (if (not verb-sym)
@@ -307,11 +403,14 @@
                 [indirect (non-empty-token (hash-ref body 'indirect #f))]
                 [payload (json-payload->hasheq (hash-ref body 'payload (hasheq)))]
                 [res (execute-action state (action verb-sym direct indirect payload))])
-           (finish-action-response conn res #:include-vocab? #t #:headers headers)))]
+           (finish-action-response conn res
+                                   #:include-vocab? #t
+                                   #:headers headers
+                                   #:strip-session-flags? strip-session?)))]
     [else
      (error-with-scene 400 "Missing 'command' or 'verb' in request body." state headers)]))
 
-(define (handle-api-intent conn state body ai-intent-fn headers)
+(define (handle-api-intent conn state body ai-intent-fn headers #:strip-session-flags? [strip-session? #f])
   (define raw-text (hash-ref body 'text #f))
   (cond
     [(or (not raw-text)
@@ -319,20 +418,29 @@
          (string=? (str-trim raw-text) ""))
      (error-with-scene 400 "Missing 'text' in request body." state headers)]
     [(not ai-intent-fn)
-     (run-command-string conn state raw-text headers)]
+     (run-command-string conn state raw-text headers #:strip-session-flags? strip-session?)]
     [else
      (define ai-out (ai-intent-fn state raw-text))
      (cond
        [(not ai-out)
-        (run-command-string conn state raw-text headers)]
+        (run-command-string conn state raw-text headers #:strip-session-flags? strip-session?)]
        [(action-result? ai-out)
-        (finish-action-response conn ai-out #:include-vocab? #t #:headers headers)]
+        (finish-action-response conn ai-out
+                                #:include-vocab? #t
+                                #:headers headers
+                                #:strip-session-flags? strip-session?)]
        [(action? ai-out)
         (define res (execute-action state ai-out))
-        (finish-action-response conn res #:include-vocab? #t #:headers headers)]
+        (finish-action-response conn res
+                                #:include-vocab? #t
+                                #:headers headers
+                                #:strip-session-flags? strip-session?)]
        [(parse-ok? ai-out)
         (define res (execute-action state (parse-ok-action ai-out)))
-        (finish-action-response conn res #:include-vocab? #t #:headers headers)]
+        (finish-action-response conn res
+                                #:include-vocab? #t
+                                #:headers headers
+                                #:strip-session-flags? strip-session?)]
        [(parse-ambiguous? ai-out)
         (json-response 400
                        (hasheq 'ok #f
@@ -348,7 +456,7 @@
        [(hash? ai-out)
         (define norm (json-payload->hasheq ai-out))
         (if (hash-has-key? norm 'verb)
-            (handle-api-action conn state norm headers)
+            (handle-api-action conn state norm headers #:strip-session-flags? strip-session?)
             (json-response (hash-ref norm 'status 200) norm headers))]
        [else
         (error-with-scene 500 "Unexpected response from AI intent handler." state headers)])]))
@@ -360,7 +468,7 @@
     [(procedure-arity-includes? ai-voice-fn 1) (ai-voice-fn req)]
     [else (ai-voice-fn)]))
 
-(define (handle-api-voice conn state req ai-voice-fn headers)
+(define (handle-api-voice conn state req ai-voice-fn headers #:strip-session-flags? [strip-session? #f])
   (if (not ai-voice-fn)
       (json-response 501
                      (hasheq 'ok #f
@@ -371,7 +479,10 @@
         (cond
           [(response? voice-out) voice-out]
           [(action-result? voice-out)
-           (finish-action-response conn voice-out #:include-vocab? #t #:headers headers)]
+           (finish-action-response conn voice-out
+                                   #:include-vocab? #t
+                                   #:headers headers
+                                   #:strip-session-flags? strip-session?)]
           [(hash? voice-out)
            (define norm (json-payload->hasheq voice-out))
            (json-response (hash-ref norm 'status 200) norm headers)]
@@ -517,8 +628,22 @@
                                 'properties (hasheq 'lslSource (hasheq 'type "string"))
                                 'additionalProperties #f))))
 
-(define (handle-api-mcp conn spec req headers)
+(define (unauthorized-bearer-response headers)
+  (json-response 401
+                 (hasheq 'ok #f
+                         'status 401
+                         'messages (list "Authorization Bearer token required."))
+                 headers))
+
+(define (handle-api-mcp conn spec req headers
+                        #:admin-token? [admin-token? #f]
+                        #:bearer-ok? [bearer-ok? #t])
   (define method-str (request-method-string req))
+  (define (save-mcp-state! st)
+    (save-world-state! conn
+                       (if admin-token?
+                           (strip-transient-session-flags st #:strip-authenticated? #t)
+                           st)))
   (cond
     [(string=? method-str "GET")
      (json-response 200
@@ -581,69 +706,76 @@
               (mcp-rpc-err rpc-id -32004 (format "Unknown resource URI: ~a" uri) headers)])]
           [(equal? rpc-method "tools/call")
            (define tool-name (hash-ref params 'name ""))
-           (define args (json-payload->hasheq (hash-ref params 'arguments (hasheq))))
-           (define state (load-world-state conn spec))
-           (cond
-             [(equal? tool-name "get_world_scene")
-              (mcp-rpc-ok rpc-id
-                          (mcp-tool-content (hasheq 'scene (->jsexpr (build-scene-data state))
-                                                    'vocabulary (->jsexpr (valid-vocabulary state))))
-                          headers)]
-             [(equal? tool-name "get_sitemap")
-              (mcp-rpc-ok rpc-id
-                          (mcp-tool-content (->jsexpr (build-sitemap-data state)))
-                          headers)]
-             [(equal? tool-name "search_world")
-              (define q (str-trim (format "~a" (hash-ref args 'query ""))))
-              (define kind-raw (hash-ref args 'kind #f))
-              (define kind-sym (and kind-raw (string? kind-raw) (not (string=? (str-trim kind-raw) "")) (normalize-id kind-raw)))
-              (define db-hits (if (string=? q "") '() (search-world-db conn state q kind-sym)))
-              (define core-hits (if (string=? q "") '() (search-world state q kind-sym)))
-              (define hits-json (map search-hit->jsexpr (merge-search-hits db-hits core-hits)))
-              (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'query q 'count (length hits-json) 'hits hits-json)) headers)]
-             [(equal? tool-name "run_world_command")
-              (define cmd (format "~a" (hash-ref args 'command "")))
-              (define parsed (parse-command state cmd))
-              (cond
-                [(parse-ok? parsed)
-                 (define res (execute-action state (parse-ok-action parsed)))
-                 (when (action-result-ok? res) (save-world-state! conn (action-result-state res)))
-                 (mcp-rpc-ok rpc-id (mcp-tool-content (action-result->payload res) #:error? (not (action-result-ok? res))) headers)]
-                [(parse-ambiguous? parsed)
-                 (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'ok #f 'status 400 'messages (list (parse-ambiguous-prompt parsed))) #:error? #t) headers)]
-                [else
-                 (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'ok #f 'status 400 'messages (list "Unable to parse command.")) #:error? #t) headers)])]
-             [(equal? tool-name "run_world_action")
-              (define verb-sym (as-sym (hash-ref args 'verb #f)))
-              (if (not verb-sym)
-                  (mcp-rpc-err rpc-id -32602 "Missing 'verb'." headers)
-                  (let* ([direct (non-empty-token (hash-ref args 'direct #f))]
-                         [indirect (non-empty-token (hash-ref args 'indirect #f))]
-                         [payload (json-payload->hasheq (hash-ref args 'payload (hasheq)))]
-                         [res (execute-action state (action verb-sym direct indirect payload))])
-                    (when (action-result-ok? res) (save-world-state! conn (action-result-state res)))
-                    (mcp-rpc-ok rpc-id (mcp-tool-content (action-result->payload res) #:error? (not (action-result-ok? res))) headers)))]
-             [(equal? tool-name "compile_lsl_spec")
-              (define src (hash-ref args 'lslSource ""))
-              (define cres (compile-lsl-source (if (string? src) src "")))
-              (define ok? (lsl-compile-result-ok? cres))
-              (define out
-                (if ok?
-                    (let ([cspec (lsl-compile-result-spec cres)])
-                      (hasheq 'ok #t
-                              'title (world-spec-title cspec)
-                              'intro (world-spec-intro cspec)
-                              'roomCount (length (world-rooms-list cspec))
-                              'kindCount (length (world-kinds-list cspec))))
-                    (hasheq 'ok #f
-                            'errors (map (lambda (e)
-                                           (hasheq 'line (lsl-compile-error-line e)
-                                                   'column (lsl-compile-error-column e)
-                                                   'message (lsl-compile-error-message e)))
-                                         (lsl-compile-result-errors cres)))))
-              (mcp-rpc-ok rpc-id (mcp-tool-content out #:error? (not ok?)) headers)]
-             [else
-              (mcp-rpc-err rpc-id -32601 (format "Unknown MCP tool: ~a" tool-name) headers)])]
+           (define mutating-tool?
+             (or (equal? tool-name "run_world_command")
+                 (equal? tool-name "run_world_action")))
+           (if (and admin-token? mutating-tool? (not bearer-ok?))
+               (unauthorized-bearer-response headers)
+               (let* ([args (json-payload->hasheq (hash-ref params 'arguments (hasheq)))]
+                      [state (apply-server-session-flags (load-world-state conn spec)
+                                                         admin-token?
+                                                         bearer-ok?)])
+                 (cond
+                   [(equal? tool-name "get_world_scene")
+                    (mcp-rpc-ok rpc-id
+                                (mcp-tool-content (hasheq 'scene (->jsexpr (build-scene-data state))
+                                                          'vocabulary (->jsexpr (valid-vocabulary state))))
+                                headers)]
+                   [(equal? tool-name "get_sitemap")
+                    (mcp-rpc-ok rpc-id
+                                (mcp-tool-content (->jsexpr (build-sitemap-data state)))
+                                headers)]
+                   [(equal? tool-name "search_world")
+                    (define q (str-trim (format "~a" (hash-ref args 'query ""))))
+                    (define kind-raw (hash-ref args 'kind #f))
+                    (define kind-sym (and kind-raw (string? kind-raw) (not (string=? (str-trim kind-raw) "")) (normalize-id kind-raw)))
+                    (define db-hits (if (string=? q "") '() (search-world-db conn state q kind-sym)))
+                    (define core-hits (if (string=? q "") '() (search-world state q kind-sym)))
+                    (define hits-json (map search-hit->jsexpr (merge-search-hits db-hits core-hits)))
+                    (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'query q 'count (length hits-json) 'hits hits-json)) headers)]
+                   [(equal? tool-name "run_world_command")
+                    (define cmd (format "~a" (hash-ref args 'command "")))
+                    (define parsed (parse-command state cmd))
+                    (cond
+                      [(parse-ok? parsed)
+                       (define res (execute-action state (parse-ok-action parsed)))
+                       (when (action-result-ok? res) (save-mcp-state! (action-result-state res)))
+                       (mcp-rpc-ok rpc-id (mcp-tool-content (action-result->payload res) #:error? (not (action-result-ok? res))) headers)]
+                      [(parse-ambiguous? parsed)
+                       (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'ok #f 'status 400 'messages (list (parse-ambiguous-prompt parsed))) #:error? #t) headers)]
+                      [else
+                       (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'ok #f 'status 400 'messages (list "Unable to parse command.")) #:error? #t) headers)])]
+                   [(equal? tool-name "run_world_action")
+                    (define verb-sym (as-sym (hash-ref args 'verb #f)))
+                    (if (not verb-sym)
+                        (mcp-rpc-err rpc-id -32602 "Missing 'verb'." headers)
+                        (let* ([direct (non-empty-token (hash-ref args 'direct #f))]
+                               [indirect (non-empty-token (hash-ref args 'indirect #f))]
+                               [payload (json-payload->hasheq (hash-ref args 'payload (hasheq)))]
+                               [res (execute-action state (action verb-sym direct indirect payload))])
+                          (when (action-result-ok? res) (save-mcp-state! (action-result-state res)))
+                          (mcp-rpc-ok rpc-id (mcp-tool-content (action-result->payload res) #:error? (not (action-result-ok? res))) headers)))]
+                   [(equal? tool-name "compile_lsl_spec")
+                    (define src (hash-ref args 'lslSource ""))
+                    (define cres (compile-lsl-source (if (string? src) src "")))
+                    (define ok? (lsl-compile-result-ok? cres))
+                    (define out
+                      (if ok?
+                          (let ([cspec (lsl-compile-result-spec cres)])
+                            (hasheq 'ok #t
+                                    'title (world-spec-title cspec)
+                                    'intro (world-spec-intro cspec)
+                                    'roomCount (length (world-rooms-list cspec))
+                                    'kindCount (length (world-kinds-list cspec))))
+                          (hasheq 'ok #f
+                                  'errors (map (lambda (e)
+                                                 (hasheq 'line (lsl-compile-error-line e)
+                                                         'column (lsl-compile-error-column e)
+                                                         'message (lsl-compile-error-message e)))
+                                               (lsl-compile-result-errors cres)))))
+                    (mcp-rpc-ok rpc-id (mcp-tool-content out #:error? (not ok?)) headers)]
+                   [else
+                    (mcp-rpc-err rpc-id -32601 (format "Unknown MCP tool: ~a" tool-name) headers)])))]
           [else
            (mcp-rpc-err rpc-id -32601 (format "Unsupported MCP method: ~a" rpc-method) headers)])])]
     [else
@@ -661,28 +793,37 @@
 (define (make-lsl-handler spec conn
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
-                          #:ai-voice-fn [ai-voice-fn #f])
+                          #:ai-voice-fn [ai-voice-fn #f]
+                          #:admin-token [admin-token #f]
+                          #:cors-origin [cors-origin #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
+  (define resolved-admin-token (normalize-optional-string admin-token))
+  (define resolved-cors-origin (normalize-optional-string cors-origin))
+  (define active-cors-headers (make-cors-headers resolved-cors-origin resolved-admin-token))
+  (define admin-token? (and resolved-admin-token #t))
   (lambda (req)
     (define method-str (request-method-string req))
     (define segs (request-raw-segments req))
     (define path-str (request-path-string req))
     (define is-api? (api-path? path-str))
-    (define resp-headers (if is-api? cors-headers '()))
+    (define resp-headers (if is-api? active-cors-headers '()))
+    (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
+    (define (session-state)
+      (apply-server-session-flags (load-world-state conn spec) admin-token? bearer-ok?))
     (cond
       [(string=? method-str "OPTIONS")
-       (empty-response 204 cors-headers)]
+       (empty-response 204 active-cors-headers)]
 
       ;; API routes
       [(and (string=? method-str "GET") (string=? path-str "/api/scene"))
-       (define state (load-world-state conn spec))
+       (define state (session-state))
        (json-response 200
                       (hasheq 'scene (->jsexpr (build-scene-data state))
                               'vocabulary (->jsexpr (valid-vocabulary state)))
                       resp-headers)]
 
       [(and (string=? method-str "GET") (string=? path-str "/api/sitemap"))
-       (define state (load-world-state conn spec))
+       (define state (session-state))
        (json-response 200
                       (->jsexpr (build-sitemap-data state))
                       resp-headers)]
@@ -691,37 +832,52 @@
        (handle-api-search conn spec req resp-headers)]
 
       [(and (string=? method-str "POST") (string=? path-str "/api/action"))
-       (define state (load-world-state conn spec))
-       (define-values (body err) (read-json-body req))
-       (if err
-           (error-with-scene 400 err state resp-headers)
-           (handle-api-action conn state body resp-headers))]
+       (if (and admin-token? (not bearer-ok?))
+           (unauthorized-bearer-response resp-headers)
+           (let ([state (session-state)])
+             (define-values (body err) (read-json-body req))
+             (if err
+                 (error-with-scene 400 err state resp-headers)
+                 (handle-api-action conn state body resp-headers
+                                    #:strip-session-flags? admin-token?))))]
 
       [(and (string=? method-str "POST") (string=? path-str "/api/intent"))
-       (define state (load-world-state conn spec))
-       (define-values (body err) (read-json-body req))
-       (if err
-           (error-with-scene 400 err state resp-headers)
-           (handle-api-intent conn state body ai-intent-fn resp-headers))]
+       (if (and admin-token? (not bearer-ok?))
+           (unauthorized-bearer-response resp-headers)
+           (let ([state (session-state)])
+             (define-values (body err) (read-json-body req))
+             (if err
+                 (error-with-scene 400 err state resp-headers)
+                 (handle-api-intent conn state body ai-intent-fn resp-headers
+                                    #:strip-session-flags? admin-token?))))]
 
       [(and (string=? method-str "POST") (string=? path-str "/api/voice"))
-       (define state (load-world-state conn spec))
-       (handle-api-voice conn state req ai-voice-fn resp-headers)]
+       (if (and admin-token? (not bearer-ok?))
+           (unauthorized-bearer-response resp-headers)
+           (let ([state (session-state)])
+             (handle-api-voice conn state req ai-voice-fn resp-headers
+                               #:strip-session-flags? admin-token?)))]
 
       [(and (string=? method-str "POST") (string=? path-str "/api/reset"))
-       (define state (reset-world-state! conn spec))
-       (json-response 200
-                      (hasheq 'ok #t
-                              'status 200
-                              'scene (->jsexpr (build-scene-data state))
-                              'vocabulary (->jsexpr (valid-vocabulary state)))
-                      resp-headers)]
+       (if (and admin-token? (not bearer-ok?))
+           (unauthorized-bearer-response resp-headers)
+           (let ([state (apply-server-session-flags (reset-world-state! conn spec)
+                                                    admin-token?
+                                                    bearer-ok?)])
+             (json-response 200
+                            (hasheq 'ok #t
+                                    'status 200
+                                    'scene (->jsexpr (build-scene-data state))
+                                    'vocabulary (->jsexpr (valid-vocabulary state)))
+                            resp-headers)))]
 
       [(string=? path-str "/api/mcp")
-       (handle-api-mcp conn spec req resp-headers)]
+       (handle-api-mcp conn spec req resp-headers
+                       #:admin-token? admin-token?
+                       #:bearer-ok? bearer-ok?)]
 
       [is-api?
-       (define state (load-world-state conn spec))
+       (define state (session-state))
        (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
 
       ;; Root & Static Files
@@ -729,7 +885,7 @@
        (serve-static-file resolved-static-dir segs)]
 
       [(and (string=? method-str "GET") (string=? path-str "/"))
-       (define state (load-world-state conn spec))
+       (define state (session-state))
        (define rdef (world-room spec (world-state-current-room state)))
        (define route (if rdef (room-def-route rdef) "/"))
        (json-response 200
@@ -741,12 +897,18 @@
 
       ;; World Resource & Room Intent Dispatch
       [else
-       (define state (load-world-state conn spec))
-       (define-values (body err) (read-json-body req))
-       (if err
-           (error-with-scene 400 err state '() #:include-vocab? #f)
-           (let ([res (dispatch-http-intent state method-str path-str body)])
-             (finish-action-response conn res #:include-vocab? #f)))])))
+       (define mutating-world-method?
+         (not (or (string=? method-str "GET") (string=? method-str "HEAD"))))
+       (if (and admin-token? mutating-world-method? (not bearer-ok?))
+           (unauthorized-bearer-response '())
+           (let ([state (session-state)])
+             (define-values (body err) (read-json-body req))
+             (if err
+                 (error-with-scene 400 err state '() #:include-vocab? #f)
+                 (let ([res (dispatch-http-intent state method-str path-str body)])
+                   (finish-action-response conn res
+                                           #:include-vocab? #f
+                                           #:strip-session-flags? admin-token?)))))])))
 
 (define (normalize-listen-ip raw)
   (cond
@@ -766,7 +928,9 @@
                           #:db [db-path "lsl-world.sqlite"]
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
-                          #:ai-voice-fn [ai-voice-fn #f])
+                          #:ai-voice-fn [ai-voice-fn #f]
+                          #:admin-token [admin-token #f]
+                          #:cors-origin [cors-origin #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-listen-ip (normalize-listen-ip listen-ip))
   (define conn (open-world-db db-path spec))
@@ -775,7 +939,9 @@
                       conn
                       #:static-dir resolved-static-dir
                       #:ai-intent-fn ai-intent-fn
-                      #:ai-voice-fn ai-voice-fn))
+                      #:ai-voice-fn ai-voice-fn
+                      #:admin-token admin-token
+                      #:cors-origin cors-origin))
   (dynamic-wind
     void
     (lambda ()

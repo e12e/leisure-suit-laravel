@@ -101,14 +101,18 @@
                     #:db [db-path "lsl-world.sqlite"]
                     #:static-dir [static-dir (default-static-dir)]
                     #:ai-intent-fn [ai-intent-fn (make-server-intent-handler)]
-                    #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)])
+                    #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)]
+                    #:admin-token [admin-token #f]
+                    #:cors-origin [cors-origin #f])
   (start-lsl-server spec
                     #:port port
                     #:listen-ip listen-ip
                     #:db db-path
                     #:static-dir static-dir
                     #:ai-intent-fn ai-intent-fn
-                    #:ai-voice-fn ai-voice-fn))
+                    #:ai-voice-fn ai-voice-fn
+                    #:admin-token admin-token
+                    #:cors-origin cors-origin))
 
 (module+ main
   (define port-val 8080)
@@ -120,6 +124,16 @@
     (and (string? env-world)
          (not (string=? (str-trim env-world) ""))
          (str-trim env-world)))
+  (define env-admin-token (getenv "LSL_ADMIN_TOKEN"))
+  (define admin-token-val
+    (and (string? env-admin-token)
+         (not (string=? (str-trim env-admin-token) ""))
+         (str-trim env-admin-token)))
+  (define env-cors-origin (getenv "LSL_CORS_ORIGIN"))
+  (define cors-origin-val
+    (and (string? env-cors-origin)
+         (not (string=? (str-trim env-cors-origin) ""))
+         (str-trim env-cors-origin)))
 
   (command-line
    #:program "lsl-server"
@@ -141,7 +155,13 @@
              (set! db-val path)]
    [("--static-dir") dir
                      "Optional directory for static assets (default: dist/ if built, else adapters/browser/web)"
-                     (set! static-dir-val dir)])
+                     (set! static-dir-val dir)]
+   [("--admin-token") tok
+                      "Optional Bearer token protecting mutating HTTP/MCP endpoints (default: LSL_ADMIN_TOKEN env)"
+                      (set! admin-token-val tok)]
+   [("--cors-origin") origin
+                      "Optional exact CORS Access-Control-Allow-Origin (default: LSL_CORS_ORIGIN env or '*')"
+                      (set! cors-origin-val origin)])
 
   (define spec
     (if world-path-val
@@ -152,4 +172,6 @@
               #:port port-val
               #:listen-ip listen-ip-val
               #:db db-val
-              #:static-dir static-dir-val))
+              #:static-dir static-dir-val
+              #:admin-token admin-token-val
+              #:cors-origin cors-origin-val))

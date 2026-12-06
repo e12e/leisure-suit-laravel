@@ -34,6 +34,7 @@ import {
   formatCeremonyError,
 } from "./auth/webauthn.js";
 import { renderMcpTokenSlotView } from "./auth/mcp-tokens.js";
+import { performStepUp } from "./auth/vault.js";
 import {
   renderWizardPublishSlotView,
   publishSiteAction,
@@ -98,6 +99,9 @@ export function createAuthController(options = {}) {
   let activeCeremonyController = null;
   let currentWizardSlot = null;
   let currentWizardCtx = {};
+  let passkeyListState = [];
+  let remainingRecoveryCodesCount = null;
+  let lastRecoveryCodes = null;
 
   const publishState = {
     slug: "",
@@ -127,6 +131,19 @@ export function createAuthController(options = {}) {
   const dialogSignInBtn = dialogEl?.querySelector?.("#auth-signin-btn") || null;
   const dialogRegisterBtn = dialogEl?.querySelector?.("#auth-register-btn") || null;
   const dialogStatusEl = dialogEl?.querySelector?.("#auth-dialog-status") || null;
+  const dialogRecoverySection = dialogEl?.querySelector?.("#auth-recovery-section") || null;
+  const dialogRecoveryHandleInput = dialogEl?.querySelector?.("#auth-recovery-handle") || null;
+  const dialogRecoveryCodeInput = dialogEl?.querySelector?.("#auth-recovery-code") || null;
+  const dialogRecoverySubmitBtn = dialogEl?.querySelector?.("#auth-recovery-submit-btn") || null;
+  const dialogAccountPanel = dialogEl?.querySelector?.("#auth-account-panel") || null;
+  const dialogAccountSummary = dialogEl?.querySelector?.("#auth-account-summary") || null;
+  const dialogRecoveryCodesBox = dialogEl?.querySelector?.("#auth-recovery-codes-box") || null;
+  const dialogRecoveryCodesList = dialogEl?.querySelector?.("#auth-recovery-codes-list") || null;
+  const dialogCopyCodesBtn = dialogEl?.querySelector?.("#auth-copy-codes-btn") || null;
+  const dialogPasskeyList = dialogEl?.querySelector?.("#auth-passkey-list") || null;
+  const dialogAddPasskeyBtn = dialogEl?.querySelector?.("#auth-add-passkey-btn") || null;
+  const dialogRegenCodesBtn = dialogEl?.querySelector?.("#auth-regen-codes-btn") || null;
+  const dialogLogoutAllBtn = dialogEl?.querySelector?.("#auth-logout-all-btn") || null;
 
   function makeAbortController() {
     if (typeof abortControllerCtor === "function") {
@@ -327,6 +344,16 @@ export function createAuthController(options = {}) {
         nodes.push(pubLink);
       }
 
+      const accountBtn = doc.createElement("button");
+      accountBtn.type = "button";
+      accountBtn.id = "auth-account-btn";
+      accountBtn.className = "action-btn";
+      accountBtn.textContent = "Account";
+      accountBtn.addEventListener("click", () => {
+        openDialog();
+      });
+      nodes.push(accountBtn);
+
       const signOutBtn = doc.createElement("button");
       signOutBtn.type = "button";
       signOutBtn.id = "auth-signout-btn";
@@ -403,6 +430,249 @@ export function createAuthController(options = {}) {
     if (dialogDisplayNameInput) {
       dialogDisplayNameInput.disabled = !edgeAvailable;
     }
+
+    const showAccount = Boolean(edgeAvailable && authenticated && user);
+    if (dialogForm) {
+      dialogForm.hidden = showAccount;
+    }
+    if (dialogRecoverySection) {
+      dialogRecoverySection.hidden = !edgeAvailable || showAccount;
+    }
+    if (dialogAccountPanel) {
+      dialogAccountPanel.hidden = !showAccount;
+    }
+    if (showAccount && dialogAccountSummary) {
+      const roleLabel = user.role || "user";
+      const codesNote =
+        remainingRecoveryCodesCount === null
+          ? ""
+          : ` | Recovery codes remaining: ${remainingRecoveryCodesCount}`;
+      dialogAccountSummary.textContent = `Signed in as @${user.handle} (${roleLabel})${codesNote}.`;
+    }
+    if (dialogRecoveryCodesBox && dialogRecoveryCodesList) {
+      if (showAccount && Array.isArray(lastRecoveryCodes) && lastRecoveryCodes.length > 0) {
+        dialogRecoveryCodesBox.hidden = false;
+        dialogRecoveryCodesList.textContent = lastRecoveryCodes.join("\n");
+      } else {
+        dialogRecoveryCodesBox.hidden = true;
+        dialogRecoveryCodesList.textContent = "";
+      }
+    }
+    renderPasskeyList();
+  }
+
+  function renderPasskeyList() {
+    if (!dialogPasskeyList || !doc) {
+      return;
+    }
+    if (!edgeAvailable || !authenticated || !user) {
+      dialogPasskeyList.replaceChildren();
+      return;
+    }
+    if (!Array.isArray(passkeyListState) || passkeyListState.length === 0) {
+      const emptyEl = doc.createElement("p");
+      emptyEl.className = "dialog-copy";
+      emptyEl.textContent = "No registered passkeys found. Add a backup passkey below.";
+      dialogPasskeyList.replaceChildren(emptyEl);
+      return;
+    }
+    const items = [];
+    for (const pk of passkeyListState) {
+      const row = doc.createElement("div");
+      row.className = "auth-passkey-item";
+
+      const meta = doc.createElement("div");
+      meta.className = "auth-passkey-meta";
+      const title = doc.createElement("strong");
+      const hint = resolveAuthenticatorProviderHint(pk.aaguid) || "Passkey";
+      title.textContent = pk.label ? `${pk.label} (${hint})` : hint;
+      const details = doc.createElement("span");
+      const rpNote = pk.rpId ? `RP: ${pk.rpId}${pk.rpMismatch ? " (mismatch)" : ""}` : "RP: legacy";
+      const secretsNote = pk.boundSecretsCount > 0 ? ` | Bound secrets: ${pk.boundSecretsCount}` : "";
+      details.textContent = `${rpNote} | ${pk.deviceType}${pk.backedUp ? " (synced)" : ""}${secretsNote}`;
+      meta.appendChild(title);
+      meta.appendChild(details);
+      row.appendChild(meta);
+
+      const revokeBtn = doc.createElement("button");
+      revokeBtn.type = "button";
+      revokeBtn.className = "action-btn";
+      revokeBtn.textContent = "Revoke";
+      revokeBtn.disabled = passkeyListState.length <= 1;
+      revokeBtn.addEventListener("click", () => {
+        void revokePasskeyById(pk.id);
+      });
+      row.appendChild(revokeBtn);
+      items.push(row);
+    }
+    dialogPasskeyList.replaceChildren(...items);
+  }
+
+  async function refreshPasskeys(expectedSessionGen = sessionGeneration) {
+    if (!edgeAvailable || !authenticated) {
+      if (expectedSessionGen === sessionGeneration) {
+        passkeyListState = [];
+        remainingRecoveryCodesCount = null;
+      }
+      return [];
+    }
+    const res = await fetchSameOriginJson("./api/auth/passkeys", {
+      method: "GET",
+      fetchImpl,
+      timeoutMs: 4000,
+    });
+    if (expectedSessionGen !== sessionGeneration || !authenticated) {
+      return passkeyListState;
+    }
+    if (res.ok && res.json && Array.isArray(res.json.passkeys)) {
+      passkeyListState = res.json.passkeys;
+      remainingRecoveryCodesCount =
+        typeof res.json.remainingRecoveryCodes === "number" ? res.json.remainingRecoveryCodes : null;
+      renderAuthDialog();
+    }
+    return passkeyListState;
+  }
+
+  async function revokePasskeyById(credentialId, confirmBound = false) {
+    if (!edgeAvailable || !authenticated || !credentialId) {
+      return { ok: false, status: 401 };
+    }
+    const stepUp = await performStepUp({
+      scope: "account_security",
+      fetchImpl,
+      credentialsApi,
+      publicKeyCredential,
+    });
+    if (!stepUp.ok) {
+      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      return stepUp;
+    }
+    const qs = confirmBound ? "?confirm=true" : "";
+    const res = await fetchSameOriginJson(
+      `./api/auth/passkeys/${encodeURIComponent(credentialId)}${qs}`,
+      {
+        method: "DELETE",
+        headers: stepUp.grantToken ? { "X-LSL-StepUp": stepUp.grantToken } : {},
+        fetchImpl,
+      },
+    );
+    if (!res.ok && res.json?.code === "BOUND_SECRETS_EXIST" && !confirmBound) {
+      const canConfirm =
+        typeof globalThis.confirm === "function"
+          ? globalThis.confirm(res.json.error || "Revoke passkey and delete bound vault secrets?")
+          : false;
+      if (canConfirm) {
+        return revokePasskeyById(credentialId, true);
+      }
+      setDialogStatus(res.json.error || "Passkey revocation cancelled.", false);
+      return { ok: false, status: res.status };
+    }
+    if (!res.ok) {
+      setDialogStatus(res.json?.error || "Could not revoke passkey.", false);
+      return { ok: false, status: res.status };
+    }
+    setDialogStatus("Passkey revoked.", true);
+    await refreshPasskeys(sessionGeneration);
+    return { ok: true, status: 200 };
+  }
+
+  async function regenerateRecoveryCodes() {
+    if (!edgeAvailable || !authenticated) {
+      return { ok: false, status: 401 };
+    }
+    const stepUp = await performStepUp({
+      scope: "account_security",
+      fetchImpl,
+      credentialsApi,
+      publicKeyCredential,
+    });
+    if (!stepUp.ok) {
+      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      return stepUp;
+    }
+    const res = await fetchSameOriginJson("./api/auth/recovery-codes/regenerate", {
+      method: "POST",
+      headers: stepUp.grantToken ? { "X-LSL-StepUp": stepUp.grantToken } : {},
+      body: {},
+      fetchImpl,
+    });
+    if (!res.ok || !Array.isArray(res.json?.recoveryCodes)) {
+      const msg = res.json?.error || "Failed to regenerate recovery codes.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: res.status, message: msg };
+    }
+    lastRecoveryCodes = res.json.recoveryCodes;
+    remainingRecoveryCodesCount = res.json.recoveryCodes.length;
+    setDialogStatus("Generated 8 new single-use recovery codes.", true);
+    renderAuthDialog();
+    return { ok: true, status: 200, recoveryCodes: res.json.recoveryCodes };
+  }
+
+  async function recoverWithCode(params = {}) {
+    if (!edgeAvailable) {
+      return { ok: false, status: 501 };
+    }
+    const handle = String(params.handle ?? dialogRecoveryHandleInput?.value ?? "").trim().toLowerCase();
+    const code = String(params.code ?? dialogRecoveryCodeInput?.value ?? "").trim();
+    if (!HANDLE_RE.test(handle) || !code) {
+      const msg = "Enter a valid handle and recovery code.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: 400, message: msg };
+    }
+    const res = await fetchSameOriginJson("./api/auth/recovery/verify", {
+      method: "POST",
+      body: { handle, code },
+      fetchImpl,
+    });
+    if (dialogRecoveryCodeInput && "value" in dialogRecoveryCodeInput) {
+      dialogRecoveryCodeInput.value = "";
+    }
+    if (!res.ok || !res.json?.recovered) {
+      const msg = res.json?.error || "Invalid handle or recovery code.";
+      setDialogStatus(msg, false);
+      return { ok: false, status: res.status, message: msg };
+    }
+    abortConditionalAutofill();
+    authenticated = true;
+    user = res.json.user || { handle };
+    lastRecoveryCodes = null;
+    remainingRecoveryCodesCount =
+      typeof res.json.remainingRecoveryCodes === "number" ? res.json.remainingRecoveryCodes : null;
+    const postGen = ++sessionGeneration;
+    await refreshSites(postGen);
+    await refreshPasskeys(postGen);
+    renderAll();
+    await syncSessionToApp();
+    setDialogStatus("Account recovered. Add a backup passkey now.", true);
+    app?.announce?.(`Recovered account @${user.handle}.`);
+    return { ok: true, status: 200, user, remainingRecoveryCodes: remainingRecoveryCodesCount };
+  }
+
+  async function signOutAll() {
+    const signOutGen = ++sessionGeneration;
+    abortConditionalAutofill();
+    abortActiveCeremony();
+    authenticated = false;
+    user = null;
+    passkeyListState = [];
+    lastRecoveryCodes = null;
+    remainingRecoveryCodesCount = null;
+    publishState.sites = [];
+    publishState.publishedUrl = "";
+    publishState.statusText = "";
+    await fetchSameOriginJson("./api/auth/logout-all", {
+      method: "POST",
+      body: {},
+      fetchImpl,
+    });
+    if (signOutGen !== sessionGeneration) {
+      return { ok: true };
+    }
+    renderAll();
+    await syncSessionToApp();
+    setDialogStatus("Signed out from all sessions.", true);
+    app?.announce?.("Signed out from all Edge Passkey sessions.");
+    return { ok: true };
   }
 
   function syncWorldContext(worldId) {
@@ -508,6 +778,7 @@ export function createAuthController(options = {}) {
           authenticated: Boolean(authenticated),
           userId: user?.id || null,
           handle: user?.handle || null,
+          role: user?.role || null,
         });
       } catch {
         // Non-fatal if transport is not initialized yet.
@@ -1021,6 +1292,13 @@ export function createAuthController(options = {}) {
 
         authenticated = true;
         user = verifyRes.json.user || { handle, displayName };
+        const recCodes = Array.isArray(verifyRes.json.recoveryCodes)
+          ? verifyRes.json.recoveryCodes
+          : null;
+        if (recCodes) {
+          lastRecoveryCodes = recCodes;
+          remainingRecoveryCodesCount = recCodes.length;
+        }
         const postAuthGen = ++sessionGeneration;
         if (!publishState.lastWorldId && app?.getWorldId) {
           publishState.lastWorldId = app.getWorldId();
@@ -1042,9 +1320,20 @@ export function createAuthController(options = {}) {
         }
         renderAll();
         await syncSessionToApp();
-        dialogEl?.close?.("registered");
+        if (recCodes && dialogRecoveryCodesBox && dialogAccountPanel) {
+          void refreshPasskeys(postAuthGen);
+        } else {
+          dialogEl?.close?.("registered");
+        }
         app?.announce?.(msg);
-        return { ok: true, status: 200, user, aaguid, providerHint };
+        return {
+          ok: true,
+          status: 200,
+          user,
+          aaguid,
+          providerHint,
+          ...(recCodes ? { recoveryCodes: recCodes } : {}),
+        };
       } catch (err) {
         if (isCancelled() || sessionGeneration !== startSessionGen) {
           return {
@@ -1083,6 +1372,9 @@ export function createAuthController(options = {}) {
     abortActiveCeremony();
     authenticated = false;
     user = null;
+    passkeyListState = [];
+    lastRecoveryCodes = null;
+    remainingRecoveryCodesCount = null;
     publishState.sites = [];
     publishState.publishedUrl = "";
     publishState.statusText = "";
@@ -1128,10 +1420,16 @@ export function createAuthController(options = {}) {
     dialogEl.showModal?.();
     if (!edgeAvailable && !isStaticSandboxOrigin(locationObj)) {
       void probeSession().then((st) => {
-        if (st.edgeAvailable && !st.authenticated && st.capabilities.conditionalGet && !autofillAbortController && activeCeremonyCount === 0) {
+        if (st.edgeAvailable && st.authenticated) {
+          void refreshPasskeys(sessionGeneration);
+        } else if (st.edgeAvailable && !st.authenticated && st.capabilities.conditionalGet && !autofillAbortController && activeCeremonyCount === 0) {
           void initializeConditionalAutofill();
         }
       });
+      return;
+    }
+    if (edgeAvailable && authenticated) {
+      void refreshPasskeys(sessionGeneration);
       return;
     }
     if (edgeAvailable && !authenticated && !autofillAbortController && activeCeremonyCount === 0) {
@@ -1146,11 +1444,13 @@ export function createAuthController(options = {}) {
     dialogCloseBtn?.addEventListener("click", () => {
       abortConditionalAutofill();
       abortActiveCeremony();
+      lastRecoveryCodes = null;
       dialogEl.close?.("cancel");
     });
     dialogEl.addEventListener("close", () => {
       abortConditionalAutofill();
       abortActiveCeremony();
+      lastRecoveryCodes = null;
       if ("returnValue" in dialogEl) {
         dialogEl.returnValue = "";
       }
@@ -1164,6 +1464,41 @@ export function createAuthController(options = {}) {
         handle: dialogHandleInput?.value,
         displayName: dialogDisplayNameInput?.value,
       });
+    });
+    dialogRecoverySubmitBtn?.addEventListener("click", () => {
+      void recoverWithCode();
+    });
+    dialogAddPasskeyBtn?.addEventListener("click", () => {
+      if (user?.handle) {
+        void registerPasskey({
+          handle: user.handle,
+          displayName: user.displayName || user.handle,
+        }).then((res) => {
+          if (res?.ok) {
+            void refreshPasskeys(sessionGeneration);
+          }
+        });
+      }
+    });
+    dialogRegenCodesBtn?.addEventListener("click", () => {
+      void regenerateRecoveryCodes();
+    });
+    dialogLogoutAllBtn?.addEventListener("click", () => {
+      void signOutAll();
+    });
+    dialogCopyCodesBtn?.addEventListener("click", () => {
+      if (Array.isArray(lastRecoveryCodes) && lastRecoveryCodes.length > 0) {
+        const text = lastRecoveryCodes.join("\n");
+        const clip = typeof navigator !== "undefined" ? navigator.clipboard : null;
+        if (clip && typeof clip.writeText === "function") {
+          void clip.writeText(text).then(
+            () => setDialogStatus("Recovery codes copied to clipboard.", true),
+            () => setDialogStatus("Select and copy the recovery codes above manually.", false),
+          );
+        } else {
+          setDialogStatus("Select and copy the recovery codes above manually.", false);
+        }
+      }
     });
   }
 
@@ -1272,7 +1607,11 @@ export function createAuthController(options = {}) {
     openDialog,
     signInWithPasskey,
     registerPasskey,
+    recoverWithCode,
+    regenerateRecoveryCodes,
+    refreshPasskeys,
     signOut,
+    signOutAll,
     publishCurrentSite,
     loadPublishedSite,
     mountWizardPublish,

@@ -23,10 +23,15 @@ import {
 import { handleMainMcpRequest, handleSiteMcpRequest } from "./mcp.js";
 import {
   getSessionUser,
+  handleDeletePasskey,
+  handleListPasskeys,
   handleLoginOptions,
   handleLoginVerify,
   handleLogout,
+  handleLogoutAll,
   handleMe,
+  handleRecoveryVerify,
+  handleRegenerateRecoveryCodes,
   handleRegisterOptions,
   handleRegisterVerify,
   handleStepUpOptions,
@@ -131,8 +136,28 @@ export default {
     if (pathname === "/api/auth/logout" && method === "POST") {
       return handleLogout(request, env);
     }
+    if (pathname === "/api/auth/logout-all" && method === "POST") {
+      return handleLogoutAll(request, env);
+    }
     if (pathname === "/api/auth/me" && method === "GET") {
       return handleMe(request, env);
+    }
+    if (pathname === "/api/auth/passkeys" && method === "GET") {
+      return handleListPasskeys(request, env);
+    }
+    const passkeyMatch = pathname.match(/^\/api\/auth\/passkeys\/([^/]+)$/);
+    if (passkeyMatch && method === "DELETE") {
+      const decodedId = safeDecodeURIComponent(passkeyMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleDeletePasskey(request, env, decodedId);
+    }
+    if (pathname === "/api/auth/recovery/verify" && method === "POST") {
+      return handleRecoveryVerify(request, env);
+    }
+    if (pathname === "/api/auth/recovery-codes/regenerate" && method === "POST") {
+      return handleRegenerateRecoveryCodes(request, env);
     }
     if (pathname === "/api/auth/step-up/options" && method === "POST") {
       return handleStepUpOptions(request, env);

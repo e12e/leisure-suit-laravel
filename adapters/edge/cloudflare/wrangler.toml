@@ -24,3 +24,6 @@ crons = ["15 * * * *"]
 
 [vars]
 SPONSOR_URL = "https://github.com/sponsors/e12e"
+WEBAUTHN_RP_ID = "lsl.updraft.work"
+WEBAUTHN_ORIGIN = "https://lsl.updraft.work"
+ADMIN_HANDLES = "e12e"

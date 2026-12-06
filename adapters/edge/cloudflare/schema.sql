@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
   handle TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL,
   passkey_user_id TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -18,8 +19,18 @@ CREATE TABLE IF NOT EXISTS passkey_credentials (
   aaguid TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
   transports TEXT NOT NULL DEFAULT '[]',
   counter INTEGER NOT NULL DEFAULT 0,
+  rp_id TEXT NOT NULL DEFAULT '',
+  label TEXT NOT NULL DEFAULT '',
   registered_at TEXT NOT NULL DEFAULT (datetime('now')),
   last_used_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS user_recovery_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL UNIQUE,
+  consumed_at INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS auth_challenges (
@@ -148,7 +159,7 @@ CREATE TABLE IF NOT EXISTS step_up_grants (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   credential_id TEXT NOT NULL REFERENCES passkey_credentials(id) ON DELETE CASCADE,
-  scope TEXT NOT NULL CHECK (scope IN ('vault_write', 'deploy', 'ai_generate')),
+  scope TEXT NOT NULL CHECK (scope IN ('vault_write', 'deploy', 'ai_generate', 'account_security')),
   grant_hash TEXT NOT NULL UNIQUE,
   expires_at INTEGER NOT NULL,
   consumed_at INTEGER,
@@ -184,6 +195,7 @@ CREATE TABLE IF NOT EXISTS site_deployments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_user_secrets_user ON user_secrets(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_recovery_codes_user ON user_recovery_codes(user_id);
 CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at);
 CREATE INDEX IF NOT EXISTS idx_site_assets_owner_slug ON site_assets(owner_user_id, site_slug);
 CREATE INDEX IF NOT EXISTS idx_site_assets_owner_sha ON site_assets(owner_user_id, site_slug, sha256);

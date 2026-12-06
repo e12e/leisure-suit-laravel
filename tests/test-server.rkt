@@ -20,17 +20,18 @@
 (define-runtime-path repo-root "..")
 (define-runtime-path real-web-dir "../adapters/browser/web")
 
-(define (make-test-request method-str path-str [json-body #f])
+(define (make-test-request method-str path-str [json-body #f] [extra-headers '()])
   (define body-bytes
     (cond
       [(not json-body) #f]
       [(bytes? json-body) json-body]
       [(string? json-body) (string->bytes/utf-8 json-body)]
       [else (jsexpr->bytes json-body)]))
-  (define headers
+  (define base-headers
     (if body-bytes
         (list (make-header #"Content-Type" #"application/json"))
         '()))
+  (define headers (append base-headers extra-headers))
   (make-request (string->bytes/utf-8 method-str)
                 (string->url path-str)
                 headers
@@ -630,5 +631,71 @@
                                     (hasheq 'jsonrpc "2.0" 'id 6 'method "resources/read"
                                             'params (hasheq 'uri "lsl://server/scene")))))
       (check-equal? (length (hash-ref (hash-ref (response-json r-res) 'result) 'contents)) 1))
+    (lambda ()
+      (disconnect conn))))
+
+(test-case "Native Racket server enforces admin Bearer token on mutations and honors cors-origin"
+  (define conn (open-world-db ":memory:" world-spec))
+  (define admin-secret "secret-token-for-unit-test")
+  (define auth-header
+    (list (make-header #"Authorization"
+                       (string->bytes/utf-8 (string-append "Bearer " admin-secret)))))
+  (define bad-header
+    (list (make-header #"Authorization" #"Bearer wrong")))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler
+        (make-lsl-handler world-spec conn
+                          #:admin-token admin-secret
+                          #:cors-origin "https://lsl.updraft.work"))
+
+      ;; Read-only endpoints stay accessible and use exact cors-origin
+      (define r-scene (handler (make-test-request "GET" "/api/scene")))
+      (check-equal? (response-code r-scene) 200)
+      (check-equal? (find-header-val r-scene #"Access-Control-Allow-Origin") "https://lsl.updraft.work")
+      (check-equal? (find-header-val r-scene #"Access-Control-Allow-Headers") "Content-Type, Authorization")
+      (check-false (hash-ref (hash-ref (hash-ref (response-json r-scene) 'scene) 'flags) 'authenticated #f))
+
+      ;; Mutating endpoints reject missing or wrong Bearer token with 401
+      (check-equal? (response-code (handler (make-test-request "POST" "/api/reset"))) 401)
+      (check-equal? (response-code (handler (make-test-request "POST" "/api/reset" #f bad-header))) 401)
+      (check-equal? (response-code (handler (make-test-request "POST" "/api/action" (hasheq 'command "look")))) 401)
+      (check-equal? (response-code (handler (make-test-request "POST" "/api/intent" (hasheq 'text "look")))) 401)
+      (check-equal? (response-code (handler (make-test-request "POST" "/api/voice"))) 401)
+
+      ;; MCP allows read-only tools/list & get_world_scene but blocks run_world_command without token
+      (define r-mcp-ro
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 1 'method "tools/call"
+                                            'params (hasheq 'name "get_world_scene" 'arguments (hasheq))))))
+      (check-equal? (response-code r-mcp-ro) 200)
+      (define r-mcp-rw
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 2 'method "tools/call"
+                                            'params (hasheq 'name "run_world_command"
+                                                            'arguments (hasheq 'command "look"))))))
+      (check-equal? (response-code r-mcp-rw) 401)
+
+      ;; Valid Bearer token unlocks authenticated admin session on mutations and /api/mcp
+      (define r-act-ok
+        (handler (make-test-request "POST" "/api/action" (hasheq 'command "look") auth-header)))
+      (check-equal? (response-code r-act-ok) 200)
+      (define act-flags (hash-ref (hash-ref (response-json r-act-ok) 'scene) 'flags))
+      (check-true (hash-ref act-flags 'authenticated))
+      (check-equal? (hash-ref act-flags 'session-role) "admin")
+      (check-true (hash-ref act-flags 'session-auth-enforced))
+
+      (define r-mcp-rw-ok
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 3 'method "tools/call"
+                                            'params (hasheq 'name "run_world_command"
+                                                            'arguments (hasheq 'command "look")))
+                                    auth-header)))
+      (check-equal? (response-code r-mcp-rw-ok) 200)
+
+      (define r-reset-ok
+        (handler (make-test-request "POST" "/api/reset" #f auth-header)))
+      (check-equal? (response-code r-reset-ok) 200))
     (lambda ()
       (disconnect conn))))

@@ -19,3 +19,4 @@
 | [0015](0015-mobile-ux-pwa-and-offline-conflict-sync.md) | Mobile UX Adaptation, PWA Installability, and Offline Conflict Sync | Accepted |
 | [0016](0016-passkey-bound-byok-ai-and-permanent-deployment.md) | Passkey-Bound BYOK Generative AI Vault and Permanent User Deployment | Accepted |
 | [0017](0017-lsl-as-the-true-framework-zero-js-world-special-cases.md) | `#lang lsl` as the True Framework (Zero JS World Special-Cases) | Accepted |
+| [0018](0018-framework-authentication-recovery-and-roles.md) | Framework Authentication Review, Recovery Codes, and Unified Roles | Accepted |

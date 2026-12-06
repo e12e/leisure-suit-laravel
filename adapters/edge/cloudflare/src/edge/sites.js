@@ -16,7 +16,7 @@ import {
   importState,
   setSessionContext,
 } from "../../../../../dist/js-entry.js";
-import { ensureTrackCSchema, getSessionUser } from "./auth.js";
+import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
 import { renderPublicArticleHtml, renderPublicSiteHtml, resolveDefaultSiteMode } from "./render.js";
 import {
   FORBIDDEN_PROP_KEYS,
@@ -337,6 +337,8 @@ export function stripTransientSessionFlags(exported) {
     const cleanFlags = { ...cloned.flags };
     delete cleanFlags["session-user-id"];
     delete cleanFlags["session-handle"];
+    delete cleanFlags["session-role"];
+    delete cleanFlags["session-auth-enforced"];
     cloned.flags = cleanFlags;
   }
   return cloned;
@@ -409,7 +411,16 @@ export async function hydrateSiteState(env, siteRow, userContext = null, lslOver
   }
 
   if (userContext && userContext.id) {
-    wrapped = setSessionContext(wrapped, String(userContext.id), String(userContext.handle || ""), true);
+    wrapped = setSessionContext(
+      wrapped,
+      String(userContext.id),
+      String(userContext.handle || ""),
+      true,
+      String(userContext.role || "owner"),
+      true,
+    );
+  } else {
+    wrapped = setSessionContext(wrapped, false, false, false, "guest", true);
   }
 
   const baseExported = stripTransientSessionFlags(exportState(wrapped));
@@ -584,6 +595,8 @@ export async function handleListSites(request, env) {
 export async function handleCreateSite(request, env) {
   const user = await getSessionUser(request, env);
   if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   await ensureNormalizedSchema(env.DB);
 
   const body = await readJsonBody(request);
@@ -729,6 +742,8 @@ export async function handleGetSite(request, env, slug) {
 export async function handleSiteAction(request, env, slug) {
   const user = await getSessionUser(request, env);
   if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
   await ensureNormalizedSchema(env.DB);
   const lookup = await findOwnedSiteOrError(env, user, slug);
   if (lookup.errorResponse) return lookup.errorResponse;
@@ -820,7 +835,7 @@ export async function handleSiteAction(request, env, slug) {
     const hydrated = await hydrateSiteState(
       env,
       effectiveRow,
-      { id: user.id, handle: user.handle },
+      { id: user.id, handle: user.handle, role: user.role || "owner" },
       newLslSource || existingSpecSource || null,
     );
     if (!hydrated.wrapped) {

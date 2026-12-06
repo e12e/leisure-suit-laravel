@@ -515,6 +515,66 @@
     min-block-size: 1.2em;
   }
 
+  .auth-recovery-section,
+  .auth-account-panel,
+  .auth-recovery-codes-box {
+    margin-block-start: 0.75rem;
+    padding: 0.65rem 0.75rem;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .auth-recovery-section > summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .auth-recovery-fields,
+  .auth-passkey-list {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .auth-passkey-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 4px;
+    font-size: 0.82rem;
+  }
+
+  .auth-passkey-meta {
+    display: grid;
+    gap: 0.15rem;
+  }
+
+  .auth-recovery-codes-title {
+    margin: 0;
+    color: var(--accent-amber);
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .auth-recovery-codes-list {
+    margin: 0;
+    padding: 0.5rem;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    overflow-x: auto;
+  }
+
   .status-strip {
     display: flex;
     flex-wrap: wrap;

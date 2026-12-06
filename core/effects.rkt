@@ -12,6 +12,9 @@
  stable-sort-rules-desc
  phase-rules
  player-is-owner?
+ player-is-admin?
+ player-is-editor?
+ protected-auth-flag?
  eval-condition
  target-spec-matches?
  rule-matches-action?
@@ -51,6 +54,24 @@
     [else
      (if (world-flag state 'owner #f) #t #f)]))
 
+(define (player-is-admin? state)
+  (define role (normalized-user-sym (world-flag state 'session-role #f)))
+  (cond
+    [(or (eq? role 'admin) (eq? role 'owner)) #t]
+    [(world-flag state 'session-auth-enforced #f) #f]
+    [else (if (world-flag state 'admin #f) #t #f)]))
+
+(define (player-is-editor? state)
+  (define role (normalized-user-sym (world-flag state 'session-role #f)))
+  (cond
+    [(or (eq? role 'editor) (eq? role 'admin) (eq? role 'owner)) #t]
+    [(world-flag state 'session-auth-enforced #f) #f]
+    [else (if (world-flag state 'editor #f) #t #f)]))
+
+(define (protected-auth-flag? k)
+  (and (memq k '(authenticated admin editor owner session-user-id session-handle session-role session-auth-enforced))
+       #t))
+
 (define (target-prop-value t prop-sym [default #f])
   (cond
     [(not t) default]
@@ -75,14 +96,18 @@
        [(eq? head 'flag-is)
         (let ([k (as-sym (cadr cond-expr))]
               [v (caddr cond-expr)])
-          (if (and (eq? k 'owner) (eq? v #t))
-              (player-is-owner? state act)
-              (equal? (world-flag state k #f) v)))]
+          (cond
+            [(and (eq? k 'owner) (eq? v #t)) (player-is-owner? state act)]
+            [(and (eq? k 'admin) (eq? v #t)) (player-is-admin? state)]
+            [(and (eq? k 'editor) (eq? v #t)) (player-is-editor? state)]
+            [else (equal? (world-flag state k #f) v)]))]
        [(eq? head 'flag-not)
         (let ([k (as-sym (cadr cond-expr))])
-          (if (eq? k 'owner)
-              (not (player-is-owner? state act))
-              (not (world-flag state k #f))))]
+          (cond
+            [(eq? k 'owner) (not (player-is-owner? state act))]
+            [(eq? k 'admin) (not (player-is-admin? state))]
+            [(eq? k 'editor) (not (player-is-editor? state))]
+            [else (not (world-flag state k #f))]))]
        [(eq? head 'in-room)
         (eq? (world-state-current-room state) (as-sym (cadr cond-expr)))]
        [(eq? head 'carrying)
@@ -266,12 +291,17 @@
           (values #t status cur-state (append messages (list msg)) diffs))]
        [(eq? head 'set-flag)
         (let* ([k (as-sym (cadr eff))]
-               [v (caddr eff)]
-               [next-state (world-set-flag cur-state k v)]
-               [diff (hash "type" "flag"
-                           "key" (symbol->string k)
-                           "value" (json-safe-val v))])
-          (values #t status next-state messages (append diffs (list diff))))]
+               [v (caddr eff)])
+          (if (and (world-flag cur-state 'session-auth-enforced #f)
+                   (protected-auth-flag? k))
+              (values #f 403 cur-state
+                      (list "Authentication and role flags are enforced by the server session.")
+                      '())
+              (let ([next-state (world-set-flag cur-state k v)]
+                    [diff (hash "type" "flag"
+                                "key" (symbol->string k)
+                                "value" (json-safe-val v))])
+                (values #t status next-state messages (append diffs (list diff))))))]
        [(eq? head 'set-prop)
         (let* ([prop-sym (as-sym (cadr eff))]
                [val (caddr eff)]

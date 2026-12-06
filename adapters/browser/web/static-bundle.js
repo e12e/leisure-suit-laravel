@@ -28,7 +28,12 @@ const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 const SECRET_KEY_RE =
   /(?:user_secrets|api[_-]?key|secret|token|password|passphrase|credential|private[_-]?key|githubToken|cloudflareToken|neocitiesKey|BYOK_MASTER_KEY)/i;
 
-const TRANSIENT_SESSION_FLAG_KEYS = new Set(["session-user-id", "session-handle"]);
+const TRANSIENT_SESSION_FLAG_KEYS = new Set([
+  "session-user-id",
+  "session-handle",
+  "session-role",
+  "session-auth-enforced",
+]);
 
 const SECRET_SCRUB_PATTERNS = [
   [new RegExp("\\bBearer\\s+[A-Za-z0-9._\\-+/=]{8,}", "gi"), "Bearer [REDACTED]"],
