@@ -34,6 +34,8 @@ REQUIRED_EXPORTS = (
 )
 
 REQUIRED_WEB_FILES = (
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
     "js-entry.js",
     "index.html",
     "style.css",
@@ -281,6 +283,10 @@ def main() -> int:
             ignore=shutil.ignore_patterns(".DS_Store"),
             dirs_exist_ok=True,
         )
+        for notice_name in ("NOTICE", "THIRD_PARTY_NOTICES.md"):
+            notice_src = repo_root / notice_name
+            if notice_src.is_file():
+                shutil.copy2(notice_src, dist_dir / notice_name)
         verify_dist_files(dist_dir)
         check_no_root_absolute_assets(dist_dir)
 

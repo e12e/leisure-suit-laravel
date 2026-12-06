@@ -55,7 +55,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
 - [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0015)
-- [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Licensing and copyright status disclosure
+- [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — Apache-2.0 licensing, copyright status disclosure, and third-party dependency attributions
 
 ## Quickstart & Local Toolchain
 
