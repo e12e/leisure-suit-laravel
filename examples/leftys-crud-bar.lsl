@@ -25,7 +25,7 @@ Tab relates one Guest to various Drinks.
 
 # Rooms & Routes
 Leftys Bar is a room at "/bar".
-The description of Leftys Bar is "A dim mahogany bar lit by amber neon. Lefty polishes glasses behind the counter while Larry waits by the brass rail.".
+The description of Leftys Bar is "A dim mahogany bar lit by amber neon. Lefty polishes glasses behind the counter while Larry waits by the brass rail, and the chrome shortwave radio on the shelf crackles with a 1984 UK Acornsoft Order of Elite winner bulletin.".
 The backdrop of Leftys Bar is "bar.svg".
 The soundtrack of Leftys Bar is "leftys-lounge".
 The visual prompt of Leftys Bar is "Dim mahogany 1980s lounge bar lit by warm amber neon and brass rails, pixel art adventure scene.".
@@ -106,8 +106,8 @@ Bar Terminal is a scenery in Leftys Bar.
 The description of Bar Terminal is "A beige 1995 desktop workstation running OS/2 Warp Connect and a green-phosphor bar POS TTY.".
 The hotspot of Bar Terminal is at 44, 80 size 10 by 12.
 
-Elite Status Radio is a thing in Leftys Bar.
-The description of Elite Status Radio is "A chrome shortwave radio tuned to Lave Station beacons announcing commanders who reached Elite status over a Windows for Workgroups TCP/IP-32 and OS/2 relay.".
+Elite Status Radio is a scenery in Leftys Bar.
+The description of Elite Status Radio is "A 1984 chrome shortwave radio on the bar shelf tuned to the UK Acornsoft Order of Elite broadcast, relayed over Windows for Workgroups TCP/IP-32 and OS/2 Warp.".
 The hotspot of Elite Status Radio is at 4, 6 size 10 by 12.
 
 House Ale is a Drink in Leftys Bar with name "House Ale" and price 6.
@@ -208,6 +208,13 @@ Understand "cardboard sign" as PowerBuilder Sign.
 Understand "sign" as PowerBuilder Sign.
 Understand "powerbuilder license" as PowerBuilder License.
 Understand "lotus" as Lotus Seller.
+Understand "radio" as Elite Status Radio.
+Understand "shortwave" as Elite Status Radio.
+Understand "elite radio" as Elite Status Radio.
+Understand "listen to radio" as using Elite Status Radio.
+Understand "listen radio" as using Elite Status Radio.
+Understand "tune radio" as using Elite Status Radio.
+Understand "tune Elite Status Radio" as using Elite Status Radio.
 
 # Rulebooks (Before / Check / Instead / Carry out / Report)
 Before ordering a Drink when the player is not authenticated: refuse 401 with "Show some ID.".
@@ -251,9 +258,9 @@ Instead of using Lotus Seller when the player is carrying Lotus License: say "Th
 Instead of using Lotus Seller when player's cash is less than 8: refuse 422 with "The peddler taps his briefcase: Come back with $8 cash for a genuine Lotus 1-2-3 Release 5 & Lotus Notes license.".
 Instead of using Lotus Seller: decrease cash by 8 and clamp cash between 0 and 9999 and move Lotus License to player and say "You pay $8 cash, shake hands with the peddler, and pocket a genuine Lotus 1-2-3 Release 5 & Lotus Notes license.".
 Instead of using Lotus License: say "License LOTUS-123R5-OS2-WFW validated! Lotus 1-2-3 Release 5 and Lotus SmartSuite chime over OS/2 Warp Connect — AutoExec macro @SUM(BAR_TAB) returns 1995.".
-Instead of using Elite Status Radio: say "Crackling over Lave Station beacons, the Elite Status Radio announces: Commander Jameson has achieved Elite status! Signal relayed via Windows for Workgroups TCP/IP-32 and OS/2.".
-Instead of talking to Elite Status Radio: say "The Elite Status Radio chimes with Cobra Mk III docking tones: Commander Jameson has reached Elite status, outranking every Mostly Harmless trader in the sector.".
-Report examining Elite Status Radio: say "The dial glows amber on 1984 Lave frequency, announcing Elite status across OS/2 and Windows for Workgroups relays.".
+Instead of using Elite Status Radio: say "Crackling over Lave Station beacons and an OS/2 Warp and Windows for Workgroups TCP/IP-32 relay, the UK radio announcer declares: Order of Elite Winner Bulletin! Hal Bertram's BBC Micro cryptographic competition code has been verified by Acornsoft — first commander in Britain to reach Elite status on Saturday, 3 November 1984 at 11:39 GMT, awarded the enameled Order of Elite badge, £100 in Acornsoft software, and a seat at the 1985 London National Elite Finals. Right on, Commander!".
+Instead of talking to Elite Status Radio: say "The shortwave radio chimes with Cobra Mk III docking tones as the UK radio announcer reads the 1984 roll of honour: Attention Lave sector — Commander Hal Bertram has been inducted into the Acornsoft Order of Elite, outranking every Mostly Harmless trader from Cambridge to London. Post your official sepia verification card before March 1985!".
+Report examining Elite Status Radio: say "The amber dial locks onto 1984 UK BBC Micro frequency and a crisp British radio announcer breaks through the static: Right on, Commander! Acornsoft Order of Elite special bulletin — congratulations to Hal Bertram, verified on 3 November 1984 as the first UK winner to achieve Elite status across OS/2 and Windows for Workgroups relays.".
 Instead of talking to Lefty when the player is not authenticated: say "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours.".
 Instead of talking to Lefty when the player is authenticated: say "Lefty grins. You are on the list. Order a Drink or void one off your tab.".
 Instead of using Lefty when the player is carrying Hot Soup: say "Lefty nods toward the steaming bowl in your hands: Better take that Hot Soup out to the alley before it cools.".

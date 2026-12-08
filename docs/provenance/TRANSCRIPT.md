@@ -8175,4 +8175,100 @@ Uploading the 418 companion `.mp3` clips and updated `voice-manifest.json` (`byT
 
 _Tools invoked: `update_focus` x8, `run_command` x11, `read_file` x20, `exit_plan_mode`, `edit_file` x20_
 
-_Tools invoked: `update_focus` x3, `run_command` x7, `edit_file`_
+#### Assistant (2026-12-08 20:56 UTC)
+
+Waiting for `check-hygiene` (`task-11708`) to finish.
+
+_Tools invoked: `update_focus` x3, `run_command` x10, `edit_file`_
+
+#### Assistant (2026-12-08 21:01 UTC)
+
+Waiting for live browser voice verification (`task-11797`) and GitHub Pages deploy (`48159627435`) to finish.
+
+_Tools invoked: `update_focus` x2, `run_command` x25, `enter_plan_mode`, `exit_plan_mode`, `manage_task` x3, `read_file` x15, `write_file`, `edit_file` x2_
+
+#### Assistant (2026-12-08 21:01 UTC)
+
+Running live browser voice checks against `https://lsl.updraft.work/?world=leftys-bar&mode=adventure` (`task-11807`). All three GitHub Actions workflows for `6d988c0` (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages Demo`) completed with `success`.
+
+_Tools invoked: `manage_task`, `run_command` x2, `write_file`_
+
+#### Assistant (2026-12-08 21:02 UTC)
+
+Running live Chromium and Safari-emulated voice checks against `https://lsl.updraft.work/?world=leftys-bar&mode=adventure` (`task-11823`).
+
+_Tools invoked: `read_file`, `enter_plan_mode`, `exit_plan_mode`, `edit_file` x2, `run_command`_
+
+#### Assistant (2026-12-08 21:03 UTC)
+
+Waiting for live Chromium and Safari-emulated browser voice verification (`task-11828`) to complete.
+
+_Tools invoked: `edit_file`, `run_command`_
+
+#### Assistant (2026-12-08 21:04 UTC)
+
+Running live voice verification (`task-11850`) to inspect the `go west` state and complete Safari MP3 fallback checks.
+
+_Tools invoked: `read_file` x6, `run_command` x4, `edit_file`_
+
+#### Assistant (2026-12-08 21:05 UTC)
+
+Live voice checks passed on `https://lsl.updraft.work/?world=leftys-bar&mode=adventure`. Synthesizing audio summary (`task-11859`).
+
+_Tools invoked: `run_command` x3, `edit_file`_
+
+#### Assistant (2026-12-08 21:06 UTC)
+
+Audio summary: [voice-safari-mp3-bytexthash-2026-12-08.mp3](https://drive.google.com/file/d/1v9Z0gJ4Mz2zEs9WIes_j_bl5HOdj0E3S/view?usp=drivesdk) (`codec_name=mp3`, `sample_rate=24000`, `channels=1`, `duration=73.968000`, `size=443808`, `bit_rate=48000`).
+
+### Root Causes Found
+
+1. **Safari/iOS `.ogg` Opus playback failure**: Safari does not support `audio/ogg` Ogg Opus inside standard `<audio>` elements, failing with `MEDIA_ERR_SRC_NOT_SUPPORTED` and falling back to Tier 4 (`window.speechSynthesis`).
+2. **Speaker hash mismatch**: [voice-manifest.json](https://lsl.updraft.work/assets/voice/voice-manifest.json) keyed many NPC lines under generator speaker labels (`barkeep`, `hawker`, `seller`, `patron`, `reporter`, `merchant`) while [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js) inferred `narrator` or `merchant` at runtime, missing `<speaker>\n<text>` hashes.
+3. **Mobile autoplay gesture loss**: Creating a new `Audio` instance after asynchronous manifest and hash resolution lost user-tap activation on mobile browsers.
+4. **Stale Service Worker cache**: [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) previously served `speech.js` and `pub-audio.js` stale-while-revalidate.
+
+### Changes Deployed (`6d988c0` on `main`)
+
+- [scripts/generate_voice_pack.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_voice_pack.py): Added `compute_text_only_hash()`, `ensure_companion_mp3()` (`24000` Hz mono LAME `48k` `.mp3`), `byTextHash` lookup index in the manifest, and default companion MP3 generation for all `418` cached Opus clips (`11,070,374` opus bytes, `16,755,402` mp3 bytes).
+- [scripts/upload_voice_pack_r2.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/upload_voice_pack_r2.py): Uploaded all `418` companion `.mp3` clips (`audio/mpeg`) alongside the `.ogg` clips (`audio/ogg`) and updated `voice-manifest.json` in `r2://lsl-site-assets/voice/`.
+- [adapters/browser/web/speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js) & [adapters/browser/web/pub-audio.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pub-audio.js): Added `canPlayOggOpus`, codec-ordered candidate playback (`[mp3Url, oggUrl]` when Opus is unsupported, `[oggUrl, mp3Url]` when supported), `byTextHash` speaker-agnostic lookup, synchronous silent-WAV gesture unlocking on a reused shared audio element (`unlockSharedVoiceAudio` / `unlockPubSharedAudio`), and `Neural Opus (<profile>)` / `Neural MP3 (<profile>)` status reporting.
+- [adapters/browser/web/sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js): Bumped caches to `lsl-shell-v10` / `lsl-pages-v10` and routed `voice-manifest.json`, `speech.js`, and `pub-audio.js` through `handleNetworkFirst`.
+- [tests/unit/voice-pack.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/voice-pack.test.mjs): Added 3 unit tests covering `byTextHash` speaker fallback, Safari `.mp3` selection when `canPlayType` rejects Opus, and Opus decode retry to `.mp3`.
+
+### Verification Results
+
+- **Local suite on `6d988c0`:** `test-unit` passed (`203/203`), `test-edge` passed, `smoke_browser_bundle.mjs` passed, `tests/e2e/runner.mjs --feature 15 --tier 1` passed (`10/10`), and `check-hygiene` passed.
+- **GitHub Actions for `6d988c0`:** `CI` (`48159627568`), `Deploy Cloudflare Edge Worker` (`48159627598`), and `Deploy GitHub Pages Demo` (`48159627435`) all concluded `success`.
+- **Live HTTP headers (`https://lsl.updraft.work/assets/voice/`):** `voice-manifest.json` (`HTTP/2 200`, `application/json; charset=utf-8`, `412544` bytes), sample `.ogg` (`HTTP/2 200`, `audio/ogg`, `10330` bytes), sample `.mp3` (`HTTP/2 200`, `audio/mpeg`, `15789` bytes).
+- **Live CDP browser check (`https://lsl.updraft.work/?world=leftys-bar&mode=adventure`):**
+  - Chromium Opus (`6/6` resolved `.ogg` plays, `0` errors, `0` `speechSynthesis.speak` calls): Read Aloud toggle (`Neural Opus (narrator)`), `Describe Scene` (`Neural Opus (narrator)`), `talk PowerBuilder Hawker` (`Neural Opus (merchant)`), `examine PowerBuilder Sign` (`Neural Opus (merchant)`), `go west` (`Neural Opus (narrator)`), `talk Lefty` (`Neural Opus (merchant)`).
+  - Safari emulation (`canPlayType` returning `""` for `ogg`/`opus`, `"probably"` for `mpeg`; `4/4` resolved `.mp3` plays, `0` errors, `0` `speechSynthesis.speak` calls): Read Aloud toggle, `Describe Scene`, `go west` (`Neural MP3 (narrator)`), and `talk Lefty` (`Neural MP3 (merchant)`).
+
+Reload any previously opened browser tab once so `sw.js` (`lsl-shell-v10`) replaces the prior cached script bundle.
+
+_Tools invoked: `run_command` x3_
+
+### Turn 137 — User (2026-12-08 21:05 UTC)
+
+See we have a radio, but no announcing elite status winner as pr 80s UK elite game?
+
+#### Assistant (2026-12-08 21:10 UTC)
+
+Updated `examples/leftys-crud-bar.lsl`, `scripts/generate_voice_pack.py`, and `tests/test-world-hub.rkt` (11 Racket tests passed). Synthesizing the 6 updated voice clips now (`task-11937`).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x14, `search_web` x6, `read_file` x11, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `edit_file` x8_
+
+#### Assistant (2026-12-08 21:12 UTC)
+
+Uploaded the updated radio clips (`en-GB-ThomasNeural`) and `voice-manifest.json` to R2. Building the browser ES6 bundle now (`task-11971`).
+
+_Tools invoked: `read_file` x5, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x2, `edit_file` x2, `run_command` x6, `update_steps`_
+
+#### Assistant (2026-12-08 21:13 UTC)
+
+Racket tests (`11` passed), Node unit tests (`203/203`), Edge Worker tests, and browser bundle smoke tests passed. Waiting for mobile shell layout test (`task-11979`) to finish.
+
+_Tools invoked: `run_command` x5_
+
+_Tools invoked: `update_focus`, `run_command`_

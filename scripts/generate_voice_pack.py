@@ -85,6 +85,11 @@ SPEAKER_PROFILES: dict[str, dict[str, str]] = {
         "geminiVoice": "Aoede",
         "edgeVoice": "en-US-AriaNeural",
     },
+    "radio": {
+        "profile": "narrator-alt",
+        "geminiVoice": "Fenrir",
+        "edgeVoice": "en-GB-ThomasNeural",
+    },
 }
 
 ROLE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -99,6 +104,10 @@ ROLE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         ),
     ),
     ("narrator-alt", re.compile(r"\bnarrator[-_\s]*alt\b", re.IGNORECASE)),
+    (
+        "radio",
+        re.compile(r"\b(?:radio|announcer|shortwave|bbc)\b", re.IGNORECASE),
+    ),
     (
         "reporter",
         re.compile(
@@ -269,6 +278,11 @@ def detect_speaker_from_line(
                 role = classify_role(f"{person_name} {descriptor}")
                 return role or "patron"
 
+    if rule_target:
+        role = classify_role(rule_target)
+        if role:
+            return role
+
     return "narrator"
 
 
@@ -391,7 +405,7 @@ def extract_lines_from_lsl(lsl_path: Path) -> list[dict[str, str]]:
         if m_rule_hdr:
             hdr = m_rule_hdr.group(1)
             m_talk = re.search(
-                r"\b(?:talking to|using)\s+(?:the\s+)?([A-Z][A-Za-z0-9 _'-]+?)(?:\s+when\b|$)",
+                r"\b(?:talking to|using|examining)\s+(?:the\s+)?([A-Z][A-Za-z0-9 _'-]+?)(?:\s+when\b|$)",
                 hdr,
             )
             current_rule_target = m_talk.group(1).strip() if m_talk else ""
@@ -1219,6 +1233,14 @@ def main(argv: list[str] | None = None) -> int:
                     cur_entry["mp3MimeType"] = mmime
                     cur_entry["mp3ByteSize"] = msize
                     backfilled_mp3 += 1
+            manifest_updated = True
+
+    if args.world.strip().lower() == "all" and not args.limit:
+        pruned_clips = {
+            k: v for k, v in manifest["clips"].items() if k in deduped
+        }
+        if len(pruned_clips) != len(manifest["clips"]):
+            manifest["clips"] = pruned_clips
             manifest_updated = True
 
     if not manifest_path.is_file() or manifest_updated:
