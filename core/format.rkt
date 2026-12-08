@@ -4,9 +4,12 @@
 ;; single-pass string template interpolation ([name of target], [room], etc.).
 
 (require "strings.rkt"
-         "world.rkt")
+         "world.rkt"
+         "lsl-compiler.rkt")
 
 (provide
+ (struct-out lsl-format-result)
+ format-lsl-source
  format-thing-prose
  interpolate-template
  markdown->plain-text
@@ -97,11 +100,68 @@
       lead
       (string-append lead " (" (str-join details "; ") ")")))
 
-(define (resolve-template-token raw-expr state act target-inst)
+(define (strip-suffix-ci expr suffix)
+  (define elen (string-length expr))
+  (define slen (string-length suffix))
+  (if (and (> elen slen)
+           (string=? (substring expr (- elen slen)) suffix))
+      (str-trim (substring expr 0 (- elen slen)))
+      #f))
+
+(define (strip-player-flag-prefix expr)
+  (cond
+    [(str-prefix? expr "the player's ")
+     (str-trim (substring expr 13))]
+    [(str-prefix? expr "player's ")
+     (str-trim (substring expr 9))]
+    [else #f]))
+
+(define (split-last-of expr)
+  (define len (string-length expr))
+  (let loop ([i (- len 4)])
+    (cond
+      [(<= i 0) #f]
+      [(string=? (substring expr i (+ i 4)) " of ")
+       (cons (str-trim (substring expr 0 i))
+             (str-trim (substring expr (+ i 4))))]
+      [else (loop (- i 1))])))
+
+(define (split-possessive-expr expr)
+  (define len (string-length expr))
+  (let loop ([i 1])
+    (cond
+      [(>= (+ i 3) len) #f]
+      [(string=? (substring expr i (+ i 3)) "'s ")
+       (cons (str-trim (substring expr 0 i))
+             (str-trim (substring expr (+ i 3))))]
+      [else (loop (+ i 1))])))
+
+(define (safe-template-flag-key? sym)
+  (and sym
+       (not (memq sym '(__revisions __rng session-user-id session-handle session-role session-auth-enforced)))
+       (not (str-prefix? (symbol->string sym) "session-"))))
+
+(define (resolve-thing-prop-display inst prop-sym raw-expr)
+  (cond
+    [(and inst (hash-has-key? (thing-inst-properties inst) prop-sym))
+     (val->display (hash-ref (thing-inst-properties inst) prop-sym))]
+    [(and inst (eq? prop-sym 'name))
+     (thing-inst-name inst)]
+    [(and inst (eq? prop-sym 'description))
+     (thing-inst-description inst)]
+    [(and inst (eq? prop-sym 'kind))
+     (symbol->string (thing-inst-kind inst))]
+    [(and inst (eq? prop-sym 'id))
+     (symbol->string (thing-inst-id inst))]
+    [else
+     (string-append "[" raw-expr "]")]))
+
+(define (resolve-template-token raw-expr state act target-inst [indirect-arg #f])
   (define expr (str-downcase (str-trim raw-expr)))
   (define spec (world-state-spec state))
   (define cur-room-id (world-state-current-room state))
   (define rdef (world-room spec cur-room-id))
+  (define ind-inst (and (thing-inst? indirect-arg) indirect-arg))
   (cond
     [(string=? expr "room")
      (if rdef (room-def-name rdef) (symbol->string cur-room-id))]
@@ -125,17 +185,69 @@
      (if target-inst
          (thing-inst-description target-inst)
          "")]
+    [(or (string=? expr "indirect") (string=? expr "name of indirect"))
+     (cond
+       [ind-inst (thing-inst-name ind-inst)]
+       [indirect-arg (val->display indirect-arg)]
+       [else ""])]
+    [(string=? expr "id of indirect")
+     (cond
+       [ind-inst (symbol->string (thing-inst-id ind-inst))]
+       [indirect-arg (val->display indirect-arg)]
+       [else ""])]
+    [(string=? expr "kind of indirect")
+     (if ind-inst
+         (symbol->string (thing-inst-kind ind-inst))
+         "thing")]
+    [(string=? expr "description of indirect")
+     (if ind-inst
+         (thing-inst-description ind-inst)
+         "")]
+    [(strip-suffix-ci expr " of indirect")
+     => (lambda (prop-key-str)
+          (define prop-sym (normalize-id prop-key-str))
+          (cond
+            [ind-inst (resolve-thing-prop-display ind-inst prop-sym raw-expr)]
+            [(and indirect-arg (memq prop-sym '(name id))) (val->display indirect-arg)]
+            [else (string-append "[" raw-expr "]")]))]
+    [(strip-suffix-ci expr " of target")
+     => (lambda (prop-key-str)
+          (resolve-thing-prop-display target-inst (normalize-id prop-key-str) raw-expr))]
+    [(strip-player-flag-prefix expr)
+     => (lambda (flag-key-str)
+          (define flag-sym (normalize-id flag-key-str))
+          (define flags (world-state-flags state))
+          (if (and (safe-template-flag-key? flag-sym)
+                   (hash-has-key? flags flag-sym))
+              (val->display (hash-ref flags flag-sym))
+              (string-append "[" raw-expr "]")))]
+    [(split-possessive-expr expr)
+     => (lambda (parts)
+          (define owner-str (car parts))
+          (define prop-sym (normalize-id (cdr parts)))
+          (cond
+            [(string=? owner-str "target")
+             (resolve-thing-prop-display target-inst prop-sym raw-expr)]
+            [(string=? owner-str "indirect")
+             (if ind-inst
+                 (resolve-thing-prop-display ind-inst prop-sym raw-expr)
+                 (string-append "[" raw-expr "]"))]
+            [else
+             (define inst (world-get-thing state (normalize-id owner-str)))
+             (if inst
+                 (resolve-thing-prop-display inst prop-sym raw-expr)
+                 (string-append "[" raw-expr "]"))]))]
+    [(split-last-of expr)
+     => (lambda (parts)
+          (define prop-sym (normalize-id (car parts)))
+          (define owner-str (cdr parts))
+          (define inst (world-get-thing state (normalize-id owner-str)))
+          (if inst
+              (resolve-thing-prop-display inst prop-sym raw-expr)
+              (string-append "[" raw-expr "]")))]
     [else
-     ;; Check "<prop> of target" or bare "<prop>"
-     (define prop-key-str
-       (let ([suffix " of target"])
-         (define elen (string-length expr))
-         (define slen (string-length suffix))
-         (if (and (> elen slen)
-                  (string=? (substring expr (- elen slen)) suffix))
-             (str-trim (substring expr 0 (- elen slen)))
-             expr)))
-     (define prop-sym (normalize-id prop-key-str))
+     (define prop-sym (normalize-id expr))
+     (define flags (world-state-flags state))
      (cond
        [(and target-inst (hash-has-key? (thing-inst-properties target-inst) prop-sym))
         (val->display (hash-ref (thing-inst-properties target-inst) prop-sym))]
@@ -145,12 +257,15 @@
         (thing-inst-description target-inst)]
        [(and target-inst (eq? prop-sym 'kind))
         (symbol->string (thing-inst-kind target-inst))]
+       [(and (safe-template-flag-key? prop-sym)
+             (hash-has-key? flags prop-sym))
+        (val->display (hash-ref flags prop-sym))]
        [else
         (string-append "[" raw-expr "]")])]))
 
 ;; Single-pass non-recursive template expansion.
 ;; Values substituted from entity properties are appended verbatim without re-scanning.
-(define (interpolate-template tmpl state [act #f] [target-inst #f])
+(define (interpolate-template tmpl state [act #f] [target-inst #f] [indirect-arg #f])
   (if (not (string? tmpl))
       (format "~a" tmpl)
       (let ([len (string-length tmpl)]
@@ -176,7 +291,7 @@
                   (cond
                     [close
                      (define inner-str (substring tmpl (+ i 1) close))
-                     (define val (resolve-template-token inner-str state act target-inst))
+                     (define val (resolve-template-token inner-str state act target-inst indirect-arg))
                      (set! chunks (cons val chunks))
                      (set! i (+ close 1))
                      (inner (+ k 1))]

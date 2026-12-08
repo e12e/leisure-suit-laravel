@@ -16,9 +16,11 @@
  (except-out (struct-out thing-inst) thing-inst make-thing-inst-raw)
  (rename-out [make-thing-inst thing-inst])
  (struct-out rule-def)
+ (struct-out understand-def)
  (except-out (struct-out world-spec) world-spec make-world-spec-raw)
  (rename-out [make-world-spec world-spec])
  (struct-out world-state)
+ pick-display-name
 
  ;; World initialization & queries
  make-initial-state
@@ -88,9 +90,11 @@
                        visual-prompt))
 
 (struct rule-def (id phase verb target-spec condition effect priority) #:transparent)
+(struct understand-def (pattern verb direct indirect) #:transparent)
 
 (struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags
-                    subtitle default-mode default-scope theme map-title soundtrack status-kinds)
+                    subtitle default-mode default-scope theme map-title soundtrack status-kinds
+                    understand-rules)
   #:transparent
   #:constructor-name make-world-spec-raw)
 
@@ -101,9 +105,11 @@
                          [theme "sci"]
                          [map-title ""]
                          [soundtrack ""]
-                         [status-kinds '()])
+                         [status-kinds '()]
+                         [understand-rules '()])
   (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
-                       subtitle default-mode default-scope theme map-title soundtrack status-kinds))
+                       subtitle default-mode default-scope theme map-title soundtrack status-kinds
+                       understand-rules))
 
 (struct world-state (spec current-room things relations flags next-id log) #:transparent)
 
@@ -318,6 +324,22 @@
                (world-state-next-id state)
                (world-state-log state)))
 
+(define display-name-prop-keys '(name title item role milestone))
+
+(define (pick-display-name [explicit-name #f] [props (hasheq)] [fallback #f])
+  (cond
+    [(and (string? explicit-name) (> (string-length (str-trim explicit-name)) 0))
+     explicit-name]
+    [else
+     (let loop ([ks display-name-prop-keys])
+       (cond
+         [(null? ks) fallback]
+         [else
+          (define raw (if (hash? props) (hash-ref props (car ks) #f) #f))
+          (if (and (string? raw) (> (string-length (str-trim raw)) 0))
+              raw
+              (loop (cdr ks)))]))]))
+
 (define (world-create-thing state id kind name room-id owner-id props description portable? [visual-prompt #f])
   (define spec (world-state-spec state))
   (define kd (world-kind-def spec kind))
@@ -344,11 +366,7 @@
                (string-append (symbol->string kind) "-" (number->string nid)))))
         (if (hash-has-key? (world-state-things state) final-id)
             (values #f (string-append "Entity already exists: " (symbol->string final-id)))
-            (let* ([final-name (or name
-                                   (let ([p-name (hash-ref validated-props 'name #f)])
-                                     (if (and (string? p-name) (> (string-length p-name) 0))
-                                         p-name
-                                         (symbol->string final-id))))]
+            (let* ([final-name (pick-display-name name validated-props (symbol->string final-id))]
                    [final-props (if (and (find-prop-def (world-kind-properties spec kind) 'name)
                                          (string=? (hash-ref validated-props 'name "") ""))
                                     (hash-set validated-props 'name final-name)

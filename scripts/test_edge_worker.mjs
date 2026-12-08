@@ -1165,7 +1165,7 @@ async function main() {
     method: "POST",
     body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_worlds", arguments: {} } },
   });
-  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 6);
+  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 7);
 
   const mcpAnonWrite = await callJson(env, ORIGIN, "/api/mcp", {
     method: "POST",
@@ -1365,9 +1365,9 @@ async function main() {
     assert.ok(pubWikiHtml.text.includes('href="/u/ada_lovelace/ada-manual/manifest.webmanifest"'));
     assert.ok(pubWikiHtml.text.includes('name="theme-color"'));
     assert.ok(pubWikiHtml.text.includes("viewport-fit=cover"));
-    const advLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Play in Adventure<\/a>/);
+    const advLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Play in Game<\/a>/);
     const readLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Open Interactive Reader App<\/a>/);
-    assert.ok(advLinkMatch && readLinkMatch, "Expected Play in Adventure and Open Interactive Reader links");
+    assert.ok(advLinkMatch && readLinkMatch, "Expected Play in Game and Open Interactive Reader links");
     const advUrl = new URL(advLinkMatch[1].replace(/&amp;/g, "&"), ORIGIN);
     const readUrl = new URL(readLinkMatch[1].replace(/&amp;/g, "&"), ORIGIN);
     assert.equal(advUrl.searchParams.get("site"), "@ada_lovelace/ada-manual");

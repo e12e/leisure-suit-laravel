@@ -6,7 +6,9 @@
 import { computeBacklinks, renderMarkdownDom } from "./modes/markdown.js";
 import {
   buildPropFieldInput,
+  filterGuestVisibleThings,
   findAuthUnlockThing,
+  humanizePropName,
   installDialogLightDismiss,
   readPropInputs,
   unlockAuthWithHint,
@@ -67,12 +69,20 @@ export function createReaderModalController({
     });
   }
 
+  function filterVisibleList(items, activeScene) {
+    return filterGuestVisibleThings(items, activeScene, app);
+  }
+
+  function getVisibleThingsForScene(activeScene) {
+    return filterVisibleList(activeScene?.allThings, activeScene);
+  }
+
   function renderThing(thing, scene) {
     if (!dialogEl || !titleEl || !bodyEl || !thing) return;
     const doc = bodyEl.ownerDocument || dialogEl.ownerDocument || globalThis.document;
     const activeScene = scene || app?.getScene?.() || {};
     const blueprint = app?.getBlueprint?.() || null;
-    const allThings = Array.isArray(activeScene.allThings) ? activeScene.allThings : [];
+    const allThings = getVisibleThingsForScene(activeScene);
     const props = thing.properties && typeof thing.properties === "object" ? thing.properties : {};
     const displayTitle = String(props.title || props.role || props.name || thing.name || thing.id);
     const backlinksMap = computeBacklinks(allThings);
@@ -115,42 +125,47 @@ export function createReaderModalController({
     bar.append(meta, editToggleBtn);
     nodes.push(bar);
 
+    const authenticated = Boolean(activeScene?.flags?.authenticated);
+    const authItem = findAuthUnlockThing(activeScene, blueprint, state.unlockHint);
+
     if (state.statusText) {
       const statusP = doc.createElement("p");
       statusP.className = state.statusOk ? "wizard-status-ok" : "dialog-error";
       statusP.textContent = state.statusText;
       nodes.push(statusP);
+    }
 
-      const authenticated = Boolean(activeScene?.flags?.authenticated);
-      const authItem = findAuthUnlockThing(activeScene, blueprint, state.unlockHint);
-      if (!state.statusOk && !authenticated && authItem) {
-        const unlockRow = doc.createElement("div");
-        unlockRow.className = "dialog-actions";
-        const unlockBtn = doc.createElement("button");
-        unlockBtn.type = "button";
-        unlockBtn.id = "reader-unlock-btn";
-        unlockBtn.className = "action-btn primary-btn";
-        const vLabel =
-          (authItem.unlockVerb || "use").charAt(0).toUpperCase() +
-          (authItem.unlockVerb || "use").slice(1);
-        unlockBtn.textContent = `${vLabel} ${authItem.name} (Unlock)`;
-        unlockBtn.addEventListener("click", async () => {
-          const unlockRes = await unlockAuthWithHint(app, state.unlockHint);
-          state.statusOk = Boolean(unlockRes?.ok);
-          state.statusText = unlockRes?.ok
-            ? `${unlockRes.res?.messages?.[0] || "Unlocked."} Save your changes below.`
-            : unlockRes?.res?.messages?.[0] || "Unlock failed.";
-          if (unlockRes?.ok) {
-            state.unlockHint = null;
-          }
-          const nextScene = unlockRes?.scene || app?.getScene?.() || activeScene;
-          const refreshed = nextScene.allThings?.find((t) => t.id === thing.id) || thing;
-          renderThing(refreshed, nextScene);
-          announce(state.statusText);
-        });
-        unlockRow.append(unlockBtn);
-        nodes.push(unlockRow);
-      }
+    const showUnlockBtn =
+      !authenticated &&
+      authItem &&
+      (state.editMode || (state.statusText && !state.statusOk));
+    if (showUnlockBtn) {
+      const unlockRow = doc.createElement("div");
+      unlockRow.className = "dialog-actions";
+      const unlockBtn = doc.createElement("button");
+      unlockBtn.type = "button";
+      unlockBtn.id = "reader-unlock-btn";
+      unlockBtn.className = "action-btn primary-btn";
+      const vLabel =
+        (authItem.unlockVerb || "use").charAt(0).toUpperCase() +
+        (authItem.unlockVerb || "use").slice(1);
+      unlockBtn.textContent = `${vLabel} ${authItem.name} (Unlock)`;
+      unlockBtn.addEventListener("click", async () => {
+        const unlockRes = await unlockAuthWithHint(app, state.unlockHint);
+        state.statusOk = Boolean(unlockRes?.ok);
+        state.statusText = unlockRes?.ok
+          ? `${unlockRes.res?.messages?.[0] || "Unlocked."} Save your changes below.`
+          : unlockRes?.res?.messages?.[0] || "Unlock failed.";
+        if (unlockRes?.ok) {
+          state.unlockHint = null;
+        }
+        const nextScene = unlockRes?.scene || app?.getScene?.() || activeScene;
+        const refreshed = nextScene.allThings?.find((t) => t.id === thing.id) || thing;
+        renderThing(refreshed, nextScene);
+        announce(state.statusText);
+      });
+      unlockRow.append(unlockBtn);
+      nodes.push(unlockRow);
     }
 
     if (state.editMode) {
@@ -192,6 +207,10 @@ export function createReaderModalController({
           state.draftValues[pName] =
             inp.dataset.propType === "boolean" ? Boolean(inp.checked) : String(inp.value ?? "");
         }
+        if (typeof form.checkValidity === "function" && !form.checkValidity()) {
+          form.reportValidity?.();
+          return;
+        }
         const parsed = readPropInputs(inputs);
         if (parsed.error) {
           state.statusOk = false;
@@ -229,8 +248,35 @@ export function createReaderModalController({
       });
       nodes.push(form);
     } else {
+      const hiddenMeta = new Set(["slug", "body", "summary", "published", "icon", "sprite", "x", "y"]);
+      const metaEntries = Object.entries(props).filter(
+        ([k, v]) =>
+          !hiddenMeta.has(k) &&
+          v !== null &&
+          v !== undefined &&
+          String(v).trim() !== "",
+      );
+      if (metaEntries.length > 0) {
+        const dl = doc.createElement("dl");
+        dl.className = "reader-meta-grid";
+        for (const [k, v] of metaEntries) {
+          const item = doc.createElement("div");
+          item.className = "reader-meta-item";
+          const dt = doc.createElement("dt");
+          dt.textContent = humanizePropName(k);
+          const dd = doc.createElement("dd");
+          dd.textContent = typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
+          item.append(dt, dd);
+          dl.append(item);
+        }
+        nodes.push(dl);
+      }
       const bodyText = String(props.body || props.summary || thing.description || "");
       const prose = renderMarkdownDom(doc, bodyText, allThings, {
+        onWorldTeleport: (targetWorldId, roomRoute) => {
+          close("teleport");
+          app?.teleportToWorldRoute?.(targetWorldId, roomRoute);
+        },
         onWikilink: (resolved) => {
           state.editMode = false;
           state.statusText = "";
@@ -325,10 +371,12 @@ export function createReaderModalController({
   function openArchiveShelf(items, scene) {
     if (!dialogEl || !titleEl || !bodyEl) return;
     const doc = bodyEl.ownerDocument || dialogEl.ownerDocument || globalThis.document;
-    titleEl.textContent = `Archive Shelf (${items.length} records)`;
+    const activeScene = scene || app?.getScene?.() || {};
+    const visibleItems = filterVisibleList(items, activeScene);
+    titleEl.textContent = `Archive Shelf (${visibleItems.length} ${visibleItems.length === 1 ? "record" : "records"})`;
     const ul = doc.createElement("ul");
     ul.className = "revision-list";
-    for (const item of items) {
+    for (const item of visibleItems) {
       const li = doc.createElement("li");
       const label = doc.createElement("span");
       label.textContent = String(item.properties?.title || item.name || item.id);

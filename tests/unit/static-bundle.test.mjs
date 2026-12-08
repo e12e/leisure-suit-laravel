@@ -708,3 +708,73 @@ test("GAP-03: static-bundle scrubs Bearer/Basic/x-goog-api-key secrets across al
   assert.equal(JSON.stringify(snap).includes(basicToken), false);
   assert.equal(JSON.stringify(snap).includes(googKey), false);
 });
+
+test("GAP-07: static-bundle with publicOnly:true excludes published:false drafts, locked-room entities, and world.lsl", async () => {
+  const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
+  const draftRec = {
+    id: "wasm-roadmap-draft",
+    kind: "post",
+    name: "WASM Roadmap Draft",
+    roomId: "drafts-archive",
+    isContent: true,
+    description: "Unpublished manuscript.",
+    properties: {
+      title: "WASM Bundle Roadmap",
+      slug: "wasm-bundle-roadmap",
+      body: "## Secret Draft\n\nDo not publish.",
+      published: false,
+    },
+  };
+  const lockedRec = {
+    id: "velvet-ledger",
+    kind: "ledger",
+    name: "The Velvet Ledger",
+    roomId: "vip-lounge",
+    isContent: true,
+    description: "Private VIP ledger.",
+    properties: {
+      title: "Velvet Ledger",
+      slug: "velvet-ledger",
+      body: "VIP secrets.",
+    },
+  };
+  const input = makeSampleInput({
+    publicOnly: true,
+    sitemap: {
+      rooms: [
+        { id: "newsroom", locked: false },
+        { id: "drafts-archive", locked: true },
+        { id: "vip-lounge", locked: true },
+      ],
+    },
+  });
+  input.scene.allThings.push(draftRec, lockedRec);
+  input.snapshot.things.push(draftRec, lockedRec);
+  input.snapshot.revisions = {
+    "lead-story": [{ version: 1, properties: { title: "Lead Story v1" } }],
+    "wasm-roadmap-draft": [{ version: 1, properties: { title: "Secret Draft v1" } }],
+  };
+  input.snapshot.log = [
+    "Created WASM Bundle Roadmap (wasm-roadmap-draft).",
+    "Deleted Secret Deleted Manuscript.",
+  ];
+  input.scene.log = [...input.snapshot.log];
+
+  const { files } = compileStaticBundle(input);
+  assert.equal(Object.hasOwn(files, "p/wasm-bundle-roadmap.html"), false);
+  assert.equal(Object.hasOwn(files, "p/velvet-ledger.html"), false);
+  assert.equal(Object.hasOwn(files, "world.lsl"), false);
+
+  const indexHtml = asText(files["index.html"]);
+  assert.equal(indexHtml.includes("WASM Bundle Roadmap"), false);
+  assert.equal(indexHtml.includes("Velvet Ledger"), false);
+
+  const snap = JSON.parse(asText(files["snapshot.json"]));
+  assert.equal(snap.things.some((t) => t.id === "wasm-roadmap-draft"), false);
+  assert.equal(snap.things.some((t) => t.id === "velvet-ledger"), false);
+  assert.equal(Object.hasOwn(snap.revisions || {}, "wasm-roadmap-draft"), false);
+  assert.equal(Object.hasOwn(snap.revisions || {}, "lead-story"), true);
+  assert.deepEqual(snap.log, [], "GAP-13: publicOnly snapshot.json must clear activity log");
+  assert.equal(asText(files["snapshot.json"]).includes("WASM Bundle Roadmap"), false);
+  assert.equal(asText(files["snapshot.json"]).includes("Secret Deleted Manuscript"), false);
+});

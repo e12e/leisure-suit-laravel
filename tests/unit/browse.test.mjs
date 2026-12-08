@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initCustomWorld, getScene, getBlueprint, getSitemap, runAction, searchWorld, markdownExcerpt, markdownToc } from "../../dist/js-entry.js";
+import { initWorld, initCustomWorld, getScene, getBlueprint, getSitemap, isThingReadable, runAction, searchWorld, markdownExcerpt, markdownToc } from "../../dist/js-entry.js";
 import { createModesController } from "../../adapters/browser/web/modes.js";
 import { readWikiSlugFromLocation } from "../../adapters/browser/web/modes/helpers.js";
 
@@ -1040,6 +1040,142 @@ The player starts in Lobby.
     assert.equal(brContent.querySelector(".browse-search-results"), null);
     assert.equal(brContent.textContent.includes("LEAKED WORLD B ERROR"), false);
     assert.equal(announcements.length, announcementsBeforeReject);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("GAP-12: browse inline edit form calls form.checkValidity() before invoking runAction", async () => {
+  const h = makeHarness();
+  try {
+    let state = initCustomWorld(CUSTOM_WORLD_LSL, "custom");
+    state = runAction(state, "use", "brass-key", false, {}).state;
+    const actionCalls = [];
+    const doc = h.doc;
+    const advView = doc.createElement("div");
+    const brView = doc.createElement("div");
+    const brContent = doc.createElement("div");
+    brContent.id = "browse-content";
+    const brSidebar = doc.createElement("aside");
+    const wizView = doc.createElement("div");
+    brView.append(brContent, brSidebar);
+
+    const ctrl = createModesController({
+      adventureView: advView,
+      browseView: brView,
+      browseContentEl: brContent,
+      browseSidebarEl: brSidebar,
+      wizardView: wizView,
+      app: {
+        getWorldId: () => "custom",
+        getScene: () => getScene(state),
+        getBlueprint: () => getBlueprint(state),
+        getSitemap: () => getSitemap(state),
+        markdownExcerpt,
+        markdownToc,
+        runAction: async (...args) => {
+          actionCalls.push(args);
+          return { ok: true, status: 200, messages: ["Saved."], scene: getScene(state) };
+        },
+      },
+      initialMode: "browse",
+    });
+
+    await ctrl.setMode("browse", { silent: true });
+    const readTrigger = brContent
+      .querySelectorAll("[data-read-thing-id]")
+      .find((el) => el.dataset.readThingId === "note-one");
+    assert.ok(readTrigger, "Expected clickable article trigger");
+    await readTrigger.dispatch("click");
+
+    const editBtn = brContent.querySelector("#article-inline-edit-btn");
+    assert.ok(editBtn, "Expected #article-inline-edit-btn in article reader");
+    await editBtn.dispatch("click");
+
+    const inlineForm = brContent.querySelector("#article-inline-edit-form");
+    assert.ok(inlineForm, "Expected #article-inline-edit-form in browse view");
+    let reported = false;
+    inlineForm.checkValidity = () => false;
+    inlineForm.reportValidity = () => {
+      reported = true;
+    };
+    await inlineForm.dispatch("submit");
+    assert.equal(reported, true);
+    assert.equal(actionCalls.length, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("GAP-15: browse view and browse search hide locked-room records without published:true while guest (rss-reader Saved Vault)", async () => {
+  const h = makeHarness();
+  try {
+    let state = initWorld("rss-reader");
+    const doc = h.doc;
+    const advView = doc.createElement("div");
+    const brView = doc.createElement("div");
+    const brContent = doc.createElement("div");
+    brContent.id = "browse-content";
+    const brSidebar = doc.createElement("aside");
+    const wizView = doc.createElement("div");
+    brView.append(brContent, brSidebar);
+
+    const ctrl = createModesController({
+      adventureView: advView,
+      browseView: brView,
+      browseContentEl: brContent,
+      browseSidebarEl: brSidebar,
+      wizardView: wizView,
+      app: {
+        getWorldId: () => "rss-reader",
+        getScene: () => getScene(state),
+        getBlueprint: () => getBlueprint(state),
+        getSitemap: () => getSitemap(state),
+        isThingReadable: (id) => isThingReadable(state, id),
+        markdownExcerpt,
+        markdownToc,
+        getTransport: () => ({
+          mode: "local",
+          search: async (q, k) => searchWorld(state, q, k || null),
+        }),
+        runAction: async (verb, direct, indirect, payload) => {
+          const res = runAction(state, verb, direct ?? false, indirect ?? false, payload || {});
+          if (res?.state) state = res.state;
+          return res;
+        },
+      },
+      initialMode: "browse",
+    });
+
+    await ctrl.setMode("browse", { silent: true });
+    const guestCardTitles = brContent.querySelectorAll(".record-card-title").map((el) => el.textContent);
+    assert.equal(
+      guestCardTitles.includes("Feed Architecture Notes"),
+      false,
+      "Guest browse directory must hide locked Saved Vault item Feed Architecture Notes",
+    );
+
+    const searchInput = brContent.querySelector("#browse-search-input");
+    const searchForm = brContent.querySelector("#browse-search-form");
+    searchInput.value = "Saved Clipping";
+    await searchForm.dispatch("submit");
+    const guestSearchTitles = brContent.querySelectorAll(".record-card-title").map((el) => el.textContent);
+    assert.equal(
+      guestSearchTitles.includes("Feed Architecture Notes"),
+      false,
+      "Guest browse search must hide locked Saved Vault item Feed Architecture Notes",
+    );
+
+    // Authenticate with Reader Pass -> Feed Architecture Notes becomes visible
+    state = runAction(state, "use", "reader-pass", false, {}).state;
+    await brContent.querySelector("#browse-search-clear-btn").dispatch("click");
+    ctrl.renderActiveMode();
+    const authedCardTitles = brContent.querySelectorAll(".record-card-title").map((el) => el.textContent);
+    assert.equal(
+      authedCardTitles.includes("Feed Architecture Notes"),
+      true,
+      "Authenticated browse directory must show Feed Architecture Notes",
+    );
   } finally {
     h.cleanup();
   }

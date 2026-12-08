@@ -1,6 +1,8 @@
 #lang racket/base
 
-(require racket/system
+(require racket/file
+         racket/path
+         racket/system
          setup/dirs)
 
 (define (find-racks-exe)
@@ -11,13 +13,29 @@
       (find-executable-path "racks")
       (error 'check_racks "Could not locate racks executable in user/system console bin dir or PATH")))
 
+(define (bundle-root-target? target)
+  (define fname (file-name-from-path target))
+  (and fname (equal? (path->string fname) "bundle-root.rkt")))
+
 (define args (vector->list (current-command-line-arguments)))
-(define target
-  (if (pair? args)
-      (car args)
-      (error 'check_racks "Usage: racket scripts/check_racks.rkt <module.rkt>")))
+(unless (pair? args)
+  (error 'check_racks "Usage: racket scripts/check_racks.rkt <module.rkt> ..."))
 
 (define racks-exe (find-racks-exe))
-(define ok? (system* racks-exe "-t" "plain" "-n" "-d" "js-build" target))
-(unless ok?
-  (exit 1))
+
+(define (check-target! target)
+  (if (bundle-root-target? target)
+      (unless (system* racks-exe "-t" "plain" "-n" "-d" "js-build" target)
+        (exit 1))
+      (let ([tmp-dir (make-temporary-directory "lsl-racks-~a")])
+        (dynamic-wind
+          void
+          (lambda ()
+            (unless (system* racks-exe "-t" "plain" "-n" "-d" (path->string tmp-dir) target)
+              (exit 1)))
+          (lambda ()
+            (when (directory-exists? tmp-dir)
+              (with-handlers ([exn:fail:filesystem? void])
+                (delete-directory/files tmp-dir))))))))
+
+(for-each check-target! args)

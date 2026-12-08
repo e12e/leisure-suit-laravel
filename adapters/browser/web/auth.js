@@ -486,7 +486,7 @@ export function createAuthController(options = {}) {
         showAccount || !edgeAvailable || !pendingEmailVerification || Boolean(pendingEmailVerification.token);
     }
     if (dialogRecoverySection) {
-      dialogRecoverySection.hidden = !edgeAvailable || showAccount;
+      dialogRecoverySection.hidden = showAccount;
     }
     if (dialogRecoveryEmailBox) {
       dialogRecoveryEmailBox.hidden = !edgeAvailable || showAccount || !emailRecoverySent;
@@ -1898,8 +1898,26 @@ export function createAuthController(options = {}) {
       await registerPasskey({
         handle: dialogHandleInput?.value,
         displayName: dialogDisplayNameInput?.value,
+        email: dialogEmailInput?.value,
       });
     });
+    const clearStaleDialogStatus = () => {
+      if (dialogStatusEl?.textContent) {
+        setDialogStatus("", false);
+      }
+    };
+    for (const inputEl of [
+      dialogHandleInput,
+      dialogDisplayNameInput,
+      dialogEmailInput,
+      dialogEmailCodeInput,
+      dialogRecoveryEmailInput,
+      dialogRecoveryHandleInput,
+      dialogRecoveryEmailCodeInput,
+      dialogRecoveryCodeInput,
+    ]) {
+      inputEl?.addEventListener?.("input", clearStaleDialogStatus);
+    }
     dialogRecoverySubmitBtn?.addEventListener("click", () => {
       void recoverWithCode();
     });

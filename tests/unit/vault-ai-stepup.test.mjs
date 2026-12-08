@@ -862,3 +862,589 @@ test("ai.js + worker.js enforce allowlists, SSRF blocking, secret scrubbing, and
 
   db._sqlite.close();
 });
+
+test("GAP-02: non-localhost email verification rejects hardcoded fallback secret and returns 503 when signing secret is unconfigured", async () => {
+  const { default: worker } = await import("../../adapters/edge/cloudflare/src/worker.js");
+  const schemaSql = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/schema.sql"), "utf8");
+  const db = createSimpleD1(schemaSql);
+
+  const forgeEvToken = async (secret, payload) => {
+    const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    const digest = crypto.createHash("sha256").update(`lsl-email-token-hmac-v1:${secret}`).digest();
+    const sig = crypto.createHmac("sha256", digest).update(`ev1.${payloadB64}`).digest("base64url");
+    return `ev1.${payloadB64}.${sig}`;
+  };
+
+  try {
+    const forgedToken = await forgeEvToken("lsl-dev-email-token-local-only", {
+      cid: "forged-1",
+      handle: "attacker",
+      emailLookup: "00".repeat(32),
+      emailSalt: "aa".repeat(16),
+      emailHash: "bb".repeat(32),
+      exp: Date.now() + 600_000,
+    });
+
+    const envNoSecrets = { DB: db, RESEND_API_KEY: "re_test_dummy" };
+    const regOptRes = await worker.fetch(
+      new Request("https://lsl.example/api/auth/register/options", {
+        method: "POST",
+        headers: { origin: "https://lsl.example", "content-type": "application/json" },
+        body: JSON.stringify({
+          handle: "attacker",
+          displayName: "Attacker",
+          emailVerificationToken: forgedToken,
+        }),
+      }),
+      envNoSecrets,
+    );
+    assert.equal(regOptRes.status, 503);
+    const regOptJson = await regOptRes.json();
+    assert.equal(regOptJson.ok, false);
+    assert.equal(regOptJson.code, "EMAIL_SIGNING_SECRET_UNCONFIGURED");
+    assert.equal(regOptJson.challengeId, undefined);
+
+    const startRes = await worker.fetch(
+      new Request("https://lsl.example/api/auth/email/register/start", {
+        method: "POST",
+        headers: { origin: "https://lsl.example", "content-type": "application/json" },
+        body: JSON.stringify({ handle: "attacker", email: "attacker@example.org" }),
+      }),
+      envNoSecrets,
+    );
+    assert.equal(startRes.status, 503);
+    assert.equal((await startRes.json()).code, "EMAIL_SIGNING_SECRET_UNCONFIGURED");
+
+    // Localhost dev origin retains local-only dev fallback when no secret is set
+    const localOptRes = await worker.fetch(
+      new Request("http://localhost:8787/api/auth/register/options", {
+        method: "POST",
+        headers: { origin: "http://localhost:8787", "content-type": "application/json" },
+        body: JSON.stringify({
+          handle: "attacker",
+          displayName: "Local Dev",
+          emailVerificationToken: forgedToken,
+        }),
+      }),
+      { DB: db, EMAIL_PROVIDER: "console" },
+    );
+    assert.equal(localOptRes.status, 200);
+    assert.ok((await localOptRes.json()).challengeId);
+  } finally {
+    db._sqlite.close();
+  }
+});
+
+test("GAP-03: Edge MCP endpoints forward super_admin and owner roles to hydrateSiteState", async () => {
+  const { default: worker } = await import("../../adapters/edge/cloudflare/src/worker.js");
+  const { initCustomWorld, exportState } = await import("../../dist/js-entry.js");
+  const schemaSql = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/schema.sql"), "utf8");
+  const db = createSimpleD1(schemaSql);
+
+  try {
+    const boss = await seedAuthUserAndSession(db, {
+      userId: "u-boss",
+      handle: "boss",
+      credId: "cred-boss",
+      sessionId: "sess-boss",
+      sessionToken: "tok-boss",
+    });
+    await db.prepare("UPDATE users SET role = 'super_admin' WHERE id = ?").bind(boss.userId).run();
+
+    const writer = await seedAuthUserAndSession(db, {
+      userId: "u-writer",
+      handle: "writer",
+      credId: "cred-writer",
+      sessionId: "sess-writer",
+      sessionToken: "tok-writer",
+    });
+
+    const superLsl = [
+      "#lang lsl",
+      'Title is "Vault Admin".',
+      'Include "auth".',
+      "A VaultEntry is a kind of content.",
+      "A VaultEntry has a text called title.",
+      'Desk is a room at "/desk".',
+      'E1 is a VaultEntry in Desk with title "Initial".',
+      "The player starts in Desk.",
+      "Allow anyone to read VaultEntry.",
+      "Allow super-admins to update VaultEntry.",
+    ].join("\n");
+    const superState = exportState(initCustomWorld(superLsl, "custom"));
+    await db
+      .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-sa', ?, 'vault', 'Vault Admin', 'custom', ?, 1)")
+      .bind(boss.userId, JSON.stringify(superState))
+      .run();
+    await db
+      .prepare("INSERT INTO site_specs (site_id, lsl_source) VALUES ('site-sa', ?)")
+      .bind(superLsl)
+      .run();
+
+    const ownerLsl = [
+      "#lang lsl",
+      'Title is "Owner Notes".',
+      'Include "auth".',
+      "A VaultEntry is a kind of content.",
+      "A VaultEntry has a text called title.",
+      'Desk is a room at "/desk".',
+      'E1 is a VaultEntry in Desk with title "Initial".',
+      "The player starts in Desk.",
+      "Allow anyone to read VaultEntry.",
+      "Allow owners to update VaultEntry.",
+    ].join("\n");
+    const ownerState = exportState(initCustomWorld(ownerLsl, "custom"));
+    await db
+      .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-own', ?, 'notes', 'Owner Notes', 'custom', ?, 1)")
+      .bind(writer.userId, JSON.stringify(ownerState))
+      .run();
+    await db
+      .prepare("INSERT INTO site_specs (site_id, lsl_source) VALUES ('site-own', ?)")
+      .bind(ownerLsl)
+      .run();
+
+    const env = { DB: db };
+    const siteMcpSuper = await worker.fetch(
+      new Request("https://example.test/u/boss/vault/mcp", {
+        method: "POST",
+        headers: { cookie: boss.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "update_record", arguments: { id: "e1", payload: { title: "Site Updated" } } },
+        }),
+      }),
+      env,
+    );
+    assert.equal(siteMcpSuper.status, 200);
+    const siteSuperJson = await siteMcpSuper.json();
+    assert.equal(siteSuperJson.result?.structuredContent?.ok, true);
+    assert.equal(siteSuperJson.result?.structuredContent?.status, 200);
+
+    const mainMcpSuper = await worker.fetch(
+      new Request("https://example.test/api/mcp", {
+        method: "POST",
+        headers: { cookie: boss.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "run_site_action", arguments: { slug: "vault", verb: "update", direct: "e1", payload: { title: "Main Updated" } } },
+        }),
+      }),
+      env,
+    );
+    assert.equal(mainMcpSuper.status, 200);
+    const mainSuperJson = await mainMcpSuper.json();
+    assert.equal(mainSuperJson.result?.structuredContent?.ok, true);
+    assert.equal(mainSuperJson.result?.structuredContent?.status, 200);
+
+    // Regular "user" owner must still satisfy Allow owners to update ... via MCP
+    const siteMcpOwner = await worker.fetch(
+      new Request("https://example.test/u/writer/notes/mcp", {
+        method: "POST",
+        headers: { cookie: writer.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "update_record", arguments: { id: "e1", payload: { title: "Owner Updated" } } },
+        }),
+      }),
+      env,
+    );
+    assert.equal((await siteMcpOwner.json()).result?.structuredContent?.status, 200);
+
+    const mainMcpOwner = await worker.fetch(
+      new Request("https://example.test/api/mcp", {
+        method: "POST",
+        headers: { cookie: writer.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "run_site_action", arguments: { slug: "notes", verb: "update", direct: "e1", payload: { title: "Owner Main" } } },
+        }),
+      }),
+      env,
+    );
+    assert.equal((await mainMcpOwner.json()).result?.structuredContent?.status, 200);
+  } finally {
+    db._sqlite.close();
+  }
+});
+
+test("GAP-04: Edge MCP, Public Site JSON, and SSR hide unpublished drafts and locked-room entities from guests", async () => {
+  const { default: worker } = await import("../../adapters/edge/cloudflare/src/worker.js");
+  const { initWorld, exportState } = await import("../../dist/js-entry.js");
+  const schemaSql = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/schema.sql"), "utf8");
+  const db = createSimpleD1(schemaSql);
+
+  try {
+    const alice = await seedAuthUserAndSession(db, {
+      userId: "u-alice",
+      handle: "alice",
+      credId: "cred-alice",
+      sessionId: "sess-alice",
+      sessionToken: "tok-alice",
+    });
+
+    const blogState = exportState(initWorld("blog-wiki"));
+    await db
+      .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-blog', ?, 'my-blog', 'Blog & Wiki', 'blog-wiki', ?, 1)")
+      .bind(alice.userId, JSON.stringify(blogState))
+      .run();
+
+    const barState = exportState(initWorld("leftys-bar"));
+    await db
+      .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-bar', ?, 'leftys', 'Leftys Bar', 'leftys-bar', ?, 1)")
+      .bind(alice.userId, JSON.stringify(barState))
+      .run();
+
+    const env = { DB: db };
+
+    // Guest site MCP list_records + scene + backlinks + revisions + search hide wasm-roadmap-draft
+    const listRecRes = await worker.fetch(
+      new Request("https://example.test/u/alice/my-blog/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_records", arguments: {} } }),
+      }),
+      env,
+    );
+    const listRecIds = (await listRecRes.json()).result.structuredContent.records.map((r) => r.id);
+    assert.equal(listRecIds.includes("wasm-roadmap-draft"), false);
+    assert.equal(listRecIds.includes("compiler-notes"), true);
+
+    const sceneRes = await worker.fetch(
+      new Request("https://example.test/u/alice/my-blog/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: "lsl://site/alice/my-blog/scene" } }),
+      }),
+      env,
+    );
+    const sceneJson = JSON.parse((await sceneRes.json()).result.contents[0].text);
+    assert.equal(sceneJson.allThings.some((t) => t.id === "wasm-roadmap-draft"), false);
+
+    const backlinksRes = await worker.fetch(
+      new Request("https://example.test/u/alice/my-blog/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_backlinks", arguments: { id: "compiler-notes" } } }),
+      }),
+      env,
+    );
+    const backlinkIds = (await backlinksRes.json()).result.structuredContent.backlinks.map((b) => b.id);
+    assert.equal(backlinkIds.includes("wasm-roadmap-draft"), false);
+
+    const vipRecRes = await worker.fetch(
+      new Request("https://example.test/u/alice/leftys/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_records", arguments: { roomId: "vip-lounge" } } }),
+      }),
+      env,
+    );
+    assert.equal((await vipRecRes.json()).result.structuredContent.count, 0);
+
+    // Public JSON + public SSR HTML + public article + main MCP site resource exclude draft
+    const pubJsonRes = await worker.fetch(new Request("https://example.test/api/sites/public/alice/my-blog"), env);
+    assert.equal(pubJsonRes.status, 200);
+    const pubJson = await pubJsonRes.json();
+    assert.equal(pubJson.site.state.things.some((t) => t.id === "wasm-roadmap-draft"), false);
+
+    const pubArticleDraft = await worker.fetch(new Request("https://example.test/u/alice/my-blog/p/wasm-bundle-roadmap"), env);
+    assert.equal(pubArticleDraft.status, 404);
+
+    const mainSiteRes = await worker.fetch(
+      new Request("https://example.test/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: "lsl://sites/alice/my-blog" } }),
+      }),
+      env,
+    );
+    const mainSitePayload = JSON.parse((await mainSiteRes.json()).result.contents[0].text);
+    assert.equal(mainSitePayload.state.things.some((t) => t.id === "wasm-roadmap-draft"), false);
+
+    // Authenticated owner still sees wasm-roadmap-draft via site MCP
+    const ownerListRes = await worker.fetch(
+      new Request("https://example.test/u/alice/my-blog/mcp", {
+        method: "POST",
+        headers: { cookie: alice.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "list_records", arguments: {} } }),
+      }),
+      env,
+    );
+    const ownerIds = (await ownerListRes.json()).result.structuredContent.records.map((r) => r.id);
+    assert.equal(ownerIds.includes("wasm-roadmap-draft"), true);
+
+    // Once published: true is set on wasm-roadmap-draft (Allow anyone to read Post), public article returns 200
+    const pubAct = await worker.fetch(
+      new Request("https://example.test/api/sites/my-blog/action", {
+        method: "PUT",
+        headers: { cookie: alice.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({ verb: "update", direct: "wasm-roadmap-draft", payload: { published: true } }),
+      }),
+      env,
+    );
+    assert.equal(pubAct.status, 200);
+    const pubArticleLive = await worker.fetch(new Request("https://example.test/u/alice/my-blog/p/wasm-bundle-roadmap"), env);
+    assert.equal(pubArticleLive.status, 200);
+  } finally {
+    db._sqlite.close();
+  }
+});
+
+test("GAP-07: Edge static deploy excludes unpublished drafts and locked-room records from uploaded bundle", async () => {
+  const { default: worker } = await import("../../adapters/edge/cloudflare/src/worker.js");
+  const { initWorld, exportState } = await import("../../dist/js-entry.js");
+  const schemaSql = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/schema.sql"), "utf8");
+  const db = createSimpleD1(schemaSql);
+
+  const origFetch = globalThis.fetch;
+  const uploadedFiles = new Map();
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith("https://neocities.org/api/upload")) {
+      const form = init?.body;
+      if (form && typeof form.entries === "function") {
+        for (const [k, v] of form.entries()) {
+          if (v && typeof v.text === "function") {
+            uploadedFiles.set(k, await v.text());
+          } else {
+            uploadedFiles.set(k, String(v));
+          }
+        }
+      }
+      return new Response(JSON.stringify({ result: "success", message: "uploaded" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    throw new Error(`Unexpected fetch in GAP-07 deploy test: ${u}`);
+  };
+
+  try {
+    const alice = await seedAuthUserAndSession(db, {
+      userId: "u-alice-dep",
+      handle: "alice_dep",
+      credId: "cred-alice-dep",
+      sessionId: "sess-alice-dep",
+      sessionToken: "tok-alice-dep",
+    });
+
+    const blogState = exportState(initWorld("blog-wiki"));
+    await db
+      .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-blog-dep', ?, 'ada-blog', 'Ada Blog', 'blog-wiki', ?, 1)")
+      .bind(alice.userId, JSON.stringify(blogState))
+      .run();
+
+    const env = {
+      DB: db,
+      WEBAUTHN_ORIGIN: "https://example.test",
+      BYOK_MASTER_KEY: TEST_MASTER_KEY,
+    };
+
+    const vaultGrant = await seedGrant(db, {
+      userId: alice.userId,
+      sessionId: alice.sessionId,
+      credId: alice.credId,
+      scope: "vault_write",
+      token: "grant-vault-gap07",
+    });
+    const putVault = await worker.fetch(
+      new Request("https://example.test/api/vault/keys/neocities", {
+        method: "PUT",
+        headers: {
+          cookie: alice.cookie,
+          origin: "https://example.test",
+          "x-lsl-stepup": vaultGrant,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          apiKey: "neocities-test-key-000000001",
+          metadata: { sitename: "adablog" },
+        }),
+      }),
+      env,
+    );
+    assert.equal(putVault.status, 200);
+
+    const deployGrant = await seedGrant(db, {
+      userId: alice.userId,
+      sessionId: alice.sessionId,
+      credId: alice.credId,
+      scope: "deploy",
+      token: "grant-deploy-gap07",
+    });
+    const deployRes = await worker.fetch(
+      new Request("https://example.test/api/sites/ada-blog/deploy/neocities", {
+        method: "POST",
+        headers: {
+          cookie: alice.cookie,
+          origin: "https://example.test",
+          "x-lsl-stepup": deployGrant,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ sitename: "adablog" }),
+      }),
+      env,
+    );
+    assert.equal(deployRes.status, 200);
+
+    assert.equal(uploadedFiles.has("index.html"), true);
+    assert.equal(uploadedFiles.has("p/hello-racket-world.html"), true);
+    assert.equal(uploadedFiles.has("p/wasm-bundle-roadmap.html"), false);
+    assert.equal(uploadedFiles.has("world.lsl"), false);
+    assert.equal(uploadedFiles.get("index.html").includes("WASM Bundle Roadmap"), false);
+    const snap = JSON.parse(uploadedFiles.get("snapshot.json"));
+    assert.equal(snap.things.some((t) => t.id === "wasm-roadmap-draft"), false);
+    assert.deepEqual(snap.log, []);
+
+    // GAP-13: Creating a published:false draft must not leak its title via public SSR HTML or public JSON log
+    const createDraftRes = await worker.fetch(
+      new Request("https://example.test/api/sites/ada-blog/action", {
+        method: "PUT",
+        headers: {
+          cookie: alice.cookie,
+          origin: "https://example.test",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          verb: "create",
+          direct: "post",
+          payload: {
+            title: "Top Secret M5 Draft",
+            slug: "top-secret-m5-draft",
+            body: "Hidden draft prose.",
+            published: false,
+          },
+        }),
+      }),
+      env,
+    );
+    assert.equal(createDraftRes.status, 200);
+
+    const pubHtmlRes = await worker.fetch(new Request("https://example.test/u/alice_dep/ada-blog"), env);
+    assert.equal(pubHtmlRes.status, 200);
+    const pubHtml = await pubHtmlRes.text();
+    assert.equal(pubHtml.includes("Top Secret M5 Draft"), false);
+
+    const pubJsonRes = await worker.fetch(new Request("https://example.test/api/sites/public/alice_dep/ada-blog"), env);
+    assert.equal(pubJsonRes.status, 200);
+    const pubJson = await pubJsonRes.json();
+    assert.deepEqual(pubJson.site.state.log, []);
+    assert.equal(JSON.stringify(pubJson).includes("Top Secret M5 Draft"), false);
+  } finally {
+    globalThis.fetch = origFetch;
+    db._sqlite.close();
+  }
+});
+
+test("GAP-18: Edge site MCP get_room_scene filters unpublished drafts from vocabulary for guests", async () => {
+  const { default: worker } = await import("../../adapters/edge/cloudflare/src/worker.js");
+  const { initWorld, exportState } = await import("../../dist/js-entry.js");
+  const schemaSql = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/schema.sql"), "utf8");
+  const db = createSimpleD1(schemaSql);
+
+  try {
+    const alice = await seedAuthUserAndSession(db, {
+      userId: "u-alice-gap18",
+      handle: "alice_gap18",
+      credId: "cred-alice-gap18",
+      sessionId: "sess-alice-gap18",
+      sessionToken: "tok-alice-gap18",
+    });
+
+    const blogState = exportState(initWorld("blog-wiki"));
+    await db
+      .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-gap18', ?, 'alice-blog', 'Alice Blog', 'blog-wiki', ?, 1)")
+      .bind(alice.userId, JSON.stringify(blogState))
+      .run();
+
+    const env = { DB: db };
+
+    // Owner creates an unpublished draft in the starting room (Editorial Desk)
+    const createRes = await worker.fetch(
+      new Request("https://example.test/api/sites/alice-blog/action", {
+        method: "PUT",
+        headers: {
+          cookie: alice.cookie,
+          origin: "https://example.test",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          verb: "create",
+          direct: "post",
+          payload: {
+            title: "Secret Desk Draft",
+            slug: "secret-desk-draft",
+            body: "Hidden unpublished draft in starting room.",
+            published: false,
+          },
+        }),
+      }),
+      env,
+    );
+    assert.equal(createRes.status, 200);
+    const createdJson = await createRes.json();
+    const createdId = createdJson.diffs?.find((d) => d?.type === "create")?.id;
+    assert.ok(createdId, "Expected created draft ID");
+
+    // Guest POST /u/alice_gap18/alice-blog/mcp get_room_scene omits unpublished drafts from both scene and vocabulary
+    const guestSceneRes = await worker.fetch(
+      new Request("https://example.test/u/alice_gap18/alice-blog/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_room_scene", arguments: {} },
+        }),
+      }),
+      env,
+    );
+    assert.equal(guestSceneRes.status, 200);
+    const guestPayload = (await guestSceneRes.json()).result?.structuredContent;
+    const guestSceneIds = (guestPayload?.scene?.things || []).map((t) => t.id);
+    const guestAllIds = (guestPayload?.scene?.allThings || []).map((t) => t.id);
+    const guestVocabIds = (guestPayload?.vocabulary?.["visible-things"] || []).map((e) => e[0]);
+
+    assert.equal(guestSceneIds.includes(createdId), false);
+    assert.equal(guestAllIds.includes(createdId), false);
+    assert.equal(guestVocabIds.includes(createdId), false);
+    assert.equal(guestVocabIds.includes("wasm-roadmap-draft"), false);
+    assert.equal(guestVocabIds.includes("compiler-notes"), true);
+
+    // Owner still receives the draft in both scene and vocabulary
+    const ownerSceneRes = await worker.fetch(
+      new Request("https://example.test/u/alice_gap18/alice-blog/mcp", {
+        method: "POST",
+        headers: {
+          cookie: alice.cookie,
+          origin: "https://example.test",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "get_room_scene", arguments: {} },
+        }),
+      }),
+      env,
+    );
+    assert.equal(ownerSceneRes.status, 200);
+    const ownerPayload = (await ownerSceneRes.json()).result?.structuredContent;
+    const ownerSceneIds = (ownerPayload?.scene?.things || []).map((t) => t.id);
+    const ownerVocabIds = (ownerPayload?.vocabulary?.["visible-things"] || []).map((e) => e[0]);
+    assert.equal(ownerSceneIds.includes(createdId), true);
+    assert.equal(ownerVocabIds.includes(createdId), true);
+  } finally {
+    db._sqlite.close();
+  }
+});

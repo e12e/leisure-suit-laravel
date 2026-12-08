@@ -13,6 +13,7 @@ import {
   readCtxProp,
   callCtxMethod,
   computeHotspotOverlayRect,
+  resolveEntitySpriteMeta,
 } from "./assets.js";
 import { computeDepthScale } from "./sprite.js";
 
@@ -309,6 +310,7 @@ export function renderEntityMarkers(
   width,
   height,
   graphicsStyle = "sci",
+  spriteContext = null,
 ) {
   if (!ctx || typeof ctx !== "object" || Object.isFrozen(ctx) || !Array.isArray(entities) || entities.length === 0) {
     return;
@@ -317,6 +319,8 @@ export function renderEntityMarkers(
   const safeHeight = resolvePositiveDimension(height, DEFAULT_STAGE_HEIGHT);
   const accent = roomConfig?.palette?.accent || "#ffbe55";
   const isProceduralRoom = Boolean(roomConfig?.procedural);
+  const manifest = spriteContext?.manifest || null;
+  const entitySpriteImages = spriteContext?.entitySpriteImages || null;
   callCtxMethod(ctx, "save");
   let fallbackIndex = 0;
   for (const thing of entities) {
@@ -343,7 +347,23 @@ export function renderEntityMarkers(
     if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
       continue;
     }
-    if (isProceduralRoom || thing?.properties?.icon) {
+    const spriteMeta = manifest ? resolveEntitySpriteMeta(manifest, thing, graphicsStyle) : null;
+    const spriteImg = spriteMeta?.src && entitySpriteImages ? entitySpriteImages.get(spriteMeta.src) : null;
+    if (spriteMeta && spriteImg) {
+      const scale = computeDepthScale(rect.y + rect.h / 2, roomConfig?.walkBounds);
+      const displayScale = Number.isFinite(Number(spriteMeta.displayScale))
+        ? Number(spriteMeta.displayScale)
+        : 1;
+      const sw = Number.isFinite(Number(spriteMeta.frameWidth)) ? Number(spriteMeta.frameWidth) : 64;
+      const sh = Number.isFinite(Number(spriteMeta.frameHeight)) ? Number(spriteMeta.frameHeight) : 64;
+      const dw = sw * scale * displayScale;
+      const dh = sh * scale * displayScale;
+      const ax = Number.isFinite(Number(spriteMeta.anchor?.x)) ? Number(spriteMeta.anchor.x) : 0.5;
+      const ay = Number.isFinite(Number(spriteMeta.anchor?.y)) ? Number(spriteMeta.anchor.y) : 0.5;
+      callCtxMethod(ctx, "drawImage", spriteImg, 0, 0, sw, sh, cx - dw * ax, cy - dh * ay, dw, dh);
+      continue;
+    }
+    if (isProceduralRoom || thing?.props?.icon || thing?.properties?.icon || spriteMeta) {
       const iconKey = inferPropIcon(thing);
       const scale = computeDepthScale(rect.y + rect.h / 2, roomConfig?.walkBounds);
       renderPropClipart(ctx, iconKey, cx, cy, scale, graphicsStyle, thing?.name || "");

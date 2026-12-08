@@ -1400,7 +1400,8 @@ The player starts in Hub.
     title: "runCommand(s, 'search <term>') returns structured results alongside narrative messages",
     tags: ["search", "parser"],
     fn: async ({ assert, cli }) => {
-      const st = await cli.initCustomWorldJs(CUSTOM_PRESENTATION_LSL, "search-cmd");
+      let st = await cli.initCustomWorldJs(CUSTOM_PRESENTATION_LSL, "search-cmd");
+      st = (await cli.runActionJs(st, "use", "press-token")).state;
       const res = await cli.runCommandJs(st, "search Safelight");
       assert.assertEnvelope(res, { ok: true, status: 200 });
       assert.assert.ok(Array.isArray(res.results) && res.results.some((h) => h.id === "darkroom-notes"));
@@ -1477,7 +1478,8 @@ The player starts in Hub.
     title: "Content hit sets isContent: true and populated slug; non-content sets isContent: false",
     tags: ["search", "content"],
     fn: async ({ assert, cli }) => {
-      const st = await cli.initCustomWorldJs(CUSTOM_PRESENTATION_LSL, "search-content");
+      let st = await cli.initCustomWorldJs(CUSTOM_PRESENTATION_LSL, "search-content");
+      st = (await cli.runActionJs(st, "use", "press-token")).state;
       const articleRes = await cli.runActionJs(st, "search", "Safelight");
       const articleHit = articleRes.results?.find((h) => h.id === "darkroom-notes");
       assert.assert.equal(articleHit?.isContent, true);
@@ -1519,7 +1521,8 @@ The player starts in Hub.
     tags: ["search", "markdown", "parity", "racket"],
     fn: async ({ assert, cli }) => {
       const blogSrc = cli.readRepoFile("examples/blog-wiki.lsl");
-      const jsBlog = await cli.initCustomWorldJs(blogSrc, "blog-snip");
+      let jsBlog = await cli.initCustomWorldJs(blogSrc, "blog-snip");
+      jsBlog = (await cli.runActionJs(jsBlog, "use", "author-badge")).state;
       const jsBlogRes = await cli.runActionJs(jsBlog, "search", "packaging");
       assert.assertEnvelope(jsBlogRes, { ok: true, status: 200 });
       assert.assert.ok(Array.isArray(jsBlogRes.results) && jsBlogRes.results.length >= 1);
@@ -1527,9 +1530,12 @@ The player starts in Hub.
       assert.assert.ok(jsBlogSnip.toLowerCase().includes("packaging"));
 
       const rktBlog = await cli.evalLslRacket(blogSrc, {
-        actions: [{ verb: "search", direct: "packaging" }],
+        actions: [
+          { verb: "use", direct: "author-badge" },
+          { verb: "search", direct: "packaging" },
+        ],
       });
-      const rktBlogSnip = rktBlog.actions[0]?.results?.[0]?.snippet || "";
+      const rktBlogSnip = rktBlog.actions[1]?.results?.[0]?.snippet || "";
       assert.assert.equal(rktBlogSnip, jsBlogSnip);
 
       const mdBody = [

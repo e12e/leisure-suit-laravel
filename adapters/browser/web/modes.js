@@ -133,7 +133,7 @@ export function createModesController(options = {}) {
     statusCode: 200,
     sourceStatusText: "",
     specWorldKey: "",
-    specDraft: "",
+    specDraft: null,
     compileErrors: [],
     compileStatusText: "",
     compileStatusOk: true,
@@ -302,11 +302,17 @@ export function createModesController(options = {}) {
 
   function openArticle(thingOrId, opts = {}) {
     const scene = app?.getScene?.() || {};
+    const authenticated = Boolean(scene?.flags?.authenticated);
     const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
+    const visibleThings = authenticated
+      ? allThings
+      : allThings.filter((t) => t?.properties?.published !== false);
     const target =
       typeof thingOrId === "string"
-        ? allThings.find((t) => t.id === thingOrId || t.properties?.slug === thingOrId)
-        : thingOrId;
+        ? visibleThings.find((t) => t.id === thingOrId || t.properties?.slug === thingOrId)
+        : thingOrId && (authenticated || thingOrId?.properties?.published !== false)
+          ? thingOrId
+          : null;
     if (!target) {
       return false;
     }
@@ -536,10 +542,10 @@ export function createModesController(options = {}) {
     if (!opts.silent) {
       const label =
         normalized === "browse"
-          ? "Wiki mode"
+          ? "Web mode"
           : normalized === "wizard"
-            ? "Build Site mode"
-            : "Adventure mode";
+            ? "Build mode"
+            : "Game mode";
       announce(`Switched to ${label}.`);
     }
   }
@@ -630,7 +636,11 @@ export function createModesController(options = {}) {
       const urlMode = readModeFromLocation({ allowNull: true });
       const scene = app?.getScene?.() || {};
       const targetMode = normalizeMode(popState?.mode || urlMode || scene?.defaultMode || currentMode);
+      const authenticated = Boolean(scene?.flags?.authenticated);
       const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
+      const visibleThings = authenticated
+        ? allThings
+        : allThings.filter((t) => t?.properties?.published !== false);
       browseState.inlineEdit = false;
       browseState.inlineDraftValues = {};
       browseState.inlineUnlockHint = null;
@@ -648,13 +658,13 @@ export function createModesController(options = {}) {
         browseState.hasDirectoryBehind = popState.hasDirectoryBehind;
       }
       if (slug) {
-        const match = allThings.find(
+        const match = visibleThings.find(
           (t) =>
             t.id === slug ||
             t.properties?.slug === slug ||
             slugifyText(t.properties?.title || t.name) === slug,
         );
-        const resolvedThingId = match?.id || popState?.thingId || "";
+        const resolvedThingId = match?.id || "";
         browseState.selectedThingId = resolvedThingId;
         if (Array.isArray(popState?.articleStack) && popState.articleStack.length > 0) {
           browseState.articleStack = cloneArticleStack(popState.articleStack);
@@ -799,6 +809,15 @@ export function createModesController(options = {}) {
     renderActiveMode,
     renderBrowseView: () => renderBrowseView(sharedCtx),
     renderWizardView: () => renderWizardView(sharedCtx),
+    resetBrowseToRoom: () => {
+      browseState.scope = "room";
+      browseState.roomFilter = "";
+      browseState.selectedThingId = "";
+      browseState.inlineEdit = false;
+      browseState.inlineDraftValues = {};
+      browseState.inlineUnlockHint = null;
+      browseState.readerStatus = "";
+    },
     resetSearchState,
   };
 }

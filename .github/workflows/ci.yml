@@ -52,6 +52,9 @@ jobs:
           racket scripts/check_racks.rkt examples/blog-wiki.lsl
           racket scripts/check_racks.rkt examples/tiny-linkedin.lsl
           racket scripts/check_racks.rkt examples/rss-reader.lsl
+          racket scripts/check_racks.rkt examples/chirper.lsl
+          racket scripts/check_racks.rkt examples/oregon-trail.lsl
+          racket scripts/check_racks.rkt examples/where-in-the-world-is-larry.lsl
 
       - name: Verify tutorial #lang lsl snippets
         run: python3 scripts/check_tutorial_snippets.py
@@ -76,15 +79,15 @@ jobs:
       - name: Run Node 24 tracker and MOD parser test
         run: node tests/test-tracker-mod.mjs
 
+      - name: Install Edge Worker dependencies
+        working-directory: adapters/edge/cloudflare
+        run: npm ci
+
       - name: Run Node 24 unit test suite
         run: node --test tests/unit/*.test.mjs
 
       - name: Run Node 24 Gherkin feature tests
         run: node tests/gherkin/runner.mjs
-
-      - name: Install Edge Worker dependencies
-        working-directory: adapters/edge/cloudflare
-        run: npm ci
 
       - name: Run Edge Worker tests
         run: node scripts/test_edge_worker.mjs

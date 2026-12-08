@@ -5,7 +5,11 @@
 
 import { computeBacklinks } from "../../../../browser/web/modes/markdown.js";
 import { assertSameOrigin } from "../edge/auth.js";
-import { MAX_LSL_SOURCE_BYTES, MAX_STATE_JSON_BYTES } from "../edge/sites.js";
+import {
+  MAX_LSL_SOURCE_BYTES,
+  MAX_STATE_JSON_BYTES,
+  filterPublicSiteData,
+} from "../edge/sites.js";
 import {
   PROTOCOL_VERSION,
   SERVER_INFO,
@@ -152,6 +156,39 @@ export function siteToolDefinitions() {
   ];
 }
 
+function filterGuestVocabulary(vocab, scene) {
+  if (!vocab || typeof vocab !== "object") return vocab;
+  const visiblePool = Array.isArray(scene?.things)
+    ? [...scene.things, ...(Array.isArray(scene?.inventory) ? scene.inventory : [])]
+    : Array.isArray(scene?.allThings)
+      ? scene.allThings
+      : [];
+  const invPool = Array.isArray(scene?.inventory)
+    ? scene.inventory
+    : Array.isArray(scene?.allThings)
+      ? scene.allThings
+      : [];
+  const visibleIds = new Set(visiblePool.map((t) => String(t?.id ?? "")));
+  const invIds = new Set(invPool.map((t) => String(t?.id ?? "")));
+  return {
+    ...vocab,
+    ...(Array.isArray(vocab["visible-things"])
+      ? {
+          "visible-things": vocab["visible-things"].filter(
+            (entry) => Array.isArray(entry) && visibleIds.has(String(entry[0] ?? "")),
+          ),
+        }
+      : {}),
+    ...(Array.isArray(vocab.inventory)
+      ? {
+          inventory: vocab.inventory.filter(
+            (entry) => Array.isArray(entry) && invIds.has(String(entry[0] ?? "")),
+          ),
+        }
+      : {}),
+  };
+}
+
 export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, authCtx, engine) {
   const method = request.method.toUpperCase();
   if (method === "OPTIONS") return mcpOptionsResponse();
@@ -227,8 +264,24 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
     );
   }
 
-  const userCtx = isOwner ? { id: authCtx.user.id, handle: authCtx.user.handle } : null;
+  const effectiveRole =
+    authCtx?.user?.role === "admin" || authCtx?.user?.role === "super_admin"
+      ? authCtx.user.role
+      : "owner";
+  const userCtx = isOwner
+    ? { id: authCtx.user.id, handle: authCtx.user.handle, role: effectiveRole }
+    : null;
   const hydrated = await engine.hydrateSiteState(env, row, userCtx);
+  const guestFilter =
+    typeof engine?.filterPublicSiteData === "function"
+      ? engine.filterPublicSiteData
+      : filterPublicSiteData;
+  const visibleHydrated = isOwner ? hydrated : guestFilter(hydrated, engine);
+  const visibleThingIds = new Set(
+    (Array.isArray(visibleHydrated.state?.things) ? visibleHydrated.state.things : []).map((t) =>
+      String(t.id),
+    ),
+  );
 
   if (msg.method === "resources/read") {
     const uri = String(msg.params?.uri || "");
@@ -239,7 +292,7 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
     }
     if (uri === `lsl://site/${handle}/${slug}/scene`) {
       return mcpJsonResponse(
-        rpcResult(id, { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(hydrated.scene || hydrated.state, null, 2) }] }),
+        rpcResult(id, { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(visibleHydrated.scene || visibleHydrated.state, null, 2) }] }),
       );
     }
     if (uri === `lsl://site/${handle}/${slug}/sitemap`) {
@@ -265,8 +318,8 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
             title: row.title,
             worldTemplate: row.world_template,
             published: Boolean(row.published),
-            currentRoom: hydrated.state?.currentRoom || "",
-            recordCount: Array.isArray(hydrated.state?.things) ? hydrated.state.things.length : 0,
+            currentRoom: visibleHydrated.state?.currentRoom || "",
+            recordCount: Array.isArray(visibleHydrated.state?.things) ? visibleHydrated.state.things.length : 0,
             routes: hydrated.sitemap?.rooms || [],
             mcpEndpoint: `/u/${handle}/${slug}/mcp`,
           }),
@@ -285,12 +338,16 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
         }
         targetWrapped = moved.state;
       }
-      const scene = targetWrapped ? engine.getScene(targetWrapped) : hydrated.state;
-      const vocab = targetWrapped ? engine.getVocabulary(targetWrapped) : null;
+      const rawScene = targetWrapped ? engine.getScene(targetWrapped) : visibleHydrated.state;
+      const scene = isOwner
+        ? rawScene
+        : guestFilter({ wrapped: targetWrapped, sitemap: hydrated.sitemap, state: visibleHydrated.state, scene: rawScene }, engine).scene;
+      const rawVocab = targetWrapped ? engine.getVocabulary(targetWrapped) : null;
+      const vocab = !isOwner && rawVocab ? filterGuestVocabulary(rawVocab, scene) : rawVocab;
       return mcpJsonResponse(rpcResult(id, toolContent({ scene, vocabulary: vocab })));
     }
     if (toolName === "list_records") {
-      const things = Array.isArray(hydrated.state?.things) ? hydrated.state.things : [];
+      const things = Array.isArray(visibleHydrated.state?.things) ? visibleHydrated.state.things : [];
       const kindFilter = typeof args.kind === "string" && args.kind.trim() ? args.kind.trim() : null;
       const roomFilter = typeof args.roomId === "string" && args.roomId.trim() ? args.roomId.trim() : null;
       const filtered = things.filter((t) => (!kindFilter || t.kind === kindFilter) && (!roomFilter || t.roomId === roomFilter));
@@ -299,6 +356,9 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
     if (toolName === "get_record_revisions") {
       const recId = String(args.id || "").trim();
       if (!recId) return mcpJsonResponse(rpcError(id, -32602, "Record id is required."));
+      if (!isOwner && !visibleThingIds.has(recId)) {
+        return mcpJsonResponse(rpcResult(id, toolContent({ id: recId, count: 0, revisions: [] })));
+      }
       const dbRevs = await env.DB.prepare(
         "SELECT version, snapshot_json, created_at FROM site_revisions WHERE site_id = ? AND record_id = ? ORDER BY version DESC LIMIT 50",
       )
@@ -315,10 +375,10 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
           return { version: r.version, createdAt: r.created_at };
         }
       });
-      const stateRevs = Array.isArray(hydrated.state?.revisions?.[recId])
+      const stateRevs = Array.isArray(visibleHydrated.state?.revisions?.[recId])
         ? isOwner
-          ? hydrated.state.revisions[recId]
-          : hydrated.state.revisions[recId].map((rev) => ({
+          ? visibleHydrated.state.revisions[recId]
+          : visibleHydrated.state.revisions[recId].map((rev) => ({
               version: rev?.version ?? null,
               createdAt: rev?.createdAt ?? rev?.timestamp ?? null,
             }))
@@ -329,14 +389,18 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
     if (toolName === "list_backlinks") {
       const targetId = String(args.id || "").trim();
       if (!targetId) return mcpJsonResponse(rpcError(id, -32602, "Record id is required."));
-      const things = Array.isArray(hydrated.state?.things) ? hydrated.state.things : [];
+      if (!isOwner && !visibleThingIds.has(targetId)) {
+        return mcpJsonResponse(rpcResult(id, toolContent({ id: targetId, count: 0, backlinks: [] })));
+      }
+      const things = Array.isArray(visibleHydrated.state?.things) ? visibleHydrated.state.things : [];
       const backlinks = computeBacklinks(things).get(targetId) || [];
       return mcpJsonResponse(rpcResult(id, toolContent({ id: targetId, count: backlinks.length, backlinks })));
     }
     if (toolName === "search_site") {
       const query = String(args.query || "");
       const kind = typeof args.kind === "string" && args.kind.trim() ? args.kind.trim() : null;
-      const hits = hydrated.wrapped ? engine.searchWorld(hydrated.wrapped, query, kind) : [];
+      const rawHits = hydrated.wrapped ? engine.searchWorld(hydrated.wrapped, query, kind) : [];
+      const hits = isOwner ? rawHits : rawHits.filter((h) => visibleThingIds.has(String(h?.id || "")));
       return mcpJsonResponse(rpcResult(id, toolContent({ query, count: hits.length, hits })));
     }
     if (toolName === "get_lsl_spec") {

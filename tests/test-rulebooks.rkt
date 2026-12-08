@@ -5,6 +5,7 @@
          "../core/actions.rkt"
          "../core/rulebooks.rkt"
          "../core/parser.rkt"
+         "../core/lsl-compiler.rkt"
          "../lang/reader.rkt")
 
 ;; ---------------------------------------------------------------------------
@@ -594,7 +595,8 @@
                     (action 'search "Architect" #f (hasheq 'kind 'contact))))
   (check-true (action-result-ok? srch-res))
   (check-equal? (car (action-result-messages srch-res)) "Searching contacts.")
-  (check-true (str-contains? (cadr (action-result-messages srch-res)) "Ada"))
+  (check-true (str-contains? (cadr (action-result-messages srch-res)) "Architect"))
+  (check-equal? (hash-ref (car (action-result-results srch-res)) "title") "Architect")
 
   (define trav-deny (execute-action s0 (action 'travel 'vip-lounge #f (hasheq))))
   (check-false (action-result-ok? trav-deny))
@@ -711,3 +713,481 @@
   (define look-res (execute-action st-5000 (action 'look #f #f (hasheq))))
   (check-true (action-result-ok? look-res))
   (check-equal? (length (hash-ref (action-result-scene look-res) "allThings")) 5000))
+
+(test-case "F05: CREATE display name fallback, locked sitemap masking, 6-room serpentine grid, and structured diffs"
+  ;; 1. CREATE display name fallback across item/title/role/milestone while preserving explicit name
+  (define kind-supply (kind-def 'supply 'thing (list (prop-def 'item 'text ""))))
+  (define kind-post (kind-def 'post 'thing (list (prop-def 'name 'text "") (prop-def 'title 'text ""))))
+  (define kind-exp (kind-def 'experience 'thing (list (prop-def 'role 'text ""))))
+  (define kind-journal (kind-def 'journal 'thing (list (prop-def 'milestone 'text ""))))
+  (define r1 (room-def 'r1 "R1" "/r1" "First room" "b1.svg" (hasheq 'west 'r2) (hasheq)))
+  (define r2 (room-def 'r2 "R2" "/r2" "Locked secret desc" "b2.svg" (hasheq 'east 'r1 'west 'r3) (hasheq)))
+  (define r3 (room-def 'r3 "R3" "/r3" "R3 desc" "b3.svg" (hasheq 'east 'r2 'west 'r4) (hasheq)))
+  (define r4 (room-def 'r4 "R4" "/r4" "R4 desc" "b4.svg" (hasheq 'east 'r3 'west 'r5) (hasheq)))
+  (define r5 (room-def 'r5 "R5" "/r5" "R5 desc" "b5.svg" (hasheq 'east 'r4 'west 'r6) (hasheq)))
+  (define r6 (room-def 'r6 "R6" "/r6" "R6 desc" "b6.svg" (hasheq 'east 'r5) (hasheq)))
+  (define hidden-thing (thing-inst 'secret-loot 'thing "Secret Loot" 'r2 #f (hasheq) "" #t))
+  (define lock-r2 (rule-def 'lock-r2 'check 'go '(id r2) '(flag-not unlocked) '(refuse 401 "Need pass.") 10))
+  (define chain-spec
+    (world-spec "Chain World" ""
+                (list (kind-def 'thing #f '()) kind-supply kind-post kind-exp kind-journal)
+                '()
+                (list r1 r2 r3 r4 r5 r6)
+                (list hidden-thing)
+                (list lock-r2)
+                'r1
+                (hasheq 'unlocked #f)))
+  (define s0 (make-initial-state chain-spec))
+
+  (define cr-sup (execute-action s0 (action 'create 'supply #f (hasheq 'item "Bacon"))))
+  (check-equal? (thing-inst-name (world-get-thing (action-result-state cr-sup) 'supply-1)) "Bacon")
+  (check-true (str-contains? (car (action-result-messages cr-sup)) "Created Bacon (supply-1)."))
+
+  (define cr-post (execute-action s0 (action 'create 'post #f (hasheq 'name "Explicit Name" 'title "Title Fallback"))))
+  (check-equal? (thing-inst-name (world-get-thing (action-result-state cr-post) 'post-1)) "Explicit Name")
+
+  (define cr-exp (execute-action s0 (action 'create 'experience #f (hasheq 'role "Staff Engineer"))))
+  (check-equal? (thing-inst-name (world-get-thing (action-result-state cr-exp) 'experience-1)) "Staff Engineer")
+
+  (define cr-jrn (execute-action s0 (action 'create 'journal #f (hasheq 'milestone "Crossed River"))))
+  (check-equal? (thing-inst-name (world-get-thing (action-result-state cr-jrn) 'journal-1)) "Crossed River")
+
+  ;; 2. Sitemap masks locked non-current room description/backdrop/entityCount and folds 6-room chain into 2D serpentine
+  (define smap (build-sitemap-data s0))
+  (define srooms (hash-ref smap "rooms"))
+  (define n-r2 (for/first ([r (in-list srooms)] #:when (equal? (hash-ref r "id") "r2")) r))
+  (check-true (hash-ref n-r2 "locked"))
+  (check-equal? (hash-ref n-r2 "lockReason") "Need pass.")
+  (check-equal? (hash-ref n-r2 "description") "")
+  (check-equal? (hash-ref n-r2 "backdrop") "")
+  (check-equal? (hash-ref n-r2 "entityCount") 0)
+  (check-equal? (hash-ref n-r2 "name") "R2")
+  (check-equal? (hash-ref n-r2 "route") "/r2")
+
+  ;; No pair of rooms overlaps horizontally and vertically
+  (for ([i (in-range (length srooms))])
+    (define a (list-ref srooms i))
+    (check-true (<= 20 (hash-ref a "x") 80))
+    (check-true (<= 20 (hash-ref a "y") 80))
+    (for ([j (in-range (+ i 1) (length srooms))])
+      (define b (list-ref srooms j))
+      (check-false (and (< (abs (- (hash-ref a "x") (hash-ref b "x"))) 26)
+                        (< (abs (- (hash-ref a "y") (hash-ref b "y"))) 22)))))
+
+  ;; 3. Structured diffs for flag, relate, unrelate, revision (with version), and #f flag key guard
+  (define-values (bad-ok? bad-code _st bad-msgs _ds)
+    (apply-effect s0 (action 'use 'secret-loot #f (hasheq)) '(set-flag #f #t) 200 '() '()))
+  (check-false bad-ok?)
+  (check-equal? bad-code 400)
+  (check-equal? bad-msgs '("Invalid flag name."))
+
+  (define-values (f-ok? _f-code f-st _f-msgs f-diffs)
+    (apply-effect s0 (action 'use 'secret-loot #f (hasheq)) '(set-flag unlocked #t) 200 '() '()))
+  (check-true f-ok?)
+  (check-equal? f-diffs (list (hash "type" "flag" "key" "unlocked" "value" #t)))
+
+  (define rel-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Diffs\".\n"
+     "A Note is a kind of content.\n"
+     "A Note has a text called title.\n"
+     "A Tag is a kind of thing.\n"
+     "Tagging relates various Tags to various Notes.\n"
+     "Desk is a room at \"/desk\".\n"
+     "N1 is a Note in Desk with title \"N1\".\n"
+     "T1 is a Tag in Desk.\n"
+     "Carry out using a Note: record revision and relate target to T1 via Tagging.\n"
+     "Carry out dropping a Note: unrelate target from T1 via Tagging.\n"))
+  (define rel-spec (lsl-compile-result-spec (compile-lsl-source rel-src)))
+  (define rel-s0 (make-initial-state rel-spec))
+  (define rel-use (execute-action rel-s0 (action 'use 'n1 #f (hasheq))))
+  (check-true (action-result-ok? rel-use))
+  (check-equal? (action-result-diffs rel-use)
+                (list (hash "type" "revision" "id" "n1" "version" 1)
+                      (hash "type" "relate" "relation" "tagging" "from" "t1" "to" "n1")))
+  (define rel-drop (execute-action (action-result-state rel-use) (action 'drop 'n1 #f (hasheq))))
+  (check-true (action-result-ok? rel-drop))
+  (check-equal? (action-result-diffs rel-drop)
+                (list (hash "type" "unrelate" "relation" "tagging" "from" "t1" "to" "n1"))))
+
+(test-case "F07, F08, F09: teleportation worldLinks, two-noun rule priority, PRNG roll, arithmetic, conditionals, and Every turn"
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Adventure Helpers\".\n"
+     "A Drink is a kind of thing.\n"
+     "A Drink has a number called price.\n"
+     "A Ration is a kind of thing.\n"
+     "A Ration has a number called nutrition.\n"
+     "Bar is a room at \"/bar\".\n"
+     "Trail is a room at \"/trail\".\n"
+     "Trail is west of Bar.\n"
+     "Champagne is a Drink in Bar with price 12.\n"
+     "Key is a thing in Bar.\n"
+     "Chest is a thing in Bar.\n"
+     "Jerky is a Ration in Bar with nutrition 15.\n"
+     "Lefty is a person in Bar.\n"
+     "The player starts in Bar.\n"
+     "The cash of player is 25.\n"
+     "The health of player is 80.\n"
+     "The turns of player is 0.\n"
+     "Instead of using Champagne: teleport to world \"where-is-larry\" at \"/paris\" and say \"Off to Paris!\".\n"
+     "Instead of unlocking Chest: say \"Locked!\".\n"
+     "Instead of unlocking Chest with Key: set chest-open to true and say \"Opened [name of target] with [indirect]!\".\n"
+     "Instead of talking to Lefty about Champagne: say \"Lefty pours [indirect] ($[price of indirect]).\".\n"
+     "Instead of using Jerky: increase health by nutrition of target up to 100 and decrease cash by 5 down to 0 and consume target and say \"Health [health], Cash [cash].\".\n"
+     "Instead of using Key: roll die from 1 to 6 and if die is at least 1 and die is at most 6 then say \"Rolled [die].\" otherwise say \"Impossible.\".\n"
+     "Carry out examining Chest: move Key to Trail and if count of Ration in Bar is 0 or Key is not in Bar then set moved-ok to true.\n"
+     "Every turn when cash is not at most 0: increase turns by 1.\n"))
+  (define cr (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? cr) (format "Compile err: ~a" (lsl-compile-result-errors cr)))
+  (define spec (lsl-compile-result-spec cr))
+  (define s0 (make-initial-state spec))
+
+  ;; F07: worldLinks projected generically in build-scene-data
+  (define scene0 (build-scene-data s0))
+  (define wlinks (hash-ref scene0 "worldLinks"))
+  (check-equal? wlinks
+                (list (hash "worldId" "where-is-larry"
+                            "roomRoute" "/paris"
+                            "thingId" "champagne"
+                            "thingName" "Champagne"
+                            "roomId" "bar"
+                            "verb" "use")))
+
+  ;; Teleport executes cleanly and skips Every turn
+  (define tp-res (execute-action s0 (action 'use 'champagne #f (hasheq))))
+  (check-true (action-result-ok? tp-res))
+  (check-equal? (action-result-diffs tp-res)
+                (list (hash "type" "teleport" "worldId" "where-is-larry" "roomRoute" "/paris")))
+  (check-equal? (world-flag (action-result-state tp-res) 'turns) 0)
+
+  ;; F08: Two-noun rule beats single-noun rule (+3 priority) and interpolates [indirect]
+  (define unlock-res (execute-action s0 (action 'use 'chest 'key (hasheq))))
+  (check-true (action-result-ok? unlock-res))
+  (check-equal? (action-result-messages unlock-res) '("Opened Chest with Key!"))
+  (check-true (world-flag (action-result-state unlock-res) 'chest-open))
+  (check-equal? (world-flag (action-result-state unlock-res) 'turns) 1)
+
+  (define talk-res (execute-action (action-result-state unlock-res) (action 'talk 'lefty 'champagne (hasheq))))
+  (check-true (action-result-ok? talk-res))
+  (check-equal? (action-result-messages talk-res) '("Lefty pours Champagne ($12)."))
+  (check-equal? (world-flag (action-result-state talk-res) 'turns) 2)
+
+  ;; F09: Arithmetic + clamping + consume + [flag] interpolation
+  (define eat-res (execute-action (action-result-state talk-res) (action 'use 'jerky #f (hasheq))))
+  (check-true (action-result-ok? eat-res))
+  (define s-ate (action-result-state eat-res))
+  (check-equal? (world-flag s-ate 'health) 95)
+  (check-equal? (world-flag s-ate 'cash) 20)
+  (check-false (thing-inst-room-id (world-get-thing s-ate 'jerky)))
+  (check-false (thing-inst-owner-id (world-get-thing s-ate 'jerky)))
+  (check-equal? (action-result-messages eat-res) '("Health 95, Cash 20."))
+  (check-equal? (world-flag s-ate 'turns) 3)
+
+  ;; F09: Deterministic PRNG roll & __rng stripped from scene flags but preserved in world-state->data
+  (define roll-a (execute-action s-ate (action 'use 'key #f (hasheq))))
+  (define roll-b (execute-action s-ate (action 'use 'key #f (hasheq))))
+  (define d-a (world-flag (action-result-state roll-a) 'die))
+  (define d-b (world-flag (action-result-state roll-b) 'die))
+  (check-true (and (integer? d-a) (<= 1 d-a 6)))
+  (check-equal? d-a d-b)
+  (check-false (hash-has-key? (hash-ref (action-result-scene roll-a) "flags") "__rng"))
+  (check-true (hash-has-key? (hash-ref (world-state->data (action-result-state roll-a)) "flags") "__rng"))
+
+  ;; F09: move + count of + or + cond-not
+  (define ex-res (execute-action (action-result-state roll-a) (action 'examine 'chest #f (hasheq))))
+  (check-true (action-result-ok? ex-res))
+  (define s-ex (action-result-state ex-res))
+  (check-equal? (thing-inst-room-id (world-get-thing s-ex 'key)) 'trail)
+  (check-true (world-flag s-ex 'moved-ok))
+
+  ;; Meta verbs (help, inventory, bare travel) do NOT advance Every turn
+  (define pre-turns (world-flag s-ex 'turns))
+  (define s-help (action-result-state (execute-action s-ex (action 'help #f #f (hasheq)))))
+  (define s-inv (action-result-state (execute-action s-help (action 'inventory #f #f (hasheq)))))
+  (define s-map (action-result-state (execute-action s-inv (action 'travel #f #f (hasheq)))))
+  (check-equal? (world-flag s-map 'turns) pre-turns))
+
+(test-case "F09 regressions: clamp <prop> of <ref> between ... and <prop> of target LHS condition"
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Clamp & LHS Prop\".\n"
+     "A Ration is a kind of thing.\n"
+     "A Ration has a number called qty.\n"
+     "A Gizmo is a kind of thing.\n"
+     "A Gizmo has a number called charges.\n"
+     "A Gizmo has a number called cap.\n"
+     "Camp is a room at \"/camp\".\n"
+     "Rations is a Ration in Camp with qty 12.\n"
+     "Between is a Ration in Camp with qty -3.\n"
+     "Wand is a Gizmo in Camp with charges 2 and cap 4.\n"
+     "Instead of using Wand when charges of target is at least 1 and the charges of target is less than cap of target and charges of target is not 5:\n"
+     "  clamp qty of Rations between 1 and 6 and\n"
+     "  clamp qty of Between between 0 and 5 and\n"
+     "  set charges of target to 5 and\n"
+     "  say \"Clamped!\".\n"
+     "Instead of examining Wand when charges of target is at most 5 and charges of target is greater than 2:\n"
+     "  say \"Full enough!\".\n"))
+  (define cr (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? cr) (format "Compile err: ~a" (lsl-compile-result-errors cr)))
+  (define s0 (make-initial-state (lsl-compile-result-spec cr)))
+
+  (define r-use (execute-action s0 (action 'use 'wand #f (hasheq))))
+  (check-true (action-result-ok? r-use))
+  (check-equal? (action-result-messages r-use) '("Clamped!"))
+  (define s1 (action-result-state r-use))
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing s1 'rations)) 'qty) 6)
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing s1 'between)) 'qty) 0)
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing s1 'wand)) 'charges) 5)
+
+  (define r-exam (execute-action s1 (action 'examine 'wand #f (hasheq))))
+  (check-true (action-result-ok? r-exam))
+  (check-equal? (action-result-messages r-exam) '("Full enough!")))
+
+(test-case "F10 Wave 2: Allow 6-role matrix (401/403/200/201), publish/unpublish/archive, versioned dedup, and To phrases"
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Policy Matrix World\".\n"
+     "Include \"auth\".\n"
+     "Include \"crud\".\n"
+     "Include \"publishing\".\n"
+     "A Post has a required text called title.\n"
+     "A Post is publishable and versioned.\n"
+     "A WikiPage is publishable, versioned, and archivable.\n"
+     "A Gadget is a kind of thing.\n"
+     "A Gadget has a text called label.\n"
+     "Site is a room at \"/site\".\n"
+     "Drafts Archive is a room at \"/drafts\".\n"
+     "Drafts Archive is north of Site.\n"
+     "Press Badge is a thing in Site.\n"
+     "Seed Post is a Post in Site with title \"Seed\" and slug \"seed\" and body \"Init\" and published false.\n"
+     "Seed Wiki is a WikiPage in Site with title \"Wiki\" and slug \"wiki\" and body \"Docs\" and published false.\n"
+     "Gizmo is a Gadget in Site with label \"G1\".\n"
+     "To stamp-and-publish (item): set item's published to true and record revision and say \"Stamped [item's title].\".\n"
+     "Instead of using Press Badge: sign in.\n"
+     "Carry out updating a Post: stamp-and-publish target.\n"
+     "Allow anyone to read Post and WikiPage.\n"
+     "Allow users to create Post and WikiPage.\n"
+     "Allow owners and admins to update and delete Post.\n"
+     "Allow editors to update WikiPage.\n"
+     "Allow super-admins to delete WikiPage.\n"
+     "Allow users to enter Drafts Archive.\n"))
+  (define cr (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? cr) (format "Compile err: ~a" (lsl-compile-result-errors cr)))
+  (define s0 (make-initial-state (lsl-compile-result-spec cr)))
+
+  (define (with-session st uid handle auth? role)
+    (let* ([s1 (world-set-flag st 'session-auth-enforced #t)]
+           [s2 (world-set-flag s1 'authenticated auth?)]
+           [s3 (if uid (world-set-flag s2 'session-user-id uid) s2)]
+           [s4 (if handle (world-set-flag s3 'session-handle handle) s3)])
+      (if role (world-set-flag s4 'session-role role) s4)))
+
+  ;; 1. Anonymous guest: read -> 200, create (even with missing required title) -> 401 + unlockHint, enter Drafts -> 401 + locked sitemap
+  (define s-anon (with-session s0 #f #f #f "guest"))
+  (check-equal? (action-result-status (execute-action s-anon (action 'examine 'seed-post #f (hasheq)))) 200)
+  (check-equal? (action-result-status (execute-action s-anon (action 'look 'post #f (hasheq)))) 200)
+  (check-equal? (action-result-status (execute-action s-anon (action 'search "Seed" #f (hasheq 'kind 'post)))) 200)
+
+  (define anon-create (execute-action s-anon (action 'create 'post #f (hasheq))))
+  (check-false (action-result-ok? anon-create))
+  (check-equal? (action-result-status anon-create) 401)
+  (check-equal? (hash-ref (action-result-unlock-hint anon-create) "thingId") "press-badge")
+
+  (define anon-drafts (dispatch-http-intent s-anon "GET" "/drafts"))
+  (check-false (action-result-ok? anon-drafts))
+  (check-equal? (action-result-status anon-drafts) 401)
+  (define smap-anon (build-sitemap-data s-anon))
+  (define drafts-node
+    (for/first ([r (in-list (hash-ref smap-anon "rooms"))]
+                #:when (equal? (hash-ref r "id") "drafts-archive"))
+      r))
+  (check-true (hash-ref drafts-node "locked"))
+  (check-equal? (hash-ref drafts-node "description") "")
+
+  ;; 2. Authenticated user (Alice) creates Post -> 201, owns it, updates/publishes -> 200 (1 revision)
+  (define s-alice (with-session s0 "u-alice" "alice" #t "user"))
+  (check-equal? (action-result-status (dispatch-http-intent s-alice "GET" "/drafts")) 200)
+  (define alice-create
+    (execute-action s-alice (action 'create 'post #f (hasheq 'id "alice-post" 'title "Alice Post" 'slug "alice-post" 'body "v1"))))
+  (check-true (action-result-ok? alice-create))
+  (check-equal? (action-result-status alice-create) 201)
+  (define s-with-post (action-result-state alice-create))
+
+  ;; Update as owner Alice -> 200, stamp-and-publish runs + versioned dedup produces exactly 1 revision
+  (define alice-upd
+    (execute-action s-with-post (action 'update 'alice-post #f (hasheq 'body "v2"))))
+  (check-true (action-result-ok? alice-upd))
+  (check-equal? (action-result-status alice-upd) 200)
+  (check-equal? (action-result-messages alice-upd) '("Stamped Alice Post."))
+  (check-true (hash-ref (thing-inst-properties (world-get-thing (action-result-state alice-upd) 'alice-post)) 'published))
+  (check-equal? (length (world-entity-revisions (action-result-state alice-upd) 'alice-post)) 1)
+
+  ;; Second update produces revision 2
+  (define alice-upd2
+    (execute-action (action-result-state alice-upd) (action 'update 'alice-post #f (hasheq 'body "v3"))))
+  (check-equal? (length (world-entity-revisions (action-result-state alice-upd2) 'alice-post)) 2)
+
+  ;; 3. Non-owner user (Bob) & non-owner editor (Ed) get 403 on Post update/publish/delete
+  (define s-bob (with-session (action-result-state alice-upd2) "u-bob" "bob" #t "user"))
+  (check-equal? (action-result-status (execute-action s-bob (action 'update 'alice-post #f (hasheq 'body "hijack")))) 403)
+  (check-equal? (action-result-status (execute-action s-bob (action 'unpublish 'alice-post #f (hasheq)))) 403)
+  (check-equal? (action-result-status (execute-action s-bob (action 'delete 'alice-post #f (hasheq)))) 403)
+
+  (define s-ed (with-session (action-result-state alice-upd2) "u-ed" "ed" #t "editor"))
+  (check-equal? (action-result-status (execute-action s-ed (action 'update 'alice-post #f (hasheq 'body "ed-no")))) 403)
+
+  ;; Editor CAN update WikiPage (and versioned auto-records 1 revision without custom Carry out)
+  (define ed-wiki-upd
+    (execute-action s-ed (action 'update 'seed-wiki #f (hasheq 'body "Edited by Ed"))))
+  (check-true (action-result-ok? ed-wiki-upd))
+  (check-equal? (length (world-entity-revisions (action-result-state ed-wiki-upd) 'seed-wiki)) 1)
+
+  ;; Publish / unpublish / archive verbs via parse-command & execute-action
+  (define ed-pub (execute-action (action-result-state ed-wiki-upd)
+                                 (parse-ok-action (parse-command (action-result-state ed-wiki-upd) "publish Seed Wiki"))))
+  (check-true (action-result-ok? ed-pub))
+  (check-true (hash-ref (thing-inst-properties (world-get-thing (action-result-state ed-pub) 'seed-wiki)) 'published))
+
+  (define ed-unpub (execute-action (action-result-state ed-pub)
+                                   (parse-ok-action (parse-command (action-result-state ed-pub) "unpublish Seed Wiki"))))
+  (check-true (action-result-ok? ed-unpub))
+  (check-false (hash-ref (thing-inst-properties (world-get-thing (action-result-state ed-unpub) 'seed-wiki)) 'published))
+
+  (define ed-arch (execute-action (action-result-state ed-unpub)
+                                  (parse-ok-action (parse-command (action-result-state ed-unpub) "archive Seed Wiki"))))
+  (check-true (action-result-ok? ed-arch))
+  (check-true (hash-ref (thing-inst-properties (world-get-thing (action-result-state ed-arch) 'seed-wiki)) 'archived))
+
+  ;; Archive on kind without archived or published -> 422
+  (check-equal? (action-result-status (execute-action s-ed (action 'archive 'gizmo #f (hasheq)))) 422)
+
+  ;; 4. Admin vs super_admin on WikiPage delete (super-admins only) and Post delete (owners and admins)
+  (define s-admin (with-session (action-result-state ed-arch) "u-admin" "admin" #t "admin"))
+  (check-equal? (action-result-status (execute-action s-admin (action 'delete 'seed-wiki #f (hasheq)))) 403)
+  (check-equal? (action-result-status (execute-action s-admin (action 'delete 'alice-post #f (hasheq)))) 200)
+
+  (define s-super (with-session (action-result-state ed-arch) "u-super" "super" #t "super_admin"))
+  (check-equal? (action-result-status (execute-action s-super (action 'delete 'seed-wiki #f (hasheq)))) 200)
+  (check-equal? (action-result-status (execute-action s-super (action 'delete 'alice-post #f (hasheq)))) 200))
+
+(test-case "F10 M2.2 regressions: parenthesized/keyword To calls, Allow specificity, search filtering, owner & auth=false"
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"M2.2 Regressions\".\n"
+     "Include \"auth\".\n"
+     "Include \"crud\".\n"
+     "Include \"publishing\".\n"
+     "A Post is publishable and versioned.\n"
+     "A Widget is a kind of thing.\n"
+     "A Widget has a text called label.\n"
+     "A AuditLog is a kind of content.\n"
+     "A AuditLog has a text called detail.\n"
+     "Desk is a room at \"/desk\".\n"
+     "Press Badge is a thing in Desk.\n"
+     "P1 is a Post in Desk with title \"Public Hello\" and slug \"p1\" and body \"classified alpha\" and published false.\n"
+     "P2 is a Post in Desk with title \"Beta Post\" and slug \"p2\" and body \"beta\" and published false.\n"
+     "PublicNotice is a thing in Desk.\n"
+     "The description of PublicNotice is \"classified public notice\".\n"
+     "W1 is a Widget in Desk with label \"W1\".\n"
+     "Log1 is an AuditLog in Desk with detail \"classified audit trail\".\n"
+     "To greet: say \"Hi\".\n"
+     "To pair (a, b): say \"[a]-[b]\".\n"
+     "To publish and tag (x): set x's published to true and say \"Tagged [x's title].\".\n"
+     "Instead of using Press Badge: sign in.\n"
+     "Carry out using P1: greet () and pair (\"one\", \"two\") and publish and tag (target) and say \"Done.\".\n"
+     "Carry out using P2: mark published (target) and publish and tag target and say \"Next.\".\n"
+     "Allow admins to manage everything.\n"
+     "Allow users to create Post.\n"
+     "Allow editors to publish Post.\n"
+     "Allow owners to create AuditLog.\n"
+     "Allow owners to update Post.\n"
+     "Allow users to read everything.\n"
+     "Allow anyone to read PublicNotice.\n"
+     "Allow admins to read AuditLog.\n"))
+  (define cr (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? cr) (format "Compile err: ~a" (lsl-compile-result-errors cr)))
+  (define s0 (make-initial-state (lsl-compile-result-spec cr)))
+
+  (define (with-sess st uid handle auth? role)
+    (let* ([s1 (world-set-flag st 'session-auth-enforced #t)]
+           [s2 (world-set-flag s1 'authenticated auth?)]
+           [s3 (if uid (world-set-flag s2 'session-user-id uid) (world-set-flag s2 'session-user-id #f))]
+           [s4 (if handle (world-set-flag s3 'session-handle handle) (world-set-flag s3 'session-handle #f))])
+      (if role (world-set-flag s4 'session-role role) (world-set-flag s4 'session-role #f))))
+
+  ;; 1. Parenthesized and keyword To phrase execution
+  (define u1 (execute-action s0 (action 'use 'p1 #f (hasheq))))
+  (check-true (action-result-ok? u1))
+  (check-equal? (action-result-messages u1) '("Hi" "one-two" "Tagged Public Hello." "Done."))
+  (check-true (hash-ref (thing-inst-properties (world-get-thing (action-result-state u1) 'p1)) 'published))
+
+  (define u2 (execute-action (action-result-state u1) (action 'use 'p2 #f (hasheq))))
+  (check-true (action-result-ok? u2))
+  (check-equal? (action-result-messages u2) '("Published P2." "Tagged Beta Post." "Next."))
+
+  ;; 2. Allow specificity: everything does not block specific Post/PublicNotice grants
+  (define s-anon (with-sess s0 #f #f #f "guest"))
+  (define s-user (with-sess s0 "u-user" "user" #t "user"))
+  (define s-ed (with-sess s0 "u-ed" "ed" #t "editor"))
+  (define s-own (with-sess s0 "u-own" "own" #t "owner"))
+  (define s-adm (with-sess s0 "u-adm" "adm" #t "admin"))
+
+  ;; user creates Post (201), blocked from Widget (403); editor publishes Post (200), blocked from delete Post (403)
+  (define user-cr-post (execute-action s-user (action 'create 'post #f (hasheq 'id "u-post" 'title "User Post" 'slug "u-post" 'body "b"))))
+  (check-equal? (action-result-status user-cr-post) 201)
+  (check-equal? (action-result-status (execute-action s-user (action 'create 'widget #f (hasheq 'label "W")))) 403)
+  (check-equal? (action-result-status (execute-action s-ed (action 'publish 'p1 #f (hasheq)))) 200)
+  (check-equal? (action-result-status (execute-action s-ed (action 'delete 'p1 #f (hasheq)))) 403)
+  (check-equal? (action-result-status (execute-action s-adm (action 'create 'widget #f (hasheq 'label "W2")))) 201)
+
+  ;; read everything (users) + read AuditLog (admins) + read PublicNotice (anyone)
+  (check-equal? (action-result-status (execute-action s-anon (action 'examine 'publicnotice #f (hasheq)))) 200)
+  (check-equal? (action-result-status (execute-action s-anon (action 'examine 'p1 #f (hasheq)))) 401)
+  (check-equal? (action-result-status (execute-action s-user (action 'examine 'p1 #f (hasheq)))) 200)
+  (check-equal? (action-result-status (execute-action s-user (action 'examine 'log1 #f (hasheq)))) 403)
+  (check-equal? (action-result-status (execute-action s-adm (action 'examine 'log1 #f (hasheq)))) 200)
+
+  ;; 3. Search enforcement: filters hits and enforces 401/403 when all hits blocked, 200 empty when no hits
+  ;; anon searches "classified" -> only PublicNotice is allowed (P1=401, Log1=403 excluded)
+  (define srch-anon-mixed (execute-action s-anon (action 'search "classified" #f (hasheq))))
+  (check-true (action-result-ok? srch-anon-mixed))
+  (check-equal? (map (lambda (r) (hash-ref r "id")) (action-result-results srch-anon-mixed)) '("publicnotice"))
+
+  ;; anon searches "Beta Post" (only P2 matches, blocked 401) -> 401 with unlockHint
+  (define srch-anon-401 (execute-action s-anon (action 'search "Beta Post" #f (hasheq))))
+  (check-false (action-result-ok? srch-anon-401))
+  (check-equal? (action-result-status srch-anon-401) 401)
+  (check-equal? (hash-ref (action-result-unlock-hint srch-anon-401) "thingId") "press-badge")
+
+  ;; user searches "audit trail" (only Log1 matches, blocked 403) -> 403
+  (define srch-user-403 (execute-action s-user (action 'search "audit trail" #f (hasheq))))
+  (check-false (action-result-ok? srch-user-403))
+  (check-equal? (action-result-status srch-user-403) 403)
+
+  ;; admin searches "audit trail" -> 200 with log1
+  (define srch-adm-200 (execute-action s-adm (action 'search "audit trail" #f (hasheq))))
+  (check-true (action-result-ok? srch-adm-200))
+  (check-equal? (map (lambda (r) (hash-ref r "id")) (action-result-results srch-adm-200)) '("log1"))
+
+  ;; nonexistent query stays 200 empty
+  (define srch-empty (execute-action s-user (action 'search "xyzzy-none" #f (hasheq))))
+  (check-true (action-result-ok? srch-empty))
+  (check-equal? (action-result-results srch-empty) '())
+
+  ;; 4. Fix 6: session-role = "owner" can create AuditLog (201) and update unowned P1 (200),
+  ;;    but cannot update another user's owned Post (u-post owned by u-user -> 403)
+  (check-equal? (action-result-status (execute-action s-own (action 'create 'auditlog #f (hasheq 'detail "ok")))) 201)
+  (check-equal? (action-result-status (execute-action s-own (action 'update 'p1 #f (hasheq 'body "own-edit")))) 200)
+  (define s-own-on-user-state (with-sess (action-result-state user-cr-post) "u-own" "own" #t "owner"))
+  (check-equal? (action-result-status (execute-action s-own-on-user-state (action 'update 'u-post #f (hasheq 'body "hijack")))) 403)
+
+  ;; 5. Fix 6: authenticated = #f + session-role = "admin" + session-auth-enforced = #t -> 401, not 403
+  (define s-unauth-adm (with-sess s0 "u-adm" "adm" #f "admin"))
+  (check-false (player-is-authenticated? s-unauth-adm))
+  (check-equal? (action-result-status (execute-action s-unauth-adm (action 'examine 'log1 #f (hasheq)))) 401))

@@ -22,6 +22,7 @@ import {
   resolveStyleForeground,
   resolveStyleEffectName,
   resolveStyleSpriteMeta,
+  resolveEntitySpriteMeta,
   loadStageManifest,
   resolveRoomConfig,
   hasManifestRoom,
@@ -170,6 +171,7 @@ export function createStageController(options = {}) {
   let plateImage = null;
   let fgImage = null;
   let spriteImage = null;
+  let entitySpriteImages = new Map();
   let particles = [];
   let lastRenderOrder = [];
   let assetLoadToken = 0;
@@ -401,6 +403,7 @@ export function createStageController(options = {}) {
         width,
         height,
         graphicsStyle,
+        { manifest, entitySpriteImages },
       );
       renderOrder.push("entities");
     }
@@ -683,6 +686,15 @@ export function createStageController(options = {}) {
     const nextParticles = createParticles(nextEffectConfig, width, height, rng);
     const spriteSrc = getSpriteMeta(styleForRoom)?.src || "./assets/larry-sheet.png";
     const nextFgSrc = resolveStyleForeground(resolved, styleForRoom);
+    const entitySpriteSrcs = new Set();
+    const pendingEntities = Array.isArray(scenePayload?.entities) ? scenePayload.entities : [];
+    for (const thing of pendingEntities) {
+      const entityMeta = resolveEntitySpriteMeta(manifest, thing, styleForRoom);
+      if (entityMeta?.src) {
+        entitySpriteSrcs.add(entityMeta.src);
+      }
+    }
+    const nextEntitySpriteImages = new Map();
 
     const [loadedPlate, loadedFg, loadedSprite] = await Promise.all([
       resolved ? loadPlateImage(resolved, styleForRoom) : Promise.resolve(null),
@@ -696,6 +708,17 @@ export function createStageController(options = {}) {
         options.onError?.(err);
         return null;
       }),
+      ...Array.from(entitySpriteSrcs).map((src) =>
+        loadCachedImage(src)
+          .then((img) => {
+            if (img) {
+              nextEntitySpriteImages.set(src, img);
+            }
+          })
+          .catch((err) => {
+            options.onError?.(err);
+          }),
+      ),
     ]);
 
     if (destroyed || token !== assetLoadToken) {
@@ -723,6 +746,7 @@ export function createStageController(options = {}) {
     plateImage = loadedPlate;
     fgImage = loadedFg;
     spriteImage = loadedSprite;
+    entitySpriteImages = nextEntitySpriteImages;
     stageReady = true;
 
     if (stageFrame?.dataset) {

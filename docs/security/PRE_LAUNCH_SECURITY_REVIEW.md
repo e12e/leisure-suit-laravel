@@ -42,7 +42,7 @@
 ### Medium & Low Highlights
 
 - **M1:** Enforce `player-is-owner?` strictly against `session-user-id` / `session-handle` when `session-auth-enforced` is active and clear persisted role/owner flags in `setSessionContext`.
-- **M2:** Eliminate cross-tenant slug existence oracle in `findOwnedSiteOrError` (return uniform `404`) and standardize missing/unpublished errors in `site-tools.js`.
+- **M2:** Standardize missing/unpublished public errors to uniform `404` in `site-tools.js` and `/api/sites/public/*`; authenticated `findOwnedSiteOrError` (`adapters/edge/cloudflare/src/edge/sites.js`) intentionally returns `403` for cross-tenant ownership checks vs `404` for missing slugs (asserted by `scripts/test_edge_worker.mjs`).
 - **M4:** Strip full `snapshot_json` revision payloads from anonymous `get_record_revisions` calls (`site-tools.js`).
 - **M5:** Inline text files in GitHub deploy trees (avoiding 50-subrequest limit), use `force: false`, and reject oversized `b64Image` strings before decoding.
 - **M6:** Serialize SQLite connection access via semaphore in `adapters/server/http.rkt`, resolve symlinks in `serve-static-file` + add `nosniff`/CSP, and cap `search-world-db-like` query terms in `adapters/server/db.rkt`.

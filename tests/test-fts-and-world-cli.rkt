@@ -104,7 +104,7 @@
       (define ddl
         (query-value conn "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lsl_search_fts'"))
       (check-true (string-contains? (string-downcase ddl) "fts5"))
-      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 8)
+      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 9)
 
       ;; Direct FTS5 query returns title from props['title] ("Hello Racket World")
       (define hello-hits (search-world-db conn blog-spec "Hello Racket"))
@@ -238,6 +238,26 @@
           (check-equal? (response-code r-comp) 200)
           (define j-comp (response-json r-comp))
           (check-true (>= (hash-ref j-comp 'count) 2))
+          (define comp-lead-hit
+            (for/first ([h (in-list (hash-ref j-comp 'hits))]
+                        #:when (equal? (hash-ref h 'id) "compiler-lead"))
+              h))
+          (check-not-false comp-lead-hit)
+          (check-equal? (hash-ref comp-lead-hit 'title) "Staff Compiler Engineer")
+
+          ;; Creating an Experience without explicit name resolves props.role in /api/search
+          (define r-create-exp
+            (handler (make-test-request "POST" "/cv/experiences"
+                                        (hasheq 'role "Principal Architect"
+                                                'company "EdgeDB Studio"
+                                                'years 9
+                                                'skills "SQLite, FTS5"))))
+          (check-equal? (response-code r-create-exp) 201)
+          (define r-principal (handler (make-test-request "GET" "/api/search?q=Principal")))
+          (check-equal? (response-code r-principal) 200)
+          (define j-principal (response-json r-principal))
+          (check-true (>= (hash-ref j-principal 'count) 1))
+          (check-equal? (hash-ref (car (hash-ref j-principal 'hits)) 'title) "Principal Architect")
 
           ;; Kind inheritance: person matches Contact (Grace Hopper)
           (define r-email (handler (make-test-request "GET" "/api/search?q=grace@hopper.example.org&kind=person")))

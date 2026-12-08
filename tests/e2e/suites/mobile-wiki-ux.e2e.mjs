@@ -1065,7 +1065,7 @@ export function registerTests(suite) {
         await page.waitFor(() => Boolean(document.querySelector("#reader-dialog[open] #reader-edit-form")), { label: "reader edit form" });
         await page.click("#reader-edit-save-btn");
         await page.waitFor(
-          () => (document.querySelector("#reader-dialog")?.textContent || "").includes("Author badge"),
+          () => /Authentication required|Author Badge/i.test(document.querySelector("#reader-dialog")?.textContent || ""),
           { label: "401 message in reader-dialog" },
         );
         const hasUnlock = await page.eval(() =>
@@ -1828,7 +1828,7 @@ export function registerTests(suite) {
           assert.assert.ok(t.height >= 44, `Tab '${t.text}' height ${t.height}px < 44px`);
         }
         const labels = bar.tabs.map((t) => t.text.toLowerCase()).join(" ");
-        assert.assert.ok(labels.includes("wiki") && labels.includes("adventure") && labels.includes("build"));
+        assert.assert.ok(labels.includes("web") && labels.includes("game") && labels.includes("build"));
         page.assertClean("F16-T1-02");
       });
     },
@@ -1896,7 +1896,7 @@ export function registerTests(suite) {
       await withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar" }, async (page) => {
         const bar0 = await findBottomTabBar(page);
         assert.assert.equal(bar0.found, true, "Expected bottom tab bar");
-        await page.clickByMatch("[role='tablist'] [role='tab']", /wiki/i, { touch: true, label: "Wiki bottom tab" });
+        await page.clickByMatch("[role='tablist'] [role='tab']", /web/i, { touch: true, label: "Web bottom tab" });
         await page.waitFor(() => window.lslApp.getMode() === "browse", { label: "mode switched to browse" });
         const afterWiki = await findModePagerInfo(page);
         assert.assert.equal(afterWiki.panes.browse?.inert, false);
@@ -1973,7 +1973,7 @@ export function registerTests(suite) {
         const info = await findModePagerInfo(page);
         assert.assert.ok(info.pager, "Expected scroll-snap pager");
         assert.assert.equal(info.pager.scrollBehavior, "auto");
-        await page.clickByMatch("[role='tablist'] [role='tab']", /wiki/i, { touch: true });
+        await page.clickByMatch("[role='tablist'] [role='tab']", /web/i, { touch: true });
         await page.waitFor(() => window.lslApp.getMode() === "browse");
         page.assertClean("F16-T2-04");
       });
@@ -1991,7 +1991,7 @@ export function registerTests(suite) {
         assert.assert.equal(await page.eval(() => window.lslApp.getMode()), "browse");
         const bar = await findBottomTabBar(page);
         assert.assert.equal(bar.found, true, "Expected bottom tab bar on blog-wiki");
-        const wikiTab = bar.tabs.find((t) => /wiki/i.test(t.text));
+        const wikiTab = bar.tabs.find((t) => /web/i.test(t.text));
         assert.assert.equal(wikiTab?.ariaSelected, "true");
         page.assertClean("F16-T2-05");
       });

@@ -23,6 +23,7 @@
  resolve-room-token
  find-active-guest
  find-relation-source
+ format-room-summary
  format-thing-details
  default-carry-out
  carry-out-update
@@ -137,16 +138,23 @@
 ;; ---------------------------------------------------------------------------
 
 (define (thing->scene-hash t [spec #f])
+  (define props (thing-inst-properties t))
+  (define raw-sprite (hash-ref props 'sprite #f))
+  (define sprite-val
+    (if (and (string? raw-sprite) (> (string-length (str-trim raw-sprite)) 0))
+        (str-trim raw-sprite)
+        #f))
   (hash "id" (symbol->string (thing-inst-id t))
         "kind" (symbol->string (thing-inst-kind t))
         "name" (thing-inst-name t)
         "roomId" (if (thing-inst-room-id t) (symbol->string (thing-inst-room-id t)) #f)
         "ownerId" (if (thing-inst-owner-id t) (symbol->string (thing-inst-owner-id t)) #f)
-        "properties" (sym-hash->str-hash (thing-inst-properties t))
+        "properties" (sym-hash->str-hash props)
         "description" (thing-inst-description t)
         "portable" (if (thing-inst-portable? t) #t #f)
         "isContent" (if (and spec (world-kind-is-content? spec (thing-inst-kind t))) #t #f)
         "isMap" (if (and spec (world-kind-is-a? spec (thing-inst-kind t) 'map)) #t #f)
+        "sprite" sprite-val
         "visualPrompt" (or (thing-inst-visual-prompt t) #f)))
 
 (define (exits->scene-hash exits)
@@ -384,6 +392,88 @@
                     "properties" (kind-prop-defs-list spec kname)))
             target-kds))
 
+(define (extract-effect-teleports eff)
+  (cond
+    [(not (pair? eff)) '()]
+    [(eq? (car eff) 'teleport)
+     (let ([wid (if (pair? (cdr eff)) (cadr eff) "")]
+           [route (if (pair? (cddr eff)) (caddr eff) "")])
+       (if (and (string? wid) (not (string=? (str-trim wid) "")))
+           (list (cons (str-trim wid) (if (string? route) (str-trim route) "")))
+           '()))]
+    [(eq? (car eff) 'seq)
+     (let loop ([es (cdr eff)] [acc '()])
+       (if (null? es)
+           acc
+           (loop (cdr es) (safe-append acc (extract-effect-teleports (car es))))))]
+    [(eq? (car eff) 'if-eff)
+     (safe-append (extract-effect-teleports (caddr eff))
+                  (if (and (pair? (cdddr eff)) (cadddr eff))
+                      (extract-effect-teleports (cadddr eff))
+                      '()))]
+    [else '()]))
+
+(define (resolve-world-link-targets spec all-things tspec)
+  (cond
+    [(or (not tspec) (eq? tspec 'any) (eq? tspec '*))
+     (list #f)]
+    [(symbol? tspec)
+     (if (world-kind-def spec tspec)
+         (safe-filter (lambda (t) (world-kind-is-a? spec (thing-inst-kind t) tspec)) all-things)
+         (safe-filter (lambda (t) (eq? (thing-inst-id t) tspec)) all-things))]
+    [(pair? tspec)
+     (define tag (car tspec))
+     (cond
+       [(eq? tag 'id)
+        (define wanted (as-sym (cadr tspec)))
+        (safe-filter (lambda (t) (eq? (thing-inst-id t) wanted)) all-things)]
+       [(eq? tag 'kind)
+        (define wanted-kind (as-sym (cadr tspec)))
+        (safe-filter (lambda (t) (world-kind-is-a? spec (thing-inst-kind t) wanted-kind)) all-things)]
+       [else '()])]
+    [else '()]))
+
+(define (build-world-links spec all-things)
+  (define rs (world-spec-rules spec))
+  (define seen (hash))
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? rs))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (pair? rs))
+         (define r (car rs))
+         (set! rs (cdr rs))
+         (when (memq (rule-def-phase r) '(instead carry-out))
+           (define tps (extract-effect-teleports (rule-def-effect r)))
+           (when (pair? tps)
+             (define verb-str (symbol->string (or (rule-def-verb r) 'use)))
+             (define targets (resolve-world-link-targets spec all-things (rule-def-target-spec r)))
+             (safe-for-each
+              (lambda (tp)
+                (define wid (car tp))
+                (define route (cdr tp))
+                (safe-for-each
+                 (lambda (t)
+                   (define tid-str (and t (symbol->string (thing-inst-id t))))
+                   (define dedup-key (string-append wid "|" route "|" (or tid-str "") "|" verb-str))
+                   (unless (hash-has-key? seen dedup-key)
+                     (set! seen (hash-set seen dedup-key #t))
+                     (set! acc
+                           (cons (hash "worldId" wid
+                                       "roomRoute" route
+                                       "thingId" tid-str
+                                       "thingName" (if t (thing-inst-name t) "")
+                                       "roomId" (if (and t (thing-inst-room-id t))
+                                                    (symbol->string (thing-inst-room-id t))
+                                                    #f)
+                                       "verb" verb-str)
+                                 acc))))
+                 targets))
+              tps)))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
+
 (define (build-scene-data state)
   (define spec (world-state-spec state))
   (define cur-room-id (world-state-current-room state))
@@ -441,8 +531,9 @@
         "allThings" (safe-map (lambda (t) (thing->scene-hash t spec)) all-things)
         "kinds" (kinds->scene-hash spec)
         "relations" (relations->scene-hash state)
-        "flags" (sym-hash->str-hash (hash-remove (world-state-flags state) '__revisions))
+        "flags" (sym-hash->str-hash (hash-remove (hash-remove (world-state-flags state) '__revisions) '__rng))
         "revisions" revisions-hash
+        "worldLinks" (build-world-links spec all-things)
         "log" (world-state-log state)))
 
 ;; ---------------------------------------------------------------------------
@@ -455,6 +546,10 @@
     [(eq? sym 's) 'south]
     [(eq? sym 'e) 'east]
     [(eq? sym 'w) 'west]
+    [(eq? sym 'ne) 'northeast]
+    [(eq? sym 'nw) 'northwest]
+    [(eq? sym 'se) 'southeast]
+    [(eq? sym 'sw) 'southwest]
     [(eq? sym 'u) 'up]
     [(eq? sym 'd) 'down]
     [else sym]))
@@ -666,7 +761,7 @@
 
 (define (compute-room-grid-coords spec ordered-rooms [rooms-map-arg #f])
   (cond
-    [(null? ordered-rooms) (hasheq)]
+    [(null? ordered-rooms) (values (hasheq) '())]
     [else
      (define rooms-by-id (or rooms-map-arg (build-rooms-by-id ordered-rooms)))
      (define start-id
@@ -675,10 +770,12 @@
              init-id
              (room-def-id (car ordered-rooms)))))
      (define coords (hasheq))
+     (define bfs-rev '())
      (define occ-hash (hash))
      (define max-x 0)
      (define (mark-coord! rid xy)
        (set! coords (hash-set coords rid xy))
+       (set! bfs-rev (cons rid bfs-rev))
        (set! occ-hash (hash-set occ-hash (coord-key (car xy) (cdr xy)) #t))
        (when (> (car xy) max-x)
          (set! max-x (car xy))))
@@ -740,12 +837,57 @@
               (mark-coord! rid seed-xy)
               (bfs-from rid))
             (inner (+ k 1))))))
-     coords]))
+     (values coords (safe-reverse bfs-rev))]))
 
 (define (normalize-grid-coord val min-v span)
   (if (= span 0)
       50
       (+ 20 (quotient (+ (* 60 (- val min-v)) (quotient span 2)) span))))
+
+(define (small-coords-crowded? norm-list)
+  (let outer ([ps norm-list])
+    (cond
+      [(null? ps) #f]
+      [else
+       (define p1 (car ps))
+       (define x1 (car p1))
+       (define y1 (cdr p1))
+       (if (let inner ([qs (cdr ps)])
+             (cond
+               [(null? qs) #f]
+               [(and (< (abs (- x1 (caar qs))) 26)
+                     (< (abs (- y1 (cdar qs))) 22))
+                #t]
+               [else (inner (cdr qs))]))
+           #t
+           (outer (cdr ps)))])))
+
+(define (build-serpentine-coords bfs-order n)
+  (define cols (if (<= n 4) 2 3))
+  (define rows (quotient (+ n (- cols 1)) cols))
+  (define acc (hasheq))
+  (define idx 0)
+  (define rs bfs-order)
+  (run-iterative
+   (lambda () (pair? rs))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (pair? rs))
+         (define rid (car rs))
+         (set! rs (cdr rs))
+         (define row (quotient idx cols))
+         (define raw-col (remainder idx cols))
+         (define col (if (odd? row) (- (- cols 1) raw-col) raw-col))
+         (define x (normalize-grid-coord col 0 (- cols 1)))
+         (define y
+           (cond
+             [(<= rows 1) 50]
+             [(= rows 2) (if (= row 0) 28 72)]
+             [else (normalize-grid-coord row 0 (- rows 1))]))
+         (set! acc (hash-set acc rid (cons x y)))
+         (set! idx (+ idx 1))
+         (inner (+ k 1))))))
+  acc)
 
 (define (count-things-by-room state)
   (define ts (world-things-list state))
@@ -773,8 +915,10 @@
         raw-rooms))
   (define rooms-by-id (build-rooms-by-id ordered-rooms))
   (define room-counts (count-things-by-room state))
-  (define grid-coords (compute-room-grid-coords spec ordered-rooms rooms-by-id))
+  (define-values (grid-coords bfs-order)
+    (compute-room-grid-coords spec ordered-rooms rooms-by-id))
   (define coord-list (hash-map grid-coords (lambda (_k v) v)))
+  (define room-count (safe-length ordered-rooms))
   (define-values (min-x max-x min-y max-y)
     (if (null? coord-list)
         (values 0 0 0 0)
@@ -800,26 +944,41 @@
           (values mnx mxx mny mxy))))
   (define span-x (- max-x min-x))
   (define span-y (- max-y min-y))
+  (define serpentine-coords
+    (and (>= room-count 4)
+         (<= room-count 24)
+         (or (and (= span-y 0) (>= span-x 3))
+             (and (= span-x 0) (>= span-y 3))
+             (small-coords-crowded?
+              (safe-map (lambda (p)
+                          (cons (normalize-grid-coord (car p) min-x span-x)
+                                (normalize-grid-coord (cdr p) min-y span-y)))
+                        coord-list)))
+         (build-serpentine-coords bfs-order room-count)))
   (define room-hashes
     (safe-map (lambda (rdef)
                 (define rid (room-def-id rdef))
                 (define xy (hash-ref grid-coords rid (cons 0 0)))
+                (define serp-xy (and serpentine-coords (hash-ref serpentine-coords rid #f)))
+                (define final-x (if serp-xy (car serp-xy) (normalize-grid-coord (car xy) min-x span-x)))
+                (define final-y (if serp-xy (cdr serp-xy) (normalize-grid-coord (cdr xy) min-y span-y)))
                 (define-values (locked? lock-reason)
                   (if lock-fn
                       (lock-fn state rid)
                       (values #f #f)))
+                (define mask-locked? (and locked? (not (eq? rid cur-room))))
                 (hash "id" (symbol->string rid)
                       "name" (room-def-name rdef)
                       "route" (room-def-route rdef)
-                      "description" (room-def-description rdef)
-                      "backdrop" (room-def-backdrop rdef)
+                      "description" (if mask-locked? "" (room-def-description rdef))
+                      "backdrop" (if mask-locked? "" (room-def-backdrop rdef))
                       "current" (eq? rid cur-room)
-                      "entityCount" (hash-ref room-counts rid 0)
+                      "entityCount" (if mask-locked? 0 (hash-ref room-counts rid 0))
                       "exits" (exits->scene-hash (room-def-exits rdef))
                       "locked" (if locked? #t #f)
                       "lockReason" lock-reason
-                      "x" (normalize-grid-coord (car xy) min-x span-x)
-                      "y" (normalize-grid-coord (cdr xy) min-y span-y)))
+                      "x" final-x
+                      "y" final-y))
               ordered-rooms))
   (define edges
     (let ([rs ordered-rooms] [acc '()])
@@ -1116,12 +1275,13 @@
   (define dir-sym (as-sym direct))
   (define kind-props (world-kind-properties spec kind-sym))
   (define opt-id (as-sym (hash-ref payload 'id #f)))
+  (define clean-props (strip-meta-props payload kind-props))
+  (define direct-name
+    (and direct (not (world-kind-def spec dir-sym)) (string? direct) direct))
   (define opt-name
-    (let ([n (hash-ref payload 'name #f)])
-      (cond
-        [(and (string? n) (> (string-length (str-trim n)) 0)) n]
-        [(and direct (not (world-kind-def spec dir-sym)) (string? direct)) direct]
-        [else #f])))
+    (pick-display-name (or (hash-ref payload 'name #f) direct-name)
+                       clean-props
+                       #f))
   (define opt-desc
     (let ([d (hash-ref payload 'description #f)])
       (if (string? d) d "")))
@@ -1129,11 +1289,13 @@
     (if (hash-has-key? payload 'portable)
         (if (hash-ref payload 'portable) #t #f)
         (default-portable-for-kind? spec kind-sym)))
-  (define clean-props (strip-meta-props payload kind-props))
   (define raw-session-uid (world-flag state 'session-user-id #f))
   (define owner-id-sym
     (let ([s (normalized-user-sym raw-session-uid)])
-      (if (and s (not (eq? s 'player))) s #f)))
+      (cond
+        [(and s (not (eq? s 'player))) s]
+        [(not (world-flag state 'session-auth-enforced #f)) 'local-player]
+        [else #f])))
   (world-create-thing state
                       opt-id
                       kind-sym
@@ -1309,7 +1471,7 @@
         "snippet" (search-hit-snippet hit)
         "isContent" is-content?))
 
-(define (carry-out-search state direct payload)
+(define (carry-out-search state direct payload [hit-auth-fn #f])
   (define raw-q
     (cond
       [(string? direct) direct]
@@ -1331,25 +1493,59 @@
      (define kind-filter
        (or (as-sym (hash-ref payload 'kind #f))
            (as-sym (hash-ref payload 'expected-kind #f))))
-     (define hits (search-world state trimmed kind-filter))
-     (define results (safe-map (lambda (h) (search-hit->result-hash spec state h)) hits))
-     (define msg
-       (if (null? hits)
-           (string-append "No matches for \"" trimmed "\".")
-           (let ([items
-                  (safe-map (lambda (h)
-                              (define loc (if (search-hit-room-id h)
-                                              (symbol->string (search-hit-room-id h))
-                                              "inventory"))
-                              (string-append (search-hit-title h)
-                                             " (" (symbol->string (search-hit-kind h))
-                                             " in " loc "): "
-                                             (search-hit-snippet h)))
-                            hits)])
-             (string-append "Search results for \"" trimmed "\" ("
-                            (number->string (safe-length hits)) "): "
-                            (str-join items "; ")))))
-     (make-ok 200 state (list msg) '() (hasheq 'results results))]))
+     (define raw-hits (search-world state trimmed kind-filter))
+     (define-values (hits st401 msgs401 act401 st-deny msgs-deny act-deny)
+       (if (not hit-auth-fn)
+           (values raw-hits #f '() #f #f '() #f)
+           (let loop ([hs raw-hits]
+                      [acc-rev '()]
+                      [s401 #f] [m401 '()] [a401 #f]
+                      [sd #f] [md '()] [ad #f])
+             (if (null? hs)
+                 (values (safe-reverse acc-rev) s401 m401 a401 sd md ad)
+                 (let ([h (car hs)])
+                   (let-values ([(ok? hstatus hmsgs hact) (hit-auth-fn state h)])
+                     (cond
+                       [ok?
+                        (loop (cdr hs) (cons h acc-rev) s401 m401 a401 sd md ad)]
+                       [(and (= hstatus 401) (not s401))
+                        (loop (cdr hs) acc-rev 401 hmsgs hact (or sd 401) (if sd md hmsgs) (if sd ad hact))]
+                       [(not sd)
+                        (loop (cdr hs) acc-rev s401 m401 a401 hstatus hmsgs hact)]
+                       [else
+                        (loop (cdr hs) acc-rev s401 m401 a401 sd md ad)])))))))
+     (cond
+       [(and (pair? raw-hits) (null? hits) st-deny)
+        (define block-status (or st401 st-deny))
+        (define block-msgs (if st401 msgs401 msgs-deny))
+        (define block-act (if st401 act401 act-deny))
+        (define err-meta
+          (if block-act
+              (hasheq 'results '() 'blocking-act block-act)
+              (hasheq 'results '())))
+        (make-err block-status
+                  state
+                  (if (pair? block-msgs) block-msgs (list "Insufficient permissions to search."))
+                  err-meta)]
+       [else
+        (define results (safe-map (lambda (h) (search-hit->result-hash spec state h)) hits))
+        (define msg
+          (if (null? hits)
+              (string-append "No matches for \"" trimmed "\".")
+              (let ([items
+                     (safe-map (lambda (h)
+                                 (define loc (if (search-hit-room-id h)
+                                                 (symbol->string (search-hit-room-id h))
+                                                 "inventory"))
+                                 (string-append (search-hit-title h)
+                                                " (" (symbol->string (search-hit-kind h))
+                                                " in " loc "): "
+                                                (search-hit-snippet h)))
+                               hits)])
+                (string-append "Search results for \"" trimmed "\" ("
+                               (number->string (safe-length hits)) "): "
+                               (str-join items "; ")))))
+        (make-ok 200 state (list msg) '() (hasheq 'results results))])]))
 
 (define (carry-out-delete state direct payload)
   (define spec (world-state-spec state))
@@ -1384,7 +1580,54 @@
                        (string-append " Exits: " (str-join exit-keys ", ") "."))))
   (make-ok 200 state (list msg) '()))
 
-(define (default-carry-out state act [lock-fn #f])
+(define (carry-out-publish-toggle state direct payload published?)
+  (define res (carry-out-update state direct (hash-set payload 'published published?)))
+  (if (not (action-result-ok? res))
+      res
+      (let* ([next-st (action-result-state res)]
+             [t (or (resolve-thing-by-token next-st direct (world-visible-things next-st))
+                    (resolve-thing-by-token next-st direct (sort-things-by-id (world-things-list next-st))))]
+             [tname (if t (thing-inst-name t) (format "~a" direct))]
+             [msg (string-append (if published? "Published " "Unpublished ") tname ".")])
+        (make-ok (action-result-status res)
+                 next-st
+                 (list msg)
+                 (action-result-diffs res)
+                 (action-result-meta res)))))
+
+(define (carry-out-archive state direct payload)
+  (define spec (world-state-spec state))
+  (define visible-only? (if (hash-ref payload 'visible-only? #f) #t #f))
+  (define t
+    (or (resolve-thing-by-token state direct (world-visible-things state))
+        (and (not visible-only?)
+             (resolve-thing-by-token state direct (sort-things-by-id (world-things-list state))))))
+  (cond
+    [(not (and t (matches-expected-kind? spec t payload)))
+     (make-err 404 state (list "Entity not found."))]
+    [else
+     (define kind-sym (thing-inst-kind t))
+     (define kind-props (world-kind-properties spec kind-sym))
+     (define upd-res
+       (cond
+         [(find-prop-def-in kind-props 'archived)
+          (carry-out-update state direct (hash-set payload 'archived #t))]
+         [(find-prop-def-in kind-props 'published)
+          (carry-out-update state direct (hash-set payload 'published #f))]
+         [else
+          (make-err 422 state
+                    (list (string-append "Unknown property 'archived' for kind '"
+                                         (symbol->string kind-sym)
+                                         "'.")))]))
+     (if (not (action-result-ok? upd-res))
+         upd-res
+         (make-ok (action-result-status upd-res)
+                  (action-result-state upd-res)
+                  (list (string-append "Archived " (thing-inst-name t) "."))
+                  (action-result-diffs upd-res)
+                  (action-result-meta upd-res)))]))
+
+(define (default-carry-out state act [lock-fn #f] [hit-auth-fn #f])
   (define verb (action-verb act))
   (define direct (action-direct act))
   (define indirect (action-indirect act))
@@ -1401,8 +1644,11 @@
     [(eq? verb 'use) (carry-out-use state direct indirect)]
     [(or (eq? verb 'order) (eq? verb 'create)) (carry-out-create state direct payload)]
     [(eq? verb 'update) (carry-out-update state direct payload)]
+    [(eq? verb 'publish) (carry-out-publish-toggle state direct payload #t)]
+    [(eq? verb 'unpublish) (carry-out-publish-toggle state direct payload #f)]
+    [(eq? verb 'archive) (carry-out-archive state direct payload)]
     [(eq? verb 'delete) (carry-out-delete state direct payload)]
-    [(eq? verb 'search) (carry-out-search state direct payload)]
+    [(eq? verb 'search) (carry-out-search state direct payload hit-auth-fn)]
     [(eq? verb 'help) (carry-out-help state)]
     [else
      (make-err 400 state (list (string-append "Unknown action: " (symbol->string verb))))]))

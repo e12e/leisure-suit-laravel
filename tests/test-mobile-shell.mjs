@@ -90,7 +90,7 @@ await withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar" }, asy
   );
   assert.deepEqual(leaked, [], `Leaked controls outside utility dialog: ${JSON.stringify(leaked)}`);
 
-  // Bottom tab bar <= 56px with 3 tabs [Wiki, Adventure, Build]
+  // Bottom tab bar <= 56px with 3 tabs [Web, Game, Build]
   const tabInfo = await page.eval(() => {
     const nav = document.querySelector("[role='tablist']");
     if (!nav) return null;
@@ -127,7 +127,7 @@ await withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar" }, asy
   assert.equal(pager.browseInert, true);
   assert.equal(pager.wizardInert, true);
 
-  // Swipe left to Wiki (scrollLeft = 0)
+  // Swipe left to Web (scrollLeft = 0)
   await page.swipeTrack("#mode-pager", 0);
   await page.waitFor(() => window.lslApp.getMode() === "browse", { label: "swipe to browse" });
 
@@ -142,7 +142,7 @@ await withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar" }, asy
   assert.equal(activeId, "header-overflow-btn", "Escape must restore focus to #header-overflow-btn");
 
   // Mobile hotspot labels visible + contextual action dialog + locked exit 401 unlock hint
-  await page.clickByMatch("[role='tablist'] [role='tab']", /adventure/i, { touch: true });
+  await page.clickByMatch("[role='tablist'] [role='tab']", /game/i, { touch: true });
   await waitForModeSettled(page, "adventure", "tab to adventure");
   const hotspotDisplay = await page.eval(() =>
     Array.from(document.querySelectorAll("#hotspot-layer .hotspot-btn:not(.exit-hotspot) .hotspot-tag")).map((t) => ({
@@ -336,7 +336,7 @@ await withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar" }, asy
   await page.clickByMatch("#browse-article-reader .toc-list a", /1\. Overview/i, { touch: true });
   page.assertClean("digit-prefixed TOC click");
 
-  await page.clickByMatch("[role='tablist'] [role='tab']", /adventure/i, { touch: true });
+  await page.clickByMatch("[role='tablist'] [role='tab']", /game/i, { touch: true });
   await waitForModeSettled(page, "adventure", "switched to adventure");
 
   // 4d. Edge hotspot (88, 86) strictly contained within #stage-frame at 390x844
@@ -446,7 +446,7 @@ await withBrowserPage(
     assert.equal(hasSnapEvent, false, "Expected onscrollsnapchange to be deleted for fallback test");
     assert.equal(await page.eval(() => window.lslApp.getMode()), "adventure");
 
-    // Swipe left to Wiki (0) -> IntersectionObserver fallback must commit mode="browse"
+    // Swipe left to Web (0) -> IntersectionObserver fallback must commit mode="browse"
     await page.swipeTrack("#mode-pager", 0);
     await page.waitFor(() => window.lslApp.getMode() === "browse", { timeoutMs: 3000, label: "IO fallback swipe to browse" });
     const browseInert = await page.eval(() => document.querySelector("#browse-view")?.inert);
@@ -493,16 +493,16 @@ await withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar" }, asy
   assert.equal(reloadedPicker.pickerVal, "custom-atlas");
   assert.equal(reloadedPicker.pickerLabel, "Custom Atlas");
 
-  // 6b. Mode-switch round-trip: Atlas Alpha -> Adventure -> Build -> Wiki -> #article-back-btn (1 click)
+  // 6b. Mode-switch round-trip: Atlas Alpha -> Game -> Build -> Web -> #article-back-btn (1 click)
   await page.clickByMatch("#browse-content [data-read-thing-id]", /Atlas Alpha/i, { touch: true });
   await page.waitFor(() => Boolean(document.querySelector("#browse-article-reader")), { label: "Atlas Alpha open" });
 
-  await page.clickByMatch("[role='tablist'] [role='tab']", /adventure/i, { touch: true });
+  await page.clickByMatch("[role='tablist'] [role='tab']", /game/i, { touch: true });
   await waitForModeSettled(page, "adventure", "tab to adventure");
   await page.clickByMatch("[role='tablist'] [role='tab']", /build/i, { touch: true });
   await waitForModeSettled(page, "wizard", "tab to build");
-  await page.clickByMatch("[role='tablist'] [role='tab']", /wiki/i, { touch: true });
-  await waitForModeSettled(page, "browse", "tab back to wiki");
+  await page.clickByMatch("[role='tablist'] [role='tab']", /web/i, { touch: true });
+  await waitForModeSettled(page, "browse", "tab back to web");
 
   assert.equal(await page.text("#article-back-btn"), "Back to Directory");
   await page.click("#article-back-btn", { touch: true });

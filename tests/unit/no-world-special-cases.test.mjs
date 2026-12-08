@@ -45,10 +45,10 @@ const GUARDED_FILES = [
 ];
 
 const SHOWCASE_WORLD_ID_RE =
-  /["'`](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader)["'`]/g;
+  /["'`](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader|chirper)["'`]/g;
 
 const SHOWCASE_ROOM_ITEM_ID_RE =
-  /["'`](?:back-alley|vip-lounge|editorial-desk|wiki-archive|drafts-archive|networking-lobby|contact-rolodex|cv-studio|independence-outpost|detective-hq|inbox-desk|subscriptions-shelf|saved-vault|id-card|author-badge|bar-map|table-of-contents|yellow-pages|trail-map|world-atlas|feed-index|reader-pass)["'`]/g;
+  /["'`](?:back-alley|vip-lounge|editorial-desk|wiki-archive|drafts-archive|networking-lobby|contact-rolodex|cv-studio|independence-outpost|detective-hq|inbox-desk|subscriptions-shelf|saved-vault|chirp-feed|authors-directory|id-card|author-badge|bar-map|table-of-contents|yellow-pages|trail-map|world-atlas|feed-index|reader-pass|chirp-directory|login-pass)["'`]/g;
 
 const BANNED_SPECIAL_CASE_SYMBOLS = [
   "EXIT_HOTSPOTS",
@@ -118,7 +118,7 @@ test("adapters/browser/web/index.html contains zero static showcase options or w
     "utf8",
   );
   assert.equal(
-    /<option[^>]*value=["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader)["']/i.test(
+    /<option[^>]*value=["'](?:leftys-bar|blog-wiki|tiny-linkedin|oregon-trail|where-is-larry|rss-reader|chirper)["']/i.test(
       html,
     ),
     false,
@@ -126,7 +126,7 @@ test("adapters/browser/web/index.html contains zero static showcase options or w
   );
 
   const showcaseNameRe =
-    /(?:Lefty'?s\s+(?:CRUD\s+)?Bar|LSL\s+Blog\s*(?:&amp;|&)\s*Wiki|Tiny\s+LinkedIn|The\s+Oregon\s+Trail|Where\s+in\s+the\s+World\s+Is\s+Larry|LSL\s+Wire\s+Reader)/i;
+    /(?:Lefty'?s\s+(?:CRUD\s+)?Bar|LSL\s+Blog\s*(?:&amp;|&)\s*Wiki|Tiny\s+LinkedIn|The\s+Oregon\s+Trail|Where\s+in\s+the\s+World\s+Is\s+Larry|LSL\s+Wire\s+Reader|Chirper)/i;
 
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
   assert.ok(titleMatch, "Expected <title> in index.html");

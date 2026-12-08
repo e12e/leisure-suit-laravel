@@ -13,10 +13,21 @@ export function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+export function parseWorldTeleportHref(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  const match = /^lsl:\/\/world\/([a-z0-9][a-z0-9-]*)(?:(\/[^\s#?]*))?$/i.exec(trimmed);
+  if (!match) return null;
+  return {
+    worldId: match[1].toLowerCase(),
+    roomRoute: match[2] || "/",
+  };
+}
+
 function isSafeHref(rawUrl) {
   const trimmed = String(rawUrl || "").trim();
   if (!trimmed) return false;
   if ((trimmed.startsWith("/") && !trimmed.startsWith("//")) || trimmed.startsWith("#")) return true;
+  if (parseWorldTeleportHref(trimmed)) return true;
   try {
     const parsed = new URL(trimmed, "https://lsl.invalid");
     return (
@@ -621,7 +632,19 @@ function appendInlineNodes(doc, parent, inlines, handlers) {
     } else if (tok.kind === "link") {
       const a = doc.createElement("a");
       a.href = tok.url;
-      if (/^https?:/i.test(tok.url)) {
+      const teleportTarget = parseWorldTeleportHref(tok.url);
+      if (teleportTarget) {
+        a.className = "world-teleport-link";
+        a.dataset.worldId = teleportTarget.worldId;
+        a.dataset.roomRoute = teleportTarget.roomRoute;
+        a.addEventListener("click", (ev) => {
+          if (ev?.metaKey || ev?.ctrlKey || ev?.shiftKey || (typeof ev?.button === "number" && ev.button !== 0)) {
+            return;
+          }
+          ev?.preventDefault?.();
+          handlers?.onWorldTeleport?.(teleportTarget.worldId, teleportTarget.roomRoute, tok);
+        });
+      } else if (/^https?:/i.test(tok.url)) {
         a.target = "_blank";
         a.rel = "noopener noreferrer";
       }

@@ -79,17 +79,17 @@
     [(> (bytes-length raw) max-json-body-bytes)
      (values #f 'too-large)]
     [else
-     (define trimmed (str-trim (bytes->string/utf-8 raw)))
-     (if (string=? trimmed "")
-         (values (hasheq) #f)
-         (with-handlers ([exn:fail?
-                          (lambda (_e)
-                            (values #f "Invalid JSON body."))])
-           (define parsed (bytes->jsexpr raw))
-           (cond
-             [(eq? parsed 'null) (values (hasheq) #f)]
-             [(hash? parsed) (values (json-payload->hasheq parsed) #f)]
-             [else (values #f "JSON body must be an object.")])))]))
+     (with-handlers ([exn:fail?
+                      (lambda (_e)
+                        (values #f "Invalid JSON body."))])
+       (define trimmed (str-trim (bytes->string/utf-8 raw)))
+       (if (string=? trimmed "")
+           (values (hasheq) #f)
+           (let ([parsed (bytes->jsexpr raw)])
+             (cond
+               [(eq? parsed 'null) (values (hasheq) #f)]
+               [(hash? parsed) (values (json-payload->hasheq parsed) #f)]
+               [else (values #f "JSON body must be an object.")]))))]))
 
 (define (json-body-err-status err)
   (if (eq? err 'too-large) 413 400))
@@ -217,9 +217,12 @@
     [(404) #"Not Found"]
     [(405) #"Method Not Allowed"]
     [(409) #"Conflict"]
+    [(413) #"Payload Too Large"]
     [(422) #"Unprocessable Entity"]
     [(500) #"Internal Server Error"]
     [(501) #"Not Implemented"]
+    [(502) #"Bad Gateway"]
+    [(503) #"Service Unavailable"]
     [else (if (< status 400) #"OK" #"Error")]))
 
 (define (json-response status data [extra-headers '()])
@@ -284,6 +287,7 @@
     [(string=? ext ".png") #"image/png"]
     [(string=? ext ".webp") #"image/webp"]
     [(string=? ext ".json") #"application/json; charset=utf-8"]
+    [(string=? ext ".webmanifest") #"application/manifest+json; charset=utf-8"]
     [(string=? ext ".mod") #"application/octet-stream"]
     [else #"application/octet-stream"]))
 
@@ -296,14 +300,14 @@
       (string-suffix? lower ".svg")
       (string-suffix? lower ".png")
       (string-suffix? lower ".webp")
-      (string-suffix? lower ".json")))
+      (string-suffix? lower ".json")
+      (string-suffix? lower ".webmanifest")))
 
 (define (static-route-segments? segs)
   (cond
     [(null? segs) #t] ; "/" -> index.html
     [(ormap unsafe-segment? segs) #t] ; caught as 403 inside serve-static-file
-    [(string=? (car segs) "assets") (pair? (cdr segs))]
-    [(string=? (car segs) "js") (pair? (cdr segs))]
+    [(member (car segs) '("assets" "js" "auth" "modes" "stage" "styles")) (pair? (cdr segs))]
     [(null? (cdr segs)) (allowed-root-static-file? (car segs))]
     [else #f]))
 
@@ -363,6 +367,89 @@
 ;; Action Result Serialization & Execution
 ;; ---------------------------------------------------------------------------
 
+(define current-guest-filter? (make-parameter #f))
+
+(define (guest-thing-visible? state tid tkind rid pub-val)
+  (cond
+    [(eq? pub-val #f) #f]
+    [(not tid) #f]
+    [(eq? pub-val #t)
+     (let-values ([(ex-ok? _st _msgs _act)
+                   (check-action-before-and-check
+                    state
+                    (action 'examine tid #f (hasheq 'expected-kind (or tkind 'thing))))])
+       ex-ok?)]
+    [else
+     (let-values ([(ok? _st _msgs _act)
+                   (search-hit-auth-status state
+                                           (search-hit tid (or tkind 'thing) "" rid 0 ""))])
+       ok?)]))
+
+(define (guest-visible-thing-hash? state t-hash)
+  (define props (hash-ref t-hash "properties" (hash)))
+  (define pub-val (if (hash? props) (hash-ref props "published" 'unset) 'unset))
+  (define tid (as-sym (hash-ref t-hash "id" #f)))
+  (define tkind (as-sym (hash-ref t-hash "kind" #f)))
+  (define raw-rid (hash-ref t-hash "roomId" #f))
+  (define rid (and (string? raw-rid) (as-sym raw-rid)))
+  (guest-thing-visible? state tid tkind rid pub-val))
+
+(define (filter-scene-for-guest state scene)
+  (if (not (current-guest-filter?))
+      scene
+      (let* ([all-ts (filter (lambda (th) (guest-visible-thing-hash? state th))
+                             (hash-ref scene "allThings" '()))]
+             [room-ts (filter (lambda (th) (guest-visible-thing-hash? state th))
+                              (hash-ref scene "things" '()))]
+             [inv-ts (filter (lambda (th) (guest-visible-thing-hash? state th))
+                             (hash-ref scene "inventory" '()))]
+             [vis-ids (for/fold ([s (hash)]) ([th (in-list all-ts)])
+                        (define id-str (hash-ref th "id" #f))
+                        (if id-str (hash-set s id-str #t) s))]
+             [raw-revs (hash-ref scene "revisions" (hash))]
+             [clean-revs (for/fold ([acc (hash)]) ([(k v) (in-hash raw-revs)])
+                           (if (hash-has-key? vis-ids k)
+                               (hash-set acc k v)
+                               acc))])
+        (hash-set
+         (hash-set
+          (hash-set
+           (hash-set
+            (hash-set scene "allThings" all-ts)
+            "things" room-ts)
+           "inventory" inv-ts)
+          "revisions" clean-revs)
+         "log" '()))))
+
+(define (scene-data-for-request state)
+  (filter-scene-for-guest state (build-scene-data state)))
+
+(define (guest-thing-hidden? state t)
+  (define pub-val (hash-ref (thing-inst-properties t) 'published 'unset))
+  (not (guest-thing-visible? state
+                             (thing-inst-id t)
+                             (thing-inst-kind t)
+                             (thing-inst-room-id t)
+                             pub-val)))
+
+(define (guest-filtered-state state)
+  (if (not (current-guest-filter?))
+      state
+      (let ([kept (for/fold ([acc (hasheq)]) ([t (in-list (world-things-list state))])
+                    (if (guest-thing-hidden? state t)
+                        acc
+                        (hash-set acc (thing-inst-id t) t)))])
+        (world-state (world-state-spec state)
+                     (world-state-current-room state)
+                     kept
+                     (world-state-relations state)
+                     (world-state-flags state)
+                     (world-state-next-id state)
+                     '()))))
+
+(define (vocabulary-for-request state)
+  (valid-vocabulary (guest-filtered-state state)))
+
 (define (action-result->payload res #:include-vocab? [include-vocab? #t])
   (define st (action-result-state res))
   (define base
@@ -370,9 +457,9 @@
             'status (action-result-status res)
             'messages (action-result-messages res)
             'diffs (->jsexpr (action-result-diffs res))
-            'scene (->jsexpr (action-result-scene res))))
+            'scene (->jsexpr (filter-scene-for-guest st (action-result-scene res)))))
   (if include-vocab?
-      (hash-set base 'vocabulary (->jsexpr (valid-vocabulary st)))
+      (hash-set base 'vocabulary (->jsexpr (vocabulary-for-request st)))
       base))
 
 (define (finish-action-response conn res
@@ -396,10 +483,10 @@
             'status status
             'messages (list msg)
             'diffs '()
-            'scene (->jsexpr (build-scene-data state))))
+            'scene (->jsexpr (scene-data-for-request state))))
   (json-response status
                  (if include-vocab?
-                     (hash-set base 'vocabulary (->jsexpr (valid-vocabulary state)))
+                     (hash-set base 'vocabulary (->jsexpr (vocabulary-for-request state)))
                      base)
                  headers))
 
@@ -419,8 +506,8 @@
                             'messages (list (parse-ambiguous-prompt parsed))
                             'candidates (parse-ambiguous-candidates parsed)
                             'diffs '()
-                            'scene (->jsexpr (build-scene-data state))
-                            'vocabulary (->jsexpr (valid-vocabulary state)))
+                            'scene (->jsexpr (scene-data-for-request state))
+                            'vocabulary (->jsexpr (vocabulary-for-request state)))
                     headers)]
     [(parse-error? parsed)
      (error-with-scene 400 (parse-error-message parsed) state headers)]
@@ -493,8 +580,8 @@
                                'messages (list (parse-ambiguous-prompt ai-out))
                                'candidates (parse-ambiguous-candidates ai-out)
                                'diffs '()
-                               'scene (->jsexpr (build-scene-data state))
-                               'vocabulary (->jsexpr (valid-vocabulary state)))
+                               'scene (->jsexpr (scene-data-for-request state))
+                               'vocabulary (->jsexpr (vocabulary-for-request state)))
                        headers)]
        [(parse-error? ai-out)
         (error-with-scene 400 (parse-error-message ai-out) state headers)]
@@ -534,6 +621,125 @@
           [else
            (error-with-scene 500 "Unexpected response from voice handler." state headers)]))))
 
+(define valid-tts-backends '("auto" "edge-tts" "piper" "macos-say" "say"))
+(define max-tts-text-chars 4096)
+
+(define (tts-error-response status msg headers)
+  (json-response status
+                 (hasheq 'ok #f 'status status 'messages (list msg))
+                 headers))
+
+(define (has-tts-control-chars? s)
+  (or (for/or ([c (in-string s)]) (char=? c #\nul))
+      (str-contains? s "\r")
+      (str-contains? s "\n")))
+
+(define (valid-http-tts-voice? v [backend-str "auto"])
+  (and (string? v)
+       (not (has-tts-control-chars? v))
+       (let ([trimmed (str-trim v)])
+         (and (not (string=? trimmed ""))
+              (<= (string-length trimmed) 128)
+              (not (char=? (string-ref trimmed 0) #\-))
+              (not (str-contains? trimmed "/"))
+              (not (str-contains? trimmed "\\"))
+              (if (equal? backend-str "edge-tts")
+                  (regexp-match? #px"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$" trimmed)
+                  (regexp-match? #px"^[A-Za-z0-9][A-Za-z0-9 ._()_-]{0,127}$" trimmed))))))
+
+(define (invoke-tts-fn ai-tts-fn params req)
+  (if (procedure-arity-includes? ai-tts-fn 2)
+      (ai-tts-fn params req)
+      (ai-tts-fn params)))
+
+(define (handle-api-tts req ai-tts-fn headers)
+  (if (not ai-tts-fn)
+      (tts-error-response 501 "TTS pipeline not configured." headers)
+      (let-values ([(body err) (read-json-body req)])
+        (cond
+          [err
+           (tts-error-response (json-body-err-status err) (json-body-err-message err) headers)]
+          [else
+           (define raw-text (hash-ref body 'text #f))
+           (define raw-backend (hash-ref body 'backend #f))
+           (define raw-voice (hash-ref body 'voice #f))
+           (define raw-rate (hash-ref body 'rate #f))
+           (define text-ok?
+             (and (string? raw-text)
+                  (let ([t (str-trim raw-text)])
+                    (and (not (string=? t ""))
+                         (<= (string-length raw-text) max-tts-text-chars)
+                         (not (for/or ([c (in-string raw-text)]) (char=? c #\nul)))))))
+           (define backend-str
+             (cond
+               [(not raw-backend) "auto"]
+               [(symbol? raw-backend) (string-downcase (symbol->string raw-backend))]
+               [(string? raw-backend)
+                (let ([t (string-downcase (str-trim raw-backend))])
+                  (if (string=? t "") "auto" t))]
+               [else #f]))
+           (define backend-ok?
+             (and backend-str (member backend-str valid-tts-backends)))
+           (define voice-ok?
+             (cond
+               [(not raw-voice) #t]
+               [(string? raw-voice)
+                (and (not (has-tts-control-chars? raw-voice))
+                     (if (string=? (str-trim raw-voice) "")
+                         #t
+                         (valid-http-tts-voice? raw-voice (or backend-str "auto"))))]
+               [else #f]))
+           (define rate-ok?
+             (cond
+               [(not raw-rate) #t]
+               [(and (rational? raw-rate) (<= 0.5 raw-rate 2.0)) #t]
+               [else #f]))
+           (cond
+             [(not text-ok?)
+              (tts-error-response 400 "text must be a non-empty string up to 4096 characters." headers)]
+             [(not backend-ok?)
+              (tts-error-response 400 "Invalid TTS backend." headers)]
+             [(not voice-ok?)
+              (tts-error-response 400 "Invalid TTS voice." headers)]
+             [(not rate-ok?)
+              (tts-error-response 400 "rate must be a finite number between 0.5 and 2.0." headers)]
+             [else
+              (define voice-val
+                (and (string? raw-voice)
+                     (let ([t (str-trim raw-voice)])
+                       (and (not (string=? t "")) t))))
+              (define params
+                (hasheq 'text raw-text
+                        'backend (string->symbol backend-str)
+                        'voice voice-val
+                        'rate raw-rate))
+              (define tts-out (invoke-tts-fn ai-tts-fn params req))
+              (cond
+                [(response? tts-out) tts-out]
+                [(hash? tts-out)
+                 (define audio-bytes (hash-ref tts-out 'audioBytes #f))
+                 (if (and (hash-ref tts-out 'ok #f) (bytes? audio-bytes))
+                     (let* ([mime-str (or (normalize-optional-string (hash-ref tts-out 'mimeType #f))
+                                          "audio/wav")]
+                            [used-backend (format "~a" (or (hash-ref tts-out 'backend #f) backend-str))]
+                            [extra-headers
+                             (append headers
+                                     (list (make-header #"X-Content-Type-Options" #"nosniff")
+                                           (make-header #"Cache-Control" #"no-store")
+                                           (make-header #"X-LSL-TTS-Backend"
+                                                        (string->bytes/utf-8 used-backend))))])
+                       (response/full 200
+                                      #"OK"
+                                      (current-seconds)
+                                      (string->bytes/utf-8 mime-str)
+                                      extra-headers
+                                      (list audio-bytes)))
+                     (let* ([raw-status (hash-ref tts-out 'status 503)]
+                            [status (if (exact-integer? raw-status) raw-status 503)])
+                       (json-response status (json-payload->hasheq tts-out) headers)))]
+                [else
+                 (tts-error-response 500 "Unexpected response from TTS handler." headers)])])]))))
+
 (define (search-hit->jsexpr hit)
   (hasheq 'id (symbol->string (search-hit-id hit))
           'kind (symbol->string (search-hit-kind hit))
@@ -557,7 +763,7 @@
           (values (cons h acc) (hash-set seen id #t)))))
   (reverse rev-merged))
 
-(define (handle-api-search conn spec req headers)
+(define (handle-api-search conn state req headers)
   (define q-params (url-query (request-uri req)))
   (define q-pair (assq 'q q-params))
   (define kind-pair (assq 'kind q-params))
@@ -595,10 +801,17 @@
                                'hits '())
                        headers)]
        [else
-        (define state (load-world-state conn spec))
         (define db-hits (search-world-db conn state trimmed-q kind-sym))
         (define core-hits (search-world state trimmed-q kind-sym))
-        (define hits (merge-search-hits db-hits core-hits))
+        (define raw-hits (merge-search-hits db-hits core-hits))
+        (define hits
+          (for/list ([h (in-list raw-hits)]
+                     #:when (let-values ([(ok? _st _msgs _act) (search-hit-auth-status state h)])
+                              (and ok?
+                                   (or (not (current-guest-filter?))
+                                       (let ([t (world-get-thing state (search-hit-id h))])
+                                         (or (not t) (not (guest-thing-hidden? state t))))))))
+            h))
         (define hits-json (map search-hit->jsexpr hits))
         (json-response 200
                        (hasheq 'ok #t
@@ -682,8 +895,14 @@
 
 (define (handle-api-mcp conn spec req headers
                         #:admin-token? [admin-token? #f]
-                        #:bearer-ok? [bearer-ok? #t])
+                        #:bearer-ok? [bearer-ok? #t]
+                        #:super-admin-configured? [super-admin-configured? #f])
   (define method-str (request-method-string req))
+  (define (mcp-session-state)
+    (apply-server-session-flags (load-world-state conn spec)
+                                admin-token?
+                                bearer-ok?
+                                super-admin-configured?))
   (define (save-mcp-state! st)
     (call-with-db-lock
      (lambda ()
@@ -747,10 +966,10 @@
                        headers)]
           [(equal? rpc-method "resources/read")
            (define uri (hash-ref params 'uri ""))
-           (define st (load-world-state conn spec))
+           (define st (mcp-session-state))
            (cond
              [(equal? uri "lsl://server/scene")
-              (define txt (bytes->string/utf-8 (jsexpr->bytes (->jsexpr (build-scene-data st)))))
+              (define txt (bytes->string/utf-8 (jsexpr->bytes (->jsexpr (scene-data-for-request st)))))
               (mcp-rpc-ok rpc-id (hasheq 'contents (list (hasheq 'uri uri 'mimeType "application/json" 'text txt))) headers)]
              [(equal? uri "lsl://server/sitemap")
               (define txt (bytes->string/utf-8 (jsexpr->bytes (->jsexpr (build-sitemap-data st)))))
@@ -765,14 +984,12 @@
            (if (and admin-token? mutating-tool? (not bearer-ok?))
                (unauthorized-bearer-response headers)
                (let* ([args (json-payload->hasheq (hash-ref params 'arguments (hasheq)))]
-                      [state (apply-server-session-flags (load-world-state conn spec)
-                                                         admin-token?
-                                                         bearer-ok?)])
+                      [state (mcp-session-state)])
                  (cond
                    [(equal? tool-name "get_world_scene")
                     (mcp-rpc-ok rpc-id
-                                (mcp-tool-content (hasheq 'scene (->jsexpr (build-scene-data state))
-                                                          'vocabulary (->jsexpr (valid-vocabulary state))))
+                                (mcp-tool-content (hasheq 'scene (->jsexpr (scene-data-for-request state))
+                                                          'vocabulary (->jsexpr (vocabulary-for-request state))))
                                 headers)]
                    [(equal? tool-name "get_sitemap")
                     (mcp-rpc-ok rpc-id
@@ -784,7 +1001,16 @@
                     (define kind-sym (and kind-raw (string? kind-raw) (not (string=? (str-trim kind-raw) "")) (normalize-id kind-raw)))
                     (define db-hits (if (string=? q "") '() (search-world-db conn state q kind-sym)))
                     (define core-hits (if (string=? q "") '() (search-world state q kind-sym)))
-                    (define hits-json (map search-hit->jsexpr (merge-search-hits db-hits core-hits)))
+                    (define raw-hits (merge-search-hits db-hits core-hits))
+                    (define hits
+                      (for/list ([h (in-list raw-hits)]
+                                 #:when (let-values ([(ok? _st _msgs _act) (search-hit-auth-status state h)])
+                                          (and ok?
+                                               (or (not (current-guest-filter?))
+                                                   (let ([t (world-get-thing state (search-hit-id h))])
+                                                     (or (not t) (not (guest-thing-hidden? state t))))))))
+                        h))
+                    (define hits-json (map search-hit->jsexpr hits))
                     (mcp-rpc-ok rpc-id (mcp-tool-content (hasheq 'query q 'count (length hits-json) 'hits hits-json)) headers)]
                    [(equal? tool-name "run_world_command")
                     (define cmd (format "~a" (hash-ref args 'command "")))
@@ -847,6 +1073,7 @@
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f]
+                          #:ai-tts-fn [ai-tts-fn #f]
                           #:admin-token [admin-token #f]
                           #:cors-origin [cors-origin #f]
                           #:super-admin-emails [super-admin-emails '()])
@@ -859,13 +1086,14 @@
   (define admin-token? (and resolved-admin-token #t))
   (define db-sema (make-semaphore 1))
   (lambda (req)
-    (parameterize ([current-db-sema db-sema])
+    (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
+    (parameterize ([current-db-sema db-sema]
+                   [current-guest-filter? (and admin-token? (not bearer-ok?))])
       (define method-str (request-method-string req))
       (define segs (request-raw-segments req))
       (define path-str (request-path-string req))
       (define is-api? (api-path? path-str))
       (define resp-headers (if is-api? active-cors-headers '()))
-      (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
       (define (session-state)
         (apply-server-session-flags (load-world-state conn spec)
                                     admin-token?
@@ -879,10 +1107,49 @@
         [(and (string=? method-str "GET") (string=? path-str "/api/scene"))
          (define state (session-state))
          (json-response 200
-                        (hasheq 'scene (->jsexpr (build-scene-data state))
-                                'vocabulary (->jsexpr (valid-vocabulary state))
+                        (hasheq 'scene (->jsexpr (scene-data-for-request state))
+                                'vocabulary (->jsexpr (vocabulary-for-request state))
                                 'superAdminConfigured super-admin-configured?
                                 'superAdminCount (length resolved-super-admins))
+                        resp-headers)]
+
+        [(and (string=? method-str "GET") (string=? path-str "/api/worlds"))
+         (define state (session-state))
+         (define scene-jsexpr (->jsexpr (scene-data-for-request state)))
+         (define title-str (world-spec-title spec))
+         (define slug-id (symbol->string (normalize-id title-str)))
+         (define kinds-hash (hash-ref scene-jsexpr 'kinds (hasheq)))
+         (json-response 200
+                        (hasheq 'worlds
+                                (list (hasheq 'id slug-id
+                                              'title title-str
+                                              'intro (world-spec-intro spec)
+                                              'routeCount (length (world-rooms-list spec))
+                                              'kinds (map symbol->string (hash-keys kinds-hash)))))
+                        resp-headers)]
+
+        [(and (string=? method-str "GET") (string=? path-str "/api/blueprint"))
+         (define state (session-state))
+         (define scene-jsexpr (->jsexpr (scene-data-for-request state)))
+         (define sitemap-jsexpr (->jsexpr (build-sitemap-data state)))
+         (define title-str (world-spec-title spec))
+         (define slug-id (symbol->string (normalize-id title-str)))
+         (json-response 200
+                        (hasheq 'worldId slug-id
+                                'title title-str
+                                'subtitle (world-spec-subtitle spec)
+                                'intro (world-spec-intro spec)
+                                'defaultMode (world-spec-default-mode spec)
+                                'defaultScope (world-spec-default-scope spec)
+                                'theme (world-spec-theme spec)
+                                'mapTheme (hash-ref scene-jsexpr 'mapTheme #f)
+                                'createKinds (hash-ref scene-jsexpr 'createKinds '())
+                                'initialRoom (symbol->string (world-spec-initial-room spec))
+                                'routes (hash-ref sitemap-jsexpr 'rooms '())
+                                'models (hash-values (hash-ref scene-jsexpr 'kinds (hasheq)))
+                                'relations '()
+                                'rules '()
+                                'lslSource "")
                         resp-headers)]
 
         [(and (string=? method-str "GET") (string=? path-str "/api/sitemap"))
@@ -892,7 +1159,7 @@
                         resp-headers)]
 
         [(and (string=? method-str "GET") (string=? path-str "/api/search"))
-         (handle-api-search conn spec req resp-headers)]
+         (handle-api-search conn (session-state) req resp-headers)]
 
         [(and (string=? method-str "POST") (string=? path-str "/api/action"))
          (if (and admin-token? (not bearer-ok?))
@@ -924,24 +1191,31 @@
                    (handle-api-voice conn state req ai-voice-fn resp-headers
                                      #:strip-session-flags? admin-token?))))]
 
+        [(and (string=? method-str "POST") (string=? path-str "/api/tts"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (handle-api-tts req ai-tts-fn resp-headers))]
+
         [(and (string=? method-str "POST") (string=? path-str "/api/reset"))
          (if (and admin-token? (not bearer-ok?))
              (unauthorized-bearer-response resp-headers)
              (let ([state (apply-server-session-flags
                            (call-with-db-lock (lambda () (reset-world-state! conn spec)))
                            admin-token?
-                           bearer-ok?)])
+                           bearer-ok?
+                           super-admin-configured?)])
                (json-response 200
                               (hasheq 'ok #t
                                       'status 200
-                                      'scene (->jsexpr (build-scene-data state))
-                                      'vocabulary (->jsexpr (valid-vocabulary state)))
+                                      'scene (->jsexpr (scene-data-for-request state))
+                                      'vocabulary (->jsexpr (vocabulary-for-request state)))
                               resp-headers)))]
 
         [(string=? path-str "/api/mcp")
          (handle-api-mcp conn spec req resp-headers
                          #:admin-token? admin-token?
-                         #:bearer-ok? bearer-ok?)]
+                         #:bearer-ok? bearer-ok?
+                         #:super-admin-configured? super-admin-configured?)]
 
         [is-api?
          (define state (session-state))
@@ -958,8 +1232,8 @@
          (json-response 200
                         (hasheq 'title (world-spec-title spec)
                                 'route route
-                                'scene (->jsexpr (build-scene-data state))
-                                'vocabulary (->jsexpr (valid-vocabulary state)))
+                                'scene (->jsexpr (scene-data-for-request state))
+                                'vocabulary (->jsexpr (vocabulary-for-request state)))
                         '())]
 
         ;; World Resource & Room Intent Dispatch
@@ -972,7 +1246,7 @@
                (define-values (body err) (read-json-body req))
                (if err
                    (error-with-scene (json-body-err-status err) (json-body-err-message err) state '() #:include-vocab? #f)
-                   (let ([res (dispatch-http-intent state method-str path-str body)])
+                   (let ([res (dispatch-http-intent (guest-filtered-state state) method-str path-str body)])
                      (finish-action-response conn res
                                              #:include-vocab? #f
                                              #:persist? mutating-world-method?
@@ -997,6 +1271,7 @@
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f]
+                          #:ai-tts-fn [ai-tts-fn #f]
                           #:admin-token [admin-token #f]
                           #:cors-origin [cors-origin #f]
                           #:super-admin-emails [super-admin-emails '()])
@@ -1009,6 +1284,7 @@
                       #:static-dir resolved-static-dir
                       #:ai-intent-fn ai-intent-fn
                       #:ai-voice-fn ai-voice-fn
+                      #:ai-tts-fn ai-tts-fn
                       #:admin-token admin-token
                       #:cors-origin cors-origin
                       #:super-admin-emails super-admin-emails))

@@ -20,7 +20,7 @@ import {
   readJsonBody,
   scrubBoundedDetail,
 } from "./security.js";
-import { findOwnedSiteOrError, hydrateSiteState } from "./sites.js";
+import { filterPublicSiteData, findOwnedSiteOrError, hydrateSiteState } from "./sites.js";
 import { isMasterKeyConfigured, resolveProviderSecret } from "./vault.js";
 
 const GITHUB_API_BASE = "https://api.github.com";
@@ -347,7 +347,7 @@ async function githubFetchJson(url, token, { method = "GET", body = null } = {})
   }
   const init = {
     method,
-    redirect: "error",
+    redirect: "manual",
     ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
@@ -359,6 +359,9 @@ async function githubFetchJson(url, token, { method = "GET", body = null } = {})
     ...(body !== null ? { body: JSON.stringify(body) } : {}),
   };
   const res = await fetch(url, init);
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(`GitHub API returned unexpected redirect (${res.status}).`);
+  }
   if (!res.ok) {
     const detail = await readUpstreamErrorDetail(res, [token]);
     const err = new Error(`GitHub API (${res.status}): ${detail}`);
@@ -386,7 +389,7 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
   }
   const refRes = await fetch(refUrl, {
     method: "GET",
-    redirect: "error",
+    redirect: "manual",
     ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
@@ -395,6 +398,9 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
       "x-github-api-version": "2022-11-28",
     },
   });
+  if (refRes.status >= 300 && refRes.status < 400) {
+    throw new Error(`GitHub ref lookup returned unexpected redirect (${refRes.status}).`);
+  }
   if (refRes.ok) {
     const refData = await refRes.json().catch(() => ({}));
     baseCommitSha = refData?.object?.sha || null;
@@ -404,7 +410,7 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
       if (assertAllowedUpstreamUrl(commitUrl)) {
         const commitRes = await fetch(commitUrl, {
           method: "GET",
-          redirect: "error",
+          redirect: "manual",
           ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
           headers: {
             authorization: `Bearer ${token}`,
@@ -481,7 +487,7 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
   }
   const pagesRes = await fetch(pagesUrl, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
@@ -495,6 +501,9 @@ async function deployToGithubPages({ files, config, token, siteSlug }) {
       source: { branch, path: "/" },
     }),
   });
+  if (pagesRes.status >= 300 && pagesRes.status < 400) {
+    throw new Error(`GitHub Pages enablement returned unexpected redirect (${pagesRes.status}).`);
+  }
   if (pagesRes.ok) {
     const pagesData = await pagesRes.json().catch(() => ({}));
     if (typeof pagesData?.html_url === "string" && pagesData.html_url.startsWith("https://")) {
@@ -544,13 +553,16 @@ async function deployToCloudflarePages({ files, config, token }) {
 
   const res = await fetch(uploadUrl, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
     },
     body: formData,
   });
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(`Cloudflare Pages returned unexpected redirect (${res.status}).`);
+  }
   if (!res.ok) {
     const detail = await readUpstreamErrorDetail(res, [token]);
     throw new Error(`Cloudflare Pages deploy failed (${res.status}): ${detail}`);
@@ -590,13 +602,16 @@ async function deployToNeocities({ files, config, token }) {
 
   const res = await fetch(NEOCITIES_UPLOAD_URL, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     headers: {
       authorization: `Bearer ${token}`,
     },
     body: formData,
   });
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(`Neocities deploy returned unexpected redirect (${res.status}).`);
+  }
   if (!res.ok) {
     const detail = await readUpstreamErrorDetail(res, [token]);
     throw new Error(`Neocities deploy failed (${res.status}): ${detail}`);
@@ -687,23 +702,23 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
   }
 
   await ensureTrackCSchema(env.DB);
-  const hydrated = await hydrateSiteState(env, owned.site, {
-    id: user.id,
-    handle: user.handle,
-  });
+  const publicRaw = await hydrateSiteState(env, owned.site, null);
+  const publicHydrated = filterPublicSiteData(publicRaw);
   const generatedAssets = await loadGeneratedAssetsForSite(env, user.id, owned.site.slug);
 
   const bundle = buildStaticBundle({
     worldId: owned.site.world_template || owned.site.slug,
-    title: hydrated.scene?.title || owned.site.title,
-    subtitle: hydrated.scene?.subtitle || "",
-    intro: hydrated.scene?.intro || "",
+    title: publicHydrated.scene?.title || owned.site.title,
+    subtitle: publicHydrated.scene?.subtitle || "",
+    intro: publicHydrated.scene?.intro || "",
     slug: owned.site.slug,
-    lslSource: hydrated.lslSource || "",
-    blueprint: hydrated.blueprint || {},
-    scene: hydrated.scene || {},
-    snapshot: hydrated.state || {},
-    sponsorUrl: hydrated.state?.sponsorUrl || "",
+    lslSource: publicHydrated.lslSource || "",
+    blueprint: publicHydrated.blueprint || {},
+    scene: publicHydrated.scene || {},
+    snapshot: publicHydrated.state || {},
+    sitemap: publicHydrated.sitemap || null,
+    publicOnly: true,
+    sponsorUrl: publicHydrated.state?.sponsorUrl || "",
     generatedAssets,
     includeWorkflows: target === "github-pages" && resolved.config.includeWorkflows,
     includeCloudflareWorkflow:

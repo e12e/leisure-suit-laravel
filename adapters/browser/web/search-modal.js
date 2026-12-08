@@ -4,6 +4,9 @@
  */
 
 import {
+  filterGuestSearchHits as filterGuestSearchHitsShared,
+  filterGuestVisibleThings,
+  filterSelectableKinds,
   findAuthUnlockThing,
   getRoomRouteMap,
   installDialogLightDismiss,
@@ -77,8 +80,8 @@ export function createSearchModalController({
   }
 
   function defaultCatalogEntries(scene, kindFilter) {
-    const all = Array.isArray(scene?.allThings) ? scene.allThings : [];
-    const filtered = kindFilter ? all.filter((t) => t?.kind === kindFilter) : all;
+    const visible = filterGuestVisibleThings(scene?.allThings, scene, app);
+    const filtered = kindFilter ? visible.filter((t) => t?.kind === kindFilter) : visible;
     const sorted = [...filtered].sort((a, b) => Number(Boolean(b?.isContent)) - Number(Boolean(a?.isContent)));
     return sorted.slice(0, 12).map((t) => ({
       id: t.id,
@@ -89,6 +92,10 @@ export function createSearchModalController({
       snippet: String(t.properties?.body || t.properties?.summary || t.description || ""),
       isContent: Boolean(t.isContent),
     }));
+  }
+
+  function filterGuestSearchHits(hits, scene) {
+    return filterGuestSearchHitsShared(hits, scene, app);
   }
 
   async function executeSearch(queryText, kindFilter) {
@@ -114,7 +121,7 @@ export function createSearchModalController({
         return { results: state.results, stale: true };
       }
       if (Array.isArray(res?.results)) {
-        state.results = res.results;
+        state.results = filterGuestSearchHits(res.results, scene);
         return { results: state.results, stale: false };
       }
     }
@@ -125,7 +132,7 @@ export function createSearchModalController({
       if (seq !== state.searchSeq) {
         return { results: state.results, stale: true };
       }
-      state.results = Array.isArray(hits) ? hits : [];
+      state.results = filterGuestSearchHits(hits, scene);
       return { results: state.results, stale: false };
     }
 
@@ -278,11 +285,11 @@ export function createSearchModalController({
         actions.append(editBtn);
       }
 
-      if (typeof onOpenInWiki === "function" && (targetThing.isContent || hit.isContent)) {
+      if (typeof onOpenInWiki === "function") {
         const wikiBtn = doc.createElement("button");
         wikiBtn.type = "button";
         wikiBtn.className = "action-btn";
-        wikiBtn.textContent = "Open in Wiki";
+        wikiBtn.textContent = "Open in Web";
         wikiBtn.addEventListener("click", () => {
           close("wiki");
           onOpenInWiki(targetThing);
@@ -323,6 +330,7 @@ export function createSearchModalController({
     if (!dialogEl || !titleEl || !bodyEl) return null;
     const doc = bodyEl.ownerDocument || dialogEl.ownerDocument || globalThis.document;
     const scene = app?.getScene?.() || {};
+    const blueprint = app?.getBlueprint?.() || null;
 
     titleEl.textContent =
       state.modeContext === "adventure" ? "Card Catalog & Search" : "Quick Search";
@@ -355,7 +363,8 @@ export function createSearchModalController({
     allOpt.value = "";
     allOpt.textContent = "All kinds";
     kSelect.append(allOpt);
-    for (const kName of Object.keys(scene.kinds || {})) {
+    const allThings = Array.isArray(scene.allThings) ? scene.allThings : [];
+    for (const kName of filterSelectableKinds(scene, blueprint, allThings)) {
       const opt = doc.createElement("option");
       opt.value = kName;
       opt.textContent = kName;

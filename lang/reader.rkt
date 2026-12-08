@@ -64,6 +64,11 @@
                 ,(value->ctor-datum (rule-def-condition v))
                 ,(value->ctor-datum (rule-def-effect v))
                 ,(value->ctor-datum (rule-def-priority v)))]
+    [(understand-def? v)
+     `(understand-def ,(value->ctor-datum (understand-def-pattern v))
+                      ,(value->ctor-datum (understand-def-verb v))
+                      ,(value->ctor-datum (understand-def-direct v))
+                      ,(value->ctor-datum (understand-def-indirect v)))]
     [(world-spec? v)
      `(make-world-spec ,(value->ctor-datum (world-spec-title v))
                        ,(value->ctor-datum (world-spec-intro v))
@@ -80,7 +85,8 @@
                        ,(value->ctor-datum (world-spec-theme v))
                        ,(value->ctor-datum (world-spec-map-title v))
                        ,(value->ctor-datum (world-spec-soundtrack v))
-                       ,(value->ctor-datum (world-spec-status-kinds v)))]
+                       ,(value->ctor-datum (world-spec-status-kinds v))
+                       ,(value->ctor-datum (world-spec-understand-rules v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)

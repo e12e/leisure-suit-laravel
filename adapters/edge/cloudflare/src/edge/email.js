@@ -55,16 +55,27 @@ export function resolveEmailProvider(env) {
   return null;
 }
 
-function isConsoleAllowed(env, requestUrl = "") {
-  if (String(env?.ALLOW_CONSOLE_EMAIL || "").trim().toLowerCase() === "true") {
-    return true;
-  }
+function isLocalHostname(rawOriginOrUrl = "") {
+  const s = String(rawOriginOrUrl || "").trim();
+  if (!s) return false;
   try {
-    const host = new URL(String(requestUrl || env?.WEBAUTHN_ORIGIN || "")).hostname.toLowerCase();
+    const host = new URL(s).hostname.toLowerCase();
     return host === "localhost" || host === "127.0.0.1";
   } catch {
     return false;
   }
+}
+
+function isConsoleAllowed(env, requestUrl = "") {
+  if (String(env?.ALLOW_CONSOLE_EMAIL || "").trim().toLowerCase() === "true") {
+    return true;
+  }
+  const configuredOrigin = String(env?.WEBAUTHN_ORIGIN || "").trim();
+  if (configuredOrigin) {
+    if (!isLocalHostname(configuredOrigin)) return false;
+    return requestUrl ? isLocalHostname(requestUrl) : true;
+  }
+  return isLocalHostname(requestUrl);
 }
 
 export function isEmailProviderConfigured(env, requestUrl = "") {
@@ -112,14 +123,22 @@ function resolveEmailPepper(env) {
     "";
   const clean = typeof raw === "string" ? raw.trim() : "";
   if (clean) return clean;
-  if (
-    String(env?.EMAIL_VERIFICATION_REQUIRED || "").trim().toLowerCase() === "true" &&
-    resolveEmailProvider(env) !== "console" &&
-    !isConsoleAllowed(env)
-  ) {
+  const provider = resolveEmailProvider(env);
+  const nonConsoleProvider = Boolean(provider && provider !== "console");
+  const configuredOrigin = String(env?.WEBAUTHN_ORIGIN || "").trim();
+  const nonLocalOrigin = Boolean(configuredOrigin && !isLocalHostname(configuredOrigin));
+  if (isEmailVerificationRequired(env) || nonConsoleProvider || nonLocalOrigin) {
     throw new Error("EMAIL_PEPPER_UNCONFIGURED: configure EMAIL_HASH_PEPPER or BYOK_MASTER_KEY.");
   }
   return LOCAL_DEV_EMAIL_PEPPER;
+}
+
+export function isEmailPepperConfigured(env) {
+  try {
+    return Boolean(resolveEmailPepper(env));
+  } catch {
+    return false;
+  }
 }
 
 async function importEmailHmacKey(env) {
@@ -270,7 +289,7 @@ export async function sendAuthEmail(env, { to, purpose, code, magicUrl, handle =
     }
     reqInit = {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(15_000) } : {}),
       headers: {
         authorization: `Bearer ${secretToScrub}`,
@@ -286,7 +305,7 @@ export async function sendAuthEmail(env, { to, purpose, code, magicUrl, handle =
     }
     reqInit = {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(15_000) } : {}),
       headers: {
         "x-postmark-server-token": secretToScrub,
@@ -307,7 +326,7 @@ export async function sendAuthEmail(env, { to, purpose, code, magicUrl, handle =
     const basic = btoa(`api:${secretToScrub}`);
     reqInit = {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(15_000) } : {}),
       headers: {
         authorization: `Basic ${basic}`,
@@ -327,7 +346,7 @@ export async function sendAuthEmail(env, { to, purpose, code, magicUrl, handle =
       : { name: "Leisure Suit Laravel", email: from };
     reqInit = {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(15_000) } : {}),
       headers: {
         "api-key": secretToScrub,
@@ -343,7 +362,7 @@ export async function sendAuthEmail(env, { to, purpose, code, magicUrl, handle =
     }
     reqInit = {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(15_000) } : {}),
       headers: {
         "content-type": "application/json",
@@ -362,6 +381,14 @@ export async function sendAuthEmail(env, { to, purpose, code, magicUrl, handle =
 
   try {
     const res = await fetch(url, reqInit);
+    if (res.status >= 300 && res.status < 400) {
+      return {
+        ok: false,
+        status: 502,
+        code: "EMAIL_DELIVERY_FAILED",
+        error: `Email provider returned unexpected redirect (${res.status}).`,
+      };
+    }
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
       return {
@@ -391,6 +418,7 @@ export async function matchSuperAdminEmailLookup(emailLookup, env) {
       return true;
     }
   }
+  if (!isEmailPepperConfigured(env)) return false;
   const rawEmails = String(env?.SUPER_ADMIN_EMAILS || "");
   for (const part of rawEmails.split(",")) {
     const cleanEmail = normalizeEmail(part);

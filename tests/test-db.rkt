@@ -255,3 +255,53 @@
       (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 0))
     (lambda ()
       (disconnect conn))))
+
+(test-case "FTS5 and LIKE search resolve display title (title -> role -> name) even on stale FTS5 rows"
+  (define exp-kd
+    (kind-def 'experience 'thing
+              (list (prop-def 'role 'text "")
+                    (prop-def 'company 'text ""))))
+  (define studio
+    (room-def 'cv-studio "CV Studio" "/cv" "Portfolio studio." "cv.svg" (hasheq) (hasheq)))
+  (define seeded-exp
+    (thing-inst 'compiler-lead 'experience "Compiler Lead" 'cv-studio #f
+                (hasheq 'role "Staff Compiler Engineer" 'company "RacketScript Labs")
+                "Compiler work." #f))
+  (define spec
+    (world-spec "CV World" "Intro." (list (kind-def 'thing #f '()) exp-kd) '() (list studio)
+                (list seeded-exp) '() 'cv-studio (hasheq)))
+  (define conn (open-world-db ":memory:" spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define s0 (load-world-state conn spec))
+      ;; Create an Experience with no explicit name (world-create-thing generates slug name "experience-2")
+      (define-values (s1 created)
+        (world-create-thing s0 #f 'experience #f 'cv-studio #f
+                            (hasheq 'role "Principal Architect" 'company "EdgeDB Studio")
+                            "Lead systems architecture." #f))
+      (check-not-false s1)
+      (define created-id-str (symbol->string (thing-inst-id created)))
+      (save-world-state! conn s1)
+
+      ;; Both FTS5 and LIKE return props.role ("Staff Compiler Engineer" / "Principal Architect")
+      (define fts-seeded (search-world-db conn spec "Compiler"))
+      (check-equal? (search-hit-title (car fts-seeded)) "Staff Compiler Engineer")
+      (define fts-created (search-world-db conn spec "Principal"))
+      (check-equal? (search-hit-title (car fts-created)) "Principal Architect")
+
+      (define like-seeded (search-world-db conn spec "Compiler" #f #:force-like? #t))
+      (check-equal? (search-hit-title (car like-seeded)) "Staff Compiler Engineer")
+      (define like-created (search-world-db conn spec "Principal" #f #:force-like? #t))
+      (check-equal? (search-hit-title (car like-created)) "Principal Architect")
+
+      ;; Simulate stale pre-upgrade lsl_search_fts.name holding internal slug -> LEFT JOIN still resolves props.role
+      (query-exec conn "UPDATE lsl_search_fts SET name = ? WHERE entity_id = ?" created-id-str created-id-str)
+      (define fts-stale (search-world-db conn spec "Principal"))
+      (check-equal? (search-hit-title (car fts-stale)) "Principal Architect")
+
+      ;; #:fresh? #t still leaves lsl_meta empty
+      (migrate-world-db! conn spec #:fresh? #t)
+      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_meta") 0))
+    (lambda ()
+      (disconnect conn))))

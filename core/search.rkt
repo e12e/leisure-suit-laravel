@@ -212,13 +212,19 @@
                (inner (+ k 1))))))
         acc)))
 
+(define (pick-hit-title props fallback-name)
+  (let loop ([ks '(title role name)])
+    (cond
+      [(null? ks) fallback-name]
+      [else
+       (define raw (if (hash? props) (hash-ref props (car ks) #f) #f))
+       (if (and (string? raw) (> (string-length (str-trim raw)) 0))
+           raw
+           (loop (cdr ks)))])))
+
 (define (score-thing spec rooms-map t query-lower terms)
   (define props (thing-inst-properties t))
-  (define title-prop (hash-ref props 'title #f))
-  (define title
-    (if (and (string? title-prop) (> (string-length (str-trim title-prop)) 0))
-        title-prop
-        (thing-inst-name t)))
+  (define title (pick-hit-title props (thing-inst-name t)))
   (define id-sym (thing-inst-id t))
   (define id-str (symbol->string id-sym))
   (define kind-sym (thing-inst-kind t))

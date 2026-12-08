@@ -14,8 +14,11 @@
          racket/tcp
          web-server/http
          (only-in "../examples/leftys-crud-bar.lsl" world-spec)
+         (only-in "../examples/blog-wiki.lsl" [world-spec blog-world-spec])
+         (only-in "../core/lsl-compiler.rkt" compile-lsl-source lsl-compile-result-ok? lsl-compile-result-spec)
          "../adapters/server/db.rkt"
-         "../adapters/server/http.rkt")
+         "../adapters/server/http.rkt"
+         (only-in "../adapters/server/main.rkt" make-request-tts-handler))
 
 (define-runtime-path repo-root "..")
 (define-runtime-path real-web-dir "../adapters/browser/web")
@@ -318,7 +321,23 @@
          (define r (handler (make-test-request "GET" js-path)))
          (check-equal? (response-code r) 200)
          (check-equal? (response-mime r) #"application/javascript; charset=utf-8"))
-       '("/app.js" "/transport.js" "/storage.js"))
+       '("/app.js" "/transport.js" "/storage.js" "/auth/vault.js" "/modes/browse.js" "/stage/renderer.js"))
+
+      (define r-sub-css (handler (make-test-request "GET" "/styles/tokens.css")))
+      (check-equal? (response-code r-sub-css) 200)
+      (check-equal? (response-mime r-sub-css) #"text/css; charset=utf-8")
+
+      (define r-webman (handler (make-test-request "GET" "/manifest.webmanifest")))
+      (check-equal? (response-code r-webman) 200)
+      (check-equal? (response-mime r-webman) #"application/manifest+json; charset=utf-8")
+
+      (define r-worlds (handler (make-test-request "GET" "/api/worlds")))
+      (check-equal? (response-code r-worlds) 200)
+      (check-true (pair? (hash-ref (response-json r-worlds) 'worlds)))
+
+      (define r-bp (handler (make-test-request "GET" "/api/blueprint")))
+      (check-equal? (response-code r-bp) 200)
+      (check-equal? (hash-ref (response-json r-bp) 'title) "Lefty's CRUD Bar")
 
       (for-each
        (lambda (svg-path)
@@ -410,10 +429,19 @@
       (check-equal? (response-code r-person) 200)
       (check-equal? (hash-ref (response-json r-person) 'count) 1)
 
+      ;; Locked VIP Lounge items must not appear in guest /api/search
+      (define r-vip-guest (handler (make-test-request "GET" "/api/search?q=Ledger")))
+      (check-equal? (response-code r-vip-guest) 200)
+      (check-equal? (hash-ref (response-json r-vip-guest) 'count) 0)
+
       ;; 4. Authenticate + travel + CRUD updates both /api/sitemap and /api/search.
       (handler (make-test-request "POST" "/api/action" (hasheq 'command "take id card")))
       (handler (make-test-request "POST" "/api/action" (hasheq 'command "use id card")))
       (handler (make-test-request "POST" "/api/action" (hasheq 'command "go west")))
+
+      (define r-vip-auth (handler (make-test-request "GET" "/api/search?q=Ledger")))
+      (check-equal? (response-code r-vip-auth) 200)
+      (check-equal? (hash-ref (response-json r-vip-auth) 'count) 1)
 
       (define r-map1 (handler (make-test-request "GET" "/api/sitemap")))
       (define j-map1 (response-json r-map1))
@@ -625,6 +653,50 @@
                                                             'arguments (hasheq 'command "look"))))))
       (check-true (hash-ref (hash-ref (hash-ref (response-json r-cmd) 'result) 'structuredContent) 'ok))
 
+      ;; POST /api/mcp tools/call search_world filters locked-room entities until unlocked
+      (define r-search-ale
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 50 'method "tools/call"
+                                            'params (hasheq 'name "search_world"
+                                                            'arguments (hasheq 'query "ale"))))))
+      (check-equal? (response-code r-search-ale) 200)
+      (define j-search-ale (hash-ref (hash-ref (response-json r-search-ale) 'result) 'structuredContent))
+      (check-equal? (hash-ref j-search-ale 'count) 2)
+
+      (define r-search-locked
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 51 'method "tools/call"
+                                            'params (hasheq 'name "search_world"
+                                                            'arguments (hasheq 'query "Ledger"))))))
+      (check-equal? (response-code r-search-locked) 200)
+      (define j-search-locked (hash-ref (hash-ref (response-json r-search-locked) 'result) 'structuredContent))
+      (check-equal? (hash-ref j-search-locked 'count) 0)
+      (check-equal? (hash-ref j-search-locked 'hits) '())
+
+      (define r-take-id
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 52 'method "tools/call"
+                                            'params (hasheq 'name "run_world_command"
+                                                            'arguments (hasheq 'command "take id card"))))))
+      (check-true (hash-ref (hash-ref (hash-ref (response-json r-take-id) 'result) 'structuredContent) 'ok))
+
+      (define r-use-id
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 53 'method "tools/call"
+                                            'params (hasheq 'name "run_world_command"
+                                                            'arguments (hasheq 'command "use id card"))))))
+      (check-true (hash-ref (hash-ref (hash-ref (response-json r-use-id) 'result) 'structuredContent) 'ok))
+
+      (define r-search-unlocked
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 54 'method "tools/call"
+                                            'params (hasheq 'name "search_world"
+                                                            'arguments (hasheq 'query "Ledger"))))))
+      (check-equal? (response-code r-search-unlocked) 200)
+      (define j-search-unlocked (hash-ref (hash-ref (response-json r-search-unlocked) 'result) 'structuredContent))
+      (check-equal? (hash-ref j-search-unlocked 'count) 1)
+      (check-equal? (hash-ref (car (hash-ref j-search-unlocked 'hits)) 'id) "velvet-ledger")
+
       ;; POST /api/mcp resources/read
       (define r-res
         (handler (make-test-request "POST" "/api/mcp"
@@ -664,12 +736,23 @@
       (check-equal? (response-code (handler (make-test-request "POST" "/api/intent" (hasheq 'text "look")))) 401)
       (check-equal? (response-code (handler (make-test-request "POST" "/api/voice"))) 401)
 
-      ;; MCP allows read-only tools/list & get_world_scene but blocks run_world_command without token
+      ;; MCP allows read-only tools/list & get_world_scene but blocks run_world_command without token,
+      ;; and filters locked-room hits in search_world for guest callers.
       (define r-mcp-ro
         (handler (make-test-request "POST" "/api/mcp"
                                     (hasheq 'jsonrpc "2.0" 'id 1 'method "tools/call"
                                             'params (hasheq 'name "get_world_scene" 'arguments (hasheq))))))
       (check-equal? (response-code r-mcp-ro) 200)
+      (define r-mcp-search-guest
+        (handler (make-test-request "POST" "/api/mcp"
+                                    (hasheq 'jsonrpc "2.0" 'id 11 'method "tools/call"
+                                            'params (hasheq 'name "search_world"
+                                                            'arguments (hasheq 'query "Ledger"))))))
+      (check-equal? (response-code r-mcp-search-guest) 200)
+      (define j-mcp-search-guest
+        (hash-ref (hash-ref (response-json r-mcp-search-guest) 'result) 'structuredContent))
+      (check-equal? (hash-ref j-mcp-search-guest 'count) 0)
+      (check-equal? (hash-ref j-mcp-search-guest 'hits) '())
       (define r-mcp-rw
         (handler (make-test-request "POST" "/api/mcp"
                                     (hasheq 'jsonrpc "2.0" 'id 2 'method "tools/call"
@@ -714,6 +797,388 @@
       (check-true (hash-ref scene-json 'superAdminConfigured #f))
       (check-equal? (hash-ref scene-json 'superAdminCount 0) 2)
       (define sa-flags (hash-ref (hash-ref scene-json 'scene) 'flags))
-      (check-equal? (hash-ref sa-flags 'session-role) "super_admin"))
+      (check-equal? (hash-ref sa-flags 'session-role) "super_admin")
+
+      ;; MCP tools/call and resources/read honor super_admin and guest session-state parity
+      (define r-mcp-sa-scene
+        (handler-sa (make-test-request "POST" "/api/mcp"
+                                       (hasheq 'jsonrpc "2.0" 'id 20 'method "tools/call"
+                                               'params (hasheq 'name "get_world_scene" 'arguments (hasheq)))
+                                       auth-header)))
+      (check-equal? (response-code r-mcp-sa-scene) 200)
+      (define mcp-sa-flags
+        (hash-ref (hash-ref (hash-ref (hash-ref (response-json r-mcp-sa-scene) 'result) 'structuredContent) 'scene) 'flags))
+      (check-true (hash-ref mcp-sa-flags 'authenticated))
+      (check-equal? (hash-ref mcp-sa-flags 'session-role) "super_admin")
+      (check-true (hash-ref mcp-sa-flags 'session-auth-enforced))
+
+      (define r-mcp-sa-res
+        (handler-sa (make-test-request "POST" "/api/mcp"
+                                       (hasheq 'jsonrpc "2.0" 'id 21 'method "resources/read"
+                                               'params (hasheq 'uri "lsl://server/scene"))
+                                       auth-header)))
+      (check-equal? (response-code r-mcp-sa-res) 200)
+      (define mcp-sa-res-text
+        (hash-ref (car (hash-ref (hash-ref (response-json r-mcp-sa-res) 'result) 'contents)) 'text))
+      (define mcp-sa-res-flags (hash-ref (string->jsexpr mcp-sa-res-text) 'flags))
+      (check-true (hash-ref mcp-sa-res-flags 'authenticated))
+      (check-equal? (hash-ref mcp-sa-res-flags 'session-role) "super_admin")
+      (check-true (hash-ref mcp-sa-res-flags 'session-auth-enforced))
+
+      (define r-mcp-guest-res
+        (handler-sa (make-test-request "POST" "/api/mcp"
+                                       (hasheq 'jsonrpc "2.0" 'id 22 'method "resources/read"
+                                               'params (hasheq 'uri "lsl://server/scene")))))
+      (check-equal? (response-code r-mcp-guest-res) 200)
+      (define mcp-guest-res-text
+        (hash-ref (car (hash-ref (hash-ref (response-json r-mcp-guest-res) 'result) 'contents)) 'text))
+      (define mcp-guest-res-flags (hash-ref (string->jsexpr mcp-guest-res-text) 'flags))
+      (check-false (hash-ref mcp-guest-res-flags 'authenticated))
+      (check-equal? (hash-ref mcp-guest-res-flags 'session-role) "guest")
+      (check-true (hash-ref mcp-guest-res-flags 'session-auth-enforced))
+
+      (define r-reset-sa
+        (handler-sa (make-test-request "POST" "/api/reset" #f auth-header)))
+      (check-equal? (response-code r-reset-sa) 200)
+      (define reset-sa-flags (hash-ref (hash-ref (response-json r-reset-sa) 'scene) 'flags))
+      (check-true (hash-ref reset-sa-flags 'authenticated))
+      (check-equal? (hash-ref reset-sa-flags 'session-role) "super_admin")
+      (check-true (hash-ref reset-sa-flags 'session-auth-enforced))
+
+      ;; GAP-04: Unauthenticated GET /api/scene and MCP scene endpoints filter locked-room entities when #:admin-token is active
+      (define r-guest-scene (handler-sa (make-test-request "GET" "/api/scene")))
+      (check-equal? (response-code r-guest-scene) 200)
+      (define guest-all-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (hash-ref (response-json r-guest-scene) 'scene) 'allThings)))
+      (check-false (member "velvet-ledger" guest-all-ids))
+      (check-false (member "reserve-bourbon" guest-all-ids))
+      (define r-authed-scene (handler-sa (make-test-request "GET" "/api/scene" #f auth-header)))
+      (define authed-all-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (hash-ref (response-json r-authed-scene) 'scene) 'allThings)))
+      (check-not-false (member "velvet-ledger" authed-all-ids))
+
+      (define r-mcp-guest-scene-tool
+        (handler-sa (make-test-request "POST" "/api/mcp"
+                                       (hasheq 'jsonrpc "2.0" 'id 23 'method "tools/call"
+                                               'params (hasheq 'name "get_world_scene" 'arguments (hasheq))))))
+      (define mcp-guest-tool-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (hash-ref (hash-ref (hash-ref (response-json r-mcp-guest-scene-tool) 'result) 'structuredContent) 'scene) 'allThings)))
+      (check-false (member "velvet-ledger" mcp-guest-tool-ids))
+      (define mcp-guest-res-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (string->jsexpr mcp-guest-res-text) 'allThings)))
+      (check-false (member "velvet-ledger" mcp-guest-res-ids)))
     (lambda ()
-      (disconnect conn-sa))))
+      (disconnect conn-sa)))
+
+  ;; GAP-04: Unauthenticated blog-wiki server with #:admin-token filters unpublished drafts from /api/scene and /api/mcp
+  (define conn-blog (open-world-db ":memory:" blog-world-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler-blog
+        (make-lsl-handler blog-world-spec conn-blog #:admin-token admin-secret))
+      (define r-blog-guest (handler-blog (make-test-request "GET" "/api/scene")))
+      (check-equal? (response-code r-blog-guest) 200)
+      (define blog-guest-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (hash-ref (response-json r-blog-guest) 'scene) 'allThings)))
+      (check-false (member "wasm-roadmap-draft" blog-guest-ids))
+      (check-not-false (member "compiler-notes" blog-guest-ids))
+
+      (define r-blog-mcp-guest
+        (handler-blog (make-test-request "POST" "/api/mcp"
+                                         (hasheq 'jsonrpc "2.0" 'id 30 'method "tools/call"
+                                                 'params (hasheq 'name "get_world_scene" 'arguments (hasheq))))))
+      (define blog-mcp-guest-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (hash-ref (hash-ref (hash-ref (response-json r-blog-mcp-guest) 'result) 'structuredContent) 'scene) 'allThings)))
+      (check-false (member "wasm-roadmap-draft" blog-mcp-guest-ids))
+
+      (define r-blog-authed (handler-blog (make-test-request "GET" "/api/scene" #f auth-header)))
+      (define blog-authed-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (hash-ref (response-json r-blog-authed) 'scene) 'allThings)))
+      (check-not-false (member "wasm-roadmap-draft" blog-authed-ids))
+
+      ;; GAP-11: Unpublished published:#f Post inside UNLOCKED Editorial Desk (/site) is hidden from guest GET /site, /site/posts, /site/posts/<id>, and /api/search
+      (define r-create-unlocked-draft
+        (handler-blog
+         (make-test-request "POST" "/site/posts"
+                            (hasheq 'id "desk-secret-draft"
+                                    'title "Desk Secret Draft"
+                                    'slug "desk-secret-draft"
+                                    'body "Hidden unpublished draft in unlocked Editorial Desk."
+                                    'published #f)
+                            auth-header)))
+      (check-equal? (response-code r-create-unlocked-draft) 201)
+
+      (define r-guest-site (handler-blog (make-test-request "GET" "/site")))
+      (check-equal? (response-code r-guest-site) 200)
+      (define guest-site-msg (string-join (hash-ref (response-json r-guest-site) 'messages) " "))
+      (check-false (string-contains? guest-site-msg "Desk Secret Draft"))
+
+      (define r-guest-posts (handler-blog (make-test-request "GET" "/site/posts")))
+      (check-equal? (response-code r-guest-posts) 200)
+      (define guest-posts-msg (string-join (hash-ref (response-json r-guest-posts) 'messages) " "))
+      (check-false (string-contains? guest-posts-msg "Desk Secret Draft"))
+      (check-true (string-contains? guest-posts-msg "Racket Dispatch"))
+
+      (define r-guest-draft-item (handler-blog (make-test-request "GET" "/site/posts/desk-secret-draft")))
+      (check-equal? (response-code r-guest-draft-item) 404)
+
+      (define r-guest-search (handler-blog (make-test-request "GET" "/api/search?q=Desk%20Secret")))
+      (check-equal? (response-code r-guest-search) 200)
+      (check-equal? (hash-ref (response-json r-guest-search) 'count) 0)
+
+      ;; Authenticated bearer still sees the unpublished draft
+      (define r-authed-posts (handler-blog (make-test-request "GET" "/site/posts" #f auth-header)))
+      (check-equal? (response-code r-authed-posts) 200)
+      (check-true (string-contains? (string-join (hash-ref (response-json r-authed-posts) 'messages) " ")
+                                    "Desk Secret Draft"))
+
+      ;; GAP-13 & GAP-14: Guest scene.log and vocabulary.visible-things omit unpublished drafts across /api/scene, /, /api/unknown, and MCP get_world_scene
+      (define (vocab-has-id? vocab-hash target-id)
+        (and (hash? vocab-hash)
+             (pair? (memf (lambda (entry) (and (list? entry) (pair? entry) (equal? (car entry) target-id)))
+                          (hash-ref vocab-hash 'visible-things '())))))
+
+      (define r-gap13-scene (handler-blog (make-test-request "GET" "/api/scene")))
+      (check-equal? (response-code r-gap13-scene) 200)
+      (define j-gap13-scene (response-json r-gap13-scene))
+      (check-equal? (hash-ref (hash-ref j-gap13-scene 'scene) 'log) '())
+      (check-false (vocab-has-id? (hash-ref j-gap13-scene 'vocabulary) "desk-secret-draft"))
+      (check-false (vocab-has-id? (hash-ref j-gap13-scene 'vocabulary) "wasm-roadmap-draft"))
+
+      (define r-gap13-root (handler-blog (make-test-request "GET" "/")))
+      (check-equal? (response-code r-gap13-root) 200)
+      (define j-gap13-root (response-json r-gap13-root))
+      (check-equal? (hash-ref (hash-ref j-gap13-root 'scene) 'log) '())
+      (check-false (vocab-has-id? (hash-ref j-gap13-root 'vocabulary) "desk-secret-draft"))
+
+      (define r-gap13-unk (handler-blog (make-test-request "GET" "/api/unknown")))
+      (check-equal? (response-code r-gap13-unk) 404)
+      (define j-gap13-unk (response-json r-gap13-unk))
+      (check-equal? (hash-ref (hash-ref j-gap13-unk 'scene) 'log) '())
+      (check-false (vocab-has-id? (hash-ref j-gap13-unk 'vocabulary) "desk-secret-draft"))
+
+      (define r-gap13-mcp
+        (handler-blog (make-test-request "POST" "/api/mcp"
+                                         (hasheq 'jsonrpc "2.0" 'id 31 'method "tools/call"
+                                                 'params (hasheq 'name "get_world_scene" 'arguments (hasheq))))))
+      (check-equal? (response-code r-gap13-mcp) 200)
+      (define j-gap13-mcp
+        (hash-ref (hash-ref (response-json r-gap13-mcp) 'result) 'structuredContent))
+      (check-equal? (hash-ref (hash-ref j-gap13-mcp 'scene) 'log) '())
+      (check-false (vocab-has-id? (hash-ref j-gap13-mcp 'vocabulary) "desk-secret-draft"))
+
+      ;; Authenticated bearer still sees log and visible-things draft entry
+      (define r-gap13-authed-scene (handler-blog (make-test-request "GET" "/api/scene" #f auth-header)))
+      (define j-gap13-authed-scene (response-json r-gap13-authed-scene))
+      (check-true (string-contains? (string-join (hash-ref (hash-ref j-gap13-authed-scene 'scene) 'log) " ")
+                                    "Desk Secret Draft"))
+      (check-true (vocab-has-id? (hash-ref j-gap13-authed-scene 'vocabulary) "desk-secret-draft")))
+    (lambda ()
+      (disconnect conn-blog))))
+
+(test-case "POST /api/tts enforces auth, CORS, payload validation, and returns synthesized audio bytes"
+  (define conn (open-world-db ":memory:" world-spec))
+  (define admin-secret "tts-secret-token")
+  (define auth-header
+    (list (make-header #"Authorization"
+                       (string->bytes/utf-8 (string-append "Bearer " admin-secret)))))
+  (dynamic-wind
+    void
+    (lambda ()
+      ;; 1. Unconfigured #:ai-tts-fn -> 501 + CORS
+      (define h-unconf (make-lsl-handler world-spec conn #:cors-origin "https://lsl.updraft.work"))
+      (define r-501 (h-unconf (make-test-request "POST" "/api/tts" (hasheq 'text "Hello"))))
+      (check-equal? (response-code r-501) 501)
+      (check-equal? (find-header-val r-501 #"Access-Control-Allow-Origin") "https://lsl.updraft.work")
+      (check-equal? (hash-ref (response-json r-501) 'messages) '("TTS pipeline not configured."))
+
+      ;; 2. Auth + validation + binary audio responses
+      (define h-tts
+        (make-lsl-handler
+         world-spec
+         conn
+         #:admin-token admin-secret
+         #:cors-origin "https://lsl.updraft.work"
+         #:ai-tts-fn (lambda (params)
+                       (define b (hash-ref params 'backend))
+                       (cond
+                         [(eq? b 'piper)
+                          (hasheq 'ok #f
+                                  'status 503
+                                  'backend "piper"
+                                  'messages (list "Piper model not found."))]
+                         [(eq? b 'edge-tts)
+                          (hasheq 'ok #t
+                                  'status 200
+                                  'backend "edge-tts"
+                                  'mimeType "audio/mpeg"
+                                  'audioBytes #"ID3-EDGE-BYTES")]
+                         [else
+                          (hasheq 'ok #t
+                                  'status 200
+                                  'backend "macos-say"
+                                  'mimeType "audio/wav"
+                                  'audioBytes #"RIFF-SAY-BYTES")]))))
+
+      ;; Missing / bad Bearer token -> 401
+      (check-equal? (response-code (h-tts (make-test-request "POST" "/api/tts" (hasheq 'text "Hi")))) 401)
+      (check-equal? (response-code (h-tts (make-test-request "POST" "/api/tts"
+                                                             (hasheq 'text "Hi")
+                                                             (list (make-header #"Authorization" #"Bearer bad")))))
+                    401)
+
+      ;; Invalid text, backend, voice, rate -> 400
+      (for ([bad-body (list (hasheq)
+                            (hasheq 'text "   ")
+                            (hasheq 'text (make-string 4097 #\a))
+                            (hasheq 'text "Hi" 'backend "kokoro")
+                            (hasheq 'text "Hi" 'voice "--evil")
+                            (hasheq 'text "Hi" 'voice "bad/voice")
+                            (hasheq 'text "Hi" 'backend "edge-tts" 'voice "Samantha (Enhanced)")
+                            (hasheq 'text "Hi" 'voice "Kore\r")
+                            (hasheq 'text "Hi" 'voice "Kore\n")
+                            (hasheq 'text "Hi" 'voice "\r")
+                            (hasheq 'text "Hi" 'voice "Kore\0")
+                            (hasheq 'text "Hi" 'rate 9.5)
+                            (hasheq 'text "Hi" 'rate "fast"))])
+        (define r-bad (h-tts (make-test-request "POST" "/api/tts" bad-body auth-header)))
+        (check-equal? (response-code r-bad) 400))
+
+      ;; Non-UTF-8 raw body -> 400 Invalid JSON body. (no uncaught contract crash)
+      (define r-bad-utf8
+        (h-tts (make-test-request "POST" "/api/tts" #"\xff\xfe\xfd" auth-header)))
+      (check-equal? (response-code r-bad-utf8) 400)
+      (check-equal? (hash-ref (response-json r-bad-utf8) 'messages) '("Invalid JSON body."))
+
+      ;; Missing Piper model file -> 503 Service Unavailable via make-request-tts-handler
+      (define h-real-tts
+        (make-lsl-handler world-spec
+                          conn
+                          #:admin-token admin-secret
+                          #:ai-tts-fn (make-request-tts-handler)))
+      (define env-copy (environment-variables-copy (current-environment-variables)))
+      (environment-variables-set! env-copy #"LSL_PIPER_MODEL" #"/nonexistent/piper-missing-model.onnx")
+      (define r-piper-missing
+        (parameterize ([current-environment-variables env-copy])
+          (h-real-tts (make-test-request "POST" "/api/tts"
+                                         (hasheq 'text "Hi" 'backend "piper")
+                                         auth-header))))
+      (check-equal? (response-code r-piper-missing) 503)
+      (check-false (hash-ref (response-json r-piper-missing) 'ok))
+
+      ;; Oversized body (> 256 KB) -> 413
+      (define big-body (string-append "{\"text\":\"" (make-string 262200 #\a) "\"}"))
+      (define r-413 (h-tts (make-test-request "POST" "/api/tts" big-body auth-header)))
+      (check-equal? (response-code r-413) 413)
+
+      ;; Unavailable backend -> 503 JSON
+      (define r-503
+        (h-tts (make-test-request "POST" "/api/tts" (hasheq 'text "Hi" 'backend "piper") auth-header)))
+      (check-equal? (response-code r-503) 503)
+      (check-false (hash-ref (response-json r-503) 'ok))
+
+      ;; Valid edge-tts -> 200 audio/mpeg + hardening headers + CORS
+      (define r-mp3
+        (h-tts (make-test-request "POST" "/api/tts"
+                                  (hasheq 'text "Show some ID." 'backend "edge-tts" 'voice "en-GB-SoniaNeural" 'rate 1.1)
+                                  auth-header)))
+      (check-equal? (response-code r-mp3) 200)
+      (check-equal? (response-mime r-mp3) #"audio/mpeg")
+      (check-equal? (response-body-bytes r-mp3) #"ID3-EDGE-BYTES")
+      (check-equal? (find-header-val r-mp3 #"Access-Control-Allow-Origin") "https://lsl.updraft.work")
+      (check-equal? (find-header-val r-mp3 #"X-Content-Type-Options") "nosniff")
+      (check-equal? (find-header-val r-mp3 #"Cache-Control") "no-store")
+      (check-equal? (find-header-val r-mp3 #"X-LSL-TTS-Backend") "edge-tts")
+
+      ;; Valid macos-say (including voice with spaces/parens) -> 200 audio/wav
+      (define r-wav
+        (h-tts (make-test-request "POST" "/api/tts"
+                                  (hasheq 'text "Show some ID." 'backend "macos-say" 'voice "Samantha (Enhanced)")
+                                  auth-header)))
+      (check-equal? (response-code r-wav) 200)
+      (check-equal? (response-mime r-wav) #"audio/wav")
+      (check-equal? (response-body-bytes r-wav) #"RIFF-SAY-BYTES")
+      (check-equal? (find-header-val r-wav #"X-LSL-TTS-Backend") "macos-say"))
+    (lambda ()
+      (disconnect conn))))
+
+(test-case "GAP-19: guest-thing-hidden? omits examine-guarded published records in unlocked rooms from vocabulary and room/kind routes"
+  (define src
+    (string-append
+     "Title is \"Examine Guard Parity\".\n"
+     "Desk is a room at \"/desk\".\n"
+     "A post is a kind of thing. A post has a boolean called published.\n"
+     "Secret Note is a post in Desk with published true.\n"
+     "The description of Secret Note is \"Classified.\".\n"
+     "Public Note is a post in Desk with published true.\n"
+     "The description of Public Note is \"Open.\".\n"
+     "Before examining Secret Note when the player is not authenticated: refuse 401 with \"Authentication required.\".\n"))
+  (define cres (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? cres))
+  (define custom-spec (lsl-compile-result-spec cres))
+  (define admin-secret "gap19-admin-token")
+  (define auth-header
+    (list (make-header #"Authorization"
+                       (string->bytes/utf-8 (string-append "Bearer " admin-secret)))))
+  (define conn (open-world-db ":memory:" custom-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler (make-lsl-handler custom-spec conn #:admin-token admin-secret))
+      (define (vocab-has-id? vocab-hash target-id)
+        (and (hash? vocab-hash)
+             (pair? (memf (lambda (entry) (and (list? entry) (pair? entry) (equal? (car entry) target-id)))
+                          (hash-ref vocab-hash 'visible-things '())))))
+
+      ;; Guest GET /api/scene omits Secret Note from both scene and vocabulary.visible-things
+      (define r-guest-scene (handler (make-test-request "GET" "/api/scene")))
+      (check-equal? (response-code r-guest-scene) 200)
+      (define j-guest-scene (response-json r-guest-scene))
+      (define guest-scene-ids
+        (map (lambda (t) (hash-ref t 'id))
+             (hash-ref (hash-ref j-guest-scene 'scene) 'things)))
+      (check-false (member "secret-note" guest-scene-ids))
+      (check-not-false (member "public-note" guest-scene-ids))
+      (check-false (vocab-has-id? (hash-ref j-guest-scene 'vocabulary) "secret-note"))
+      (check-true (vocab-has-id? (hash-ref j-guest-scene 'vocabulary) "public-note"))
+
+      ;; Guest GET /desk and GET /desk/posts omit Secret Note from messages
+      (define r-guest-desk (handler (make-test-request "GET" "/desk")))
+      (check-equal? (response-code r-guest-desk) 200)
+      (define guest-desk-msg (string-join (hash-ref (response-json r-guest-desk) 'messages) " "))
+      (check-false (string-contains? guest-desk-msg "Secret Note"))
+      (check-true (string-contains? guest-desk-msg "Public Note"))
+
+      (define r-guest-posts (handler (make-test-request "GET" "/desk/posts")))
+      (check-equal? (response-code r-guest-posts) 200)
+      (define guest-posts-msg (string-join (hash-ref (response-json r-guest-posts) 'messages) " "))
+      (check-false (string-contains? guest-posts-msg "Secret Note"))
+      (check-true (string-contains? guest-posts-msg "Public Note"))
+
+      ;; Direct item examine still refuses 401
+      (define r-guest-item (handler (make-test-request "GET" "/desk/posts/secret-note")))
+      (check-equal? (response-code r-guest-item) 401)
+
+      ;; Authenticated bearer sees Secret Note in vocabulary, /desk, /desk/posts, and /desk/posts/secret-note
+      (define r-authed-scene (handler (make-test-request "GET" "/api/scene" #f auth-header)))
+      (check-equal? (response-code r-authed-scene) 200)
+      (check-true (vocab-has-id? (hash-ref (response-json r-authed-scene) 'vocabulary) "secret-note"))
+
+      (define r-authed-desk (handler (make-test-request "GET" "/desk" #f auth-header)))
+      (check-true (string-contains? (string-join (hash-ref (response-json r-authed-desk) 'messages) " ") "Secret Note"))
+
+      (define r-authed-posts (handler (make-test-request "GET" "/desk/posts" #f auth-header)))
+      (check-true (string-contains? (string-join (hash-ref (response-json r-authed-posts) 'messages) " ") "Secret Note"))
+
+      (define r-authed-item (handler (make-test-request "GET" "/desk/posts/secret-note" #f auth-header)))
+      (check-equal? (response-code r-authed-item) 200))
+    (lambda ()
+      (disconnect conn))))

@@ -12,6 +12,8 @@
          "../../core/actions.rkt"
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
+         "../../core/format.rkt"
+         "../../core/lsl-compiler.rkt"
          "../server/db.rkt"
          (rename-in "../../examples/leftys-crud-bar.lsl"
                     [world-spec default-world-spec]))
@@ -559,6 +561,76 @@
       (disconnect conn))))
 
 ;; ---------------------------------------------------------------------------
+;; Source Formatting (artisan format)
+;; ---------------------------------------------------------------------------
+
+(define (cmd-format args world-path out err)
+  (define check? #f)
+  (define write? #f)
+  (define file-arg #f)
+  (define help? #f)
+  (let loop ([rest args])
+    (when (pair? rest)
+      (define a (car rest))
+      (cond
+        [(or (string=? a "-h") (string=? a "--help"))
+         (set! help? #t)]
+        [(string=? a "--check")
+         (set! check? #t)
+         (loop (cdr rest))]
+        [(or (string=? a "--write") (string=? a "-w"))
+         (set! write? #t)
+         (loop (cdr rest))]
+        [(string-prefix? a "-")
+         (raise-user-error 'format "Unknown option for format: ~a" a)]
+        [file-arg
+         (raise-user-error 'format "Unexpected extra file argument for format: ~a" a)]
+        [else
+         (set! file-arg a)
+         (loop (cdr rest))])))
+  (cond
+    [help?
+     (displayln "Usage: artisan format [<file.lsl>] [--check] [--write|-w]" out)
+     0]
+    [(and check? write?)
+     (raise-user-error 'format "Cannot combine --check and --write.")]
+    [else
+     (define target-arg (or file-arg world-path))
+     (unless (and (string? target-arg) (not (string=? (str-trim target-arg) "")))
+       (raise-user-error 'format "Usage: artisan format <file.lsl> [--check] [--write|-w]"))
+     (define resolved (resolve-world-path target-arg))
+     (define raw-src (file->string resolved))
+     (define res (format-lsl-source raw-src))
+     (cond
+       [(not (lsl-format-result-ok? res))
+        (for-each
+         (lambda (e)
+           (fprintf err "Line ~a:~a: ~a~n"
+                    (lsl-compile-error-line e)
+                    (lsl-compile-error-column e)
+                    (lsl-compile-error-message e)))
+         (lsl-format-result-errors res))
+        1]
+       [else
+        (define formatted (lsl-format-result-text res))
+        (cond
+          [check?
+           (if (string=? raw-src formatted)
+               0
+               (begin
+                 (fprintf err "File is not formatted: ~a~n" target-arg)
+                 1))]
+          [write?
+           (unless (string=? raw-src formatted)
+             (call-with-output-file resolved
+               #:exists 'replace
+               (lambda (p) (display formatted p))))
+           0]
+          [else
+           (display formatted out)
+           0])])]))
+
+;; ---------------------------------------------------------------------------
 ;; CLI Entry Point
 ;; ---------------------------------------------------------------------------
 
@@ -572,7 +644,8 @@
   (displayln "  import --from json [--db path]  Import browser/CLI JSON snapshot into SQLite" out)
   (displayln "  export [--db path] [--out json] Export SQLite world state as portable JSON" out)
   (displayln "  tinker [--db path] [--eval cmd] Evaluate commands against SQLite world state" out)
-  (displayln "  serve [--port 8080] [--db path] Start native HTTP server" out))
+  (displayln "  serve [--port 8080] [--db path] Start native HTTP server" out)
+  (displayln "  format [<file.lsl>] [--check] [--write] Deterministically format #lang lsl source" out))
 
 (define (extract-world-arg args)
   (let loop ([rest args] [world-path #f] [kept-rev '()])
@@ -608,16 +681,18 @@
                        (displayln (exn-message e) err)
                        1)])
       (define-values (world-path clean-args) (extract-world-arg args))
-      (define active-spec
-        (if world-path
-            (load-world-spec world-path)
-            spec))
       (cond
         [(or (null? clean-args)
              (member (car clean-args) '("-h" "--help" "help")))
          (print-usage out)
          0]
+        [(string=? (car clean-args) "format")
+         (cmd-format (cdr clean-args) world-path out err)]
         [else
+         (define active-spec
+           (if world-path
+               (load-world-spec world-path)
+               spec))
          (define cmd (car clean-args))
          (define sub-args (cdr clean-args))
          (cond

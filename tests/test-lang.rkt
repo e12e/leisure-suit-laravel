@@ -137,7 +137,7 @@
 
 (test-case "leftys-crud-bar lowered 5-phase rules"
   (define rules (world-spec-rules world-spec))
-  (check-equal? (length rules) 8)
+  (check-equal? (length rules) 23)
 
   (define r-before-order
     (find-rule rules 'before 'order '(kind drink) '(flag-not authenticated)))
@@ -158,11 +158,17 @@
                 '(refuse 401 "VIPs only. Flash your ID card first."))
 
   (define r-use-id
-    (find-rule rules 'instead 'use '(id id-card) #t))
+    (find-rule rules 'instead 'use '(id id-card) '(flag-not authenticated)))
   (check-not-false r-use-id)
   (check-equal? (rule-def-effect r-use-id)
                 '(seq (set-flag authenticated #t)
                       (say "You flash your laminated ID card. Lefty nods from behind the bar and the VIP rope drops.")))
+
+  (define r-use-id-auth
+    (find-rule rules 'instead 'use '(id id-card) '(flag-is authenticated #t)))
+  (check-not-false r-use-id-auth)
+  (check-equal? (rule-def-effect r-use-id-auth)
+                '(say "Your laminated ID card is already active. Lefty nods from behind the bar and the VIP rope stays open."))
 
   (define r-talk-noauth
     (find-rule rules 'instead 'talk '(id lefty) '(flag-not authenticated)))
@@ -232,3 +238,24 @@
   (define atlas (car (world-spec-initial-things spec)))
   (check-equal? (thing-inst-kind atlas) 'map)
   (check-equal? (thing-inst-visual-prompt atlas) "Folded parchment map"))
+
+(test-case "reader round-trips understand-def rules on world-spec"
+  (define src-text
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Understand Reader\".\n"
+     "Hall is a room at \"/hall\".\n"
+     "Brass Key is a thing in Hall.\n"
+     "Understand \"key\" as Brass Key.\n"
+     "Understand \"unlock [something] with [something]\" as unlocking.\n"))
+  (define stx (read-syntax 'understand-reader (open-input-string src-text)))
+  (define parent-ns (current-namespace))
+  (define ns (make-base-namespace))
+  (define spec
+    (parameterize ([current-namespace ns])
+      (namespace-attach-module parent-ns "../core/world.rkt")
+      (eval stx)
+      (dynamic-require ''lsl-world 'world-spec)))
+  (check-equal? (world-spec-understand-rules spec)
+                (list (understand-def "key" #f 'brass-key #f)
+                      (understand-def "unlock [something] with [something]" 'use #f #f))))

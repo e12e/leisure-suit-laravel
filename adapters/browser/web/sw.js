@@ -1,11 +1,11 @@
 /**
- * Leisure Suit Laravel Service Worker (v4 PWA Offline Cache + Background Sync).
+ * Leisure Suit Laravel Service Worker (v5 PWA Offline Cache + Background Sync).
  * Uses strictly relative asset paths resolved against self.location so both
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v4";
-const PAGES_CACHE = "lsl-pages-v4";
+const SHELL_CACHE = "lsl-shell-v5";
+const PAGES_CACHE = "lsl-pages-v5";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_REL_PATHS = [
@@ -18,6 +18,7 @@ const PRECACHE_REL_PATHS = [
   "./styles/modes.css",
   "./styles/audio-tracker.css",
   "./app.js",
+  "./theme-init.js",
   "./js-entry.js",
   "./storage.js",
   "./transport.js",
@@ -53,6 +54,7 @@ const PRECACHE_REL_PATHS = [
   "./assets/pwa-icon.svg",
   "./assets/pwa-icon-192.png",
   "./assets/pwa-icon-512.png",
+  "./assets/memo-sprite.svg",
 ];
 
 function resolveRelativeUrl(relPath) {

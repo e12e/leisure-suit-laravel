@@ -7,6 +7,7 @@ import {
   DEFAULT_MAX_SITES_PER_USER,
   MAX_LSL_SOURCE_BYTES,
   MAX_STATE_JSON_BYTES,
+  filterPublicSiteData,
 } from "../edge/sites.js";
 import {
   PROTOCOL_VERSION,
@@ -235,7 +236,12 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         .bind(siteMatch[1].toLowerCase(), siteMatch[2].toLowerCase())
         .first();
       if (!row) return mcpJsonResponse(rpcError(id, -32004, `Resource not found: ${uri}`));
-      const hydrated = await engine.hydrateSiteState(env, row, null);
+      const rawHydrated = await engine.hydrateSiteState(env, row, null);
+      const guestFilter =
+        typeof engine?.filterPublicSiteData === "function"
+          ? engine.filterPublicSiteData
+          : filterPublicSiteData;
+      const hydrated = guestFilter(rawHydrated, engine);
       return mcpJsonResponse(
         rpcResult(id, {
           contents: [
@@ -445,7 +451,15 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       if (!gate.ok) return mcpJsonResponse(rpcError(id, gate.code, gate.message));
       const siteRow = await env.DB.prepare("SELECT * FROM sites WHERE owner_user_id = ? AND slug = ?").bind(authCtx.user.id, slug).first();
       if (!siteRow) return mcpJsonResponse(rpcError(id, -32004, `Site '${slug}' not found for authenticated user.`));
-      const hydrated = await engine.hydrateSiteState(env, siteRow, { id: authCtx.user.id, handle: authCtx.user.handle });
+      const effectiveRole =
+        authCtx?.user?.role === "admin" || authCtx?.user?.role === "super_admin"
+          ? authCtx.user.role
+          : "owner";
+      const hydrated = await engine.hydrateSiteState(env, siteRow, {
+        id: authCtx.user.id,
+        handle: authCtx.user.handle,
+        role: effectiveRole,
+      });
       if (!hydrated.wrapped) return mcpJsonResponse(rpcError(id, -32603, "Unable to hydrate site runtime."));
       const execRes =
         typeof args.command === "string" && args.command.trim()

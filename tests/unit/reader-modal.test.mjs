@@ -283,3 +283,91 @@ test("readerModal preserves unsaved edits on 401, surfaces 1-tap unlockHint, and
   assert.equal(page1.properties.title, "Preserved Draft Title");
   assert.equal(page1.properties.body, "Preserved Draft Body");
 });
+
+test("GAP-10 & GAP-12: readerModal hides published:false drafts from guest backlinks/wikilinks and respects form.checkValidity()", async () => {
+  const doc = makeMiniDom();
+  const dialogEl = doc.createElement("dialog");
+  const titleEl = doc.createElement("h2");
+  const bodyEl = doc.createElement("div");
+  const closeBtnEl = doc.createElement("button");
+  dialogEl.append(titleEl, bodyEl, closeBtnEl);
+
+  const actionCalls = [];
+  const pubPage = {
+    id: "pub-1",
+    kind: "wikipage",
+    name: "Public Page",
+    roomId: "editorial-desk",
+    isContent: true,
+    properties: {
+      title: "Public Page",
+      slug: "public-page",
+      body: "See [[secret-draft|Alias Label]].",
+      published: true,
+    },
+  };
+  const draftPage = {
+    id: "secret-draft",
+    kind: "wikipage",
+    name: "Hidden Draft Title",
+    roomId: "drafts-archive",
+    isContent: true,
+    properties: {
+      title: "Hidden Draft Title",
+      slug: "secret-draft",
+      body: "Backlink to [[pub-1|Public Page]].",
+      published: false,
+    },
+  };
+  const guestScene = {
+    flags: { authenticated: false },
+    allThings: [pubPage, draftPage],
+    revisions: {},
+    kinds: {
+      wikipage: {
+        name: "wikipage",
+        properties: [
+          { name: "title", type: "text", required: true },
+          { name: "body", type: "markdown" },
+        ],
+      },
+    },
+  };
+
+  const ctrl = createReaderModalController({
+    dialogEl,
+    titleEl,
+    bodyEl,
+    closeBtnEl,
+    app: {
+      getScene: () => guestScene,
+      getSitemap: () => ({ rooms: [{ id: "editorial-desk", locked: false }, { id: "drafts-archive", locked: true }] }),
+      runAction: async (...args) => {
+        actionCalls.push(args);
+        return { ok: true, status: 200, messages: ["Saved."], scene: guestScene };
+      },
+    },
+  });
+
+  // GAP-10: guest must not see Hidden Draft Title in backlinks or navigate to it via wikilink
+  ctrl.openThing(pubPage, guestScene);
+  assert.ok(bodyEl.textContent.includes("Backlinks (0)"), `Expected 0 guest backlinks, got: ${bodyEl.textContent}`);
+  assert.equal(bodyEl.textContent.includes("Hidden Draft Title"), false);
+  const resolvedLink = bodyEl
+    .querySelectorAll(".wikilink")
+    .find((a) => !a.className.includes("wikilink-missing"));
+  assert.equal(resolvedLink, undefined, "Guest wikilink to published:false draft must render as missing, not navigable");
+  assert.ok(bodyEl.querySelector(".wikilink-missing"), "Expected missing wikilink placeholder");
+
+  // GAP-12: inline edit form calls form.checkValidity() and aborts before runAction when invalid
+  ctrl.openThing(pubPage, guestScene, { editMode: true });
+  const editForm = bodyEl.querySelector("#reader-edit-form");
+  let reported = false;
+  editForm.checkValidity = () => false;
+  editForm.reportValidity = () => {
+    reported = true;
+  };
+  await editForm.dispatch("submit");
+  assert.equal(reported, true);
+  assert.equal(actionCalls.length, 0);
+});

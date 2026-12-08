@@ -13,6 +13,7 @@ import {
   getVocabulary,
   getSitemap,
   searchWorld,
+  isThingReadable,
   runCommand,
   runAction,
   getBlueprint,
@@ -49,7 +50,7 @@ import {
   handleAdminUpdateSite,
   handleAdminUpdateUserRole,
 } from "./edge/admin.js";
-import { handleGenerateDraft, handleGenerateImage } from "./edge/ai.js";
+import { handleGenerateDraft, handleGenerateImage, handleGenerateTts } from "./edge/ai.js";
 import { handleGetSiteAsset } from "./edge/assets.js";
 import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
 import {
@@ -88,6 +89,7 @@ const MCP_ENGINE_CTX = {
   getVocabulary,
   getSitemap,
   searchWorld,
+  isThingReadable,
   runCommand,
   runAction,
   getBlueprint,
@@ -239,6 +241,9 @@ export default {
     }
     if (pathname === "/api/ai/generate-draft" && method === "POST") {
       return handleGenerateDraft(request, env);
+    }
+    if (pathname === "/api/ai/tts" && method === "POST") {
+      return handleGenerateTts(request, env);
     }
     if (pathname === "/api/sites" && method === "GET") {
       return handleListSites(request, env);

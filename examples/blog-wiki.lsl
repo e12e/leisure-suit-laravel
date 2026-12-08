@@ -10,12 +10,17 @@ Map title is "Table of Contents".
 Soundtrack is "space-editorial".
 Status shows Post and WikiPage.
 
+Include "auth".
+Include "publishing".
+
 # Domain Models & Properties
 A Post is a kind of content.
-A Post has a text called title and a unique slug called slug and a markdown called body and a boolean called published.
+A Post is publishable and versioned.
+A Post has a text called title and a unique slug called slug and a markdown called body.
 
 A WikiPage is a kind of content.
-A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.
+A WikiPage is publishable and versioned.
+A WikiPage has a text called title and a unique slug called slug and a markdown called body.
 
 # Rooms & Routes
 Editorial Desk is a room at "/site".
@@ -41,20 +46,24 @@ The exit south of Drafts Archive is at 42, 84 size 16 by 14.
 
 # Initial Things & Hotspots
 The Table-of-Contents is a map in Editorial Desk.
-The description of The Table-of-Contents is "Directory index: /site (Editorial Desk), /wiki (Wiki Archive, east), and /drafts (Drafts Archive, north, Author Badge required).".
+The description of The Table-of-Contents is "Directory index: /site (Editorial Desk), /wiki (Wiki Archive, east), and /drafts (Drafts Archive, north, Author Badge required). Portals: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), [Oregon Trail](lsl://world/oregon-trail/independence), and [Where is Larry](lsl://world/where-is-larry/hq).".
 The hotspot of The Table-of-Contents is at 14, 52 size 14 by 14.
+
+Lighter Fluid is a thing in Editorial Desk.
+The description of Lighter Fluid is "A tin of Lefty's Lighter Fluid for slipping back to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar).".
+The hotspot of Lighter Fluid is at 44, 74 size 10 by 12.
 
 The Author Badge is a thing in Editorial Desk.
 The description of The Author Badge is "A brass press badge granting editorial write access to posts, wiki pages, and unpublished drafts.".
-The hotspot of The Author Badge is at 74, 72 size 12 by 10.
+The hotspot of The Author Badge is at 68, 74 size 12 by 10.
 
 Ada is a person in Editorial Desk.
 The description of Ada is "The managing editor reviewing galleys beside the press desk.".
 The hotspot of Ada is at 44, 34 size 16 by 30.
 
-Racket Dispatch is a Post in Editorial Desk with title "Hello Racket World" and slug "hello-racket-world" and body "## Portable Dispatches\n\nCompiling interactive worlds from `#lang lsl` into native Racket and browser JavaScript.\n\n- Explore [[rulebook-lifecycle|Rulebook Lifecycle Reference]]\n- Read [[portable-compiler-notes|Portable Compiler Notes]]" and published true.
+Racket Dispatch is a Post in Editorial Desk with title "Hello Racket World" and slug "hello-racket-world" and body "## Portable Dispatches\n\nCompiling interactive worlds from `#lang lsl` into native Racket and browser JavaScript.\n\n- Explore [[rulebook-lifecycle|Rulebook Lifecycle Reference]]\n- Read [[portable-compiler-notes|Portable Compiler Notes]]\n- Cross-world portals: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar) | [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby) | [Chirper](lsl://world/chirper/chirps) | [RSS Reader](lsl://world/rss-reader/inbox) | [Oregon Trail](lsl://world/oregon-trail/independence) | [Where is Larry](lsl://world/where-is-larry/hq)" and published true.
 The description of Racket Dispatch is "Lead blog post introducing the portable #lang lsl publishing pipeline.".
-The hotspot of Racket Dispatch is at 18, 30 size 14 by 14.
+The hotspot of Racket Dispatch is at 16, 18 size 14 by 14.
 
 Compiler Notes is a Post in Editorial Desk with title "Portable Compiler Notes" and slug "portable-compiler-notes" and body "## Unified AST to IR\n\nZero-dependency IR structs shared cleanly between Racket CS and RacketScript.\n\nSee [[rulebook-lifecycle|Rulebook Lifecycle Reference]] and [[Racket Dispatch|Dispatch Architecture]]." and published true.
 The description of Compiler Notes is "Technical dispatch covering compiler portability and ES6 codegen.".
@@ -79,14 +88,19 @@ The player starts not redlink-resolved.
 The player starts not draft-published.
 
 # Rulebooks (Before / Check / Instead / Carry out / Report)
-Before creating a Post when the player is not authenticated: refuse 401 with "Author badge required to publish posts.".
-Before updating a Post when the player is not authenticated: refuse 401 with "Author badge required to edit posts.".
-Before deleting a Post when the player is not authenticated: refuse 401 with "Author badge required to delete posts.".
-Before creating a WikiPage when the player is not authenticated: refuse 401 with "Author badge required to create wiki pages.".
-Before updating a WikiPage when the player is not authenticated: refuse 401 with "Author badge required to edit wiki pages.".
-Before deleting a WikiPage when the player is not authenticated: refuse 401 with "Author badge required to delete wiki pages.".
-Check entering Drafts Archive when the player is not authenticated: refuse 401 with "Drafts archive is restricted to authenticated authors.".
-Instead of using The Author Badge: set authenticated to true and say "You tap your Author Badge. Publishing, editing, and Drafts Archive access are now unlocked.".
+Allow anyone to read Post.
+Allow anyone to read WikiPage.
+Allow users to create Post.
+Allow users to create WikiPage.
+Allow owners, editors, and admins to update and delete Post.
+Allow owners, editors, and admins to update and delete WikiPage.
+Allow users to enter Drafts Archive.
+Instead of using The Author Badge when the player is not authenticated:
+  set authenticated to true and
+  set owner to true and
+  say "You tap your Author Badge. Publishing, editing, and Drafts Archive access are now unlocked.".
+Instead of using The Author Badge when the player is authenticated: say "Your Author Badge is active. Publishing, editing, and Drafts Archive access are already unlocked.".
+Instead of using Lighter Fluid: teleport to world "leftys-bar" at "/bar" and say "You tip a splash of Lighter Fluid over the galley proofs and step back into Lefty's Bar.".
 Instead of using The Table-of-Contents: say "Site map: /site (Editorial Desk), /wiki (Wiki Archive, east), /drafts (Drafts Archive, north, Author Badge required).".
 Instead of talking to Ada when the player is not authenticated: say "Ada glances over the proofs. Grab and use The Author Badge before creating, editing, or deleting posts, or heading north to /drafts.".
 Instead of talking to Ada when the player is authenticated and the player is not redlink-resolved and the player is not draft-published: say "Ada points north toward /drafts. Open the unpublished WASM Bundle Roadmap draft, fix its broken [[redlink]], review backlinks, and publish it live.".

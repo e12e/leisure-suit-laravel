@@ -9,6 +9,7 @@ import {
   getConfiguredEdgeUrl,
   isStaticSandboxOrigin,
   readPublishedSiteFromLocation,
+  readRoomRouteFromLocation,
 } from "./transport.js";
 import { initSpeechControls } from "./speech.js";
 import {
@@ -37,6 +38,7 @@ import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
 import {
   findAuthUnlockThing,
+  formatDiff,
   installDialogLightDismiss,
   isSafeHttpUrl,
   slugifyText,
@@ -59,6 +61,8 @@ const SCUMM_VERBS = [
 ];
 
 const GRAPHICS_STORAGE_KEY = "lsl:graphics-style";
+const THEME_STORAGE_KEY = "lsl:theme";
+const MOBILE_VERB_DRAWER_KEY = "lsl:mobile-verb-drawer";
 
 function getActiveWorldIdFallback() {
   return appState.transport?.getWorldId?.() || appState.worlds?.[0]?.id || "default";
@@ -109,6 +113,7 @@ const dom = {
   appSubtitle: document.getElementById("app-subtitle"),
   worldSelect: document.getElementById("world-select"),
   graphicsSelect: document.getElementById("graphics-select"),
+  themeSelect: document.getElementById("theme-select"),
   headerSearchBtn: document.getElementById("header-search-btn"),
   headerOverflowBtn: document.getElementById("header-overflow-btn"),
   utilityDialog: document.getElementById("utility-dialog"),
@@ -144,6 +149,7 @@ const dom = {
   srAnnouncer: document.getElementById("sr-announcer"),
   srAlert: document.getElementById("sr-alert"),
   stageHeading: document.getElementById("stage-heading"),
+  gameStatusHud: document.getElementById("game-status-hud"),
   stageDescription: document.getElementById("stage-description"),
   roomRouteCaption: document.getElementById("room-route-caption"),
   stageOpenBrowseBtn: document.getElementById("stage-open-browse-btn"),
@@ -151,8 +157,10 @@ const dom = {
   roomBackdrop: document.getElementById("room-backdrop"),
   hotspotLayer: document.getElementById("hotspot-layer"),
   playerMarker: document.getElementById("player-marker"),
+  latestResponse: document.getElementById("latest-response"),
   adventureUnlockBanner: document.getElementById("adventure-unlock-banner"),
   mobileVerbDrawer: document.getElementById("mobile-verb-drawer"),
+  transcriptDrawer: document.getElementById("transcript-drawer"),
   transcript: document.getElementById("transcript"),
   sentencePreview: document.getElementById("sentence-preview"),
   executeSentenceBtn: document.getElementById("execute-sentence-btn"),
@@ -165,6 +173,8 @@ const dom = {
   exitsList: document.getElementById("exits-list"),
   parserForm: document.getElementById("parser-form"),
   parserInput: document.getElementById("parser-input"),
+  parserAutocomplete: document.getElementById("parser-autocomplete"),
+  parserSuggestions: document.getElementById("parser-suggestions"),
   resetBtn: document.getElementById("reset-btn"),
   exportBtn: document.getElementById("export-btn"),
   importBtn: document.getElementById("import-btn"),
@@ -250,6 +260,117 @@ async function walkBeforeAction(xPercent, yPercent) {
     return !walkRes?.cancelled;
   } catch {
     return true;
+  }
+}
+
+function normalizeThemeChoice(val) {
+  const s = typeof val === "string" ? val.trim().toLowerCase() : "";
+  return s === "light" || s === "dark" || s === "auto" ? s : "auto";
+}
+
+function readThemePreference() {
+  if (typeof window !== "undefined" && window.__lslTheme?.readStoredTheme) {
+    return window.__lslTheme.readStoredTheme();
+  }
+  try {
+    return normalizeThemeChoice(window.localStorage?.getItem?.(THEME_STORAGE_KEY));
+  } catch {
+    return "auto";
+  }
+}
+
+function applyThemePreference(nextTheme, { persist = true } = {}) {
+  const normalized = normalizeThemeChoice(nextTheme);
+  if (typeof window !== "undefined" && window.__lslTheme) {
+    if (persist) {
+      window.__lslTheme.persistTheme(normalized);
+    }
+    window.__lslTheme.applyTheme(normalized);
+  } else {
+    if (persist) {
+      try {
+        window.localStorage?.setItem?.(THEME_STORAGE_KEY, normalized);
+      } catch {
+        // Ignore storage SecurityError
+      }
+    }
+    document.documentElement.dataset.theme = normalized;
+    const csMeta = document.querySelector('meta[name="color-scheme"]');
+    if (csMeta) {
+      csMeta.setAttribute("content", normalized === "auto" ? "light dark" : normalized);
+    }
+  }
+  if (dom.themeSelect && dom.themeSelect.value !== normalized) {
+    dom.themeSelect.value = normalized;
+  }
+  return normalized;
+}
+
+function updateParserAutocomplete(scene, vocabulary, currentInput = "") {
+  const candidates = [];
+  const seen = new Set();
+  const addCmd = (cmd) => {
+    const clean = String(cmd || "").trim();
+    const low = clean.toLowerCase();
+    if (!clean || seen.has(low)) return;
+    seen.add(low);
+    candidates.push(clean);
+  };
+
+  for (const base of ["look", "inventory", "map", "search"]) {
+    addCmd(base);
+  }
+  const exits = Array.isArray(vocabulary?.exits)
+    ? vocabulary.exits
+    : Object.keys(scene?.room?.exits || {}).map((d) => [d]);
+  for (const ex of exits) {
+    const dir = Array.isArray(ex) ? ex[0] : ex;
+    if (dir) addCmd(`go ${dir}`);
+  }
+  const roomThings = Array.isArray(scene?.things) ? scene.things : [];
+  for (const t of roomThings.slice(0, 6)) {
+    const name = t?.name || t?.id;
+    if (!name) continue;
+    addCmd(`examine ${name}`);
+    if (t?.takeable || t?.portable) addCmd(`take ${name}`);
+    addCmd(`use ${name}`);
+  }
+  const inv = Array.isArray(scene?.inventory) ? scene.inventory : [];
+  for (const t of inv.slice(0, 4)) {
+    const name = t?.name || t?.id;
+    if (name) addCmd(`use ${name}`);
+  }
+
+  if (dom.parserAutocomplete) {
+    const opts = candidates.map((cmd) => {
+      const opt = document.createElement("option");
+      opt.value = cmd;
+      opt.textContent = cmd;
+      return opt;
+    });
+    dom.parserAutocomplete.replaceChildren(...opts);
+  }
+
+  if (dom.parserSuggestions) {
+    const q = String(currentInput || "").trim().toLowerCase();
+    const filtered = q
+      ? candidates.filter((c) => c.toLowerCase().includes(q))
+      : candidates;
+    const chips = filtered.slice(0, 6).map((cmd) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "action-btn parser-suggestion-chip";
+      btn.textContent = cmd;
+      btn.addEventListener("click", () => {
+        if (dom.parserInput) {
+          dom.parserInput.value = cmd;
+          dom.parserInput.focus();
+          updateParserAutocomplete(appState.scene, appState.vocabulary, cmd);
+        }
+      });
+      return btn;
+    });
+    dom.parserSuggestions.replaceChildren(...chips);
   }
 }
 
@@ -398,26 +519,6 @@ function renderVerbButtons(scene = appState.scene, blueprint = appState.blueprin
   dom.verbGrid.replaceChildren(...buttons);
 }
 
-function formatDiff(diff) {
-  if (!diff || typeof diff !== "object") {
-    return String(diff);
-  }
-  switch (diff.type) {
-    case "create":
-      return `+ create ${diff.id} (${diff.kind || "thing"})`;
-    case "update":
-      return `~ update ${diff.id}`;
-    case "delete":
-      return `- delete ${diff.id}`;
-    case "enter":
-      return `-> enter ${diff.room}`;
-    case "move":
-      return `-> move ${diff.id} -> ${diff.ownerId || diff.roomId || "world"}`;
-    default:
-      return JSON.stringify(diff);
-  }
-}
-
 function appendTranscriptEntry(commandLabel, response) {
   const li = document.createElement("li");
   li.className = "transcript-entry";
@@ -470,6 +571,13 @@ function appendTranscriptEntry(commandLabel, response) {
     dom.transcript.firstElementChild?.remove();
   }
   dom.transcript.scrollTop = dom.transcript.scrollHeight;
+
+  if (dom.latestResponse) {
+    const latestText = messages.length > 0 ? messages.join(" ") : commandLabel;
+    dom.latestResponse.textContent = latestText;
+    dom.latestResponse.dataset.ok = String(ok);
+    dom.latestResponse.hidden = !latestText;
+  }
 
   if (messages.length > 0 && !String(commandLabel).startsWith("[INIT")) {
     if (!ok || status >= 400) {
@@ -827,7 +935,11 @@ function renderStatusStrip(scene, response) {
   dom.statusRoute.textContent = `GET ${route}`;
   dom.statusAuth.textContent = `AUTH: ${authenticated}`;
   dom.statusAuth.dataset.auth = String(authenticated);
-  dom.statusLedger.textContent = formatLedgerSummary(scene);
+  const ledgerText = formatLedgerSummary(scene);
+  dom.statusLedger.textContent = ledgerText;
+  if (dom.gameStatusHud) {
+    dom.gameStatusHud.textContent = ledgerText;
+  }
   dom.statusHttp.textContent = `HTTP ${status}`;
   dom.statusHttp.dataset.statusKind = ok ? "ok" : "err";
   const edgeHost =
@@ -940,12 +1052,13 @@ function renderScene(response) {
   dom.stageHeading.textContent = room.name || "Room Viewport";
   dom.roomRouteCaption.textContent = room.route || "/";
   if (dom.stageOpenBrowseBtn) {
-    const isContentWorld =
-      appState.blueprint?.defaultMode === "browse" ||
-      (Array.isArray(scene.allThings) && scene.allThings.some((t) => t?.isContent === true));
-    dom.stageOpenBrowseBtn.textContent = isContentWorld ? "Open Wiki" : "Inspect as Web App";
+    dom.stageOpenBrowseBtn.textContent = "Open in Web";
   }
   document.title = `${room.name || "Room"} — ${scene.title || "Leisure Suit Laravel"} | Leisure Suit Laravel`;
+
+  if (appState.previousRoomId && room.id && room.id !== appState.previousRoomId) {
+    appState.selectedTargetName = "";
+  }
 
   updateHeaderTheme(worldId, scene);
   renderStatusStrip(scene, response);
@@ -956,6 +1069,7 @@ function renderScene(response) {
   renderExits(appState.vocabulary, scene);
   updateSentenceBar();
   renderAdventureUnlockBanner(response);
+  updateParserAutocomplete(scene, appState.vocabulary, dom.parserInput?.value || "");
 
   const preservePos = !appState.forceSpawnReset && room.id === appState.previousRoomId;
   appState.previousRoomId = room.id || null;
@@ -1045,6 +1159,16 @@ async function openMapModal() {
   appState.mapController.openModal(appState.sitemap, theme);
 }
 
+async function handleResponseSideEffects(res, opts = {}) {
+  const diffs = Array.isArray(res?.diffs) ? res.diffs : [];
+  const teleportDiff = diffs.find((d) => d?.type === "teleport" && d?.worldId);
+  if (teleportDiff) {
+    await teleportToWorldRoute(teleportDiff.worldId, teleportDiff.roomRoute || "/", {
+      preserveMode: opts.preserveMode !== false,
+    });
+  }
+}
+
 async function executeCommandString(cmdText) {
   const trimmed = String(cmdText || "").trim();
   if (!trimmed || !appState.transport) {
@@ -1054,6 +1178,7 @@ async function executeCommandString(cmdText) {
   renderScene(res);
   appendTranscriptEntry(`> ${trimmed}`, res);
   await refreshSitemapAndViews();
+  await handleResponseSideEffects(res, { preserveMode: true });
 
   const isMapResult =
     res?.ok &&
@@ -1075,6 +1200,7 @@ async function executeStructuredAction(verb, direct = null, indirect = null, pay
     label || `[${String(verb).toUpperCase()}]${direct ? ` ${direct}` : ""}`;
   appendTranscriptEntry(displayLabel, res);
   await refreshSitemapAndViews();
+  await handleResponseSideEffects(res, { preserveMode: true });
   return res;
 }
 
@@ -1089,10 +1215,11 @@ async function travelToRoom(roomId) {
   return res;
 }
 
-async function selectWorld(worldId) {
+async function selectWorld(worldId, opts = {}) {
   if (!appState.transport) {
     return null;
   }
+  const prevMode = appState.modesController?.getMode?.() || "adventure";
   const res = await appState.transport.selectWorld(worldId);
   const activeWorld = appState.transport.getWorldId();
   populateWorldPicker(appState.worlds, appState.transport, res?.scene || null);
@@ -1110,9 +1237,48 @@ async function selectWorld(worldId) {
   appendTranscriptEntry(`[WORLD ${activeWorld}]`, res);
   appState.authController?.onWorldChange?.(activeWorld);
   const defaultMode = res?.scene?.defaultMode || appState.blueprint?.defaultMode || "adventure";
-  await appState.modesController?.setMode?.(defaultMode, { silent: true, instant: true });
+  const targetMode = opts.preserveMode ? prevMode : defaultMode;
+  await appState.modesController?.setMode?.(targetMode, { silent: true, instant: true });
   await refreshSitemapAndViews();
   announce(`Switched to ${res.scene?.title || activeWorld}.`);
+  return res;
+}
+
+async function teleportToWorldRoute(worldId, roomRoute = "/", opts = {}) {
+  const targetWorld = String(worldId || "").trim().toLowerCase();
+  if (!targetWorld || !appState.transport) {
+    return null;
+  }
+  const currentWorld = String(appState.transport.getWorldId?.() || "").toLowerCase();
+  let res = null;
+  if (currentWorld !== targetWorld) {
+    res = await selectWorld(targetWorld, {
+      preserveMode: opts.preserveMode !== false,
+    });
+    if (!res?.ok) {
+      return res;
+    }
+  }
+  const cleanRoute = String(roomRoute || "/").trim() || "/";
+  if (cleanRoute !== "/") {
+    const rooms = Array.isArray(appState.sitemap?.rooms) ? appState.sitemap.rooms : [];
+    const stripped = cleanRoute.replace(/^\/+/, "").toLowerCase();
+    const matchedRoom = rooms.find(
+      (r) =>
+        String(r?.route || "").toLowerCase() === cleanRoute.toLowerCase() ||
+        String(r?.id || "").toLowerCase() === stripped,
+    );
+    if (matchedRoom && matchedRoom.id !== appState.scene?.room?.id) {
+      if (typeof appState.transport.teleportArrive === "function") {
+        res = await appState.transport.teleportArrive(matchedRoom.id);
+        renderScene(res);
+        appendTranscriptEntry(`[PORTAL] ${matchedRoom.id}`, res);
+        await refreshSitemapAndViews();
+      } else {
+        res = await travelToRoom(matchedRoom.id);
+      }
+    }
+  }
   return res;
 }
 
@@ -1127,7 +1293,7 @@ async function compileLsl(sourceText) {
   return appState.transport.compileLsl(sourceText);
 }
 
-async function loadCustomWorld(sourceText, worldId = "custom") {
+async function loadCustomWorld(sourceText, worldId = "custom", opts = {}) {
   if (!appState.transport || typeof appState.transport.loadCustomWorld !== "function") {
     return {
       ok: false,
@@ -1137,7 +1303,9 @@ async function loadCustomWorld(sourceText, worldId = "custom") {
       diffs: [],
     };
   }
-  const res = await appState.transport.loadCustomWorld(sourceText, worldId);
+  const prevRoomRoute = opts.preserveRoom ? appState.scene?.room?.route || null : null;
+  const prevRoomId = opts.preserveRoom ? appState.scene?.room?.id || null : null;
+  let res = await appState.transport.loadCustomWorld(sourceText, worldId);
   if (!res?.ok) {
     return res;
   }
@@ -1146,13 +1314,28 @@ async function loadCustomWorld(sourceText, worldId = "custom") {
   appState.forceSpawnReset = true;
   movePlayerToward(50, 82);
   await refreshBlueprint();
+  if (opts.preserveRoom && (prevRoomRoute || prevRoomId)) {
+    const nextSitemap = await appState.transport.getSitemap().catch(() => null);
+    const rooms = Array.isArray(nextSitemap?.rooms) ? nextSitemap.rooms : [];
+    const matchedRoom = rooms.find(
+      (r) =>
+        (prevRoomRoute && r.route === prevRoomRoute) ||
+        (prevRoomId && r.id === prevRoomId),
+    );
+    if (matchedRoom && matchedRoom.id !== res.scene?.room?.id) {
+      const travelRes = await appState.transport.travelTo(matchedRoom.id).catch(() => null);
+      if (travelRes?.ok && travelRes?.scene) {
+        res = { ...res, scene: travelRes.scene, vocabulary: travelRes.vocabulary || res.vocabulary };
+      }
+    }
+  }
   appState.modesController?.resetSearchState?.(res.scene, appState.blueprint);
   populateWorldPicker(appState.worlds, appState.transport, res.scene);
   renderScene(res);
   appendTranscriptEntry(`[COMPILE ${activeWorld}]`, res);
   appState.authController?.onWorldChange?.(activeWorld);
   const defaultMode = res?.scene?.defaultMode || appState.blueprint?.defaultMode || null;
-  if (defaultMode) {
+  if (!opts.preserveMode && defaultMode) {
     await appState.modesController?.setMode?.(defaultMode, { silent: true, instant: true });
   }
   await refreshSitemapAndViews();
@@ -1164,7 +1347,7 @@ function isMobileViewport() {
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
-    window.matchMedia("(max-width: 640px)").matches
+    window.matchMedia("(max-width: 767px)").matches
   );
 }
 
@@ -1333,10 +1516,16 @@ function populateWorldPicker(worlds, transport, sceneOverride = null) {
   const activeId = transport.getWorldId();
   const baseList = Array.isArray(worlds) && worlds.length > 0 ? worlds : [];
   const titleHint = sceneOverride?.title || appState.scene?.title || "Custom Spec";
-  const list =
+  const rawList =
     activeId && activeId !== "default" && !baseList.some((w) => w.id === activeId)
       ? [...baseList, { id: activeId, title: titleHint }]
       : baseList;
+  const seenIds = new Set();
+  const list = rawList.filter((w) => {
+    if (!w?.id || seenIds.has(w.id)) return false;
+    seenIds.add(w.id);
+    return true;
+  });
   if (list.length > 0) {
     const opts = list.map((w) => {
       const opt = document.createElement("option");
@@ -1371,6 +1560,19 @@ function setupEventListeners() {
     setGraphicsStyle(dom.graphicsSelect.value);
   });
 
+  dom.themeSelect?.addEventListener("change", () => {
+    applyThemePreference(dom.themeSelect.value, { persist: true });
+    announce(`Theme switched to ${dom.themeSelect.value}.`);
+  });
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("storage", (ev) => {
+      if (!ev || ev.key === THEME_STORAGE_KEY || ev.key === null) {
+        applyThemePreference(readThemePreference(), { persist: false });
+      }
+    });
+  }
+
   dom.openMapBtn?.addEventListener("click", () => {
     closeUtilityDialogIfOpen();
     openMapModal();
@@ -1388,7 +1590,11 @@ function setupEventListeners() {
   dom.headerOverflowBtn?.addEventListener("click", () => {
     if (!dom.utilityDialog) return;
     if (typeof dom.utilityDialog.showModal === "function" && !dom.utilityDialog.open) {
-      dom.utilityDialog.showModal();
+      try {
+        dom.utilityDialog.showModal();
+      } catch {
+        dom.utilityDialog.open = true;
+      }
       dom.headerOverflowBtn.setAttribute("aria-expanded", "true");
     } else {
       dom.utilityDialog.open = true;
@@ -1458,6 +1664,14 @@ function setupEventListeners() {
     appState.historyIndex = appState.commandHistory.length;
     dom.parserInput.value = "";
     await executeCommandString(raw);
+  });
+
+  dom.parserInput.addEventListener("input", () => {
+    updateParserAutocomplete(appState.scene, appState.vocabulary, dom.parserInput.value);
+  });
+
+  dom.parserInput.addEventListener("focus", () => {
+    updateParserAutocomplete(appState.scene, appState.vocabulary, dom.parserInput.value);
   });
 
   dom.parserInput.addEventListener("keydown", (event) => {
@@ -1604,6 +1818,8 @@ async function importPublishedState(snapshot) {
 
 async function initApp() {
   const initialExplicitMode = readModeFromLocation({ allowNull: true });
+  const initialRoomRoute = readRoomRouteFromLocation();
+  applyThemePreference(readThemePreference(), { persist: false });
   applyDocumentGraphicsStyle(loadSavedGraphicsStyle());
   if (dom.edgeSandboxLink) {
     const isSandbox = isStaticSandboxOrigin();
@@ -1654,13 +1870,39 @@ async function initApp() {
     app: window.lslApp,
   });
 
-  if (dom.mobileVerbDrawer && typeof window.matchMedia === "function") {
-    const mql = window.matchMedia("(max-width: 640px)");
-    const syncVerbDrawer = () => {
-      dom.mobileVerbDrawer.open = !mql.matches;
+  if (typeof window.matchMedia === "function") {
+    const mql = window.matchMedia("(max-width: 767px)");
+    const readSavedDrawer = () => {
+      try {
+        const raw = window.localStorage?.getItem?.(MOBILE_VERB_DRAWER_KEY);
+        return raw === "true" ? true : raw === "false" ? false : null;
+      } catch {
+        return null;
+      }
     };
-    syncVerbDrawer();
-    mql.addEventListener?.("change", syncVerbDrawer);
+    const syncDrawers = () => {
+      if (dom.mobileVerbDrawer) {
+        const saved = mql.matches ? readSavedDrawer() : null;
+        dom.mobileVerbDrawer.open = mql.matches ? (saved !== null ? saved : false) : true;
+      }
+      if (dom.transcriptDrawer) {
+        dom.transcriptDrawer.open = !mql.matches;
+      }
+    };
+    syncDrawers();
+    mql.addEventListener?.("change", syncDrawers);
+    dom.mobileVerbDrawer?.addEventListener("toggle", () => {
+      if (mql.matches) {
+        try {
+          window.localStorage?.setItem?.(
+            MOBILE_VERB_DRAWER_KEY,
+            String(Boolean(dom.mobileVerbDrawer.open)),
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    });
   }
 
   appState.mapController = createMapController({
@@ -1671,7 +1913,14 @@ async function initApp() {
     statusEl: dom.mapDialogStatus,
     closeBtnEl: dom.mapCloseBtn,
     sidebarEl: dom.browseSidebar,
-    onTravel: (roomId) => travelToRoom(roomId),
+    onTravel: async (roomId, _room, source) => {
+      const res = await travelToRoom(roomId);
+      if (res?.ok && source === "sidebar") {
+        appState.modesController?.resetBrowseToRoom?.();
+        appState.modesController?.renderActiveMode?.();
+      }
+      return res;
+    },
     onAnnounce: announce,
   });
 
@@ -1684,7 +1933,6 @@ async function initApp() {
     onAnnounce: announce,
     onCreated: (res) => {
       renderScene(res);
-      appendTranscriptEntry("[CREATE]", res);
       void refreshSitemapAndViews();
     },
   });
@@ -1813,6 +2061,24 @@ async function initApp() {
           "adventure";
         await appState.modesController?.setMode?.(requestedMode, { silent: true, instant: true });
       }
+    } else if (initialRoomRoute && initialRoomRoute !== "/") {
+      const sitemap = await transport.getSitemap().catch(() => null);
+      if (sitemap) {
+        appState.sitemap = sitemap;
+      }
+      const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
+      const cleanRoute = initialRoomRoute.trim();
+      const cleanLower = cleanRoute.toLowerCase();
+      const withLeadingSlash = cleanLower.startsWith("/") ? cleanLower : `/${cleanLower}`;
+      const stripped = cleanLower.replace(/^\/+/, "");
+      const matchedRoom = rooms.find((r) => {
+        const rRoute = String(r?.route || "").toLowerCase();
+        const rId = String(r?.id || "").toLowerCase();
+        return rRoute === cleanLower || rRoute === withLeadingSlash || rId === stripped;
+      });
+      if (matchedRoom && matchedRoom.id !== appState.scene?.room?.id) {
+        await travelToRoom(matchedRoom.id);
+      }
     }
 
     await refreshSitemapAndViews();
@@ -1846,9 +2112,14 @@ window.lslApp = {
   runCommand: executeCommandString,
   runAction: executeStructuredAction,
   travelTo: travelToRoom,
+  teleportToWorldRoute,
   selectWorld,
   compileLsl,
   loadCustomWorld,
+  formatLsl: (sourceText) =>
+    typeof appState.transport?.formatLsl === "function"
+      ? appState.transport.formatLsl(sourceText)
+      : { ok: true, text: String(sourceText ?? ""), errors: [], error: null },
   syncSessionFlags,
   setGraphicsStyle,
   getGraphicsStyle: () => appState.graphicsStyle,
@@ -1871,6 +2142,10 @@ window.lslApp = {
     typeof appState.transport?.tokenizeLsl === "function"
       ? appState.transport.tokenizeLsl(sourceText)
       : fallbackTokenizeLsl(sourceText),
+  isThingReadable: (thingId) =>
+    typeof appState.transport?.isThingReadable === "function"
+      ? appState.transport.isThingReadable(thingId)
+      : null,
   getWorldId: () => getActiveWorldIdFallback(),
   getWorlds: () => appState.worlds,
   getScene: () => appState.scene,

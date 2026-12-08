@@ -665,10 +665,13 @@ export function registerTests(suite) {
       assert.ok(cmdJs.results.some((r) => r.id === "darkroom-notes"));
 
       const rkt = await cli.evalLslRacket(INCLUDE_WIKI_WORLD_LSL, {
-        actions: [{ verb: "search", direct: "Darkroom" }],
+        actions: [
+          { verb: "use", direct: "brass-compass" },
+          { verb: "search", direct: "Darkroom" },
+        ],
       });
       assert.equal(rkt.compileOk, true);
-      assert.ok(rkt.actions[0].results.some((r) => r.id === "darkroom-notes"));
+      assert.ok(rkt.actions[1].results.some((r) => r.id === "darkroom-notes"));
     },
   });
 

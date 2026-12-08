@@ -6,6 +6,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 import * as renderMod from "../../adapters/edge/cloudflare/src/edge/render.js";
+import { filterPublicSiteData } from "../../adapters/edge/cloudflare/src/edge/sites.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
@@ -253,6 +254,8 @@ test("renderPublicSiteHtml emits instant search, room tabs, clean prose cards, c
   assert.equal(gridSlice.includes("[[page-beta"), false, "Card must strip raw [[wikilinks]]");
   assert.equal(gridSlice.includes("<strong>slug:</strong>"), false, "Card must strip raw slug dump");
   assert.equal(gridSlice.includes("<strong>published:</strong>"), false, "Card must strip raw published dump");
+  assert.equal(gridSlice.includes("Draft Gamma"), false, "Public SSR site index must omit published: false drafts");
+  assert.equal(gridSlice.includes("draft-gamma"), false, "Public SSR site index must omit draft-gamma href");
   assert.match(gridSlice, /Alpha Heading\s+Covers Page Beta and runtime routing\./);
 
   const headerMatch = html.match(/<header\b[^>]*>([\s\S]*?)<\/header>/i);
@@ -469,4 +472,32 @@ test("GAP-02: renderPublicArticleHtml and renderPublicSiteHtml sanitize traversa
   });
   assert.equal(siteHtml.includes("/p/../../"), false, "SSR site index must never emit /p/../../");
   assert.equal(siteHtml.includes("?x=1#y"), false, "SSR site index must never emit unencoded ?x=1#y");
+});
+
+test("GAP-13: renderPublicSiteHtml and filterPublicSiteData omit unpublished/deleted draft titles from activity log", () => {
+  const data = makeSampleSiteData();
+  data.state.log = [
+    "Created Draft Gamma (draft-gamma). Published a new Post to the editorial desk.",
+    "Deleted Secret Deleted Manuscript.",
+  ];
+  data.scene = {
+    room: { id: "editorial-desk", name: "Editorial Desk", route: "/site" },
+    things: data.state.things,
+    inventory: [],
+    allThings: data.state.things,
+    log: [...data.state.log],
+  };
+
+  const filtered = filterPublicSiteData(data);
+  assert.deepEqual(filtered.state.log, []);
+  assert.deepEqual(filtered.scene.log, []);
+
+  const html = renderMod.renderPublicSiteHtml(data);
+  assert.equal(html.includes("Draft Gamma"), false, "SSR HTML must not leak draft title via Activity Log");
+  assert.equal(html.includes("draft-gamma"), false, "SSR HTML must not leak draft id via Activity Log");
+  assert.equal(
+    html.includes("Secret Deleted Manuscript"),
+    false,
+    "SSR HTML must not leak deleted draft title via Activity Log",
+  );
 });

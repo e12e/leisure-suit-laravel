@@ -8,11 +8,14 @@
          "../core/actions.rkt"
          "../core/rulebooks.rkt"
          "../core/lsl-compiler.rkt"
+         (prefix-in lsl: "../lang/reader.rkt")
          (prefix-in bar: "../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../examples/blog-wiki.lsl")
          (prefix-in linkedin: "../examples/tiny-linkedin.lsl")
          (prefix-in oregon: "../examples/oregon-trail.lsl")
-         (prefix-in larryhunt: "../examples/where-in-the-world-is-larry.lsl"))
+         (prefix-in larryhunt: "../examples/where-in-the-world-is-larry.lsl")
+         (prefix-in chirper: "../examples/chirper.lsl")
+         (prefix-in rss: "../examples/rss-reader.lsl"))
 
 (define-runtime-path examples-dir "../examples")
 
@@ -40,12 +43,14 @@
         (world-spec-initial-room s)
         (world-spec-initial-flags s)))
 
-(test-case "Runtime compiler matches compile-time expander on all 5 examples/*.lsl"
+(test-case "Runtime compiler matches compile-time expander on all 7 examples/*.lsl"
   (for ([pair (list (cons "leftys-crud-bar.lsl" bar:world-spec)
                     (cons "blog-wiki.lsl" blog:world-spec)
                     (cons "tiny-linkedin.lsl" linkedin:world-spec)
                     (cons "oregon-trail.lsl" oregon:world-spec)
-                    (cons "where-in-the-world-is-larry.lsl" larryhunt:world-spec))])
+                    (cons "where-in-the-world-is-larry.lsl" larryhunt:world-spec)
+                    (cons "chirper.lsl" chirper:world-spec)
+                    (cons "rss-reader.lsl" rss:world-spec))])
     (define src (file->string (build-path examples-dir (car pair))))
     (define res (compile-lsl-source src))
     (check-true (lsl-compile-result-ok? res) (format "Compile failed for ~a: ~a" (car pair) (lsl-compile-result-errors res)))
@@ -415,3 +420,564 @@
   (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "string")) toks))
   (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "direction")) toks))
   (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "type")) toks)))
+
+(test-case "Compiler supports F07 teleport, F08 two-noun/Understand/diagonal exits, and F09 helpers"
+  ;; Contextual keywords ("world", "teleport", "read", "count", "move", "roll", "if", "turn") remain valid identifiers
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Helper World\".\n"
+     "A Ration is a kind of thing.\n"
+     "A Ration has a number called amount and a boolean called read.\n"
+     "Camp is a room at \"/camp\".\n"
+     "Pass is a room at \"/pass\".\n"
+     "Pass is northeast of Camp.\n"
+     "World Map is a thing in Camp.\n"
+     "Pork is a Ration in Camp with amount 5 and read false.\n"
+     "Key is a thing in Camp.\n"
+     "Door is a thing in Camp.\n"
+     "NPC is a person in Camp.\n"
+     "The player starts in Camp.\n"
+     "The player starts with-flag.\n"
+     "The cash of player is 20.\n"
+     "Understand \"badge\" as Key.\n"
+     "Understand \"pry [something] with [something]\" as unlocking.\n"
+     "Instead of using World Map: teleport to world \"oregon-trail\" at \"/independence\" and say \"Warping!\".\n"
+     "Instead of unlocking Door with Key: set unlocked to true and say \"Unlocked [name of target] with [indirect].\".\n"
+     "Instead of talking to NPC about Pork: say \"Talking to [name of target] about [indirect].\".\n"
+     "Carry out examining Pork when target's amount is at least 3 and cash is greater than 10 or the player carries Key: decrease cash by 2 down to 0 and increase amount of target by 1 up to 10 and clamp cash between 0 and 100 and roll hazard from 1 to 6 and if hazard is at most 6 then say \"Rolled [hazard], cash [cash].\" otherwise say \"Safe.\".\n"
+     "Every turn when count of Ration in Camp is at least 1 and Pork is in Camp: set turn-seen to true.\n"))
+  (define res (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? res) (format "Errors: ~a" (lsl-compile-result-errors res)))
+  (define spec (lsl-compile-result-spec res))
+  (check-equal? (hash-ref (room-def-exits (world-room spec 'camp)) 'northeast) 'pass)
+  (check-equal? (hash-ref (room-def-exits (world-room spec 'pass)) 'southwest) 'camp)
+  (check-equal? (length (world-spec-understand-rules spec)) 2)
+
+  ;; Error diagnostics for invalid teleport, roll bounds, and unknown Understand target
+  (define bad-tp1 (compile-lsl-source "Title is \"B\".\nR is a room.\nX is a thing in R.\nInstead of using X: teleport to world \"  \".\n"))
+  (check-false (lsl-compile-result-ok? bad-tp1))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-tp1))) 4)
+
+  (define bad-tp2 (compile-lsl-source "Title is \"B\".\nR is a room.\nX is a thing in R.\nInstead of using X: teleport to world \"w1\" at \"\".\n"))
+  (check-false (lsl-compile-result-ok? bad-tp2))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-tp2))) 4)
+
+  (define bad-roll (compile-lsl-source "Title is \"B\".\nR is a room.\nX is a thing in R.\nInstead of using X: roll d6 from 6 to 1.\n"))
+  (check-false (lsl-compile-result-ok? bad-roll))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-roll))) 4)
+
+  (define bad-und (compile-lsl-source "Title is \"B\".\nR is a room.\nUnderstand \"foo\" as Ghost.\n"))
+  (check-false (lsl-compile-result-ok? bad-und))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-und))) 3))
+
+(test-case "F09 regressions: clamp <prop> of <named-ref> between ... and <prop> of target LHS conditions compile cleanly"
+  (define ok-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Helper Regressions\".\n"
+     "A Ration is a kind of thing.\n"
+     "A Ration has a number called qty.\n"
+     "A Gizmo is a kind of thing.\n"
+     "A Gizmo has a number called charges.\n"
+     "Camp is a room at \"/camp\".\n"
+     "Rations is a Ration in Camp with qty 10.\n"
+     "Gadget is a Gizmo in Camp with charges 2.\n"
+     "Instead of using Gadget when charges of target is at least 1 and charges of target is not greater than 5:\n"
+     "  clamp qty of Rations between 1 and 6 and say \"ok\".\n"
+     "Instead of examining Gadget when the charges of target is 2:\n"
+     "  say \"two\".\n"))
+  (define res (compile-lsl-source ok-src))
+  (check-true (lsl-compile-result-ok? res) (format "Errors: ~a" (lsl-compile-result-errors res)))
+
+  (define bad-clamp
+    (compile-lsl-source
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Bad Clamp\".\n"
+      "A Ration is a kind of thing.\n"
+      "A Ration has a number called qty.\n"
+      "Camp is a room.\n"
+      "Rations is a Ration in Camp with qty 10.\n"
+      "Instead of using Rations: clamp qty of Rations 1 and 6.\n")))
+  (check-false (lsl-compile-result-ok? bad-clamp))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-clamp))) 7))
+
+(test-case "F10 Wave 2: stdlib auth/crud/publishing, Allow policies, traits, and parameterized To phrases"
+  ;; 1. Include "auth", "crud", "publishing" + override precedence + idempotency
+  (define full-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Editorial Policy Hub\".\n"
+     "Include \"auth\".\n"
+     "Include \"crud\".\n"
+     "Include \"publishing\".\n"
+     "Include \"auth\".\n"
+     "A Post has a required text called title and a slug called slug.\n"
+     "A Post is publishable and versioned.\n"
+     "A WikiPage is publishable, versioned, and archivable.\n"
+     "A Note is publishable.\n"
+     "A Note has a text called title.\n"
+     "Newsroom is a room at \"/news\".\n"
+     "Drafts Archive is a room at \"/drafts\".\n"
+     "Drafts Archive is north of Newsroom.\n"
+     "Press Badge is a thing in Newsroom.\n"
+     "Welcome Post is a Post in Newsroom with title \"Hello\" and slug \"hello\" and body \"World\" and published false.\n"
+     "Guide Page is a WikiPage in Newsroom with title \"Guide\" and slug \"guide\" and body \"Docs\" and published false.\n"
+     "To stamp-and-publish (item): set item's published to true and record revision and say \"Stamped [item's title] ([item]).\".\n"
+     "To checkpoint (item): snapshot item.\n"
+     "to sign out: set authenticated to false and say \"Custom logout.\".\n"
+     "Allow anyone to read Posts and WikiPage.\n"
+     "Allow users to create Post and WikiPage.\n"
+     "Allow owners to update Post.\n"
+     "Allow admins to update and delete Post.\n"
+     "Allow super admins to delete WikiPage.\n"
+     "Allow users to enter Drafts Archive.\n"
+     "Instead of using Press Badge: sign in.\n"
+     "Carry out updating a Post: stamp-and-publish target.\n"
+     "Carry out using Guide Page: checkpoint Guide Page.\n"))
+  (define res (compile-lsl-source full-src))
+  (check-true (lsl-compile-result-ok? res) (format "Errors: ~a" (lsl-compile-result-errors res)))
+  (define spec (lsl-compile-result-spec res))
+
+  ;; "auth" sets authenticated #f by default
+  (check-false (world-flag (make-initial-state spec) 'authenticated))
+  ;; Note auto-registered as content via publishable trait
+  (check-true (world-kind-is-content? spec 'note))
+  ;; User 'has' modifier overrides "publishing" & trait defaults without duplicating props
+  (define post-props (world-kind-properties spec 'post))
+  (check-equal? (map prop-def-name post-props) '(title slug body published))
+  (check-true (prop-type-required? (prop-def-type (car post-props))))
+  (check-equal? (prop-def-type (cadr post-props)) 'slug)
+  ;; WikiPage has archivable 'archived prop appended
+  (define wp-props (world-kind-properties spec 'wikipage))
+  (check-equal? (map prop-def-name wp-props) '(title slug body published archived))
+
+  ;; User "The player starts authenticated." overrides Include "auth".
+  (define auth-override-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Auth Override\".\n"
+     "The player starts authenticated.\n"
+     "Include \"auth\".\n"
+     "Lobby is a room.\n"))
+  (define r-ao (compile-lsl-source auth-override-src))
+  (check-true (lsl-compile-result-ok? r-ao))
+  (check-true (world-flag (make-initial-state (lsl-compile-result-spec r-ao)) 'authenticated))
+
+  ;; Tokenize lossless with parentheses as punctuation
+  (define toks (tokenize-lsl-source full-src))
+  (check-equal? (apply string-append (map (lambda (t) (hash-ref t 'text)) toks)) full-src)
+  (check-true (ormap (lambda (t)
+                       (and (equal? (hash-ref t 'text) "(")
+                            (equal? (hash-ref t 'type) "punctuation")))
+                     toks))
+
+  ;; lang/reader.rkt compile-time parity on Wave 2 syntax
+  (define stx (lsl:read-syntax 'wave2-test (open-input-string full-src)))
+  (define parent-ns (current-namespace))
+  (define ns (make-base-namespace))
+  (define reader-spec
+    (parameterize ([current-namespace ns])
+      (namespace-attach-module parent-ns "../core/world.rkt")
+      (eval stx)
+      (dynamic-require ''lsl-world 'world-spec)))
+  (check-equal? (length (world-spec-rules reader-spec))
+                (length (world-spec-rules spec)))
+
+  ;; Unknown Include lists all 6 libraries
+  (define bad-inc (compile-lsl-source "Title is \"B\".\nInclude \"nope\".\nR is a room.\n"))
+  (check-false (lsl-compile-result-ok? bad-inc))
+  (check-true (str-contains? (lsl-compile-error-message (car (lsl-compile-result-errors bad-inc))) "\"publishing\""))
+
+  ;; Allow error diagnostics with exact line numbers
+  (define bad-role
+    (compile-lsl-source "Title is \"B\".\nInclude \"publishing\".\nR is a room.\nAllow wizards to create Post.\n"))
+  (check-false (lsl-compile-result-ok? bad-role))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-role))) 4)
+
+  (define bad-verb
+    (compile-lsl-source "Title is \"B\".\nInclude \"publishing\".\nR is a room.\nAllow users to fly Post.\n"))
+  (check-false (lsl-compile-result-ok? bad-verb))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-verb))) 4)
+
+  (define bad-target
+    (compile-lsl-source "Title is \"B\".\nR is a room.\nAllow users to create Ghost.\n"))
+  (check-false (lsl-compile-result-ok? bad-target))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-target))) 3)
+
+  ;; Trait error diagnostics
+  (define bad-trait
+    (compile-lsl-source "Title is \"B\".\nA Post is magical.\nR is a room.\n"))
+  (check-false (lsl-compile-result-ok? bad-trait))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-trait))) 2)
+
+  ;; To phrase error diagnostics: duplicate param, duplicate user def, arity mismatch, direct & mutual recursion
+  (define dup-param
+    (compile-lsl-source "Title is \"B\".\nR is a room.\nTo dup (x, x): say \"hi\".\n"))
+  (check-false (lsl-compile-result-ok? dup-param))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors dup-param))) 3)
+
+  (define dup-to
+    (compile-lsl-source "Title is \"B\".\nR is a room.\nTo ping: say \"1\".\nTo ping: say \"2\".\n"))
+  (check-false (lsl-compile-result-ok? dup-to))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors dup-to))) 4)
+
+  (define bad-arity
+    (compile-lsl-source
+     (string-append
+      "#lang lsl\n"
+      "Title is \"B\".\n"
+      "R is a room.\n"
+      "X is a thing in R.\n"
+      "To stamp (item): say \"[item]\".\n"
+      "Instead of using X: stamp.\n")))
+  (check-false (lsl-compile-result-ok? bad-arity))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-arity))) 6)
+
+  (define direct-rec
+    (compile-lsl-source
+     (string-append
+      "#lang lsl\n"
+      "Title is \"B\".\n"
+      "R is a room.\n"
+      "To loop-forever (item): loop-forever item.\n")))
+  (check-false (lsl-compile-result-ok? direct-rec))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors direct-rec))) 4)
+
+  (define mutual-rec
+    (compile-lsl-source
+     (string-append
+      "#lang lsl\n"
+      "Title is \"B\".\n"
+      "R is a room.\n"
+      "To ping (item): pong item.\n"
+      "To pong (item): ping item.\n")))
+  (check-false (lsl-compile-result-ok? mutual-rec))
+  (check-true (>= (lsl-compile-error-line (car (lsl-compile-result-errors mutual-rec))) 4))
+
+  ;; Fix 1: target-bound To parameter in literal position returns lsl-compile-error cleanly (no caddr crash)
+  (for ([bad-src
+         (in-list
+          (list
+           "Title is \"B\".\nInclude \"publishing\".\nR is a room.\nP is a Post in R with title \"T\" and slug \"s\" and body \"b\".\nTo set-pub (item, val): set item's published to val.\nInstead of using P: set-pub target, target.\n"
+           "Title is \"B\".\nInclude \"publishing\".\nR is a room.\nP is a Post in R with title \"T\" and slug \"s\" and body \"b\".\nTo set-p (val): set target's published to val.\nInstead of using P: set-p target.\n"
+           "Title is \"B\".\nInclude \"publishing\".\nR is a room.\nP is a Post in R with title \"T\" and slug \"s\" and body \"b\".\nTo chk (val): if target's published is val then say \"yes\".\nInstead of using P: chk target.\n"
+           "Title is \"B\".\nR is a room.\nP is a thing in R.\nTo chk-f (val): if flag is val then say \"yes\".\nInstead of using P: chk-f target.\n"))])
+    (define bad-lit (compile-lsl-source bad-src))
+    (check-false (lsl-compile-result-ok? bad-lit))
+    (check-true (pair? (lsl-compile-result-errors bad-lit))))
+
+  ;; Fix 1 preservation: false literal argument still compiles cleanly
+  (define false-lit-res
+    (compile-lsl-source
+     (string-append
+      "#lang lsl\n"
+      "Title is \"False Lit\".\n"
+      "Include \"publishing\".\n"
+      "R is a room.\n"
+      "P is a Post in R with title \"T\" and slug \"s\" and body \"b\".\n"
+      "To set-p (val): set target's published to val.\n"
+      "To chk (val): if target's published is val then say \"no\".\n"
+      "Instead of using P: set-p false and chk false.\n")))
+  (check-true (lsl-compile-result-ok? false-lit-res) (format "~a" (lsl-compile-result-errors false-lit-res)))
+
+  ;; Fix 2 & Fix 5: parenthesized To calls + keyword To phrase names & parameter names
+  (define kw-paren-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Paren & Keyword To\".\n"
+     "Include \"crud\".\n"
+     "Include \"publishing\".\n"
+     "Desk is a room at \"/desk\".\n"
+     "P1 is a Post in Desk with title \"Alpha\" and slug \"alpha\" and body \"b\" and published false.\n"
+     "P2 is a Post in Desk with title \"Beta\" and slug \"beta\" and body \"b\" and published false.\n"
+     "To greet: say \"Hello!\".\n"
+     "To ping (x): say \"Ping [x's title]\".\n"
+     "To pair (a, b): say \"[a]-[b]\".\n"
+     "To publish and tag (x): set x's published to true and say \"Tagged [x's title].\".\n"
+     "To a and b (in, on): say \"[in]:[on]\".\n"
+     "Carry out using P1: greet () and ping (target) and pair (\"hello\", \"world\") and publish and tag (target) and say \"Done.\".\n"
+     "Carry out using P2: mark published (target) and publish and tag target and a and b (\"k1\", \"k2\").\n"))
+  (define kw-paren-res (compile-lsl-source kw-paren-src))
+  (check-true (lsl-compile-result-ok? kw-paren-res) (format "~a" (lsl-compile-result-errors kw-paren-res))))
+
+(test-case "F11 Wave 3: two-pass semantic highlighter emits exact 15 categories losslessly"
+  (define allowed-types
+    '("directive" "comment" "control" "verb" "subject" "type" "slot"
+      "direction" "string" "number" "boolean" "punctuation" "identifier"
+      "error" "whitespace"))
+
+  (define (assert-lossless-and-15-types! src label)
+    (define toks (tokenize-lsl-source src))
+    (check-equal? (apply string-append (map (lambda (t) (hash-ref t 'text)) toks))
+                  src
+                  (format "Lossless reconstruction failed for ~a" label))
+    (for ([t (in-list toks)])
+      (define ty (hash-ref t 'type))
+      (check-false (equal? ty "keyword") (format "Forbidden legacy 'keyword' token in ~a: ~a" label t))
+      (check-not-false (member ty allowed-types) (format "Unexpected token type ~a in ~a" ty label)))
+    toks)
+
+  ;; 1. All 7 examples/*.lsl
+  (for ([fname '("leftys-crud-bar.lsl" "blog-wiki.lsl" "tiny-linkedin.lsl"
+                 "oregon-trail.lsl" "where-in-the-world-is-larry.lsl"
+                 "chirper.lsl" "rss-reader.lsl")])
+    (define src (file->string (build-path examples-dir fname)))
+    (assert-lossless-and-15-types! src fname))
+
+  ;; 2. Empty, whitespace, CRLF, #lang boundary, Unicode, escaped brackets, unclosed slots/strings, stray errors
+  (check-equal? (tokenize-lsl-source "") '())
+  (define ws-toks (assert-lossless-and-15-types! "  \n\t \r\n" "ws-crlf"))
+  (check-true (andmap (lambda (t) (equal? (hash-ref t 'type) "whitespace")) ws-toks))
+
+  (define crlf-src "#lang lsl\r\n# crlf comment\r\nTitle is \"Caf\\u00e9 — \\\"Quote\\\" \\\\ \\n Æ\".\r\n")
+  (define crlf-toks (assert-lossless-and-15-types! crlf-src "crlf-unicode"))
+  (check-equal? (hash-ref (car crlf-toks) 'type) "directive")
+  (check-equal? (hash-ref (car crlf-toks) 'text) "#lang lsl")
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'type) "comment")
+                                      (equal? (hash-ref t 'text) "# crlf comment")))
+                     crlf-toks))
+
+  ;; #language is comment, not directive
+  (define hash-lang-toks (assert-lossless-and-15-types! "#language note\n" "#language"))
+  (check-equal? (hash-ref (car hash-lang-toks) 'type) "comment")
+
+  ;; Escaped \[room] vs real [room] vs [[wikilink]] vs unclosed [slot
+  (define slot-src "Title is \"Literal \\[room] and [room] and [[wikilink]] and [unclosed\".\n")
+  (define slot-toks (assert-lossless-and-15-types! slot-src "slots"))
+  (define slot-only (filter (lambda (t) (equal? (hash-ref t 'type) "slot")) slot-toks))
+  (check-equal? (map (lambda (t) (hash-ref t 'text)) slot-only) '("[room]"))
+  (assert-lossless-and-15-types! "Title is \"Hello [unclosed slot\".\n" "unclosed-slot")
+
+  ;; Unterminated string + stray chars
+  (define err-toks (assert-lossless-and-15-types! "#lang lsl\nTitle is \"unterminated\n@$" "malformed"))
+  (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) "error")) err-toks))
+
+  ;; 3. Rich two-pass forward refs, multi-word longest-prefix disambiguation, Allow/traits/To/teleport/Understand/Every turn
+  (define rich-src
+    (string-append
+     "#lang lsl\n"
+     "# Semantic check\n"
+     "Title is \"Semantic Fixture\".\n"
+     "Include \"auth\".\n"
+     "Include \"crud\".\n"
+     "Allow users and super admins to create and read Post and Drafts Archive.\n"
+     "Before entering Vault Room: say \"Locked.\".\n"
+     "UnknownFoo is mentioned here.\n"
+     "A Post is a kind of content.\n"
+     "A Post is publishable and versioned.\n"
+     "A Post has a text called title and a number called score and a boolean called featured.\n"
+     "Lobby is a room at \"/lobby\".\n"
+     "North Hall is a room at \"/north\".\n"
+     "North Hall is north of Lobby.\n"
+     "Vault Room is a room at \"/vault\".\n"
+     "Drafts Archive is a room at \"/drafts\".\n"
+     "Welcome Post is a Post in Lobby with title \"Hi\" and score 42 and featured true.\n"
+     "World Map is a thing in Lobby.\n"
+     "Understand \"z\" as looking.\n"
+     "To boost (item): set item's score to 10 and say \"Boosted [title of target].\".\n"
+     "Instead of using World Map: teleport to world \"blog-wiki\" at \"/wiki\" and boost World Map.\n"
+     "Carry out examining Welcome Post: increase score of target by 1 and decrease score of target by 1 and clamp score of target between 0 and 10 and roll dice from 1 to 6.\n"
+     "Every turn when score of target is 10: say \"Tick\".\n"))
+  (define rich-toks (assert-lossless-and-15-types! rich-src "rich-semantic"))
+  (define nonws (filter (lambda (t) (not (equal? (hash-ref t 'type) "whitespace"))) rich-toks))
+
+  ;; All 14 non-error types present in rich-src
+  (for ([req '("directive" "comment" "control" "verb" "subject" "type" "slot"
+               "direction" "string" "number" "boolean" "punctuation" "identifier")])
+    (check-true (ormap (lambda (t) (equal? (hash-ref t 'type) req)) nonws)
+                (format "Expected token type ~a in rich-src" req)))
+
+  ;; Forward-ref Vault Room on line 7 is subject; UnknownFoo on line 8 is identifier
+  (check-true (ormap (lambda (t) (and (= (hash-ref t 'line) 7)
+                                      (equal? (hash-ref t 'text) "Vault")
+                                      (equal? (hash-ref t 'type) "subject")))
+                     nonws))
+  (check-true (ormap (lambda (t) (and (= (hash-ref t 'line) 8)
+                                      (equal? (hash-ref t 'text) "UnknownFoo")
+                                      (equal? (hash-ref t 'type) "identifier")))
+                     nonws))
+
+  ;; Multi-word longest-prefix disambiguation:
+  ;; "North Hall" -> both subject, standalone "north" -> direction
+  (define line13 (filter (lambda (t) (= (hash-ref t 'line) 13)) nonws))
+  (define line14 (filter (lambda (t) (= (hash-ref t 'line) 14)) nonws))
+  (check-equal? (hash-ref (car line13) 'type) "subject")
+  (check-equal? (hash-ref (cadr line13) 'type) "subject")
+  (check-equal? (hash-ref (list-ref line14 3) 'text) "north")
+  (check-equal? (hash-ref (list-ref line14 3) 'type) "direction")
+
+  ;; "Welcome Post" -> both subject, standalone "Post" -> type
+  (define line17 (filter (lambda (t) (= (hash-ref t 'line) 17)) nonws))
+  (check-equal? (hash-ref (list-ref line17 0) 'text) "Welcome")
+  (check-equal? (hash-ref (list-ref line17 0) 'type) "subject")
+  (check-equal? (hash-ref (list-ref line17 1) 'text) "Post")
+  (check-equal? (hash-ref (list-ref line17 1) 'type) "subject")
+  (check-equal? (hash-ref (list-ref line17 4) 'text) "Post")
+  (check-equal? (hash-ref (list-ref line17 4) 'type) "type")
+
+  ;; "World Map" -> both subject, standalone "world" in "teleport to world" -> control
+  (define line21 (filter (lambda (t) (= (hash-ref t 'line) 21)) nonws))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "teleport")
+                                      (equal? (hash-ref t 'type) "control")))
+                     line21))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "world")
+                                      (equal? (hash-ref t 'type) "control")))
+                     line21))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "boost")
+                                      (equal? (hash-ref t 'type) "verb")))
+                     line21))
+
+  ;; To parameter "item" scoped to To body (does not leak to line 23)
+  (define line20 (filter (lambda (t) (= (hash-ref t 'line) 20)) nonws))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "item's")
+                                      (equal? (hash-ref t 'type) "subject")))
+                     line20))
+  (define leak-toks (assert-lossless-and-15-types!
+                     "Title is \"T\".\nR is a room.\nTo f (item): say \"[item]\".\nitem is mentioned.\n"
+                     "to-param-scope"))
+  (define line4-leak (filter (lambda (t) (= (hash-ref t 'line) 4)) leak-toks))
+  (check-equal? (hash-ref (car line4-leak) 'type) "identifier")
+
+  ;; Large 25KB+ script does not overflow stack
+  (define big-src
+    (apply string-append
+           (cons "#lang lsl\nTitle is \"Big\".\nLobby is a room.\n"
+                 (for/list ([i (in-range 1 350)])
+                   (format "Item_~a is a thing in Lobby.\n" i)))))
+  (check-true (> (string-length big-src) 10000))
+  (assert-lossless-and-15-types! big-src "large-script")
+
+  ;; Two-noun rule preposition 'about' -> control (while multi-word 'About Page' remains subject)
+  (define about-src
+    (string-append
+     "#lang lsl\n"
+     "Lobby is a room.\n"
+     "Inspector is a person in Lobby.\n"
+     "Bistro File is a thing in Lobby.\n"
+     "About Page is a thing in Lobby.\n"
+     "Instead of asking Inspector about Bistro File: say \"Clue.\".\n"
+     "Instead of examining About Page: say \"Page.\".\n"))
+  (define about-toks (assert-lossless-and-15-types! about-src "about-prep"))
+  (define about-nonws (filter (lambda (t) (not (equal? (hash-ref t 'type) "whitespace"))) about-toks))
+  (define about-line6 (filter (lambda (t) (= (hash-ref t 'line) 6)) about-nonws))
+  (define about-line7 (filter (lambda (t) (= (hash-ref t 'line) 7)) about-nonws))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "about")
+                                      (equal? (hash-ref t 'type) "control")))
+                     about-line6))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Inspector")
+                                      (equal? (hash-ref t 'type) "subject")))
+                     about-line6))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Bistro")
+                                      (equal? (hash-ref t 'type) "subject")))
+                     about-line6))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "About")
+                                      (equal? (hash-ref t 'type) "subject")))
+                     about-line7))
+
+  ;; Allow verb/target boundary: targets starting with allow-verb words ('Create Post', 'Delete Log', 'Order') -> 'type', never 'verb'
+  (define allow-tok-src
+    (string-append
+     "#lang lsl\n"
+     "Lobby is a room.\n"
+     "A Create Post is a kind of content.\n"
+     "A Delete Log is a kind of content.\n"
+     "An Order is a kind of content.\n"
+     "Allow admins to manage Create Post and Delete Log.\n"
+     "Allow admins to manage Order and Create Post.\n"
+     "Allow admins to read, write, and delete Order.\n"
+     "Allow admins to go to Order.\n"))
+  (define allow-toks (assert-lossless-and-15-types! allow-tok-src "allow-verb-target-boundary"))
+  (define allow-nonws (filter (lambda (t) (not (equal? (hash-ref t 'type) "whitespace"))) allow-toks))
+  (define allow-line6 (filter (lambda (t) (= (hash-ref t 'line) 6)) allow-nonws))
+  (define allow-line7 (filter (lambda (t) (= (hash-ref t 'line) 7)) allow-nonws))
+  (define allow-line8 (filter (lambda (t) (= (hash-ref t 'line) 8)) allow-nonws))
+  (define allow-line9 (filter (lambda (t) (= (hash-ref t 'line) 9)) allow-nonws))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "manage")
+                                      (equal? (hash-ref t 'type) "verb")))
+                     allow-line6))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Create")
+                                      (equal? (hash-ref t 'type) "type")))
+                     allow-line6))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Post")
+                                      (equal? (hash-ref t 'type) "type")))
+                     allow-line6))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Delete")
+                                      (equal? (hash-ref t 'type) "type")))
+                     allow-line6))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Order")
+                                      (equal? (hash-ref t 'type) "type")))
+                     allow-line7))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Create")
+                                      (equal? (hash-ref t 'type) "type")))
+                     allow-line7))
+  (for ([vw '("read" "write" "delete")])
+    (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) vw)
+                                        (equal? (hash-ref t 'type) "verb")))
+                       allow-line8)))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Order")
+                                      (equal? (hash-ref t 'type) "type")))
+                     allow-line8))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "go")
+                                      (equal? (hash-ref t 'type) "verb")))
+                     allow-line9))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "to")
+                                      (equal? (hash-ref t 'type) "control")))
+                     allow-line9))
+  (check-true (ormap (lambda (t) (and (equal? (hash-ref t 'text) "Order")
+                                      (equal? (hash-ref t 'type) "type")))
+                     allow-line9))
+  (void))
+
+(test-case "F12 Wave 3: lowercase statement starters compile cleanly and format-lsl-source preserves semantics"
+  (define messy-wave2
+    (string-append
+     "#lang   lsl\n"
+     "title   is   \"Auth Policy Gazette\" .\n"
+     "subtitle   is   \"Lowercase Starters\" .\n"
+     "default mode   is   \"browse\" .\n"
+     "include   \"auth\" .\n"
+     "a Post is a kind of content .\n"
+     "a Post is publishable and versioned .\n"
+     "a Post has a text called title and a markdown called body and a boolean called published .\n"
+     "Desk is a room at \"/desk\" .\n"
+     "the description of Desk is \"Editorial desk.\" .\n"
+     "Lead Post is a Post in Desk with title \"Lead\" and slug \"lead\" and body \"Hello.\" and published true .\n"
+     "the player starts in Desk .\n"
+     "to publish (item): set published of target to true and say \"Published.\" .\n"
+     "allow anyone to read Post .\n"
+     "allow users to create Post .\n"
+     "before creating a Post when the player is not authenticated: refuse 401 with \"Login.\" .\n"
+     "instead of using Lead Post: publish target .\n"))
+  (define c-messy (compile-lsl-source messy-wave2))
+  (check-true (lsl-compile-result-ok? c-messy) (format "Messy compile failed: ~a" (lsl-compile-result-errors c-messy)))
+
+  (define fmt-res (format-lsl-source messy-wave2))
+  (check-true (lsl-format-result-ok? fmt-res) (format "Format failed: ~a" (lsl-format-result-errors fmt-res)))
+  (define fmt2-res (format-lsl-source (lsl-format-result-text fmt-res)))
+  (check-true (lsl-format-result-ok? fmt2-res))
+  (check-equal? (lsl-format-result-text fmt2-res) (lsl-format-result-text fmt-res))
+
+  (define c-fmt (compile-lsl-source (lsl-format-result-text fmt-res)))
+  (check-true (lsl-compile-result-ok? c-fmt))
+  (check-equal? (spec->comparable (lsl-compile-result-spec c-fmt))
+                (spec->comparable (lsl-compile-result-spec c-messy)))
+
+  ;; All 7 examples/*.lsl: idempotent formatting + exact semantic parity
+  (for ([fname '("leftys-crud-bar.lsl" "blog-wiki.lsl" "tiny-linkedin.lsl"
+                 "oregon-trail.lsl" "where-in-the-world-is-larry.lsl"
+                 "chirper.lsl" "rss-reader.lsl")])
+    (define raw (file->string (build-path examples-dir fname)))
+    (define f1 (format-lsl-source raw))
+    (check-true (lsl-format-result-ok? f1) (format "Format failed on ~a: ~a" fname (lsl-format-result-errors f1)))
+    (define f2 (format-lsl-source (lsl-format-result-text f1)))
+    (check-true (lsl-format-result-ok? f2)
+                (format "Format pass 2 failed on ~a: ~a" fname (lsl-format-result-errors f2)))
+    (check-equal? (lsl-format-result-text f2) (lsl-format-result-text f1) (format "Not idempotent on ~a" fname))
+    (define c-raw (compile-lsl-source raw))
+    (define c-f1 (compile-lsl-source (lsl-format-result-text f1)))
+    (check-true (lsl-compile-result-ok? c-f1) (format "Formatted ~a failed compile: ~a" fname (lsl-compile-result-errors c-f1)))
+    (check-equal? (spec->comparable (lsl-compile-result-spec c-f1))
+                  (spec->comparable (lsl-compile-result-spec c-raw))
+                  (format "Semantic drift after formatting ~a" fname))))

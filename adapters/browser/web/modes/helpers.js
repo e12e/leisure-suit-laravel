@@ -238,7 +238,7 @@ export function formatRuleSexpr(val) {
   return String(val);
 }
 
-const BASE_ABSTRACT_KINDS = new Set(["thing", "person", "scenery", "content", "map"]);
+export const BASE_ABSTRACT_KINDS = new Set(["thing", "person", "scenery", "content", "map"]);
 
 function effectSetsAuthenticatedTrue(effect) {
   if (!Array.isArray(effect) || effect.length === 0) {
@@ -399,7 +399,41 @@ export function resolveCreateVerbForKind(worldIdOrKind, kindNameOrBlueprint, may
   return "create";
 }
 
-export function defaultTargetRoomForKind(kindName, scene, blueprint = null) {
+export function filterSelectableKinds(scene, blueprint = null, visibleThings = null) {
+  const allKinds = Object.keys(scene?.kinds || {});
+  const createKinds = new Set(
+    getPreferredCreateKinds(scene, blueprint).map((k) => k?.kind).filter(Boolean),
+  );
+  const things = Array.isArray(visibleThings)
+    ? visibleThings
+    : Array.isArray(scene?.allThings)
+      ? scene.allThings
+      : [];
+  const usedKinds = new Set(things.map((t) => t?.kind).filter(Boolean));
+  return allKinds.filter(
+    (kName) =>
+      !BASE_ABSTRACT_KINDS.has(kName) && (createKinds.has(kName) || usedKinds.has(kName)),
+  );
+}
+
+export function humanizePropName(rawName) {
+  const spaced = String(rawName || "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim();
+  if (!spaced) return "Field";
+  return spaced
+    .split(/\s+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+export function defaultTargetRoomForKind(
+  kindName,
+  scene,
+  blueprint = null,
+  sitemap = null,
+) {
   const createKinds = Array.isArray(blueprint?.createKinds)
     ? blueprint.createKinds
     : Array.isArray(scene?.createKinds)
@@ -411,10 +445,60 @@ export function defaultTargetRoomForKind(kindName, scene, blueprint = null) {
   if (typeof ckMatch?.defaultRoomId === "string" && ckMatch.defaultRoomId.trim()) {
     return ckMatch.defaultRoomId.trim();
   }
+
+  const rooms = Array.isArray(sitemap?.rooms)
+    ? sitemap.rooms
+    : Array.isArray(blueprint?.routes)
+      ? blueprint.routes
+      : [];
+  const kindTokens = String(kindName || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  if (kindTokens.length > 0 && rooms.length > 0) {
+    let bestRoom = null;
+    let bestScore = 0;
+    for (const r of rooms) {
+      if (!r?.id) continue;
+      const hay = `${r.id} ${r.name || ""} ${r.route || ""}`.toLowerCase();
+      let score = 0;
+      for (const tok of kindTokens) {
+        const plural = tok.endsWith("s") ? tok : `${tok}s`;
+        if (hay.includes(plural)) score += 3;
+        else if (hay.includes(tok)) score += 2;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestRoom = r.id;
+      }
+    }
+    if (bestRoom) {
+      return bestRoom;
+    }
+  }
+
   const allThings = Array.isArray(scene?.allThings) ? scene.allThings : [];
-  const sample = allThings.find((t) => t?.kind === kindName && t.roomId);
-  if (sample?.roomId) {
-    return sample.roomId;
+  const counts = new Map();
+  let firstSampleRoomId = null;
+  for (const t of allThings) {
+    if (t?.kind === kindName && t.roomId) {
+      if (!firstSampleRoomId) firstSampleRoomId = t.roomId;
+      counts.set(t.roomId, (counts.get(t.roomId) || 0) + 1);
+    }
+  }
+  let majorityRoomId = null;
+  let majorityCount = 0;
+  for (const [rId, cnt] of counts.entries()) {
+    if (cnt > majorityCount) {
+      majorityCount = cnt;
+      majorityRoomId = rId;
+    }
+  }
+  if (majorityRoomId) {
+    return majorityRoomId;
+  }
+  if (firstSampleRoomId) {
+    return firstSampleRoomId;
   }
   return scene?.room?.id || null;
 }
@@ -452,13 +536,10 @@ export function buildPropFieldInput(doc, idPrefix, propDef, initialValue) {
   const wrapper = doc.createElement("div");
   wrapper.className = pType === "boolean" ? "field-checkbox" : "field-group";
 
-  const qualifiers = [pType];
-  if (isRequired) qualifiers.push("required");
-  if (isUnique) qualifiers.push("unique");
-
   const label = doc.createElement("label");
   label.htmlFor = fieldId;
-  label.textContent = `${pName} (${qualifiers.join(", ")})`;
+  const friendlyLabel = humanizePropName(pName);
+  label.textContent = isRequired ? `${friendlyLabel} *` : friendlyLabel;
 
   let input;
   if (pType === "boolean") {
@@ -598,4 +679,104 @@ export function readPropInputs(inputs) {
     }
   }
   return { payload };
+}
+
+export function formatDiff(diff) {
+  if (!diff || typeof diff !== "object") {
+    return String(diff);
+  }
+  switch (diff.type) {
+    case "create":
+      return `+ create ${diff.id} (${diff.kind || "thing"})`;
+    case "update":
+      return `~ update ${diff.id}`;
+    case "delete":
+      return `- delete ${diff.id}`;
+    case "enter":
+      return `-> enter ${diff.room}`;
+    case "move":
+      return `-> move ${diff.id} -> ${diff.ownerId || diff.roomId || "world"}`;
+    case "flag": {
+      const flagName = diff.key || diff.flag || "flag";
+      const valText = diff.value === undefined ? "false" : String(diff.value);
+      return `~ ${flagName} = ${valText}`;
+    }
+    case "relate":
+      return `+ link ${diff.relation || "rel"}: ${diff.from || ""} -> ${diff.to || ""}`;
+    case "unrelate":
+      return `- link ${diff.relation || "rel"}: ${diff.from || ""} -> ${diff.to || ""}`;
+    case "revision":
+      return `~ revision #${diff.version ?? ""} (${diff.id || ""})`;
+    case "teleport":
+      return `-> teleport ${diff.worldId || ""}${diff.roomRoute || ""}`;
+    default:
+      return `~ ${String(diff.type || "change")}${diff.id ? ` ${diff.id}` : ""}`;
+  }
+}
+
+export function filterGuestVisibleThings(items, activeScene, app = null) {
+  const list = Array.isArray(items) ? items : [];
+  const authenticated = Boolean(activeScene?.flags?.authenticated);
+  if (authenticated) return list;
+  const sitemap = app?.getSitemap?.() || activeScene?.sitemap || null;
+  const lockedRoomIds = new Set(
+    (Array.isArray(sitemap?.rooms) ? sitemap.rooms : [])
+      .filter((r) => r?.locked === true && r?.id)
+      .map((r) => String(r.id)),
+  );
+  const checkReadable =
+    typeof app?.isThingReadable === "function" ? (id) => app.isThingReadable(id) : null;
+  return list.filter((t) => {
+    if (!t || typeof t !== "object") return false;
+    if (t.properties?.published === false || t.props?.published === false) return false;
+    if (checkReadable && t.id) {
+      const readable = checkReadable(String(t.id));
+      if (typeof readable === "boolean") return readable;
+    }
+    if (t.properties?.published === true || t.props?.published === true) return true;
+    if (t.roomId && lockedRoomIds.has(String(t.roomId))) return false;
+    return true;
+  });
+}
+
+export function filterGuestSearchHits(hits, activeScene, app = null) {
+  const list = Array.isArray(hits) ? hits : [];
+  if (Boolean(activeScene?.flags?.authenticated)) {
+    return list;
+  }
+  const allThings = Array.isArray(activeScene?.allThings) ? activeScene.allThings : [];
+  const sitemap = app?.getSitemap?.() || activeScene?.sitemap || null;
+  const lockedRoomIds = new Set(
+    (Array.isArray(sitemap?.rooms) ? sitemap.rooms : [])
+      .filter((r) => r?.locked === true && r?.id)
+      .map((r) => String(r.id)),
+  );
+  const checkReadable =
+    typeof app?.isThingReadable === "function" ? (id) => app.isThingReadable(id) : null;
+  return list.filter((hit) => {
+    if (!hit || typeof hit !== "object") return false;
+    if (hit.published === false) return false;
+    const matched = allThings.find((t) => t.id === hit.id);
+    if (matched) {
+      if (matched.properties?.published === false || matched.props?.published === false) {
+        return false;
+      }
+      if (checkReadable && matched.id) {
+        const readable = checkReadable(String(matched.id));
+        if (typeof readable === "boolean") return readable;
+      }
+      if (matched.properties?.published === true || matched.props?.published === true) {
+        return true;
+      }
+      const rid = matched.roomId || hit.roomId;
+      if (rid && lockedRoomIds.has(String(rid))) return false;
+      return true;
+    }
+    if (checkReadable && hit.id) {
+      const readable = checkReadable(String(hit.id));
+      if (typeof readable === "boolean") return readable;
+    }
+    if (hit.roomId && lockedRoomIds.has(String(hit.roomId))) return false;
+    return true;
+  });
 }

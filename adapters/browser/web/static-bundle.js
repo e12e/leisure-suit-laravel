@@ -405,6 +405,23 @@ export function compileStaticBundle(options = {}) {
     }
   }
 
+  const publicOnly = Boolean(opts.publicOnly);
+  const sitemap = opts.sitemap && typeof opts.sitemap === "object" ? opts.sitemap : null;
+  const lockedRoomIds = new Set(
+    (Array.isArray(sitemap?.rooms) ? sitemap.rooms : [])
+      .filter((r) => r?.locked === true && r?.id)
+      .map((r) => String(r.id)),
+  );
+  const isPublicBundleItem = (item) => {
+    if (!item || typeof item !== "object") return false;
+    if (!publicOnly) return true;
+    const pubVal = item.properties?.published ?? item.props?.published;
+    if (pubVal === false) return false;
+    if (pubVal === true) return true;
+    if (item.roomId && lockedRoomIds.has(String(item.roomId))) return false;
+    return true;
+  };
+
   // 2. Collect content records and assign unique slugs
   const rawRecords = Array.isArray(scene.allThings)
     ? scene.allThings
@@ -416,8 +433,7 @@ export function compileStaticBundle(options = {}) {
 
   const contentRecords = rawRecords.filter(
     (item) =>
-      item &&
-      typeof item === "object" &&
+      isPublicBundleItem(item) &&
       (item.isContent === true ||
         (typeof item.properties?.body === "string" && item.properties.body.length > 0) ||
         (typeof item.properties?.summary === "string" && item.properties.summary.length > 0)),
@@ -674,19 +690,45 @@ export function compileStaticBundle(options = {}) {
   };
   files["manifest.webmanifest"] = `${JSON.stringify(manifestObj, null, 2)}\n`;
 
-  // 6. Emit sanitized snapshot.json and world.lsl
-  const sanitizedSnapshot = sanitizeSnapshotValue(rawSnapshot, knownSecrets);
+  // 6. Emit sanitized snapshot.json and optional world.lsl
+  let snapshotForOutput = rawSnapshot;
+  if (publicOnly && rawSnapshot && typeof rawSnapshot === "object") {
+    const rawThings = Array.isArray(rawSnapshot.things) ? rawSnapshot.things : [];
+    const filteredThings = rawThings.filter(isPublicBundleItem);
+    const visibleIds = new Set(filteredThings.map((t) => String(t.id || "")));
+    const cleanRevs = {};
+    if (rawSnapshot.revisions && typeof rawSnapshot.revisions === "object") {
+      for (const [k, v] of Object.entries(rawSnapshot.revisions)) {
+        if (visibleIds.has(k)) cleanRevs[k] = v;
+      }
+    }
+    snapshotForOutput = {
+      ...rawSnapshot,
+      things: filteredThings,
+      ...(Array.isArray(rawSnapshot.allThings)
+        ? { allThings: rawSnapshot.allThings.filter(isPublicBundleItem) }
+        : {}),
+      ...(Array.isArray(rawSnapshot.inventory)
+        ? { inventory: rawSnapshot.inventory.filter(isPublicBundleItem) }
+        : {}),
+      revisions: cleanRevs,
+      log: [],
+    };
+  }
+  const sanitizedSnapshot = sanitizeSnapshotValue(snapshotForOutput, knownSecrets);
   files["snapshot.json"] = `${JSON.stringify(sanitizedSnapshot, null, 2)}\n`;
 
-  const rawLsl =
-    typeof opts.lslSource === "string" && opts.lslSource
-      ? opts.lslSource
-      : typeof blueprint.lslSource === "string" && blueprint.lslSource
-        ? blueprint.lslSource
-        : typeof rawSnapshot.lslSource === "string" && rawSnapshot.lslSource
-          ? rawSnapshot.lslSource
-          : `Title is "${title.replace(/"/g, "'")}".\n`;
-  files["world.lsl"] = scrubHostAndSecrets(rawLsl, knownSecrets);
+  if (!publicOnly || opts.includeLslSource === true) {
+    const rawLsl =
+      typeof opts.lslSource === "string" && opts.lslSource
+        ? opts.lslSource
+        : typeof blueprint.lslSource === "string" && blueprint.lslSource
+          ? blueprint.lslSource
+          : typeof rawSnapshot.lslSource === "string" && rawSnapshot.lslSource
+            ? rawSnapshot.lslSource
+            : `Title is "${title.replace(/"/g, "'")}".\n`;
+    files["world.lsl"] = scrubHostAndSecrets(rawLsl, knownSecrets);
+  }
 
   // 7. Emit relative-path offline sw.js
   const precacheRelPaths = ["./", ...Object.keys(files).map((k) => `./${k}`)];

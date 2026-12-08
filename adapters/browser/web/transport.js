@@ -21,18 +21,32 @@ export { DEFAULT_WORLD_ID };
 export function fallbackTokenizeLsl(sourceText) {
   const src = String(sourceText ?? "");
   if (!src) return [];
-  const keywords = new Set([
-    "title", "intro", "before", "check", "instead", "carry", "report",
-    "a", "an", "the", "is", "kind", "of", "has", "called", "and",
-    "relates", "one", "various", "to", "room", "at", "in", "out",
-    "description", "backdrop", "hotspot", "size", "by", "with", "starts",
-    "player", "when", "not", "carrying", "refuse", "say", "set", "create",
-    "delete", "on", "target", "required", "unique", "target's", "greater",
-    "less", "than", "owned", "relate", "unrelate", "via", "from", "record",
-    "revision", "include", "default", "mode", "route", "now",
+  const controls = new Set([
+    "title", "subtitle", "intro", "default", "theme", "map", "soundtrack", "status",
+    "include", "understand", "every", "allow", "before", "check", "instead", "carry", "report",
+    "when", "if", "then", "otherwise", "else", "to", "is", "are", "a", "an", "the",
+    "kind", "of", "has", "called", "and", "or", "not", "relates", "one", "various",
+    "room", "at", "in", "out", "by", "with", "starts", "carrying", "carries", "on",
+    "from", "about", "via", "as", "between", "than", "greater", "less", "least", "most",
+    "required", "unique", "now", "hotspot", "exit", "size", "everything", "all",
+    "anything", "inventory", "count", "owned", "record", "revision", "world", "locked",
   ]);
-  const directions = new Set(["north", "south", "east", "west"]);
-  const types = new Set(["text", "number", "boolean", "email", "url", "slug", "date", "markdown"]);
+  const verbs = new Set([
+    "say", "refuse", "set", "create", "delete", "relate", "unrelate", "teleport",
+    "increase", "decrease", "clamp", "roll", "move", "remove", "consume",
+    "look", "examine", "read", "inspect", "view", "search", "update", "edit",
+    "go", "enter", "visit", "travel", "use", "take", "drop", "talk", "order",
+    "publish", "unpublish", "archive",
+  ]);
+  const subjects = new Set(["player", "player's", "target", "target's", "self", "description", "backdrop"]);
+  const directions = new Set([
+    "north", "south", "east", "west", "northeast", "northwest", "southeast", "southwest",
+    "up", "down", "inside", "outside",
+  ]);
+  const types = new Set([
+    "text", "number", "boolean", "email", "url", "slug", "date", "markdown",
+    "publishable", "versioned", "archivable", "thing", "person", "scenery", "content",
+  ]);
   const tokens = [];
   let i = 0;
   let line = 1;
@@ -59,42 +73,136 @@ export function fallbackTokenizeLsl(sourceText) {
       const nl = src.indexOf("\n", i + 1);
       const end = nl === -1 ? src.length : nl;
       const text = src.slice(i, end);
-      push(text.startsWith("#lang") ? "directive" : "comment", text, sl, sc);
+      const isDirective = /^#lang(?:\s|$)/.test(text);
+      push(isDirective ? "directive" : "comment", text, sl, sc);
       col += end - i;
       i = end;
-    } else if (ch === "." || ch === ":" || ch === ",") {
+    } else if (ch === "." || ch === ":" || ch === "," || ch === "(" || ch === ")") {
       push("punctuation", ch, sl, sc);
       i += 1;
       col += 1;
+    } else if (ch === "[") {
+      let m = i + 1;
+      let slotClose = -1;
+      while (m < src.length) {
+        const cm = src[m];
+        if (cm === "]") {
+          if (m > i + 1) slotClose = m;
+          break;
+        }
+        if (cm === "\n" || cm === "[" || cm === '"') break;
+        m += 1;
+      }
+      if (slotClose !== -1) {
+        const end = slotClose + 1;
+        push("slot", src.slice(i, end), sl, sc);
+        col += end - i;
+        i = end;
+      } else {
+        push("error", ch, sl, sc);
+        i += 1;
+        col += 1;
+      }
     } else if (ch === '"') {
       let j = i + 1;
       let closed = false;
+      let endLine = sl;
+      let endCol = sc + 1;
       while (j < src.length) {
-        if (src[j] === "\\") {
+        if (src[j] === "\\" && j + 1 < src.length) {
           if (src[j + 1] === "\n") {
-            line += 1;
-            col = 0;
+            endLine += 1;
+            endCol = 1;
+          } else {
+            endCol += 2;
           }
           j += 2;
-          col += 2;
           continue;
         }
         if (src[j] === '"') {
           j += 1;
-          col += 1;
+          endCol += 1;
           closed = true;
           break;
         }
         if (src[j] === "\n") {
-          line += 1;
-          col = 1;
+          endLine += 1;
+          endCol = 1;
         } else {
-          col += 1;
+          endCol += 1;
         }
         j += 1;
       }
-      push(closed ? "string" : "error", src.slice(i, j), sl, sc);
-      i = j;
+      if (!closed) {
+        push("error", src.slice(i, j), sl, sc);
+        line = endLine;
+        col = endCol;
+        i = j;
+      } else {
+        let segStart = i;
+        let segLine = sl;
+        let segCol = sc;
+        let curLine = sl;
+        let curCol = sc + 1;
+        let k = i + 1;
+        while (k < j - 1) {
+          const c = src[k];
+          if (c === "\\" && k + 1 < j - 1) {
+            if (src[k + 1] === "\n") {
+              curLine += 1;
+              curCol = 1;
+            } else {
+              curCol += 2;
+            }
+            k += 2;
+          } else if (c === "\n") {
+            curLine += 1;
+            curCol = 1;
+            k += 1;
+          } else if (c === "[") {
+            if (src[k + 1] === "[") {
+              k += 2;
+              curCol += 2;
+              continue;
+            }
+            let m = k + 1;
+            let slotClose = -1;
+            while (m < j - 1) {
+              const cm = src[m];
+              if (cm === "]") {
+                if (m > k + 1) slotClose = m;
+                break;
+              }
+              if (cm === "\n" || cm === "[") break;
+              m += 1;
+            }
+            if (slotClose !== -1) {
+              if (k > segStart) {
+                push("string", src.slice(segStart, k), segLine, segCol);
+              }
+              const slotEnd = slotClose + 1;
+              push("slot", src.slice(k, slotEnd), curLine, curCol);
+              curCol += slotEnd - k;
+              k = slotEnd;
+              segStart = k;
+              segLine = curLine;
+              segCol = curCol;
+            } else {
+              k += 1;
+              curCol += 1;
+            }
+          } else {
+            k += 1;
+            curCol += 1;
+          }
+        }
+        if (segStart < j) {
+          push("string", src.slice(segStart, j), segLine, segCol);
+        }
+        line = endLine;
+        col = endCol;
+        i = j;
+      }
     } else if (/[0-9]/.test(ch) || (ch === "-" && /[0-9]/.test(src[i + 1] || ""))) {
       let j = ch === "-" ? i + 1 : i;
       while (j < src.length && /[0-9]/.test(src[j])) j += 1;
@@ -111,10 +219,12 @@ export function fallbackTokenizeLsl(sourceText) {
       const word = src.slice(i, j);
       const low = word.toLowerCase();
       let type = "identifier";
-      if (word === "true" || word === "false") type = "boolean";
+      if (low === "true" || low === "false") type = "boolean";
       else if (directions.has(low)) type = "direction";
       else if (types.has(low)) type = "type";
-      else if (keywords.has(low)) type = "keyword";
+      else if (controls.has(low)) type = "control";
+      else if (verbs.has(low)) type = "verb";
+      else if (subjects.has(low)) type = "subject";
       push(type, word, sl, sc);
       col += j - i;
       i = j;
@@ -165,6 +275,34 @@ export function readWorldIdFromLocation() {
     const queryWorld = searchParams.get("world");
     if (queryWorld && queryWorld.trim()) {
       return queryWorld.trim();
+    }
+  }
+
+  return null;
+}
+
+export function readRoomRouteFromLocation() {
+  const loc = getLocationObject();
+  if (!loc) {
+    return null;
+  }
+
+  if (typeof loc.hash === "string" && loc.hash.length > 1) {
+    const hashBody = loc.hash.startsWith("#") ? loc.hash.slice(1) : loc.hash;
+    if (!hashBody.startsWith("wiki/") && !hashBody.startsWith("create/")) {
+      const hashParams = new URLSearchParams(hashBody);
+      const hashRoom = hashParams.get("room");
+      if (hashRoom && hashRoom.trim()) {
+        return hashRoom.trim();
+      }
+    }
+  }
+
+  if (typeof loc.search === "string" && loc.search.length > 1) {
+    const searchParams = new URLSearchParams(loc.search);
+    const queryRoom = searchParams.get("room");
+    if (queryRoom && queryRoom.trim()) {
+      return queryRoom.trim();
     }
   }
 
@@ -240,6 +378,40 @@ function slugifyWorldTitle(title, scene = null) {
   return slug || DEFAULT_WORLD_ID;
 }
 
+function normalizeThingProps(thing) {
+  if (!thing || typeof thing !== "object") return thing;
+  const props =
+    thing.props && typeof thing.props === "object"
+      ? thing.props
+      : thing.properties && typeof thing.properties === "object"
+        ? thing.properties
+        : null;
+  if (!props) return thing;
+  const sprite =
+    typeof thing.sprite === "string" && thing.sprite.trim()
+      ? thing.sprite.trim()
+      : typeof props.sprite === "string" && props.sprite.trim()
+        ? props.sprite.trim()
+        : undefined;
+  return {
+    ...thing,
+    props,
+    properties: props,
+    ...(sprite ? { sprite } : {}),
+  };
+}
+
+function normalizeSceneThings(scene) {
+  if (!scene || typeof scene !== "object") return scene;
+  const mapList = (list) => (Array.isArray(list) ? list.map(normalizeThingProps) : list);
+  return {
+    ...scene,
+    ...(Array.isArray(scene.things) ? { things: mapList(scene.things) } : {}),
+    ...(Array.isArray(scene.allThings) ? { allThings: mapList(scene.allThings) } : {}),
+    ...(Array.isArray(scene.inventory) ? { inventory: mapList(scene.inventory) } : {}),
+  };
+}
+
 function normalizeEnvelope(raw, fallbackStatus = 200) {
   const payload = raw && typeof raw === "object" ? raw : {};
   const status = typeof payload.status === "number" ? payload.status : fallbackStatus;
@@ -259,7 +431,7 @@ function normalizeEnvelope(raw, fallbackStatus = 200) {
     status,
     messages,
     diffs,
-    scene: payload.scene ?? null,
+    scene: payload.scene ? normalizeSceneThings(payload.scene) : null,
     vocabulary: payload.vocabulary ?? null,
     ...(candidates ? { candidates } : {}),
     ...(results ? { results } : {}),
@@ -302,6 +474,9 @@ export class ServerApiTransport {
     if (this.explicitWorldId) {
       return this.explicitWorldId;
     }
+    if (this.matchedCatalogWorldId) {
+      return this.matchedCatalogWorldId;
+    }
     if (this.lastScene?.title || this.lastScene?.worldId) {
       this.worldId = slugifyWorldTitle(this.lastScene.title, this.lastScene);
     }
@@ -330,6 +505,7 @@ export class ServerApiTransport {
   }
 
   async listWorlds() {
+    let apiWorlds = null;
     try {
       const resp = await fetch("./api/worlds", {
         method: "GET",
@@ -339,20 +515,58 @@ export class ServerApiTransport {
       if (resp.ok && contentType.includes("application/json")) {
         const data = await resp.json();
         if (Array.isArray(data)) {
-          return data;
+          apiWorlds = data;
+        } else if (Array.isArray(data?.worlds)) {
+          apiWorlds = data.worlds;
         }
-        if (Array.isArray(data?.worlds)) {
-          return data.worlds;
+        if (Array.isArray(apiWorlds) && apiWorlds.length > 1) {
+          return apiWorlds;
         }
       }
     } catch {
-      // Fall back to active world metadata.
+      // Fall back to bundled catalog or active world metadata.
     }
 
     const current = this.lastScene
       ? { scene: this.lastScene }
       : await this.getScene();
     const scene = current.scene || {};
+    try {
+      const mod = await import("./js-entry.js");
+      if (typeof mod?.listWorlds === "function") {
+        const catalogWorlds = mod.listWorlds();
+        if (Array.isArray(catalogWorlds) && catalogWorlds.length > 0) {
+          const currentId = this.getWorldId();
+          const matched =
+            catalogWorlds.find((w) => w?.id === currentId) ||
+            (scene.title ? catalogWorlds.find((w) => w?.title === scene.title) : null);
+          if (matched?.id && !this.explicitWorldId) {
+            this.matchedCatalogWorldId = matched.id;
+            this.worldId = matched.id;
+          }
+          if (matched) {
+            return catalogWorlds;
+          }
+          return [
+            {
+              id: this.getWorldId(),
+              title: scene.title || "Leisure Suit Laravel",
+              intro: scene.intro || "",
+              routeCount: null,
+              kinds: Object.keys(scene.kinds || {}),
+            },
+            ...catalogWorlds,
+          ];
+        }
+      }
+    } catch {
+      // Fall back to active world metadata when ./js-entry.js is unavailable.
+    }
+
+    if (Array.isArray(apiWorlds) && apiWorlds.length > 0) {
+      return apiWorlds;
+    }
+
     return [
       {
         id: this.getWorldId(),
@@ -516,6 +730,15 @@ export class ServerApiTransport {
 
   tokenizeLsl(sourceText) {
     return fallbackTokenizeLsl(sourceText);
+  }
+
+  formatLsl(sourceText) {
+    return {
+      ok: true,
+      text: String(sourceText ?? ""),
+      errors: [],
+      error: null,
+    };
   }
 
   async runCommand(cmd) {
@@ -819,6 +1042,22 @@ export class LocalRacketScriptTransport {
     return this.runAction("travel", roomId, null, {});
   }
 
+  async teleportArrive(roomId) {
+    const mod = await this.ensureLoaded();
+    if (!this.state) {
+      await this.init();
+    }
+    if (typeof mod.teleportArrive !== "function") {
+      return this.travelTo(roomId);
+    }
+    const raw = mod.teleportArrive(this.state, String(roomId ?? ""));
+    if (raw && raw.state) {
+      this.state = raw.state;
+      await this.persistCurrentState();
+    }
+    return normalizeEnvelope(raw, 200);
+  }
+
   async search(query, kind = null) {
     const mod = await this.ensureLoaded();
     if (!this.state) {
@@ -873,6 +1112,38 @@ export class LocalRacketScriptTransport {
       return this.mod.tokenizeLsl(String(sourceText ?? ""));
     }
     return fallbackTokenizeLsl(sourceText);
+  }
+
+  isThingReadable(thingId) {
+    if (this.mod && this.state && typeof this.mod.isThingReadable === "function") {
+      return Boolean(this.mod.isThingReadable(this.state, String(thingId ?? "")));
+    }
+    return null;
+  }
+
+  formatLsl(sourceText) {
+    const raw = String(sourceText ?? "");
+    if (typeof this.mod?.formatLsl === "function") {
+      try {
+        const res = this.mod.formatLsl(raw);
+        if (res && typeof res === "object") {
+          return {
+            ok: Boolean(res.ok),
+            text: typeof res.text === "string" ? res.text : raw,
+            errors: Array.isArray(res.errors) ? res.errors : [],
+            error: res.error || null,
+          };
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          text: raw,
+          errors: [{ line: 1, column: 1, message: err?.message || "Format failed." }],
+          error: err?.message || "Format failed.",
+        };
+      }
+    }
+    return { ok: true, text: raw, errors: [], error: null };
   }
 
   async compileLsl(sourceText) {

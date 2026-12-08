@@ -50,6 +50,7 @@ const MIME_BY_EXT = new Map([
 
 let cachedWebAuthnHelpers = null;
 let cachedWorkerPromise = null;
+let harnessClientCounter = 0;
 
 export function getWebAuthnHelpers() {
   if (!cachedWebAuthnHelpers) {
@@ -1227,6 +1228,8 @@ export async function seedStepUpGrant(
 }
 
 export function createEdgeHarness(options = {}) {
+  harnessClientCounter += 1;
+  const defaultClientIp = `harness-${harnessClientCounter}`;
   const edgeEnv = createEdgeEnv(options);
   const { env, ctx, db, siteAssets, assetHits, origin, rpId, flushWaitUntil } = edgeEnv;
 
@@ -1236,6 +1239,9 @@ export function createEdgeHarness(options = {}) {
       ? String(pathnameOrUrl)
       : new URL(String(pathnameOrUrl), origin).href;
     const req = new Request(targetUrl, init);
+    if (!req.headers.has("cf-connecting-ip")) {
+      req.headers.set("cf-connecting-ip", defaultClientIp);
+    }
     const response = await worker.fetch(req, env, ctx);
     await flushWaitUntil();
     return response;
@@ -1243,6 +1249,9 @@ export function createEdgeHarness(options = {}) {
 
   async function requestRaw(pathnameOrUrl, { method = "GET", body, cookie, headers = {}, reqOrigin } = {}) {
     const reqHeaders = new Headers(headers);
+    if (!reqHeaders.has("cf-connecting-ip")) {
+      reqHeaders.set("cf-connecting-ip", defaultClientIp);
+    }
     if (cookie) {
       reqHeaders.set("cookie", cookie);
     }
@@ -1301,14 +1310,57 @@ export function createEdgeHarness(options = {}) {
   async function registerPasskeyUser({
     handle,
     displayName,
+    email = "",
+    emailVerificationToken = "",
     uv = true,
     prf = false,
     authenticator = createVirtualAuthenticator(),
     reqOrigin = origin,
   } = {}) {
+    let resolvedEmailToken =
+      typeof emailVerificationToken === "string" ? emailVerificationToken.trim() : "";
+    const trimmedEmail = typeof email === "string" ? email.trim() : "";
+    if (trimmedEmail && !resolvedEmailToken) {
+      const emStart = await requestJson("/api/auth/email/register/start", {
+        method: "POST",
+        body: { handle, email: trimmedEmail },
+        reqOrigin,
+      });
+      assert.equal(
+        emStart.status,
+        200,
+        `email/register/start failed (${emStart.status}): ${emStart.text}`,
+      );
+      assert.ok(
+        emStart.json?.devCode,
+        `email/register/start missing devCode: ${emStart.text}`,
+      );
+      const emVer = await requestJson("/api/auth/email/register/verify", {
+        method: "POST",
+        body: { handle, email: trimmedEmail, code: emStart.json.devCode },
+        reqOrigin,
+      });
+      assert.equal(
+        emVer.status,
+        200,
+        `email/register/verify failed (${emVer.status}): ${emVer.text}`,
+      );
+      resolvedEmailToken =
+        typeof emVer.json?.emailVerificationToken === "string"
+          ? emVer.json.emailVerificationToken.trim()
+          : "";
+      assert.ok(
+        resolvedEmailToken,
+        `email/register/verify missing emailVerificationToken: ${emVer.text}`,
+      );
+    }
+    const optBody = { handle, displayName: displayName || handle };
+    if (resolvedEmailToken) {
+      optBody.emailVerificationToken = resolvedEmailToken;
+    }
     const optRes = await requestJson("/api/auth/register/options", {
       method: "POST",
-      body: { handle, displayName: displayName || handle },
+      body: optBody,
       reqOrigin,
     });
     assert.equal(
@@ -1506,6 +1558,7 @@ export function createEdgeHarness(options = {}) {
     assetHits,
     origin,
     rpId,
+    defaultClientIp,
     flushWaitUntil,
     fetch: workerFetch,
     requestRaw,
@@ -1654,6 +1707,9 @@ export async function withSsrBrowserServer(harnessOrEnv, fn) {
         } else {
           headers.set(k, v);
         }
+      }
+      if (harnessOrEnv?.defaultClientIp && !headers.has("cf-connecting-ip")) {
+        headers.set("cf-connecting-ip", harnessOrEnv.defaultClientIp);
       }
 
       const webReq = new Request(fullUrl, {

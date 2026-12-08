@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createComposeModalController } from "../../adapters/browser/web/compose-modal.js";
 import { createSearchModalController } from "../../adapters/browser/web/search-modal.js";
+import { initWorld, getScene, getBlueprint, getSitemap, isThingReadable, runAction, searchWorld } from "../../dist/js-entry.js";
 
 function makeMiniDom() {
   class El {
@@ -287,7 +288,7 @@ test("composeModal renders createKinds, auto-slugs title, suggests [[wikilinks]]
   assert.ok(allThings.some((t) => t.properties?.slug === "field-notes-2026"));
 });
 
-test("searchModal executes search, renders clean results, dispatches Read/Edit/Open in Wiki, and surfaces 401 unlockHint on locked Go to room", async () => {
+test("searchModal executes search, renders clean results, dispatches Read/Edit/Open in Web, and surfaces 401 unlockHint on locked Go to room", async () => {
   const doc = makeMiniDom();
   const dialogEl = doc.createElement("dialog");
   const titleEl = doc.createElement("h2");
@@ -384,7 +385,7 @@ test("searchModal executes search, renders clean results, dispatches Read/Edit/O
   assert.equal(dialogEl.open, false);
 
   await ctrl.open();
-  const wikiBtn = bodyEl.querySelectorAll("button").find((b) => /open in wiki/i.test(b.textContent));
+  const wikiBtn = bodyEl.querySelectorAll("button").find((b) => /open in web/i.test(b.textContent));
   assert.ok(wikiBtn);
   await wikiBtn.dispatch("click");
   assert.deepEqual(wikiCalls, ["note-two"]);
@@ -591,4 +592,124 @@ test("GAP-07: searchModal discards stale out-of-order async search responses", a
 
   assert.equal(bodyEl.textContent.includes("Stale Old Result"), false, "Stale out-of-order response must not overwrite newer results");
   assert.ok(bodyEl.textContent.includes("Fast Fresh Result"));
+});
+
+test("GAP-15: searchModal hides locked-room records without published:true while guest (rss-reader Saved Vault)", async () => {
+  const doc = makeMiniDom();
+  const dialogEl = doc.createElement("dialog");
+  const titleEl = doc.createElement("h2");
+  const bodyEl = doc.createElement("div");
+  const closeBtnEl = doc.createElement("button");
+  dialogEl.append(titleEl, bodyEl, closeBtnEl);
+
+  let state = initWorld("rss-reader");
+  const ctrl = createSearchModalController({
+    dialogEl,
+    titleEl,
+    bodyEl,
+    closeBtnEl,
+    app: {
+      getScene: () => getScene(state),
+      getBlueprint: () => getBlueprint(state),
+      getSitemap: () => getSitemap(state),
+      isThingReadable: (id) => isThingReadable(state, id),
+      getTransport: () => ({
+        mode: "local",
+        search: async (q, k) => searchWorld(state, q, k || null),
+      }),
+    },
+  });
+
+  await ctrl.open({ modeContext: "header" });
+  const guestCatalogTitles = bodyEl.querySelectorAll(".record-card-title").map((el) => el.textContent);
+  assert.equal(
+    guestCatalogTitles.includes("Feed Architecture Notes"),
+    false,
+    "Guest Quick Search catalog must hide Feed Architecture Notes in locked Saved Vault",
+  );
+
+  const input = bodyEl.querySelector("input[type='search']");
+  input.value = "Saved Clipping";
+  await input.dispatch("input");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const guestQueryTitles = bodyEl.querySelectorAll(".record-card-title").map((el) => el.textContent);
+  assert.equal(
+    guestQueryTitles.includes("Feed Architecture Notes"),
+    false,
+    "Guest Quick Search query must hide Feed Architecture Notes",
+  );
+
+  // Authenticate with Reader Pass -> becomes visible
+  state = runAction(state, "use", "reader-pass", false, {}).state;
+  await ctrl.open({ modeContext: "header" });
+  const authedCatalogTitles = bodyEl.querySelectorAll(".record-card-title").map((el) => el.textContent);
+  assert.equal(
+    authedCatalogTitles.includes("Feed Architecture Notes"),
+    true,
+    "Authenticated Quick Search must display Feed Architecture Notes",
+  );
+});
+
+test("GAP-16: composeModal [[wikilink]] autocomplete hides unpublished drafts and locked-room records while guest", async () => {
+  const doc = makeMiniDom();
+  const dialogEl = doc.createElement("dialog");
+  const titleEl = doc.createElement("h2");
+  const bodyEl = doc.createElement("div");
+  const closeBtnEl = doc.createElement("button");
+  dialogEl.append(titleEl, bodyEl, closeBtnEl);
+
+  let state = initWorld("blog-wiki");
+  const ctrl = createComposeModalController({
+    dialogEl,
+    titleEl,
+    bodyEl,
+    closeBtnEl,
+    app: {
+      getScene: () => getScene(state),
+      getBlueprint: () => getBlueprint(state),
+      getSitemap: () => getSitemap(state),
+      isThingReadable: (id) => isThingReadable(state, id),
+    },
+  });
+
+  ctrl.open();
+  const bodyInput = bodyEl.querySelector("textarea[name='body']");
+  assert.ok(bodyInput);
+  bodyInput.value = "Check [[";
+  bodyInput.selectionStart = bodyInput.value.length;
+  bodyInput.selectionEnd = bodyInput.value.length;
+  await bodyInput.dispatch("input");
+
+  const guestSuggestionText = bodyEl
+    .querySelectorAll(".wikilink-suggestions button")
+    .map((b) => b.textContent)
+    .join(" ");
+  assert.equal(
+    guestSuggestionText.includes("WASM Bundle Roadmap"),
+    false,
+    "Guest [[ autocomplete must hide unpublished WASM Bundle Roadmap draft",
+  );
+  assert.equal(
+    guestSuggestionText.includes("Hello Racket World"),
+    true,
+    "Guest [[ autocomplete should still suggest published posts",
+  );
+
+  // Authenticate with Author Badge -> draft suggestion appears
+  state = runAction(state, "use", "author-badge", false, {}).state;
+  ctrl.open();
+  const authedBodyInput = bodyEl.querySelector("textarea[name='body']");
+  authedBodyInput.value = "Check [[WASM";
+  authedBodyInput.selectionStart = authedBodyInput.value.length;
+  authedBodyInput.selectionEnd = authedBodyInput.value.length;
+  await authedBodyInput.dispatch("input");
+  const authedSuggestionText = bodyEl
+    .querySelectorAll(".wikilink-suggestions button")
+    .map((b) => b.textContent)
+    .join(" ");
+  assert.equal(
+    authedSuggestionText.includes("WASM Bundle Roadmap"),
+    true,
+    "Authenticated [[ autocomplete should include WASM Bundle Roadmap",
+  );
 });

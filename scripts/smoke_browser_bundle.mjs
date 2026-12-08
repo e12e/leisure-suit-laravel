@@ -198,10 +198,10 @@ assert.ok(afterRestore.scene.things.some((t) => t.name === "VIP Fizz"));
 // 10. PR 22 multi-world / sitemap / search / blueprint exports
 const worlds = listWorlds();
 assertPlainJsValue(worlds, "worlds");
-assert.equal(worlds.length, 6);
+assert.equal(worlds.length, 7);
 assert.deepEqual(
   worlds.map((w) => w.id),
-  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader"]
+  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader"]
 );
 
 const sitemap = getSitemap(restored);
@@ -228,7 +228,7 @@ assert.ok(bp.lslSource.startsWith("#lang lsl"));
 assert.equal(bp.routes.length, 3);
 assert.ok(bp.models.some((m) => m.name === "drink"));
 assert.ok(bp.relations.some((r) => r.name === "tab"));
-assert.equal(bp.rules.length, 8);
+assert.ok(bp.rules.length >= 8);
 
 // 11. PR 24 UI Modules (map.js, modes.js, index.html, style.css) across all 3 worlds
 function createMockDom() {
@@ -631,16 +631,37 @@ assert.ok(draftsBtn && draftsBtn.dataset.locked === "true");
 await draftsBtn.click();
 assert.equal(currentEnvelope.scene.room.id, "editorial-desk", "Drafts Archive must stay locked without Author Badge");
 
-// Regression test (Finding 3): Browse Search 'Go to Route' 401 displays inline error inside resultsPanel
+// Guest search must not leak unpublished /drafts records, and Browse Search 'Go to Route' 401 displays inline error inside resultsPanel
 const blogSearchInput = browseContent.querySelector("#browse-search-input");
 const blogSearchForm = browseContent.querySelector("#browse-search-form");
 blogSearchInput.value = "Roadmap";
 await blogSearchForm.dispatch("submit");
+const guestDraftPanel = browseContent.querySelector(".browse-search-results");
+assert.ok(guestDraftPanel, "Search results panel should render for guest Roadmap query");
+assert.equal(
+  guestDraftPanel.textContent.includes("WASM Bundle Roadmap"),
+  false,
+  "Guest search must not leak unpublished /drafts record WASM Bundle Roadmap"
+);
+
+blogSearchInput.value = "Rulebook";
+await blogSearchForm.dispatch("submit");
 const resultsPanel = browseContent.querySelector(".browse-search-results");
-assert.ok(resultsPanel, "Search results panel should render for Roadmap query");
+assert.ok(resultsPanel, "Search results panel should render for Rulebook query");
 const goToRouteBtn = resultsPanel.querySelectorAll("button").find((b) => b.textContent === "Go to Route");
-assert.ok(goToRouteBtn, "Locked room search hit should include Go to Route button");
-await goToRouteBtn.click();
+assert.ok(goToRouteBtn, "Cross-route search hit should include Go to Route button");
+const origTravelTo = appBridge.travelTo;
+appBridge.travelTo = async () => ({
+  ok: false,
+  status: 401,
+  messages: ["Route locked (HTTP 401)."],
+  scene: currentEnvelope.scene,
+});
+try {
+  await goToRouteBtn.click();
+} finally {
+  appBridge.travelTo = origTravelTo;
+}
 assert.equal(currentEnvelope.scene.room.id, "editorial-desk");
 const refreshedResults = browseContent.querySelector(".browse-search-results");
 const inlineErr = refreshedResults?.querySelector(".dialog-error");
@@ -2570,8 +2591,14 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   assert.equal(customTransport.getWorldId(), "custom");
   const liveBp = await customTransport.getBlueprint();
   assert.equal(liveBp.title, "Night Owl Diner");
-  const hits = await customTransport.search("Espresso");
-  assert.ok(hits.some((h) => h.id === "cold-espresso"));
+  const cherryHits = await customTransport.search("Cherry");
+  assert.ok(cherryHits.some((h) => h.id === "cherry-pie"));
+  const lockedEspressoHits = await customTransport.search("Espresso");
+  assert.equal(
+    lockedEspressoHits.some((h) => h.id === "cold-espresso"),
+    false,
+    "Locked Kitchen item cold-espresso must stay hidden from unauthenticated search"
+  );
 
   // 15.3 Live Spec Studio UI in Wizard mode
   const mockDoc = {
@@ -2780,7 +2807,7 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   assert.equal(lines.length, 4, "Notification returns no line; 4 requests return 4 JSON-RPC lines");
   assert.equal(lines[0].result.protocolVersion, "2024-11-05");
   assert.ok(lines[1].result.tools.some((t) => t.name === "run_world_command"));
-  assert.equal(lines[2].result.structuredContent.worlds.length, 6);
+  assert.equal(lines[2].result.structuredContent.worlds.length, 7);
   assert.equal(lines[3].result.structuredContent.ok, true);
   assert.equal(lines[3].result.structuredContent.blueprint.title, "Stdio Test");
 

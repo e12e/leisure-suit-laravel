@@ -129,6 +129,10 @@ function renderAudioBar() {
       <option value="1.25">1.25x</option>
       <option value="1.5">1.5x</option>
     </select>
+    <label for="pub-voice-select">Voice</label>
+    <select id="pub-voice-select" aria-label="Speech voice">
+      <option value="">Auto (Best Voice)</option>
+    </select>
     <button type="button" id="pub-voice-btn" accesskey="v">Voice <span class="kbd-hint">(Alt+V)</span></button>
     <button type="button" id="pub-install-btn" hidden>Install Site App</button>
     <span id="pub-audio-status" class="meta" role="status" aria-live="polite">Audio ready</span>
@@ -209,14 +213,25 @@ function rewriteWikiHrefs(html, baseSitePath, allThings = []) {
       if (id && !index.has(id)) index.set(id, t);
     }
   }
-  return html.replace(/href="#wiki\/([^"]+)"/g, (_m, rawAttrSlug) => {
-    const unescaped = unescapeHtmlEntities(rawAttrSlug);
-    const decoded = safeDecodeURIComponent(unescaped) ?? unescaped;
-    const matched = index.get(decoded) || null;
-    const candidate = matched ? String(matched.properties?.slug || matched.id || "") : decoded;
-    const safeSeg = safeRecordPathSegment(candidate, matched?.id || decoded);
-    return `href="${escapeHtml(`${baseSitePath}/p/${safeSeg}`)}"`;
-  });
+  return html
+    .replace(/href="#wiki\/([^"]+)"/g, (_m, rawAttrSlug) => {
+      const unescaped = unescapeHtmlEntities(rawAttrSlug);
+      const decoded = safeDecodeURIComponent(unescaped) ?? unescaped;
+      const matched = index.get(decoded) || null;
+      const candidate = matched ? String(matched.properties?.slug || matched.id || "") : decoded;
+      const safeSeg = safeRecordPathSegment(candidate, matched?.id || decoded);
+      return `href="${escapeHtml(`${baseSitePath}/p/${safeSeg}`)}"`;
+    })
+    .replace(/href="lsl:\/\/world\/([^"]+)"/gi, (_m, rawTarget) => {
+      const unescaped = unescapeHtmlEntities(rawTarget);
+      const decoded = safeDecodeURIComponent(unescaped) ?? unescaped;
+      const slashIdx = decoded.indexOf("/");
+      const worldPart = slashIdx >= 0 ? decoded.slice(0, slashIdx) : decoded;
+      const roomPart = slashIdx >= 0 ? decoded.slice(slashIdx) : "";
+      const safeWorld = encodeURIComponent(worldPart.trim());
+      const roomQuery = roomPart && roomPart !== "/" ? `&room=${encodeURIComponent(roomPart)}` : "";
+      return `href="${escapeHtml(`/?world=${safeWorld}${roomQuery}`)}"`;
+    });
 }
 
 function recordSlugFor(item) {
@@ -236,7 +251,7 @@ function buildFilterRooms(sitemap, blueprint, things) {
         : [];
   const seen = new Map();
   for (const rm of sourceRooms) {
-    if (!rm || !rm.id) continue;
+    if (!rm || !rm.id || rm.locked === true) continue;
     const key = String(rm.id).trim().toLowerCase();
     if (!key || seen.has(key)) continue;
     seen.set(key, {
@@ -285,8 +300,23 @@ export function renderPublicSiteHtml({
   sponsorUrl = "",
   sponsorLabel = "Sponsor Hosting",
 }) {
-  const things = Array.isArray(state?.things) ? state.things : [];
-  const log = Array.isArray(state?.log) ? state.log : [];
+  const lockedRoomIds = new Set(
+    (Array.isArray(sitemap?.rooms) ? sitemap.rooms : [])
+      .filter((rm) => rm?.locked === true && rm?.id)
+      .map((rm) => String(rm.id).trim().toLowerCase()),
+  );
+  const rawThings = Array.isArray(state?.things) ? state.things : [];
+  const things = rawThings.filter((item) => {
+    if (!item || typeof item !== "object") return false;
+    const pubVal = item.properties?.published ?? item.props?.published;
+    if (pubVal === false) return false;
+    if (pubVal === true) return true;
+    const rk = String(item.roomId || "").trim().toLowerCase();
+    if (rk && lockedRoomIds.has(rk)) return false;
+    return true;
+  });
+  // Public SSR pages omit mutation activity logs so unpublished, locked-room, or deleted draft titles never leak.
+  const log = [];
   const filterRooms = buildFilterRooms(sitemap, blueprint, things);
   const roomNameByKey = new Map(filterRooms.map((rm) => [rm.key, rm.name]));
   const encHandle = encodeURIComponent(handle);
@@ -306,10 +336,10 @@ export function renderPublicSiteHtml({
     : "";
   const consumerLinksHtml =
     defaultMode === "adventure"
-      ? `<a href="${escapeHtml(playAdventureHref)}">Play in Adventure</a>
+      ? `<a href="${escapeHtml(playAdventureHref)}">Play in Game</a>
       <a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>`
       : `<a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>
-      <a href="${escapeHtml(playAdventureHref)}">Play in Adventure</a>`;
+      <a href="${escapeHtml(playAdventureHref)}">Play in Game</a>`;
 
   const headerHtml = `<header>
     <p class="meta">@${escapeHtml(handle)} (${escapeHtml(displayName)})</p>
@@ -443,10 +473,14 @@ export function renderPublicArticleHtml({
   const encSlug = encodeURIComponent(slug);
   const siteParam = `@${handle}/${slug}`;
   const baseSitePath = `/u/${encHandle}/${encSlug}`;
-  const backlinksMap = computeBacklinks(allThings);
+  const rawAllThings = Array.isArray(allThings) ? allThings : [];
+  const visibleAllThings = rawAllThings.filter(
+    (t) => t && t.properties?.published !== false && t.props?.published !== false,
+  );
+  const backlinksMap = computeBacklinks(visibleAllThings);
   const inbound = backlinksMap.get(record.id) || [];
   const rawBody = String(record?.properties?.body || record?.properties?.summary || record?.description || "");
-  const renderedMd = rewriteWikiHrefs(renderMarkdown(rawBody, allThings), baseSitePath, allThings);
+  const renderedMd = rewriteWikiHrefs(renderMarkdown(rawBody, visibleAllThings), baseSitePath, visibleAllThings);
   const recTitle = recordTitleFor(record);
   const tocEntries = (markdownToc(rawBody) || []).filter(
     (entry) => entry && entry.level >= 1 && entry.level <= 3,
@@ -500,7 +534,7 @@ export function renderPublicArticleHtml({
     <p class="meta">Kind: <code>${escapeHtml(record.kind)}</code> &middot; Revisions: ${revisions.length} &middot; Updated: ${escapeHtml(updatedAt)}</p>
     <nav class="actions" aria-label="Article actions">
       <a href="${escapeHtml(`/?site=${encodeURIComponent(siteParam)}&mode=browse`)}">Open in Reader App</a>
-      <a href="${escapeHtml(`/?site=${encodeURIComponent(siteParam)}&mode=adventure`)}">Play in Adventure</a>
+      <a href="${escapeHtml(`/?site=${encodeURIComponent(siteParam)}&mode=adventure`)}">Play in Game</a>
     </nav>
   </header>`;
 

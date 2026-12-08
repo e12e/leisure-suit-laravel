@@ -217,12 +217,24 @@
       (if (string=? txt "") acc (cons txt acc))))
   (append (reverse ordered-texts) (reverse rest-texts)))
 
+(define (non-blank-title-str v)
+  (and (string? v)
+       (let ([t (str-trim v)])
+         (and (> (string-length t) 0) v))))
+
+(define (resolve-display-title props fallback-name [fallback-id ""])
+  (define h (if (hash? props) props (hasheq)))
+  (or (non-blank-title-str (hash-ref h 'title #f))
+      (non-blank-title-str (hash-ref h 'role #f))
+      (non-blank-title-str (hash-ref h 'name #f))
+      (non-blank-title-str fallback-name)
+      (non-blank-title-str fallback-id)
+      ""))
+
 (define (thing-display-title inst)
-  (define props (thing-inst-properties inst))
-  (define title-prop (and (hash? props) (hash-ref props 'title #f)))
-  (if (and (string? title-prop) (> (string-length (str-trim title-prop)) 0))
-      title-prop
-      (or (thing-inst-name inst) "")))
+  (resolve-display-title (thing-inst-properties inst)
+                         (thing-inst-name inst)
+                         (symbol->string (thing-inst-id inst))))
 
 (define (thing-room-metadata spec rid)
   (if rid
@@ -701,27 +713,41 @@
   (define fts-query (str-join (map escape-fts5-token terms) " "))
   (define kind-clause
     (if matching-kinds
-        (string-append " AND kind IN ("
+        (string-append " AND lsl_search_fts.kind IN ("
                        (str-join (map (lambda (_) "?") matching-kinds) ", ")
                        ")")
         ""))
   (define sql
     (string-append
-     "SELECT entity_id, kind, name, room_id, "
+     "SELECT lsl_search_fts.entity_id, lsl_search_fts.kind, lsl_search_fts.name, "
+     "lsl_search_fts.room_id, "
      "bm25(lsl_search_fts, 4.0, 3.0, 5.0, 2.5, 2.0) AS r, "
-     "snippet(lsl_search_fts, 4, '', '', '...', 12) AS snip "
+     "snippet(lsl_search_fts, 4, '', '', '...', 12) AS snip, "
+     "e.name, e.props_json "
      "FROM lsl_search_fts "
+     "LEFT JOIN lsl_entities e ON e.id = lsl_search_fts.entity_id "
      "WHERE lsl_search_fts MATCH ?"
      kind-clause
-     " ORDER BY r ASC, entity_id ASC"))
+     " ORDER BY r ASC, lsl_search_fts.entity_id ASC"))
   (define rows (apply query-rows conn sql (cons fts-query (or matching-kinds '()))))
   (for/list ([row (in-list rows)])
     (define eid-str (vector-ref row 0))
     (define kind-str (vector-ref row 1))
-    (define title-str (vector-ref row 2))
+    (define fts-name-str (vector-ref row 2))
     (define rid-raw (vector-ref row 3))
     (define bm25-raw (vector-ref row 4))
     (define snip-raw (vector-ref row 5))
+    (define ent-name-raw (vector-ref row 6))
+    (define ent-props-raw (vector-ref row 7))
+    (define title-str
+      (if (and (string? ent-props-raw) (not (sql-null? ent-props-raw)))
+          (let ([props-hash
+                 (with-handlers ([exn:fail? (lambda (_e) (hasheq))])
+                   (ensure-symbol-hasheq (string->jsexpr ent-props-raw)))])
+            (resolve-display-title props-hash
+                                   (if (string? ent-name-raw) ent-name-raw fts-name-str)
+                                   eid-str))
+          fts-name-str))
     (define room-sym (sql-nullable-sym rid-raw))
     (define score
       (let ([flipped (if (number? bm25-raw) (- bm25-raw) 0.0)])
@@ -798,11 +824,7 @@
       (define rid-sym (sql-nullable-sym (vector-ref row 3)))
       (define desc-str (vector-ref row 4))
       (define props-hash (ensure-symbol-hasheq (string->jsexpr (vector-ref row 5))))
-      (define title-prop (hash-ref props-hash 'title #f))
-      (define title
-        (if (and (string? title-prop) (> (string-length (str-trim title-prop)) 0))
-            title-prop
-            name-str))
+      (define title (resolve-display-title props-hash name-str id-str))
       (define room-text (thing-room-metadata spec rid-sym))
       (define prop-texts (format-props-for-fts props-hash))
       (define props-text (str-join prop-texts " "))

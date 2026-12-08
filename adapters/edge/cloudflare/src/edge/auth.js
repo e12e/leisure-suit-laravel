@@ -23,6 +23,7 @@ import {
   createSaltedEmailRecord,
   generateMagicToken,
   generateSixDigitCode,
+  isEmailPepperConfigured,
   isEmailProviderConfigured,
   isEmailVerificationRequired,
   matchSuperAdminEmailLookup,
@@ -58,8 +59,33 @@ function getChallengeSigningSecret(env) {
   return typeof raw === "string" ? raw.trim() : "";
 }
 
-function getEmailTokenSigningSecret(env) {
-  return getChallengeSigningSecret(env) || "lsl-dev-email-token-local-only";
+function isLocalHostname(rawOriginOrUrl = "") {
+  const s = String(rawOriginOrUrl || "").trim();
+  if (!s) return false;
+  try {
+    const host = new URL(s).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
+function isLocalOrigin(requestUrl = "", env = null) {
+  const configuredOrigin = String(env?.WEBAUTHN_ORIGIN || "").trim();
+  if (configuredOrigin) {
+    if (!isLocalHostname(configuredOrigin)) return false;
+    return requestUrl ? isLocalHostname(requestUrl) : true;
+  }
+  return isLocalHostname(requestUrl);
+}
+
+function getEmailTokenSigningSecret(env, requestUrl = "") {
+  const secret = getChallengeSigningSecret(env);
+  if (secret) return secret;
+  if (isLocalOrigin(requestUrl, env)) {
+    return "lsl-dev-email-token-local-only";
+  }
+  return "";
 }
 
 function isStatelessChallengeEnabled(env) {
@@ -194,21 +220,27 @@ async function importEmailTokenHmacKey(secret) {
   );
 }
 
-async function signEmailVerificationToken(payload, env) {
+async function signEmailVerificationToken(payload, env, requestUrl = "") {
+  const secret = getEmailTokenSigningSecret(env, requestUrl);
+  if (!secret) {
+    throw new Error("EMAIL_SIGNING_SECRET_UNCONFIGURED");
+  }
   const payloadB64 = isoBase64URL.fromBuffer(new TextEncoder().encode(JSON.stringify(payload)));
-  const key = await importEmailTokenHmacKey(getEmailTokenSigningSecret(env));
+  const key = await importEmailTokenHmacKey(secret);
   const sig = new Uint8Array(
     await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`ev1.${payloadB64}`)),
   );
   return `ev1.${payloadB64}.${isoBase64URL.fromBuffer(sig)}`;
 }
 
-async function verifyEmailVerificationToken(token, env, { handle } = {}) {
+async function verifyEmailVerificationToken(token, env, { handle, requestUrl = "" } = {}) {
+  const secret = getEmailTokenSigningSecret(env, requestUrl);
+  if (!secret) return null;
   if (typeof token !== "string" || !token.startsWith("ev1.")) return null;
   const parts = token.split(".");
   if (parts.length !== 3 || !parts[1] || !parts[2]) return null;
   try {
-    const key = await importEmailTokenHmacKey(getEmailTokenSigningSecret(env));
+    const key = await importEmailTokenHmacKey(secret);
     const sigBytes = isoBase64URL.toBuffer(parts[2]);
     const valid = await crypto.subtle.verify(
       "HMAC",
@@ -1011,7 +1043,21 @@ export async function handleRegisterOptions(request, env) {
     const emailRequired = isEmailVerificationRequired(env, request.url);
     const rawEvToken = typeof body.emailVerificationToken === "string" ? body.emailVerificationToken.trim() : "";
     if (emailRequired || rawEvToken) {
-      const evPayload = await verifyEmailVerificationToken(rawEvToken, env, { handle });
+      if (!getEmailTokenSigningSecret(env, request.url)) {
+        return jsonResponse(
+          {
+            ok: false,
+            status: 503,
+            code: "EMAIL_SIGNING_SECRET_UNCONFIGURED",
+            error: "Email verification signing secret is not configured on this server.",
+          },
+          503,
+        );
+      }
+      const evPayload = await verifyEmailVerificationToken(rawEvToken, env, {
+        handle,
+        requestUrl: request.url,
+      });
       if (!evPayload) {
         return jsonResponse(
           {
@@ -2267,6 +2313,28 @@ export async function handleEmailRegisterStart(request, env) {
       503,
     );
   }
+  if (!getEmailTokenSigningSecret(env, request.url)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_SIGNING_SECRET_UNCONFIGURED",
+        error: "Email verification signing secret is not configured on this server.",
+      },
+      503,
+    );
+  }
+  if (!isEmailPepperConfigured(env)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_PEPPER_UNCONFIGURED",
+        error: "Email hashing pepper is not configured on this server.",
+      },
+      503,
+    );
+  }
 
   const existingHandle = await env.DB.prepare("SELECT id FROM users WHERE handle = ?")
     .bind(handle)
@@ -2383,6 +2451,28 @@ export async function handleEmailRegisterVerify(request, env) {
   if (!body) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
   }
+  if (!getEmailTokenSigningSecret(env, request.url)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_SIGNING_SECRET_UNCONFIGURED",
+        error: "Email verification signing secret is not configured on this server.",
+      },
+      503,
+    );
+  }
+  if (!isEmailPepperConfigured(env)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_PEPPER_UNCONFIGURED",
+        error: "Email hashing pepper is not configured on this server.",
+      },
+      503,
+    );
+  }
 
   const now = Date.now();
   const magicToken = typeof body.magicToken === "string" ? body.magicToken.trim() : "";
@@ -2498,6 +2588,7 @@ export async function handleEmailRegisterVerify(request, env) {
       exp: expiresAt,
     },
     env,
+    request.url,
   );
 
   return jsonResponse({
@@ -2529,7 +2620,6 @@ export async function handleEmailRecoveryStart(request, env) {
   if (!body) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
   }
-
   const normalizedEmail = normalizeEmail(body.email);
   if (!normalizedEmail) {
     return jsonResponse(
@@ -2556,6 +2646,17 @@ export async function handleEmailRecoveryStart(request, env) {
         status: 503,
         code: "EMAIL_PROVIDER_UNCONFIGURED",
         error: "Outbound email recovery is not configured on this server.",
+      },
+      503,
+    );
+  }
+  if (!isEmailPepperConfigured(env)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_PEPPER_UNCONFIGURED",
+        error: "Email hashing pepper is not configured on this server.",
       },
       503,
     );
@@ -2665,6 +2766,17 @@ export async function handleEmailRecoveryVerify(request, env) {
   const body = await readJsonBody(request);
   if (!body) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+  if (!isEmailPepperConfigured(env)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "EMAIL_PEPPER_UNCONFIGURED",
+        error: "Email hashing pepper is not configured on this server.",
+      },
+      503,
+    );
   }
 
   const now = Date.now();

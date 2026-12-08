@@ -6,6 +6,7 @@
 import {
   buildPropFieldInput,
   defaultTargetRoomForKind,
+  filterGuestVisibleThings,
   findAuthUnlockThing,
   getPreferredCreateKinds,
   getRoomRouteMap,
@@ -112,7 +113,7 @@ export function createComposeModalController({
 
     if (!state.targetRoomId || !roomMap.has(state.targetRoomId)) {
       state.targetRoomId =
-        defaultTargetRoomForKind(activeKindDef.kind, scene, blueprint) ||
+        defaultTargetRoomForKind(activeKindDef.kind, scene, blueprint, sitemap) ||
         scene.room?.id ||
         "";
     }
@@ -127,36 +128,36 @@ export function createComposeModalController({
       statusP.className = state.statusOk ? "wizard-status-ok" : "dialog-error";
       statusP.textContent = state.statusText;
       nodes.push(statusP);
+    }
 
-      const authenticated = Boolean(scene?.flags?.authenticated);
-      const authItem = findAuthUnlockThing(scene, blueprint, state.unlockHint);
-      if (!state.statusOk && !authenticated && authItem) {
-        const unlockRow = doc.createElement("div");
-        unlockRow.className = "dialog-actions";
-        const unlockBtn = doc.createElement("button");
-        unlockBtn.type = "button";
-        unlockBtn.id = "compose-unlock-btn";
-        unlockBtn.className = "action-btn primary-btn";
-        const vLabel =
-          (authItem.unlockVerb || "use").charAt(0).toUpperCase() +
-          (authItem.unlockVerb || "use").slice(1);
-        unlockBtn.textContent = `${vLabel} ${authItem.name} (Unlock)`;
-        unlockBtn.addEventListener("click", async () => {
-          captureInputs(inputs);
-          const unlockRes = await unlockAuthWithHint(app, state.unlockHint);
-          state.statusOk = Boolean(unlockRes?.ok);
-          state.statusText = unlockRes?.ok
-            ? `${unlockRes.res?.messages?.[0] || "Unlocked."} Ready to submit.`
-            : unlockRes?.res?.messages?.[0] || "Unlock failed.";
-          if (unlockRes?.ok) {
-            state.unlockHint = null;
-          }
-          render();
-          announce(state.statusText);
-        });
-        unlockRow.append(unlockBtn);
-        nodes.push(unlockRow);
-      }
+    const authenticated = Boolean(scene?.flags?.authenticated);
+    const authItem = findAuthUnlockThing(scene, blueprint, state.unlockHint);
+    if (!authenticated && authItem) {
+      const unlockRow = doc.createElement("div");
+      unlockRow.className = "dialog-actions";
+      const unlockBtn = doc.createElement("button");
+      unlockBtn.type = "button";
+      unlockBtn.id = "compose-unlock-btn";
+      unlockBtn.className = "action-btn primary-btn";
+      const vLabel =
+        (authItem.unlockVerb || "use").charAt(0).toUpperCase() +
+        (authItem.unlockVerb || "use").slice(1);
+      unlockBtn.textContent = `${vLabel} ${authItem.name} (Unlock)`;
+      unlockBtn.addEventListener("click", async () => {
+        captureInputs(inputs);
+        const unlockRes = await unlockAuthWithHint(app, state.unlockHint);
+        state.statusOk = Boolean(unlockRes?.ok);
+        state.statusText = unlockRes?.ok
+          ? `${unlockRes.res?.messages?.[0] || "Unlocked."} Ready to submit.`
+          : unlockRes?.res?.messages?.[0] || "Unlock failed.";
+        if (unlockRes?.ok) {
+          state.unlockHint = null;
+        }
+        render();
+        announce(state.statusText);
+      });
+      unlockRow.append(unlockBtn);
+      nodes.push(unlockRow);
     }
 
     const form = doc.createElement("form");
@@ -189,7 +190,8 @@ export function createComposeModalController({
         captureInputs(inputs);
         state.selectedKind = kindSelect.value;
         state.targetRoomId =
-          defaultTargetRoomForKind(state.selectedKind, scene, blueprint) || state.targetRoomId;
+          defaultTargetRoomForKind(state.selectedKind, scene, blueprint, sitemap) ||
+          state.targetRoomId;
         render();
       });
       kindField.append(kindLbl, kindSelect);
@@ -250,8 +252,8 @@ export function createComposeModalController({
       inputs.push(input);
       form.append(wrapper);
 
-      if (pd.name === "title" || pd.name === "name") {
-        titleInputEl = input;
+      if (pd.name === "title" || pd.name === "name" || pd.name === "item" || pd.name === "role" || pd.name === "milestone") {
+        if (!titleInputEl) titleInputEl = input;
       } else if (pd.name === "slug") {
         slugInputEl = input;
       } else if (pd.name === "body" || pd.name === "summary") {
@@ -261,6 +263,29 @@ export function createComposeModalController({
         suggestionsBox.setAttribute("aria-label", "Wikilink suggestions");
         wrapper.append(suggestionsBox);
       }
+    }
+
+    if (!kindProps.some((pd) => pd.name === "description")) {
+      const descWrapper = doc.createElement("div");
+      descWrapper.className = "field-group";
+      const descLabel = doc.createElement("label");
+      descLabel.htmlFor = "compose-description";
+      descLabel.textContent = "Description";
+      const descInput = doc.createElement("textarea");
+      descInput.id = "compose-description";
+      descInput.name = "description";
+      descInput.rows = 2;
+      descInput.dataset.propName = "description";
+      descInput.dataset.propType = "text";
+      descInput.value = Object.prototype.hasOwnProperty.call(state.draftValues, "description")
+        ? String(state.draftValues.description ?? "")
+        : "";
+      descInput.addEventListener("input", () => {
+        state.draftValues.description = descInput.value;
+      });
+      descWrapper.append(descLabel, descInput);
+      inputs.push(descInput);
+      form.append(descWrapper);
     }
 
     if (titleInputEl) {
@@ -295,7 +320,8 @@ export function createComposeModalController({
           return;
         }
         const partial = match[1].trim().toLowerCase();
-        const matches = allThings
+        const visibleThings = filterGuestVisibleThings(allThings, scene, app);
+        const matches = visibleThings
           .filter((t) => t?.isContent !== false || t?.properties?.slug || t?.properties?.title)
           .filter((t) => {
             if (!partial) return true;
@@ -357,6 +383,10 @@ export function createComposeModalController({
       ev.preventDefault();
       if (state.submitting) return;
       captureInputs(inputs);
+      if (typeof form.checkValidity === "function" && !form.checkValidity()) {
+        form.reportValidity?.();
+        return;
+      }
       const parsed = readPropInputs(inputs);
       if (parsed.error) {
         state.statusOk = false;
@@ -389,7 +419,12 @@ export function createComposeModalController({
         }
 
         const titleHint =
-          parsed.payload.title || parsed.payload.name || parsed.payload.role || activeKindDef.kind;
+          parsed.payload.name ||
+          parsed.payload.title ||
+          parsed.payload.item ||
+          parsed.payload.role ||
+          parsed.payload.milestone ||
+          activeKindDef.kind;
         const res = await app?.runAction?.(
           createVerb,
           activeKindDef.kind,
@@ -441,9 +476,13 @@ export function createComposeModalController({
       createKinds[0]?.kind ||
       "thing";
 
+    const sitemap = app?.getSitemap?.();
     state.selectedKind = defaultKind;
     state.targetRoomId =
-      opts.roomId || defaultTargetRoomForKind(defaultKind, scene, blueprint) || scene.room?.id || "";
+      opts.roomId ||
+      defaultTargetRoomForKind(defaultKind, scene, blueprint, sitemap) ||
+      scene.room?.id ||
+      "";
     state.draftValues = {};
     if (opts.title) {
       state.draftValues.title = String(opts.title);

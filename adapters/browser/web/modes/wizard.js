@@ -80,7 +80,7 @@ export function renderWizardView(ctx) {
   topBar.className = "section-bar";
   const h2 = doc.createElement("h2");
   h2.id = "wizard-heading";
-  h2.textContent = "Wizard / Build Site";
+  h2.textContent = "Build";
   const routePill = doc.createElement("span");
   routePill.className = "route-pill";
   routePill.textContent = `${scene.title || worldId} (${scene.room?.route || "/"})`;
@@ -252,14 +252,14 @@ export function renderWizardView(ctx) {
   playAdvBtn.type = "button";
   playAdvBtn.id = "wizard-jump-adventure-btn";
   playAdvBtn.className = "action-btn";
-  playAdvBtn.textContent = "Play in Adventure";
+  playAdvBtn.textContent = "Open in Game";
   playAdvBtn.addEventListener("click", () => setMode("adventure"));
 
   const openBrowseBtn = doc.createElement("button");
   openBrowseBtn.type = "button";
   openBrowseBtn.id = "wizard-jump-browse-btn";
   openBrowseBtn.className = "action-btn";
-  openBrowseBtn.textContent = "Open in Browse Site";
+  openBrowseBtn.textContent = "Open in Web";
   openBrowseBtn.addEventListener("click", () => setMode("browse"));
 
   studioJumpRow.append(playAdvBtn, openBrowseBtn);
@@ -299,15 +299,25 @@ export function renderWizardView(ctx) {
   const tokenizeFn =
     typeof app?.tokenizeLsl === "function" ? app.tokenizeLsl : fallbackTokenizeLsl;
 
+  let specEditor =
+    wizardState._specEditor && wizardState._specEditor.doc === doc
+      ? wizardState._specEditor.editor
+      : null;
+
   const compileSpec = async () => {
     const draft = specEditor.getValue();
     wizardState.specDraft = draft;
     if (typeof app?.loadCustomWorld !== "function") {
       return;
     }
-    const res = await app.loadCustomWorld(draft, "custom");
+    const res = await app.loadCustomWorld(draft, "custom", {
+      preserveRoom: true,
+      preserveMode: true,
+    });
     if (res?.ok) {
-      wizardState.specWorldKey = "";
+      const nextBp = app?.getBlueprint?.() || blueprint;
+      const nextWorld = app?.getWorldId?.() || "custom";
+      wizardState.specWorldKey = `${nextWorld}:${nextBp?.title || ""}:${(nextBp?.routes || []).length}`;
       wizardState.compileErrors = [];
       wizardState.compileStatusOk = true;
       wizardState.compileStatusText = res.messages?.[0] || "Compiled & running live.";
@@ -321,17 +331,54 @@ export function renderWizardView(ctx) {
     announce(wizardState.compileStatusText);
   };
 
-  const specEditor = createLslCodeEditor({
-    doc,
-    id: "lsl-spec-editor",
-    initialValue: wizardState.specDraft || blueprint.lslSource || "",
-    tokenize: tokenizeFn,
-    errors: wizardState.compileErrors || [],
-    onInput: (val) => {
-      wizardState.specDraft = val;
-    },
-    onCompile: compileSpec,
-  });
+  const formatSpec = () => {
+    const draft = specEditor.getValue();
+    if (typeof app?.formatLsl !== "function") {
+      return;
+    }
+    const fmt = app.formatLsl(draft);
+    if (fmt?.ok && typeof fmt.text === "string") {
+      wizardState.specDraft = fmt.text;
+      specEditor.setValue(fmt.text);
+      wizardState.compileErrors = [];
+      wizardState.compileStatusOk = true;
+      wizardState.compileStatusText = "Formatted #lang lsl prose.";
+    } else {
+      wizardState.compileErrors = Array.isArray(fmt?.errors) ? fmt.errors : [];
+      wizardState.compileStatusOk = false;
+      wizardState.compileStatusText = fmt?.error || "Could not format syntax errors.";
+    }
+    renderWizardView(ctx);
+    announce(wizardState.compileStatusText);
+  };
+
+  const desiredDraft = wizardState.specDraft ?? blueprint.lslSource ?? "";
+  if (specEditor && typeof specEditor.update === "function") {
+    specEditor.update({
+      value: desiredDraft,
+      tokenize: tokenizeFn,
+      errors: wizardState.compileErrors || [],
+      onInput: (val) => {
+        wizardState.specDraft = val;
+      },
+      onCompile: compileSpec,
+      onFormat: formatSpec,
+    });
+  } else {
+    specEditor = createLslCodeEditor({
+      doc,
+      id: "lsl-spec-editor",
+      initialValue: desiredDraft,
+      tokenize: tokenizeFn,
+      errors: wizardState.compileErrors || [],
+      onInput: (val) => {
+        wizardState.specDraft = val;
+      },
+      onCompile: compileSpec,
+      onFormat: formatSpec,
+    });
+    wizardState._specEditor = { doc, editor: specEditor };
+  }
 
   insertMotifBtn.addEventListener("click", () => {
     const activeRoomName = scene.room?.name || "The Room";
@@ -352,6 +399,14 @@ export function renderWizardView(ctx) {
   compileBtn.disabled = isServer || typeof app?.loadCustomWorld !== "function";
   compileBtn.addEventListener("click", compileSpec);
 
+  const formatBtn = doc.createElement("button");
+  formatBtn.type = "button";
+  formatBtn.id = "wizard-format-lsl-btn";
+  formatBtn.className = "action-btn";
+  formatBtn.textContent = "Format";
+  formatBtn.disabled = typeof app?.formatLsl !== "function";
+  formatBtn.addEventListener("click", formatSpec);
+
   const resetSpecBtn = doc.createElement("button");
   resetSpecBtn.type = "button";
   resetSpecBtn.id = "wizard-reset-spec-btn";
@@ -359,13 +414,14 @@ export function renderWizardView(ctx) {
   resetSpecBtn.textContent = "Reset Editor to Active Spec";
   resetSpecBtn.addEventListener("click", () => {
     wizardState.specDraft = blueprint.lslSource || "";
+    wizardState.specWorldKey = specStudioKey;
     wizardState.compileErrors = [];
     wizardState.compileStatusOk = true;
     wizardState.compileStatusText = "Editor reset to active blueprint source.";
     renderWizardView(ctx);
   });
 
-  studioActions.append(compileBtn, resetSpecBtn);
+  studioActions.append(compileBtn, formatBtn, resetSpecBtn);
 
   const compileStatusEl = doc.createElement("p");
   compileStatusEl.id = "wizard-compile-status";
@@ -747,8 +803,12 @@ export function renderWizardView(ctx) {
       payload.name = createNameInput.value.trim();
     } else if (!payload.name && typeof payload.title === "string" && payload.title.trim()) {
       payload.name = payload.title.trim();
+    } else if (!payload.name && typeof payload.item === "string" && payload.item.trim()) {
+      payload.name = payload.item.trim();
     } else if (!payload.name && typeof payload.role === "string" && payload.role.trim()) {
       payload.name = payload.role.trim();
+    } else if (!payload.name && typeof payload.milestone === "string" && payload.milestone.trim()) {
+      payload.name = payload.milestone.trim();
     }
     if (!payload.slug && (payload.title || payload.name) && activeKindProps.some((p) => p.name === "slug")) {
       const derived = slugifyText(payload.title || payload.name);
@@ -1257,7 +1317,16 @@ export function renderWizardView(ctx) {
   mcpPanel.append(mcpBar, mcpDesc, mcpCode, mcpSlot);
   blocks.push(mcpPanel);
 
+  const editorHadFocus = doc.activeElement === specEditor?.textarea;
+  const selStart = editorHadFocus ? specEditor.textarea.selectionStart : null;
+  const selEnd = editorHadFocus ? specEditor.textarea.selectionEnd : null;
   wizardView.replaceChildren(...blocks);
+  if (editorHadFocus && specEditor?.textarea) {
+    specEditor.textarea.focus?.({ preventScroll: true });
+    if (typeof selStart === "number" && typeof selEnd === "number") {
+      specEditor.textarea.setSelectionRange?.(selStart, selEnd);
+    }
+  }
 
   const wizardRenderHook =
     typeof onWizardRender === "function" ? onWizardRender : app?.onWizardRender;

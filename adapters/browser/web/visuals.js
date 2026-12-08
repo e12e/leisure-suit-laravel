@@ -225,14 +225,19 @@ export function inferPropIcon(thing) {
   if (!thing || typeof thing !== "object") {
     return "generic";
   }
+  const explicitRaw =
+    thing?.properties?.icon ?? thing?.props?.icon ?? thing?.icon ?? "";
   const explicit =
-    typeof thing?.properties?.icon === "string"
-      ? thing.properties.icon.trim().toLowerCase()
-      : typeof thing?.icon === "string"
-        ? thing.icon.trim().toLowerCase()
-        : "";
+    typeof explicitRaw === "string" ? explicitRaw.trim().toLowerCase() : "";
   if (explicit && PROP_ICONS.includes(explicit)) {
     return explicit;
+  }
+  const spriteRaw =
+    thing?.sprite ?? thing?.props?.sprite ?? thing?.properties?.sprite ?? "";
+  const spriteKey =
+    typeof spriteRaw === "string" ? spriteRaw.trim().toLowerCase() : "";
+  if (spriteKey === "memo" || spriteKey === "document") {
+    return "document";
   }
 
   const hay = `${thing.kind || ""} ${thing.id || ""} ${thing.name || ""}`.toLowerCase();

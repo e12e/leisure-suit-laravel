@@ -7,16 +7,20 @@
 const ALLOWED_TOKEN_TYPES = new Set([
   "directive",
   "comment",
+  "control",
+  "verb",
+  "subject",
+  "type",
+  "slot",
+  "direction",
   "string",
   "number",
-  "keyword",
-  "direction",
-  "type",
   "boolean",
   "punctuation",
   "identifier",
   "whitespace",
   "error",
+  "keyword",
 ]);
 
 function normalizeTokenType(raw) {
@@ -148,9 +152,14 @@ export function createLslCodeEditor({
   errors = [],
   onInput = null,
   onCompile = null,
+  onFormat = null,
   readOnly = false,
 }) {
   let currentErrors = buildErrorLineSet(errors);
+  let currentTokenize = tokenize;
+  let currentOnInput = onInput;
+  let currentOnCompile = onCompile;
+  let currentOnFormat = onFormat;
   let totalLines = 1;
 
   const wrapper = doc.createElement("div");
@@ -186,7 +195,8 @@ export function createLslCodeEditor({
   cursorMeta.className = "lsl-code-cursor";
   const hintMeta = doc.createElement("span");
   hintMeta.className = "lsl-code-hint";
-  hintMeta.textContent = "Tab: indent 2 spaces | Ctrl/Cmd+Enter: compile";
+  hintMeta.textContent =
+    "Tab: indent 2 spaces | Ctrl/Cmd+Enter: compile | Ctrl/Cmd+Shift+F: format";
   statusBar.append(cursorMeta, hintMeta);
 
   function renderGutter(lineCount) {
@@ -214,7 +224,7 @@ export function createLslCodeEditor({
   }
 
   function refresh() {
-    totalLines = renderLinesIntoPre(doc, highlightPre, textarea.value, tokenize, currentErrors);
+    totalLines = renderLinesIntoPre(doc, highlightPre, textarea.value, currentTokenize, currentErrors);
     renderGutter(totalLines);
     updateCursorStatus();
     syncScroll();
@@ -222,8 +232,8 @@ export function createLslCodeEditor({
 
   textarea.addEventListener("input", () => {
     refresh();
-    if (typeof onInput === "function") {
-      onInput(textarea.value);
+    if (typeof currentOnInput === "function") {
+      currentOnInput(textarea.value);
     }
   });
   textarea.addEventListener("scroll", syncScroll);
@@ -239,14 +249,24 @@ export function createLslCodeEditor({
       textarea.value = `${val.slice(0, start)}  ${val.slice(end)}`;
       textarea.selectionStart = textarea.selectionEnd = start + 2;
       refresh();
-      if (typeof onInput === "function") {
-        onInput(textarea.value);
+      if (typeof currentOnInput === "function") {
+        currentOnInput(textarea.value);
       }
       return;
     }
-    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey) && typeof onCompile === "function") {
+    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey) && typeof currentOnCompile === "function") {
       ev.preventDefault();
-      onCompile();
+      currentOnCompile();
+      return;
+    }
+    if (
+      (ev.key === "F" || ev.key === "f") &&
+      ev.shiftKey &&
+      (ev.ctrlKey || ev.metaKey) &&
+      typeof currentOnFormat === "function"
+    ) {
+      ev.preventDefault();
+      currentOnFormat();
     }
   });
 
@@ -267,6 +287,21 @@ export function createLslCodeEditor({
     },
     setErrors(nextErrors) {
       currentErrors = buildErrorLineSet(nextErrors);
+      refresh();
+    },
+    update(opts = {}) {
+      if (opts.tokenize !== undefined) currentTokenize = opts.tokenize;
+      if (opts.onInput !== undefined) currentOnInput = opts.onInput;
+      if (opts.onCompile !== undefined) currentOnCompile = opts.onCompile;
+      if (opts.onFormat !== undefined) currentOnFormat = opts.onFormat;
+      if (opts.readOnly !== undefined) textarea.readOnly = Boolean(opts.readOnly);
+      if (opts.errors !== undefined) currentErrors = buildErrorLineSet(opts.errors);
+      if (opts.value !== undefined) {
+        const nextVal = String(opts.value ?? "");
+        if (textarea.value !== nextVal) {
+          textarea.value = nextVal;
+        }
+      }
       refresh();
     },
     focusLine(lineNumber) {

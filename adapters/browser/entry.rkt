@@ -15,20 +15,24 @@
          (prefix-in linkedin: "../../examples/tiny-linkedin.lsl")
          (prefix-in oregon: "../../examples/oregon-trail.lsl")
          (prefix-in larryhunt: "../../examples/where-in-the-world-is-larry.lsl")
+         (prefix-in chirper: "../../examples/chirper.lsl")
          (prefix-in rss: "../../examples/rss-reader.lsl"))
 
 (provide
  listWorlds
  initWorld
  tokenizeLsl
+ formatLsl
  compileLsl
  initCustomWorld
  getScene
  getVocabulary
  getSitemap
  searchWorld
+ isThingReadable
  runCommand
  runAction
+ teleportArrive
  getBlueprint
  listSoundtracks
  getSoundtrack
@@ -80,6 +84,7 @@
 (define linkedin-lsl-source (include-lsl-source "tiny-linkedin.lsl"))
 (define oregon-lsl-source (include-lsl-source "oregon-trail.lsl"))
 (define larryhunt-lsl-source (include-lsl-source "where-in-the-world-is-larry.lsl"))
+(define chirper-lsl-source (include-lsl-source "chirper.lsl"))
 (define rss-lsl-source (include-lsl-source "rss-reader.lsl"))
 
 ;; ---------------------------------------------------------------------------
@@ -98,6 +103,7 @@
    (world-entry "tiny-linkedin" linkedin:world-spec linkedin:make-world-state linkedin-lsl-source)
    (world-entry "oregon-trail" oregon:world-spec oregon:make-world-state oregon-lsl-source)
    (world-entry "where-is-larry" larryhunt:world-spec larryhunt:make-world-state larryhunt-lsl-source)
+   (world-entry "chirper" chirper:world-spec chirper:make-world-state chirper-lsl-source)
    (world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)))
 
 (define (find-world-entry wid)
@@ -572,7 +578,12 @@
   (define spec (world-state-spec ws))
   (define q-str (js-text->rkt query))
   (define kind-val (js-arg->target kind))
-  (define hits (search-world ws q-str kind-val))
+  (define raw-hits (search-world ws q-str kind-val))
+  (define hits
+    (safe-filter (lambda (h)
+                   (define-values (ok? _st _msgs _act) (search-hit-auth-status ws h))
+                   ok?)
+                 raw-hits))
   (define arr ($/array))
   (safe-for-each
    (lambda (h)
@@ -597,6 +608,35 @@
           [isContent is-content?])))
    hits)
   arr)
+
+(define (isThingReadable state thing-id)
+  (define-values (_wid ws) (unwrap-world-id+state state))
+  (define tid (as-sym (js-arg->target thing-id)))
+  (define t (and tid (world-get-thing ws tid)))
+  (if (not t)
+      #f
+      (let* ([props (thing-inst-properties t)]
+             [pub-val (hash-ref props 'published 'unset)])
+        (cond
+          [(eq? pub-val #f) #f]
+          [(eq? pub-val #t)
+           (let-values ([(ex-ok? _st _msgs _act)
+                         (check-action-before-and-check
+                          ws
+                          (action 'examine (thing-inst-id t) #f
+                                  (hasheq 'expected-kind (thing-inst-kind t))))])
+             (if ex-ok? #t #f))]
+          [else
+           (let-values ([(ok? _st _msgs _act)
+                         (search-hit-auth-status
+                          ws
+                          (search-hit (thing-inst-id t)
+                                      (thing-inst-kind t)
+                                      (thing-inst-name t)
+                                      (thing-inst-room-id t)
+                                      0
+                                      ""))])
+             (if ok? #t #f))]))))
 
 (define (runCommand state text)
   (define-values (wid ws lsl-src) (unwrap-world-session state))
@@ -655,6 +695,11 @@
       wid
       (execute-action ws (action verb-sym direct-val indirect-val payload))
       lsl-src)]))
+
+(define (teleportArrive state room-id)
+  (define-values (wid ws lsl-src) (unwrap-world-session state))
+  (define rid (js-text->rkt room-id))
+  (action-result->js wid (arrive-at-teleport-room ws rid) lsl-src))
 
 (define (getBlueprint [world-id-or-state #f])
   (cond
@@ -746,9 +791,11 @@
                    (hash-set
                     (hash-remove
                      (hash-remove
-                      (hash-remove f0 'owner)
-                      'admin)
-                     'editor)
+                      (hash-remove
+                       (hash-remove f0 'owner)
+                       'admin)
+                      'editor)
+                     'super-admin)
                     'session-auth-enforced
                     #t)
                    (hash-remove f0 'session-auth-enforced))])
@@ -866,3 +913,41 @@
             [col (hash-ref tok-hash 'col 1)])))
      tokens))
   arr)
+
+(define (formatLsl source)
+  (define s (js-strict-str->rkt source))
+  (cond
+    [(not s)
+     ($/obj
+      [ok #f]
+      [text $/null]
+      [errors ($/array
+               ($/obj
+                [line 1]
+                [column 1]
+                [message (js-string "Source must be a string.")]))]
+      [error (js-string "Line 1:1 Source must be a string.")])]
+    [else
+     (define res (format-lsl-source s))
+     (if (lsl-format-result-ok? res)
+         ($/obj
+          [ok #t]
+          [text (js-string (lsl-format-result-text res))]
+          [errors ($/array)]
+          [error $/null])
+         (let* ([errs (lsl-format-result-errors res)]
+                [err-msg
+                 (if (pair? errs)
+                     (let ([e (car errs)])
+                       (string-append "Line "
+                                      (number->string (lsl-compile-error-line e))
+                                      ":"
+                                      (number->string (lsl-compile-error-column e))
+                                      " "
+                                      (lsl-compile-error-message e)))
+                     "Failed to format #lang lsl source.")])
+           ($/obj
+            [ok #f]
+            [text $/null]
+            [errors (compile-errors->js errs)]
+            [error (js-string err-msg)])))]))

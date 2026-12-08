@@ -312,3 +312,44 @@
   (for ([sigil (in-list '("**" "[[" "]]" "`" "##" "~~"))])
     (check-false (str-contains? snip sigil)
                  (format "Body snippet leaked sigil ~a: ~a" sigil snip))))
+
+(test-case "search-world prefers title > role > name > thing-inst-name for hit titles"
+  (define thing-kd (kind-def 'thing #f '()))
+  (define exp-kd
+    (kind-def 'experience 'thing
+              (list (prop-def 'role 'text "")
+                    (prop-def 'skills 'text ""))))
+  (define contact-kd
+    (kind-def 'contact 'thing
+              (list (prop-def 'name 'text "")
+                    (prop-def 'role 'text "")
+                    (prop-def 'title 'text ""))))
+  (define desk (room-def 'desk "Desk" "/desk" "Desk." "" (hasheq) (hasheq)))
+  (define exp1
+    (thing-inst 'experience-2 'experience "experience-2" 'desk #f
+                (hasheq 'role "Staff Compiler Engineer" 'skills "Racket")
+                "Compiler work." #f))
+  (define c-title
+    (thing-inst 'c-title 'contact "Internal Slug" 'desk #f
+                (hasheq 'title "Principal Architect" 'role "Architect" 'name "Ada")
+                "Racket systems." #f))
+  (define c-name
+    (thing-inst 'c-name 'contact "Slug Name" 'desk #f
+                (hasheq 'name "Grace Hopper" 'role "" 'title "")
+                "Racket pioneer." #f))
+  (define plain
+    (thing-inst 'plain-1 'thing "Plain Display" 'desk #f
+                (hasheq) "Racket plain." #t))
+  (define spec
+    (world-spec "Title Precedence" ""
+                (list thing-kd exp-kd contact-kd) '()
+                (list desk) (list exp1 c-title c-name plain) '() 'desk (hasheq)))
+  (define st (make-initial-state spec))
+  (define hits (search-world st "Racket"))
+  (define by-id
+    (for/hash ([h (in-list hits)])
+      (values (search-hit-id h) (search-hit-title h))))
+  (check-equal? (hash-ref by-id 'experience-2) "Staff Compiler Engineer")
+  (check-equal? (hash-ref by-id 'c-title) "Principal Architect")
+  (check-equal? (hash-ref by-id 'c-name) "Grace Hopper")
+  (check-equal? (hash-ref by-id 'plain-1) "Plain Display"))

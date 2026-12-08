@@ -8,11 +8,13 @@
          (rename-in "../../examples/leftys-crud-bar.lsl"
                     [world-spec default-world-spec])
          "../ai/pipeline.rkt"
+         "../ai/tts.rkt"
          "http.rkt")
 
 (provide load-world-spec
          run-server
-         make-request-voice-handler)
+         make-request-voice-handler
+         make-request-tts-handler)
 
 (define-runtime-path repo-root "../..")
 
@@ -98,6 +100,37 @@
          #:mime-type #"application/json; charset=utf-8")
         (voice-handler state audio-bytes))))
 
+(define (make-request-tts-handler #:runner [runner #f])
+  (lambda (params)
+    (define text (hash-ref params 'text ""))
+    (define backend (hash-ref params 'backend 'auto))
+    (define voice (hash-ref params 'voice #f))
+    (define rate (hash-ref params 'rate #f))
+    (define res
+      (tts-synthesize text
+                      #:backend backend
+                      #:voice voice
+                      #:rate rate
+                      #:runner runner))
+    (if (and (tts-result-ok? res) (bytes? (tts-result-audio-bytes res)))
+        (hasheq 'ok #t
+                'status 200
+                'backend (symbol->string (tts-result-backend res))
+                'mimeType (or (tts-result-mime-type res) "audio/wav")
+                'audioBytes (tts-result-audio-bytes res))
+        (let ([err (or (tts-result-error res) "TTS synthesis failed.")])
+          (hasheq 'ok #f
+                  'status (if (or (regexp-match? #rx"not available" err)
+                                  (regexp-match? #rx"No local TTS backend" err)
+                                  (regexp-match? #rx"requires" err)
+                                  (regexp-match? #rx"Piper model file not found" err)
+                                  (regexp-match? #rx"not configured" err)
+                                  (regexp-match? #rx"disabled" err))
+                              503
+                              502)
+                  'backend (symbol->string (tts-result-backend res))
+                  'messages (list err))))))
+
 (define (default-static-dir)
   (define dist-dir (simple-form-path (build-path repo-root "dist")))
   (define web-dir (simple-form-path (build-path repo-root "adapters" "browser" "web")))
@@ -116,6 +149,7 @@
                     #:static-dir [static-dir (default-static-dir)]
                     #:ai-intent-fn [ai-intent-fn (make-server-intent-handler)]
                     #:ai-voice-fn [ai-voice-fn (make-request-voice-handler)]
+                    #:ai-tts-fn [ai-tts-fn (make-request-tts-handler)]
                     #:admin-token [admin-token #f]
                     #:cors-origin [cors-origin #f]
                     #:super-admin-emails [super-admin-emails '()])
@@ -126,6 +160,7 @@
                     #:static-dir static-dir
                     #:ai-intent-fn ai-intent-fn
                     #:ai-voice-fn ai-voice-fn
+                    #:ai-tts-fn ai-tts-fn
                     #:admin-token admin-token
                     #:cors-origin cors-origin
                     #:super-admin-emails super-admin-emails))

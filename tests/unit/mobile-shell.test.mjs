@@ -91,7 +91,7 @@ test("readModeFromLocation({ allowNull: true }) returns null when omitted and pr
   }
 });
 
-test("createModesController uses inert (never hidden), [Wiki, Adventure, Build] order, aria-selected, tabindex, and scrollsnapchange sync", async () => {
+test("createModesController uses inert (never hidden), [Web, Game, Build] order, aria-selected, tabindex, and scrollsnapchange sync", async () => {
   assert.deepEqual(MODE_ORDER, ["browse", "adventure", "wizard"]);
 
   const browseView = makeMiniEl("div");
@@ -130,7 +130,7 @@ test("createModesController uses inert (never hidden), [Wiki, Adventure, Build] 
   assert.equal(browseBtn.getAttribute("aria-selected"), "false");
   assert.equal(browseBtn.tabIndex, -1);
 
-  // Simulate swipe snap commit to Wiki pane (index 0)
+  // Simulate swipe snap commit to Web pane (index 0)
   await pagerEl.dispatch("scrollsnapchange", { snapTargetInline: browseView });
   assert.equal(ctrl.getMode(), "browse");
   assert.equal(browseView.inert, false);

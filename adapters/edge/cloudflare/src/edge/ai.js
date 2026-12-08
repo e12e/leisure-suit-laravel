@@ -23,6 +23,14 @@ export const GEMINI_INTERACTIONS_URL =
 export const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 export const IMAGE_MODELS = new Set(["gemini-3.1-flash-image", "gemini-3-pro-image"]);
+export const TTS_MODELS = new Set([
+  "gemini-2.5-flash-preview-tts",
+  "gemini-2.5-pro-preview-tts",
+  "gemini-3.8-flash-tts",
+  "gemini-3.8-flash-lite-tts",
+]);
+export const DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts";
+export const DEFAULT_TTS_VOICE = "Kore";
 export const GEMINI_DRAFT_MODELS = new Set(["gemini-4-hydrogen"]);
 export const OPENROUTER_DRAFT_MODELS = new Set([
   "anthropic/claude-3.5-sonnet",
@@ -38,6 +46,111 @@ export const OPENROUTER_DRAFT_MODELS = new Set([
 
 const ASSET_KINDS = new Set(["plate", "sprite", "attachment"]);
 const DRAFT_MODES = new Set(["markdown", "lsl"]);
+const TTS_VOICE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_TTS_TEXT_CHARS = 4000;
+const MAX_TTS_STYLE_CHARS = 200;
+const MAX_TTS_AUDIO_BYTES = 10 * 1024 * 1024;
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function isRiffWave(bytes) {
+  return (
+    bytes instanceof Uint8Array &&
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  );
+}
+
+export function wrapPcm16AsWav(pcmBytes, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const dataLen = pcmBytes.byteLength;
+  const header = new Uint8Array(44);
+  const view = new DataView(header.buffer);
+  header.set([0x52, 0x49, 0x46, 0x46], 0);
+  view.setUint32(4, 36 + dataLen, true);
+  header.set([0x57, 0x41, 0x56, 0x45], 8);
+  header.set([0x66, 0x6d, 0x74, 0x20], 12);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  const blockAlign = (channels * bitsPerSample) >> 3;
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  header.set([0x64, 0x61, 0x74, 0x61], 36);
+  view.setUint32(40, dataLen, true);
+  const out = new Uint8Array(44 + dataLen);
+  out.set(header, 0);
+  out.set(pcmBytes, 44);
+  return out;
+}
+
+function extractGeminiTtsAudio(payload) {
+  if (!payload || typeof payload !== "object") return null;
+
+  if (payload.output_audio && typeof payload.output_audio === "object") {
+    const rawB64 = typeof payload.output_audio.data === "string" ? payload.output_audio.data : null;
+    if (rawB64) {
+      return {
+        data: rawB64,
+        mimeType:
+          payload.output_audio.mime_type ||
+          payload.output_audio.mimeType ||
+          "audio/wav",
+      };
+    }
+  }
+
+  const candidates = [];
+  if (Array.isArray(payload.steps)) {
+    for (const step of payload.steps) {
+      if (Array.isArray(step?.content)) candidates.push(...step.content);
+      if (Array.isArray(step?.outputs)) candidates.push(...step.outputs);
+    }
+  }
+  if (Array.isArray(payload.outputs)) {
+    candidates.push(...payload.outputs);
+  }
+  if (Array.isArray(payload.candidates)) {
+    for (const cand of payload.candidates) {
+      if (Array.isArray(cand?.content?.parts)) {
+        candidates.push(...cand.content.parts);
+      }
+    }
+  }
+
+  for (const item of candidates) {
+    if (!item || typeof item !== "object") continue;
+    if (typeof item.data === "string" && item.data && (item.type === "audio" || !item.type)) {
+      return {
+        data: item.data,
+        mimeType: item.mime_type || item.mimeType || "audio/wav",
+      };
+    }
+    const inlineObj = item.inlineData || item.inline_data;
+    if (inlineObj && typeof inlineObj === "object" && typeof inlineObj.data === "string" && inlineObj.data) {
+      return {
+        data: inlineObj.data,
+        mimeType: inlineObj.mimeType || inlineObj.mime_type || "audio/wav",
+      };
+    }
+  }
+  return null;
+}
 
 function extractGeminiImageBase64(payload) {
   if (!payload || typeof payload !== "object") return null;
@@ -222,7 +335,7 @@ export async function handleGenerateImage(request, env) {
   try {
     upstreamRes = await fetch(GEMINI_INTERACTIONS_URL, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
       headers: {
         "content-type": "application/json",
@@ -244,6 +357,16 @@ export async function handleGenerateImage(request, env) {
     );
   }
 
+  if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: `Upstream AI provider returned unexpected redirect (${upstreamRes.status}).`,
+      },
+      502,
+    );
+  }
   if (!upstreamRes.ok) {
     const detail = await readUpstreamErrorDetail(upstreamRes, [secret.apiKey]);
     return jsonResponse(
@@ -461,7 +584,7 @@ export async function handleGenerateDraft(request, env) {
   try {
     upstreamRes = await fetch(targetUrl, {
       ...reqInit,
-      redirect: "error",
+      redirect: "manual",
       ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
     });
   } catch (err) {
@@ -475,6 +598,16 @@ export async function handleGenerateDraft(request, env) {
     );
   }
 
+  if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: `Upstream AI provider returned unexpected redirect (${upstreamRes.status}).`,
+      },
+      502,
+    );
+  }
   if (!upstreamRes.ok) {
     const detail = await readUpstreamErrorDetail(upstreamRes, [secret.apiKey]);
     return jsonResponse(
@@ -516,5 +649,305 @@ export async function handleGenerateDraft(request, env) {
     content,
     model,
     provider,
+  });
+}
+
+export async function handleGenerateTts(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+
+  if (!isMasterKeyConfigured(env)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 503,
+        code: "MASTER_KEY_UNCONFIGURED",
+        error: "BYOK vault master key is not configured.",
+      },
+      503,
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  if (hasForbiddenEndpointOverride(body)) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        code: "SSRF_FORBIDDEN",
+        error: "Custom upstream endpoints are not permitted.",
+      },
+      400,
+    );
+  }
+
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!text || text.length > MAX_TTS_TEXT_CHARS) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        error: `text must be a non-empty string up to ${MAX_TTS_TEXT_CHARS} characters.`,
+      },
+      400,
+    );
+  }
+
+  const model =
+    typeof body.model === "string" && body.model.trim()
+      ? body.model.trim()
+      : DEFAULT_TTS_MODEL;
+  if (!TTS_MODELS.has(model)) {
+    return jsonResponse(
+      { ok: false, status: 400, code: "DISALLOWED_MODEL", error: `Unsupported TTS model: ${model}` },
+      400,
+    );
+  }
+
+  let voice = DEFAULT_TTS_VOICE;
+  if (body.voice !== undefined && body.voice !== null) {
+    if (typeof body.voice !== "string") {
+      return jsonResponse({ ok: false, status: 400, error: "voice must be a string." }, 400);
+    }
+    if (/[\r\n\0]/.test(body.voice)) {
+      return jsonResponse({ ok: false, status: 400, error: "Invalid TTS voice identifier." }, 400);
+    }
+    const trimmedVoice = body.voice.trim();
+    if (trimmedVoice) {
+      if (!TTS_VOICE_RE.test(trimmedVoice)) {
+        return jsonResponse({ ok: false, status: 400, error: "Invalid TTS voice identifier." }, 400);
+      }
+      voice = trimmedVoice;
+    }
+  }
+
+  let style = "";
+  if (body.style !== undefined && body.style !== null) {
+    if (typeof body.style !== "string") {
+      return jsonResponse({ ok: false, status: 400, error: "style must be a string." }, 400);
+    }
+    style = body.style.trim();
+    if (style.length > MAX_TTS_STYLE_CHARS) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 400,
+          error: `style must not exceed ${MAX_TTS_STYLE_CHARS} characters.`,
+        },
+        400,
+      );
+    }
+  }
+
+  const rate = await checkEdgeRateLimit(env, "RL_AI", `ai-tts:${user.id}`, 60, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "TTS generation rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
+
+  await ensureTrackCSchema(env.DB);
+  const secret = await resolveProviderSecret(env, user, "gemini");
+  if (!secret.ok) {
+    return jsonResponse(
+      { ok: false, status: secret.status, code: secret.code, error: secret.error },
+      secret.status,
+    );
+  }
+
+  const useInteractions = model.startsWith("gemini-3.8-");
+  const targetUrl = useInteractions
+    ? GEMINI_INTERACTIONS_URL
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+  if (!assertAllowedUpstreamUrl(targetUrl)) {
+    return jsonResponse({ ok: false, status: 400, error: "Disallowed upstream host." }, 400);
+  }
+
+  const upstreamPayload = useInteractions
+    ? {
+        model,
+        input: [
+          {
+            type: "user_input",
+            content: [
+              {
+                type: "text",
+                text,
+                ...(style ? { annotations: [{ type: "speech_metadata", style }] } : {}),
+              },
+            ],
+          },
+        ],
+        response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [{ voice }],
+        },
+      }
+    : {
+        contents: [
+          {
+            parts: [{ text: style ? `${style}: ${text}` : text }],
+          },
+        ],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: voice,
+              },
+            },
+          },
+        },
+      };
+
+  let upstreamRes;
+  try {
+    upstreamRes = await fetch(targetUrl, {
+      method: "POST",
+      redirect: "manual",
+      ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": secret.apiKey,
+      },
+      body: JSON.stringify(upstreamPayload),
+    });
+  } catch (err) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: scrubBoundedDetail(err?.message || "Upstream TTS generation failed.", [secret.apiKey], 500),
+      },
+      502,
+    );
+  }
+
+  if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: `Upstream AI provider returned unexpected redirect (${upstreamRes.status}).`,
+      },
+      502,
+    );
+  }
+  if (!upstreamRes.ok) {
+    const detail = await readUpstreamErrorDetail(upstreamRes, [secret.apiKey]);
+    return jsonResponse(
+      {
+        ok: false,
+        status: 502,
+        error: `Gemini TTS request failed (${upstreamRes.status}): ${detail}`,
+      },
+      502,
+    );
+  }
+
+  let payload;
+  try {
+    payload = await upstreamRes.json();
+  } catch {
+    return jsonResponse({ ok: false, status: 502, error: "Invalid JSON from Gemini API." }, 502);
+  }
+
+  const extracted = extractGeminiTtsAudio(payload);
+  if (!extracted) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 422,
+        code: "INVALID_AUDIO_BYTES",
+        error: "Upstream response contained no audio data.",
+      },
+      422,
+    );
+  }
+
+  const maxB64Len = Math.ceil((MAX_TTS_AUDIO_BYTES * 4) / 3) + 16;
+  if (extracted.data.length > maxB64Len) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 413,
+        code: "AUDIO_TOO_LARGE",
+        error: "Upstream generated audio exceeds 10 MB cap.",
+      },
+      413,
+    );
+  }
+
+  let audioBytes;
+  try {
+    audioBytes = base64ToBytes(extracted.data);
+  } catch {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 422,
+        code: "INVALID_AUDIO_BYTES",
+        error: "Upstream audio base64 decoding failed.",
+      },
+      422,
+    );
+  }
+  if (audioBytes.byteLength === 0) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 422,
+        code: "INVALID_AUDIO_BYTES",
+        error: "Upstream response contained empty audio bytes.",
+      },
+      422,
+    );
+  }
+
+  const rawMime = String(extracted.mimeType || "").trim().toLowerCase();
+  const baseMime = (rawMime.split(";")[0] || "").trim();
+  let mimeType = baseMime || "audio/wav";
+  let outBytes = audioBytes;
+  if (
+    (baseMime === "audio/l16" || baseMime === "audio/pcm") &&
+    !isRiffWave(audioBytes)
+  ) {
+    const rateMatch = rawMime.match(/;\s*rate=(\d+)/i);
+    const parsedRate = rateMatch ? Number(rateMatch[1]) : 24000;
+    const sampleRate =
+      Number.isInteger(parsedRate) && parsedRate >= 8000 && parsedRate <= 96000
+        ? parsedRate
+        : 24000;
+    outBytes = wrapPcm16AsWav(audioBytes, sampleRate, 1, 16);
+    mimeType = "audio/wav";
+  } else if (isRiffWave(audioBytes)) {
+    mimeType = "audio/wav";
+  }
+
+  await env.DB.prepare(
+    "UPDATE user_secrets SET last_used_at = datetime('now') WHERE user_id = ? AND provider = 'gemini'",
+  )
+    .bind(user.id)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    model,
+    voice,
+    mimeType,
+    audioBase64: bytesToBase64(outBytes),
   });
 }

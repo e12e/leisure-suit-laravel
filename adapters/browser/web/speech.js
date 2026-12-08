@@ -12,8 +12,105 @@
 const LOCAL_AI_INTENT_URL = "http://127.0.0.1:8080/api/intent";
 const LOCAL_AI_VOICE_URL = "http://127.0.0.1:8080/api/voice";
 const SPEECH_RATE_KEY = "lsl_speech_rate";
+const SPEECH_VOICE_KEY = "lsl_speech_voice";
 const SPEECH_TTS_KEY = "lsl_read_aloud";
 const SPEECH_EARCONS_KEY = "lsl_audio_cues";
+
+export function sanitizeForSpeech(raw) {
+  let text = String(raw || "");
+  text = text.replace(/```[^\n]*\n?([\s\S]*?)```/g, "$1");
+  text = text.replace(/`([^`]*)`/g, "$1");
+  text = text.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, "$2");
+  text = text.replace(/\[\[([^\]]+)\]\]/g, (_m, slug) => String(slug).replace(/[-_]+/g, " "));
+  text = text.replace(/!\[([^\]]*)\]\((?:\((?:[^()\n]|\([^()\n]*\))*\)|[^()\n])+\)/g, "$1");
+  text = text.replace(/\[([^\]]+)\]\((?:\((?:[^()\n]|\([^()\n]*\))*\)|[^()\n])+\)/g, "$1");
+  text = text.replace(/\b(?:GET|POST|PUT|PATCH|DELETE|HEAD)\s+\/[^\s)]*/g, "");
+  text = text.replace(/\bHTTP\s+\d{3}\b[:\-]?/gi, "");
+  text = text.replace(/^\s*#{1,6}\s+(.+)$/gm, "$1.");
+  text = text.replace(/^\s*>\s?/gm, "");
+  text = text.replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "");
+  text = text.replace(/(\*\*|__|\*|_|~~)/g, "");
+  text = text.replace(/"([A-Za-z0-9_-]+)"\s*:/g, "$1:");
+  text = text.replace(/[{}\[\]]/g, " ");
+  return text.replace(/\s+/g, " ").trim();
+}
+
+export function chunkTextBySentence(text, maxLen = 240) {
+  const clean = String(text || "").trim();
+  if (!clean) {
+    return [];
+  }
+  const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const chunks = [];
+  let current = "";
+  const pushPart = (part) => {
+    if (part.length <= maxLen) {
+      if (!current) {
+        current = part;
+      } else if (current.length + 1 + part.length <= maxLen) {
+        current = `${current} ${part}`;
+      } else {
+        chunks.push(current);
+        current = part;
+      }
+      return;
+    }
+    if (current) {
+      chunks.push(current);
+      current = "";
+    }
+    const words = part.split(/\s+/).filter(Boolean);
+    for (const word of words) {
+      if (word.length > maxLen) {
+        if (current) {
+          chunks.push(current);
+          current = "";
+        }
+        for (let i = 0; i < word.length; i += maxLen) {
+          chunks.push(word.slice(i, i + maxLen));
+        }
+      } else if (!current) {
+        current = word;
+      } else if (current.length + 1 + word.length <= maxLen) {
+        current = `${current} ${word}`;
+      } else {
+        chunks.push(current);
+        current = word;
+      }
+    }
+  };
+  for (const s of sentences) {
+    pushPart(s);
+  }
+  if (current) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+export function rankVoices(voices) {
+  if (!Array.isArray(voices)) {
+    return [];
+  }
+  const noveltyRe = /(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)/i;
+  const neuralRe = /(neural|natural|online|enhanced|siri|google|microsoft)/i;
+  return voices
+    .filter((v) => v && typeof v.name === "string")
+    .map((v, idx) => {
+      let score = 0;
+      const lang = String(v.lang || "").toLowerCase();
+      const name = String(v.name || "");
+      if (lang.startsWith("en")) score += 100;
+      if (/(natural|neural|online)/i.test(name)) score += 60;
+      else if (neuralRe.test(name)) score += 35;
+      if (!v.localService) score += 10;
+      if (noveltyRe.test(name)) score -= 60;
+      if (v.default) score += 5;
+      return { v, score, idx };
+    })
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
+    .map((item) => item.v);
+}
 
 const IN_APP_BROWSER_RE =
   /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram)/i;
@@ -205,6 +302,8 @@ export function initSpeechControls(app, options = {}) {
   if (![0.85, 1, 1.25, 1.5].includes(speechRate)) {
     speechRate = 1;
   }
+  let selectedVoiceKey = readPref(storage, SPEECH_VOICE_KEY, "");
+  let speechQueueToken = 0;
   let bridgeEnabled = false;
   let activeRecognition = null;
   let activeRecorder = null;
@@ -261,8 +360,19 @@ export function initSpeechControls(app, options = {}) {
     }
   }
 
+  function getRankedVoices() {
+    if (!synth || typeof synth.getVoices !== "function") {
+      return [];
+    }
+    try {
+      return rankVoices(synth.getVoices());
+    } catch {
+      return [];
+    }
+  }
+
   function speakText(text) {
-    const clean = String(text || "").trim();
+    const clean = sanitizeForSpeech(text);
     if (!clean) {
       return false;
     }
@@ -271,14 +381,47 @@ export function initSpeechControls(app, options = {}) {
       app?.announce?.(clean);
       return false;
     }
+    const chunks = chunkTextBySentence(clean, 240);
+    if (chunks.length === 0) {
+      return false;
+    }
+    speechQueueToken += 1;
+    const token = speechQueueToken;
     synth.cancel();
-    const utterance = new UtteranceCtor(clean);
-    utterance.lang = "en-US";
-    utterance.rate = speechRate;
+    const ranked = getRankedVoices();
+    const chosenVoice =
+      (selectedVoiceKey && ranked.find((v) => (v.voiceURI || v.name) === selectedVoiceKey)) ||
+      ranked[0] ||
+      null;
     setBgmDucking(true);
-    utterance.onend = () => setBgmDucking(false);
-    utterance.onerror = () => setBgmDucking(false);
-    synth.speak(utterance);
+
+    let idx = 0;
+    const speakNextChunk = () => {
+      if (token !== speechQueueToken) {
+        return;
+      }
+      if (idx >= chunks.length) {
+        setBgmDucking(listening);
+        return;
+      }
+      const utterance = new UtteranceCtor(chunks[idx]);
+      idx += 1;
+      utterance.rate = speechRate;
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+        utterance.lang = chosenVoice.lang || "en-US";
+      } else {
+        utterance.lang = "en-US";
+      }
+      utterance.onend = () => speakNextChunk();
+      utterance.onerror = () => {
+        if (token === speechQueueToken) {
+          setBgmDucking(listening);
+        }
+      };
+      synth.speak(utterance);
+    };
+    speakNextChunk();
     return true;
   }
 
@@ -296,6 +439,7 @@ export function initSpeechControls(app, options = {}) {
   }
 
   function stopSpeaking() {
+    speechQueueToken += 1;
     if (synth) {
       synth.cancel();
     }
@@ -378,6 +522,61 @@ export function initSpeechControls(app, options = {}) {
   rateSelect.value = String(speechRate);
   rateWrap.append(rateLabel, rateSelect);
 
+  const voiceWrap = doc.createElement("span");
+  voiceWrap.className = "speech-voice-wrap";
+  const voiceLabel = doc.createElement("label");
+  voiceLabel.htmlFor = "voice-select";
+  voiceLabel.textContent = "Voice";
+  const voiceSelect = doc.createElement("select");
+  voiceSelect.id = "voice-select";
+  voiceSelect.name = "voice";
+  voiceSelect.className = "speech-voice-select";
+  voiceSelect.setAttribute("aria-label", "Speech voice");
+  if (!synth) {
+    voiceSelect.disabled = true;
+  }
+  function populateVoiceSelect() {
+    const ranked = getRankedVoices();
+    const opts = [];
+    if (ranked.length > 0) {
+      for (const v of ranked) {
+        const opt = doc.createElement("option");
+        const key = v.voiceURI || v.name;
+        opt.value = key;
+        opt.textContent = `${v.name}${v.lang ? ` (${v.lang})` : ""}`;
+        opts.push(opt);
+      }
+      const autoOpt = doc.createElement("option");
+      autoOpt.value = "";
+      autoOpt.textContent = "Auto (Best Voice)";
+      opts.push(autoOpt);
+      voiceSelect.replaceChildren(...opts);
+      const matched =
+        selectedVoiceKey && ranked.find((v) => (v.voiceURI || v.name) === selectedVoiceKey);
+      const targetKey = matched
+        ? matched.voiceURI || matched.name
+        : ranked[0].voiceURI || ranked[0].name;
+      voiceSelect.value = targetKey;
+      for (const opt of opts) {
+        if (opt.value === targetKey) opt.selected = true;
+      }
+    } else {
+      const autoOpt = doc.createElement("option");
+      autoOpt.value = "";
+      autoOpt.textContent = !synth ? "Auto (Unavailable)" : "Auto (System)";
+      autoOpt.selected = true;
+      voiceSelect.replaceChildren(autoOpt);
+      voiceSelect.value = "";
+    }
+  }
+  populateVoiceSelect();
+  if (synth && typeof synth.addEventListener === "function") {
+    synth.addEventListener("voiceschanged", populateVoiceSelect);
+  } else if (synth && "onvoiceschanged" in synth) {
+    synth.onvoiceschanged = populateVoiceSelect;
+  }
+  voiceWrap.append(voiceLabel, voiceSelect);
+
   const earconsBtn = doc.createElement("button");
   earconsBtn.type = "button";
   earconsBtn.id = "voice-earcons-btn";
@@ -409,6 +608,7 @@ export function initSpeechControls(app, options = {}) {
     ttsBtn,
     stopBtn,
     rateWrap,
+    voiceWrap,
     pttBtn,
     unlockBtn,
     earconsBtn,
@@ -729,6 +929,14 @@ export function initSpeechControls(app, options = {}) {
     setStatus(`Speech rate ${val}x`);
   });
 
+  voiceSelect.addEventListener("change", () => {
+    selectedVoiceKey = voiceSelect.value || "";
+    writePref(storage, SPEECH_VOICE_KEY, selectedVoiceKey);
+    const chosenLabel =
+      voiceSelect.options?.[voiceSelect.selectedIndex]?.textContent || selectedVoiceKey || "Auto";
+    setStatus(`Speech voice: ${chosenLabel}`);
+  });
+
   bridgeBtn.addEventListener("click", () => {
     bridgeEnabled = !bridgeEnabled;
     bridgeBtn.setAttribute("aria-pressed", String(bridgeEnabled));
@@ -801,6 +1009,7 @@ export function initSpeechControls(app, options = {}) {
     isEarconsEnabled: () => earconsEnabled,
     isBridgeEnabled: () => bridgeEnabled,
     getSpeechRate: () => speechRate,
+    getSelectedVoice: () => selectedVoiceKey,
     getMicPermissionState: () => micPermissionState,
     describeScene,
     stopSpeaking,

@@ -77,7 +77,7 @@
         void
         (lambda ()
           (check-equal? (query-value conn1 "SELECT COUNT(*) FROM lsl_meta") 4)
-          (check-equal? (query-value conn1 "SELECT COUNT(*) FROM drinks") 3)
+          (check-equal? (query-value conn1 "SELECT COUNT(*) FROM drinks") 11)
           (check-equal? (query-value conn1 "SELECT COUNT(*) FROM guests") 1)
           (define st0 (load-world-state conn1 world-spec))
           (check-equal? (world-state-current-room st0) 'back-alley)
@@ -417,3 +417,63 @@
     (lambda ()
       (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
                 (list tmp-src-db tmp-dst-db tmp-json tmp-lsl)))))
+
+(test-case "artisan format supports stdout, --world, --check, --write/-w, and error safety"
+  (define tmp-ok (path->string (make-temporary-file "lsl-cli-fmt-ok-~a.lsl")))
+  (define tmp-bad (path->string (make-temporary-file "lsl-cli-fmt-bad-~a.lsl")))
+  (define tmp-cmt (path->string (make-temporary-file "lsl-cli-fmt-cmt-~a.lsl")))
+  (define messy
+    "#lang   lsl\ntitle   is   \"CLI Format Test\"  .\n# Rooms\nhall  is  a  room  at  \"/hall\" .\nthe player starts in hall .\n")
+  (define broken "#lang lsl\nTitle is \"unterminated\n")
+  (define comment-only "# comment only\n")
+  (dynamic-wind
+    void
+    (lambda ()
+      (call-with-output-file tmp-ok #:exists 'replace (lambda (p) (display messy p)))
+      (call-with-output-file tmp-bad #:exists 'replace (lambda (p) (display broken p)))
+      (call-with-output-file tmp-cmt #:exists 'replace (lambda (p) (display comment-only p)))
+
+      ;; 1. Default stdout without mutating file
+      (define out1 (open-output-string))
+      (define err1 (open-output-string))
+      (check-equal? (run-artisan (list "format" tmp-ok) #:out out1 #:err err1) 0)
+      (check-equal? (get-output-string err1) "")
+      (define formatted-stdout (get-output-string out1))
+      (check-true (string-contains? formatted-stdout "Title is \"CLI Format Test\"."))
+      (check-true (string-contains? formatted-stdout "\n\n# Rooms\n"))
+      (check-equal? (file->string tmp-ok) messy)
+
+      ;; 2. --world <file> format skips dynamic-require load-world-spec
+      (define out-w (open-output-string))
+      (define err-w (open-output-string))
+      (check-equal? (run-artisan (list "--world" tmp-cmt "format") #:out out-w #:err err-w) 0)
+      (check-equal? (get-output-string out-w) "# comment only\n")
+      (check-equal? (get-output-string err-w) "")
+
+      ;; 3. --check exits 1 when unformatted, --write formats in-place, then --check exits 0
+      (define err-chk1 (open-output-string))
+      (check-equal? (run-artisan (list "format" tmp-ok "--check") #:out (open-output-string) #:err err-chk1) 1)
+      (check-true (string-contains? (get-output-string err-chk1) "not formatted"))
+
+      (check-equal? (run-artisan (list "format" tmp-ok "--write") #:out (open-output-string) #:err (open-output-string)) 0)
+      (check-equal? (file->string tmp-ok) formatted-stdout)
+      (check-equal? (run-artisan (list "format" tmp-ok "--check") #:out (open-output-string) #:err (open-output-string)) 0)
+
+      ;; 4. Broken syntax fails with exit 1 and leaves file untouched
+      (define err-bad (open-output-string))
+      (check-equal? (run-artisan (list "format" tmp-bad "-w") #:out (open-output-string) #:err err-bad) 1)
+      (check-true (string-contains? (get-output-string err-bad) "Line 2:"))
+      (check-equal? (file->string tmp-bad) broken)
+
+      ;; 5. Missing file fails with exit 1 and descriptive stderr
+      (define err-miss (open-output-string))
+      (check-equal? (run-artisan (list "format" "nonexistent-world-file.lsl") #:out (open-output-string) #:err err-miss) 1)
+      (check-true (> (string-length (string-trim (get-output-string err-miss))) 0))
+
+      ;; 6. Usage mentions format
+      (define help-out (open-output-string))
+      (check-equal? (run-artisan '("--help") #:out help-out #:err (open-output-string)) 0)
+      (check-true (string-contains? (get-output-string help-out) "format")))
+    (lambda ()
+      (for-each (lambda (p) (when (file-exists? p) (delete-file p)))
+                (list tmp-ok tmp-bad tmp-cmt)))))

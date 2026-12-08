@@ -606,3 +606,293 @@ test("browser auth controller exposes email verification and recovery flows", as
   assert.ok(calls.some((c) => c.url === "./api/auth/email/register/start"));
   assert.ok(calls.some((c) => c.url === "./api/auth/email/register/verify"));
 });
+
+test("GAP-08 & GAP-09: non-local WEBAUTHN_ORIGIN fails closed on localhost proxy URLs and missing email pepper", async () => {
+  const db = createSimpleD1();
+  try {
+    const prodEnv = {
+      DB: db,
+      WEBAUTHN_RP_ID: "lsl.updraft.work",
+      WEBAUTHN_ORIGIN: TEST_ORIGIN,
+      EMAIL_PROVIDER: "console",
+      STATELESS_CHALLENGES: "true",
+    };
+
+    const proxyReq = new Request("http://localhost:8787/api/auth/email/register/start", {
+      method: "POST",
+      headers: {
+        origin: TEST_ORIGIN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ handle: "alice_test", email: "alice@example.org" }),
+    });
+    const proxyRes = await worker.fetch(proxyReq, prodEnv);
+    assert.equal(proxyRes.status, 503);
+    const proxyJson = await proxyRes.json();
+    assert.equal(proxyJson.ok, false);
+    assert.equal(proxyJson.devCode, undefined);
+    assert.equal(proxyJson.mode, undefined);
+
+    await assert.rejects(
+      () => computeEmailLookup("alice@example.org", { RESEND_API_KEY: "re_test_12345" }),
+      /EMAIL_PEPPER_UNCONFIGURED/,
+    );
+    await assert.rejects(
+      () => computeEmailLookup("alice@example.org", { WEBAUTHN_ORIGIN: TEST_ORIGIN }),
+      /EMAIL_PEPPER_UNCONFIGURED/,
+    );
+  } finally {
+    db._sqlite.close();
+  }
+});
+
+test("GAP-17: email recovery and registration endpoints return structured 503 EMAIL_PEPPER_UNCONFIGURED instead of throwing", async () => {
+  const db = createSimpleD1();
+  try {
+    const noPepperProdEnv = {
+      DB: db,
+      WEBAUTHN_RP_ID: "lsl.updraft.work",
+      WEBAUTHN_ORIGIN: TEST_ORIGIN,
+      RESEND_API_KEY: "re_test_12345",
+    };
+
+    const recStartRes = await worker.fetch(
+      makeReq("/api/auth/recovery/email/start", {
+        body: { email: "alice@example.org" },
+      }),
+      noPepperProdEnv,
+    );
+    assert.equal(recStartRes.status, 503);
+    const recStartJson = await recStartRes.json();
+    assert.equal(recStartJson.ok, false);
+    assert.equal(recStartJson.code, "EMAIL_PEPPER_UNCONFIGURED");
+
+    const recVerifyRes = await worker.fetch(
+      makeReq("/api/auth/recovery/email/verify", {
+        body: { email: "alice@example.org", code: "123456" },
+      }),
+      noPepperProdEnv,
+    );
+    assert.equal(recVerifyRes.status, 503);
+    const recVerifyJson = await recVerifyRes.json();
+    assert.equal(recVerifyJson.ok, false);
+    assert.equal(recVerifyJson.code, "EMAIL_PEPPER_UNCONFIGURED");
+
+    const noPepperLocalResendEnv = {
+      DB: db,
+      RESEND_API_KEY: "re_test_12345",
+    };
+    const localReq = (urlPath, body) =>
+      new Request(`http://localhost:8787${urlPath}`, {
+        method: "POST",
+        headers: {
+          origin: "http://localhost:8787",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+
+    const regStartRes = await worker.fetch(
+      localReq("/api/auth/email/register/start", { handle: "alice_test", email: "alice@example.org" }),
+      noPepperLocalResendEnv,
+    );
+    assert.equal(regStartRes.status, 503);
+    assert.equal((await regStartRes.json()).code, "EMAIL_PEPPER_UNCONFIGURED");
+
+    const regVerifyRes = await worker.fetch(
+      localReq("/api/auth/email/register/verify", { handle: "alice_test", email: "alice@example.org", code: "123456" }),
+      noPepperLocalResendEnv,
+    );
+    assert.equal(regVerifyRes.status, 503);
+    assert.equal((await regVerifyRes.json()).code, "EMAIL_PEPPER_UNCONFIGURED");
+  } finally {
+    db._sqlite.close();
+  }
+});
+
+test("GAP-20: GET /api/auth/me fails closed to role 'user' when SUPER_ADMIN_EMAILS is set without email pepper", async () => {
+  const db = createSimpleD1();
+  try {
+    const alice = await seedVerifiedUser(
+      db,
+      { EMAIL_HASH_PEPPER: TEST_PEPPER, WEBAUTHN_ORIGIN: TEST_ORIGIN },
+      {
+        userId: "u-gap20",
+        handle: "alice_gap20",
+        role: "user",
+        email: "alice@example.org",
+        sessionToken: "sess-gap20",
+      },
+    );
+
+    const noPepperSuperAdminEnv = {
+      DB: db,
+      WEBAUTHN_RP_ID: "lsl.updraft.work",
+      WEBAUTHN_ORIGIN: TEST_ORIGIN,
+      SUPER_ADMIN_EMAILS: "boss@example.com, alice@example.org",
+    };
+
+    const meRes = await worker.fetch(
+      makeReq("/api/auth/me", { method: "GET", cookie: alice.cookie }),
+      noPepperSuperAdminEnv,
+    );
+    assert.equal(meRes.status, 200);
+    const meJson = await meRes.json();
+    assert.equal(meJson.ok, true);
+    assert.equal(meJson.authenticated, true);
+    assert.equal(meJson.user?.role, "user");
+  } finally {
+    db._sqlite.close();
+  }
+});
+
+test("auth dialog uses novalidate and clears stale status messages on input", async () => {
+  const indexHtml = fs.readFileSync(path.join(REPO_ROOT, "adapters/browser/web/index.html"), "utf8");
+  assert.match(indexHtml, /<form\s+id="auth-form"\s+class="auth-form"\s+novalidate>/);
+
+  function makeMockElement(initial = {}) {
+    const listeners = new Map();
+    return {
+      value: "",
+      textContent: "",
+      className: "",
+      disabled: false,
+      hidden: false,
+      ...initial,
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      async dispatch(type, eventObj = {}) {
+        const list = listeners.get(type) || [];
+        let out;
+        for (const fn of list) {
+          out = await fn({ preventDefault() {}, ...eventObj });
+        }
+        return out;
+      },
+      replaceChildren() {},
+    };
+  }
+
+  const elements = new Map([
+    ["#auth-form", makeMockElement()],
+    ["#auth-handle", makeMockElement()],
+    ["#auth-display-name", makeMockElement()],
+    ["#auth-email", makeMockElement()],
+    ["#auth-email-code", makeMockElement()],
+    ["#auth-recovery-email", makeMockElement()],
+    ["#auth-recovery-handle", makeMockElement()],
+    ["#auth-recovery-code", makeMockElement()],
+    ["#auth-dialog-status", makeMockElement()],
+  ]);
+  const dialogEl = makeMockElement({
+    querySelector(selector) {
+      return elements.get(selector) || null;
+    },
+  });
+
+  const ctrl = initAuthControls(
+    { announce() {}, getWorldId() { return "leftys-bar"; }, notifyAuthChanged() {} },
+    {
+      edgeUrl: TEST_ORIGIN,
+      dialogEl,
+      fetchImpl: async (url) => {
+        if (url === "./api/auth/me") {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              authenticated: false,
+              emailVerificationRequired: true,
+              emailProviderConfigured: true,
+              user: null,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      locationObj: { protocol: "https:", hostname: "lsl.updraft.work", search: "", href: TEST_ORIGIN },
+      navigatorObj: {},
+    },
+  );
+  await ctrl.init();
+
+  const formEl = elements.get("#auth-form");
+  const handleEl = elements.get("#auth-handle");
+  const emailEl = elements.get("#auth-email");
+  const statusEl = elements.get("#auth-dialog-status");
+
+  await formEl.dispatch("submit");
+  assert.match(statusEl.textContent, /Handle must be 2–32 lowercase characters/);
+
+  handleEl.value = "e12e";
+  await handleEl.dispatch("input");
+  assert.equal(statusEl.textContent, "");
+
+  emailEl.value = "e12e";
+  await formEl.dispatch("submit");
+  assert.equal(statusEl.textContent, "Enter a valid email address for verification and recovery.");
+});
+
+test("edge worker sources avoid redirect: 'error' and reject 3xx redirects explicitly", async () => {
+  const edgeSrcDir = path.join(REPO_ROOT, "adapters/edge/cloudflare/src");
+  const stack = [edgeSrcDir];
+  const jsFiles = [];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
+      const full = path.join(cur, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile() && entry.name.endsWith(".js")) {
+        jsFiles.push(full);
+      }
+    }
+  }
+  assert.ok(jsFiles.length > 0);
+  for (const file of jsFiles) {
+    const src = fs.readFileSync(file, "utf8");
+    assert.equal(
+      /redirect\s*:\s*["']error["']/.test(src),
+      false,
+      `${path.relative(REPO_ROOT, file)} must not use redirect: "error" (unsupported in workerd without fetch_redirect_error)`,
+    );
+  }
+
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    return new Response("", {
+      status: 302,
+      headers: { location: "https://evil.example/steal" },
+    });
+  };
+  try {
+    const res = await sendAuthEmail(
+      {
+        RESEND_API_KEY: "resend_secret_123456",
+        EMAIL_FROM: "LSL <auth@lsl.updraft.work>",
+      },
+      {
+        to: "user@example.org",
+        purpose: "register",
+        code: "123456",
+        magicUrl: "https://lsl.updraft.work/?emailVerifyToken=abc",
+        handle: "alice",
+      },
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init.redirect, "manual");
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 502);
+    assert.equal(res.code, "EMAIL_DELIVERY_FAILED");
+    assert.match(res.error, /unexpected redirect \(302\)/i);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

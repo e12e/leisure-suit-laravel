@@ -7,6 +7,7 @@
 (provide
  (all-from-out "effects.rkt")
  execute-action
+ arrive-at-teleport-room
  dispatch-http-intent)
 
 ;; ---------------------------------------------------------------------------
@@ -21,6 +22,9 @@
      (equal? (cadr eff) 401)]
     [(eq? (car eff) 'seq)
      (ormap effect-refuses-401? (cdr eff))]
+    [(eq? (car eff) 'if-eff)
+     (or (effect-refuses-401? (caddr eff))
+         (and (pair? (cdddr eff)) (cadddr eff) (effect-refuses-401? (cadddr eff))))]
     [else #f]))
 
 (define (effect-sets-flag-true? eff flag-sym)
@@ -31,6 +35,9 @@
           (eq? (caddr eff) #t))]
     [(eq? (car eff) 'seq)
      (ormap (lambda (sub) (effect-sets-flag-true? sub flag-sym)) (cdr eff))]
+    [(eq? (car eff) 'if-eff)
+     (or (effect-sets-flag-true? (caddr eff) flag-sym)
+         (and (pair? (cdddr eff)) (cadddr eff) (effect-sets-flag-true? (cadddr eff) flag-sym)))]
     [else #f]))
 
 (define (extract-negated-flag cond-expr)
@@ -135,6 +142,31 @@
         meta))
   (action-result #f status initial-state messages '() (build-scene-data initial-state) final-meta))
 
+(define (skip-every-turn? act diffs)
+  (define verb (action-verb act))
+  (define payload (normalize-payload (action-payload act)))
+  (define has-teleport?
+    (let loop ([ds diffs])
+      (cond
+        [(null? ds) #f]
+        [(equal? (hash-ref (car ds) "type" #f) "teleport") #t]
+        [else (loop (cdr ds))])))
+  (or has-teleport?
+      (memq verb '(help inventory search))
+      (and (eq? verb 'travel) (not (action-direct act)))
+      (and (eq? verb 'look) (if (hash-ref payload 'http-route? #f) #t #f))))
+
+(define (finish-with-every-turn initial-state final-state act status messages diffs [meta (hasheq)])
+  (define spec (world-state-spec final-state))
+  (define et-rules (phase-rules spec 'every-turn))
+  (if (or (null? et-rules) (skip-every-turn? act diffs))
+      (finalize-ok initial-state final-state status messages diffs meta)
+      (let-values ([(et-ok? et-status et-state et-msgs et-diffs _et-matched?)
+                    (run-matching-rules et-rules final-state act status messages diffs)])
+        (if (not et-ok?)
+            (refuse-unchanged initial-state et-status et-msgs act meta)
+            (finalize-ok initial-state et-state et-status et-msgs et-diffs meta)))))
+
 (define (execute-action state act)
   (define spec (world-state-spec state))
   ;; Phase 1: Before
@@ -154,7 +186,7 @@
                                 (apply-effect c-state act (rule-def-effect instead-rule) c-status c-msgs c-diffs)])
                     (if (not i-ok?)
                         (refuse-unchanged state i-status i-msgs act)
-                        (finalize-ok state i-state i-status i-msgs i-diffs)))
+                        (finish-with-every-turn state i-state act i-status i-msgs i-diffs)))
                   ;; Phase 4: Carry out
                   (let-values ([(co-ok? co-status co-state co-msgs co-diffs co-matched?)
                                 (run-matching-rules (phase-rules spec 'carry-out) c-state act c-status c-msgs c-diffs)])
@@ -170,7 +202,7 @@
                              [else (loop (cdr ds))])))
                        (define-values (eff-ok? eff-status eff-state eff-msgs eff-diffs eff-meta)
                          (if (and (eq? (action-verb act) 'update) (not has-update-diff?))
-                             (let ([upd-res (default-carry-out co-state act room-lock-status)])
+                             (let ([upd-res (default-carry-out co-state act room-lock-status search-hit-auth-status)])
                                (if (action-result-ok? upd-res)
                                    (values #t
                                            (action-result-status upd-res)
@@ -193,15 +225,20 @@
                                                              eff-state act eff-status eff-msgs eff-diffs)])
                              (if (not r-ok?)
                                  (refuse-unchanged state r-status r-msgs act eff-meta)
-                                 (finalize-ok state r-state r-status r-msgs r-diffs eff-meta))))]
+                                 (finish-with-every-turn state r-state act r-status r-msgs r-diffs eff-meta))))]
                       [else
-                       (let ([def-res (default-carry-out c-state act room-lock-status)])
+                       (let* ([def-res (default-carry-out c-state act room-lock-status search-hit-auth-status)]
+                              [def-meta (action-result-meta def-res)]
+                              [hint-act (or (hash-ref def-meta 'blocking-act #f) act)]
+                              [clean-meta (if (hash-has-key? def-meta 'blocking-act)
+                                              (hash-remove def-meta 'blocking-act)
+                                              def-meta)])
                          (if (not (action-result-ok? def-res))
                              (refuse-unchanged state
                                                (action-result-status def-res)
                                                (append c-msgs (action-result-messages def-res))
-                                               act
-                                               (action-result-meta def-res))
+                                               hint-act
+                                               clean-meta)
                              (let-values ([(r-ok? r-status r-state r-msgs r-diffs _r-matched?)
                                            (run-matching-rules (phase-rules spec 'report)
                                                                (action-result-state def-res)
@@ -210,8 +247,54 @@
                                                                (append c-msgs (action-result-messages def-res))
                                                                (append c-diffs (action-result-diffs def-res)))])
                                (if (not r-ok?)
-                                   (refuse-unchanged state r-status r-msgs act (action-result-meta def-res))
-                                   (finalize-ok state r-state r-status r-msgs r-diffs (action-result-meta def-res))))))]))))))))
+                                   (refuse-unchanged state r-status r-msgs act clean-meta)
+                                   (finish-with-every-turn state r-state act r-status r-msgs r-diffs clean-meta)))))]))))))))
+
+;; ---------------------------------------------------------------------------
+;; Teleport Room Arrival (Browser Portal Landing Only)
+;; ---------------------------------------------------------------------------
+
+(define (arrive-at-teleport-room state raw-room-id)
+  (define spec (world-state-spec state))
+  (define room-sym (as-sym raw-room-id))
+  (define rdef
+    (or (and room-sym (world-room spec room-sym))
+        (and (string? raw-room-id)
+             (let ([trimmed (str-trim raw-room-id)])
+               (and (> (string-length trimmed) 0)
+                    (world-find-room-by-route
+                     spec
+                     (if (char=? (string-ref trimmed 0) #\/)
+                         trimmed
+                         (string-append "/" trimmed))))))))
+  (cond
+    [(not rdef)
+     (refuse-unchanged state 404
+                       (list (string-append "Unknown teleport room: "
+                                            (if raw-room-id (format "~a" raw-room-id) ""))))]
+    [else
+     (define target-room (room-def-id rdef))
+     (define already-there? (eq? target-room (world-state-current-room state)))
+     (define moved-state
+       (if already-there?
+           state
+           (world-set-current-room state target-room)))
+     (define base-msgs (list (format-room-summary moved-state rdef)))
+     (define base-diffs
+       (if already-there?
+           '()
+           (list (hash "type" "enter" "room" (symbol->string target-room)))))
+     (define report-act (action 'go target-room #f (hasheq)))
+     (define-values (r-ok? r-status r-state r-msgs r-diffs _r-matched?)
+       (run-matching-rules (phase-rules spec 'report)
+                           moved-state
+                           report-act
+                           200
+                           base-msgs
+                           base-diffs))
+     (if (not r-ok?)
+         (refuse-unchanged state r-status r-msgs report-act)
+         (finalize-ok state r-state r-status r-msgs r-diffs))]))
 
 ;; ---------------------------------------------------------------------------
 ;; HTTP Route Intent Dispatcher

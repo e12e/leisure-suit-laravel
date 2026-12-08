@@ -5,6 +5,7 @@
          json
          net/url
          racket/file
+         racket/list
          racket/promise
          racket/string
          web-server/http
@@ -54,7 +55,7 @@
                #:runner (lambda (bin args)
                           (set! captured-calls (append captured-calls (list (list bin args))))
                           (values 0 "" ""))))
-  (check-equal? ok-res (tts-result #t 'macos-say "/tmp/show-id.aiff" #f))
+  (check-equal? ok-res (tts-result #t 'macos-say "/tmp/show-id.aiff" #f #f #f))
   (check-equal? captured-calls
                 '(("/mock/say" ("-v" "Alex" "-o" "/tmp/show-id.aiff" "Show some ID."))))
 
@@ -74,10 +75,13 @@
   (check-false (tts-result-ok? empty-res))
   (check-true (string-contains? (tts-result-error empty-res) "empty"))
 
-  (define piper-res (tts-speak "Hi" #:backend 'piper))
-  (check-false (tts-result-ok? piper-res))
-  (check-equal? (tts-result-backend piper-res) 'piper)
-  (check-true (string-contains? (tts-result-error piper-res) "piper"))
+  (parameterize ([current-environment-variables
+                  (environment-variables-copy (current-environment-variables))])
+    (environment-variables-set! (current-environment-variables) #"LSL_PIPER_MODEL" #f)
+    (define piper-res (tts-speak "Hi" #:backend 'piper #:out-file "out.wav"))
+    (check-false (tts-result-ok? piper-res))
+    (check-equal? (tts-result-backend piper-res) 'piper)
+    (check-true (string-contains? (tts-result-error piper-res) "LSL_PIPER_MODEL")))
 
   (define kokoro-res (tts-speak "Hi" #:backend 'kokoro))
   (check-false (tts-result-ok? kokoro-res))
@@ -113,7 +117,7 @@
                     #:tts? #t
                     #:tts-fn (lambda (_t)
                                (set! tts-called? #t)
-                               (tts-result #t 'macos-say #f #f))))
+                               (tts-result #t 'macos-say #f #f #f #f))))
   (check-false (hash-ref turn 'ok))
   (check-equal? (hash-ref turn 'status) 422)
   (check-false intent-called?)
@@ -137,7 +141,7 @@
                  #:tts? #t
                  #:tts-fn (lambda (_t)
                             (set! tts-called? #t)
-                            (tts-result #t 'macos-say #f #f))))
+                            (tts-result #t 'macos-say #f #f #f #f))))
   (check-false (hash-ref turn 'ok))
   (check-equal? (hash-ref turn 'status) 400)
   (check-false tts-called?)
@@ -164,7 +168,7 @@
                  "{\"verb\":\"order\",\"direct\":\"drink\",\"indirect\":null,\"name\":\"Velvet Martini\"}")))
   (define (mock-tts text)
     (set! spoken-texts (append spoken-texts (list text)))
-    (tts-result #t 'macos-say #f #f))
+    (tts-result #t 'macos-say #f #f #f #f))
 
   (define turn
     (run-voice-turn st-bar
@@ -203,7 +207,7 @@
                  "{\"verb\":\"order\",\"direct\":\"drink\",\"indirect\":null,\"name\":\"Gimlet\"}")))
   (define (mock-tts text)
     (set! spoken-texts (append spoken-texts (list text)))
-    (tts-result #t 'macos-say #f #f))
+    (tts-result #t 'macos-say #f #f #f #f))
 
   (define turn
     (run-voice-turn st-auth-bar
@@ -305,5 +309,163 @@
       (define j-intent (response-json r-intent))
       (check-true (hash-ref j-intent 'ok))
       (check-true (hash-ref (hash-ref (hash-ref j-intent 'scene) 'flags) 'authenticated)))
+    (lambda ()
+      (disconnect conn))))
+
+(test-case "build-edge-tts-args, build-piper-args, and flag-injection / NUL guards"
+  (check-equal? (build-edge-tts-args "-evil text"
+                                     #:voice "en-GB-SoniaNeural"
+                                     #:out-file "reply.mp3"
+                                     #:rate 0.85)
+                '("--no-progress"
+                  "--text=-evil text"
+                  "--voice"
+                  "en-GB-SoniaNeural"
+                  "--rate=-15%"
+                  "--write-media"
+                  "reply.mp3"))
+  (check-equal? (build-piper-args #:model "en_US.onnx"
+                                  #:out-file "reply.wav"
+                                  #:rate 1.25)
+                '("--model" "en_US.onnx"
+                  "--output_file" "reply.wav"
+                  "--length_scale" "0.80"))
+
+  ;; Flag-injection and NUL rejections
+  (check-exn exn:fail:user? (lambda () (build-say-args "Hi" #:voice "-v")))
+  (check-exn exn:fail:user? (lambda () (build-say-args "Hi" #:voice "--network-send=1.2.3.4:99")))
+  (check-exn exn:fail:user? (lambda () (build-say-args "Hi" #:voice "Alex\0")))
+  (check-exn exn:fail:user? (lambda () (build-say-args "Hi" #:out-file "-evil.aiff")))
+  (check-exn exn:fail:user? (lambda () (build-say-args "Hi" #:rate 999)))
+  (check-exn exn:fail:user? (lambda () (build-say-args "Hi" #:file-format "MP3")))
+  (check-exn exn:fail:user? (lambda () (build-edge-tts-args "Hi" #:voice "-bad" #:out-file "x.mp3")))
+  (check-exn exn:fail:user? (lambda () (build-piper-args #:model "-bad.onnx" #:out-file "x.wav")))
+
+  ;; tts-speak catches flag-injection and returns structured #f tts-result
+  (define bad-voice-res
+    (tts-speak "Hello"
+               #:backend 'macos-say
+               #:voice "--evil"
+               #:runner (lambda (_b _a) (values 0 "" ""))))
+  (check-false (tts-result-ok? bad-voice-res))
+  (check-true (string-contains? (tts-result-error bad-voice-res) "Invalid TTS voice")))
+
+(test-case "tts-speak edge-tts, piper stdin runner, auto selection, and tts-synthesize cleanup"
+  (define piper-calls '())
+  (define piper-ok
+    (tts-speak "Lefty pours a cold ale."
+               #:backend 'piper
+               #:piper-bin "/mock/piper"
+               #:piper-model "voice.onnx"
+               #:out-file "out.wav"
+               #:rate 1.0
+               #:runner (lambda (bin args stdin-txt)
+                          (set! piper-calls (append piper-calls (list (list bin args stdin-txt))))
+                          (values 0 "" ""))))
+  (check-true (tts-result-ok? piper-ok))
+  (check-equal? (tts-result-backend piper-ok) 'piper)
+  (check-equal? piper-calls
+                '(("/mock/piper"
+                   ("--model" "voice.onnx" "--output_file" "out.wav" "--length_scale" "1.00")
+                   "Lefty pours a cold ale.")))
+
+  ;; tts-synthesize writes temp file, collects audio-bytes & mime-type, and deletes temp file
+  (define seen-edge-path #f)
+  (define synth-edge
+    (tts-synthesize "Show some ID."
+                    #:backend 'edge-tts
+                    #:voice "en-GB-SoniaNeural"
+                    #:edge-tts-bin "/mock/edge-tts"
+                    #:runner (lambda (_bin args _stdin)
+                               (define out-path (last args))
+                               (set! seen-edge-path out-path)
+                               (display-to-file #"ID3-FAKE-MP3" out-path #:exists 'truncate/replace)
+                               (values 0 "" ""))))
+  (check-true (tts-result-ok? synth-edge))
+  (check-equal? (tts-result-backend synth-edge) 'edge-tts)
+  (check-false (tts-result-output-path synth-edge))
+  (check-equal? (tts-result-audio-bytes synth-edge) #"ID3-FAKE-MP3")
+  (check-equal? (tts-result-mime-type synth-edge) "audio/mpeg")
+  (check-not-false seen-edge-path)
+  (check-false (file-exists? seen-edge-path))
+
+  ;; Failure also cleans up temp file
+  (define seen-fail-path #f)
+  (define synth-fail
+    (tts-synthesize "Show some ID."
+                    #:backend 'macos-say
+                    #:say-bin "/mock/say"
+                    #:runner (lambda (_bin args _stdin)
+                               (define out-path
+                                 (let loop ([xs args])
+                                   (cond
+                                     [(null? xs) #f]
+                                     [(and (equal? (car xs) "-o") (pair? (cdr xs))) (cadr xs)]
+                                     [else (loop (cdr xs))])))
+                               (set! seen-fail-path out-path)
+                               (display-to-file #"PARTIAL" out-path #:exists 'truncate/replace)
+                               (values 1 "" "boom"))))
+  (check-false (tts-result-ok? synth-fail))
+  (check-not-false seen-fail-path)
+  (check-false (file-exists? seen-fail-path))
+
+  ;; 'auto selection via LSL_TTS_BACKEND and unavailable fallback
+  (parameterize ([current-environment-variables
+                  (environment-variables-copy (current-environment-variables))])
+    (environment-variables-set! (current-environment-variables) #"LSL_TTS_BACKEND" #"edge-tts")
+    (define auto-edge
+      (tts-synthesize "Auto check"
+                      #:backend 'auto
+                      #:runner (lambda (_bin args _stdin)
+                                 (display-to-file #"ID3-AUTO" (last args) #:exists 'truncate/replace)
+                                 (values 0 "" ""))))
+    (check-true (tts-result-ok? auto-edge))
+    (check-equal? (tts-result-backend auto-edge) 'edge-tts)
+
+    (environment-variables-set! (current-environment-variables) #"LSL_TTS_BACKEND" #f)
+    (define auto-none
+      (tts-synthesize "Auto missing"
+                      #:backend 'auto
+                      #:say-bin "/nonexistent/say"
+                      #:edge-tts-bin "/nonexistent/edge-tts"
+                      #:piper-bin "/nonexistent/piper"
+                      #:piper-model #f))
+    (check-false (tts-result-ok? auto-none))
+    (check-equal? (tts-result-backend auto-none) 'auto)
+    (check-true (string-contains? (tts-result-error auto-none) "No local TTS backend"))))
+
+(test-case "default-process-runner enforces subprocess timeout and custodian cleanup"
+  (define sleep-exe (find-executable-path "sleep"))
+  (when sleep-exe
+    (define t0 (current-inexact-milliseconds))
+    (define-values (code _out err)
+      (default-process-runner (path->string sleep-exe) '("5") #:timeout-secs 0.1))
+    (define elapsed-ms (- (current-inexact-milliseconds) t0))
+    (check-equal? code 124)
+    (check-true (string-contains? err "timed out"))
+    (check-true (< elapsed-ms 2500))))
+
+(test-case "make-request-tts-handler integrates with make-lsl-handler for POST /api/tts"
+  (define conn (open-world-db ":memory:" world-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define tts-handler
+        (make-request-tts-handler
+         #:runner (lambda (_bin args _stdin)
+                    (display-to-file #"ID3-SERVER-TTS" (last args) #:exists 'truncate/replace)
+                    (values 0 "" ""))))
+      (define http-handler
+        (make-lsl-handler world-spec conn #:ai-tts-fn tts-handler))
+      (define r-tts
+        (http-handler (make-test-request "POST" "/api/tts"
+                                         (hasheq 'text "Show some ID."
+                                                 'backend "edge-tts"
+                                                 'voice "en-GB-SoniaNeural"))))
+      (check-equal? (response-code r-tts) 200)
+      (check-equal? (response-mime r-tts) #"audio/mpeg")
+      (define out (open-output-bytes))
+      ((response-output r-tts) out)
+      (check-equal? (get-output-bytes out) #"ID3-SERVER-TTS"))
     (lambda ()
       (disconnect conn))))

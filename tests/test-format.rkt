@@ -177,3 +177,382 @@
   (check-equal?
    (markdown->excerpt "[[]] and [[|label]] and [[target|]]" 200)
    "[[]] and [[|label]] and target"))
+
+(test-case "interpolate-template resolves [indirect], [<prop> of indirect], and player flags safely"
+  (define s0 (bar:make-world-state))
+  (define s1 (action-result-state (execute-action s0 (action 'go 'west #f (hasheq)))))
+  (define s2
+    (world-set-flag
+     (world-set-flag
+      (world-set-flag s1 '__rng 99999)
+      'session-user-id "secret-uid")
+     'health 85))
+  (define ale (world-get-thing s2 'house-ale))
+  (define lefty (world-get-thing s2 'lefty))
+  (define act (action 'use 'house-ale 'lefty (hasheq)))
+
+  (check-equal?
+   (interpolate-template
+    "Gave [name of target] ($[price of target]) to [indirect] ([kind of indirect]) with cash $[cash] and health [player's health]."
+    s2 act ale lefty)
+   "Gave House Ale ($6) to Lefty (person) with cash $25 and health 85.")
+
+  ;; Internal RNG / session flags are never exposed via template interpolation
+  (check-equal?
+   (interpolate-template "Internal [__rng] [session-user-id] [__revisions]." s2 act ale lefty)
+   "Internal [__rng] [session-user-id] [__revisions].")
+
+  ;; Topic symbol indirect falls back to display string
+  (check-equal?
+   (interpolate-template "Asked [name of target] about [indirect]." s2 (action 'talk 'lefty 'paris (hasheq)) lefty 'paris)
+   "Asked Lefty about paris."))
+
+(test-case "format-lsl-source is deterministic, idempotent, and preserves comments, literals, and multi-line rules"
+  ;; Empty, whitespace-only, and comment-only buffers succeed idempotently
+  (for ([s (in-list '("" "   \n\t\r\n" "# header comment\n" "# line 1\n# line 2\n"))])
+    (define r1 (format-lsl-source s))
+    (check-true (lsl-format-result-ok? r1) (format "Failed on ~s: ~a" s (lsl-format-result-errors r1)))
+    (define r2 (format-lsl-source (lsl-format-result-text r1)))
+    (check-true (lsl-format-result-ok? r2))
+    (check-equal? (lsl-format-result-text r2) (lsl-format-result-text r1)))
+
+  ;; Messy spacing, CRLF, excessive blank lines, lowercase starters, inline & section comments, verbatim literals
+  (define literal-str "  before:   hello   world  :  [title of target] ")
+  (define comment-str "#   keep   this:   comment   verbatim")
+  (define messy
+    (string-append
+     "#lang   lsl\r\n"
+     "title   is   \"" literal-str "\"  .   # inline title note\r\n\r\n\r\n"
+     comment-str "\r\n"
+     "foyer   is   a   room   at   \"/foyer\"  .\r\n"
+     "the description of foyer is \"Plain.\"  .\r\n"
+     "the player starts in foyer .\r\n"))
+  (define r-messy (format-lsl-source messy))
+  (check-true (lsl-format-result-ok? r-messy) (format "Errs: ~a" (lsl-format-result-errors r-messy)))
+  (define txt (lsl-format-result-text r-messy))
+  (check-false (string-contains? txt "\r"))
+  (check-false (string-contains? txt "\n\n\n"))
+  (check-true (string-contains? txt (string-append "Title is \"" literal-str "\". # inline title note")))
+  (check-true (string-contains? txt (string-append "\n\n" comment-str "\n")))
+  (check-true (string-contains? txt "foyer is a room at \"/foyer\"."))
+  (check-true (string-contains? txt "The description of foyer is \"Plain.\"."))
+  (check-true (string-contains? txt "The player starts in foyer."))
+  (check-equal? (lsl-format-result-text (format-lsl-source txt)) txt)
+
+  ;; Multi-line 2-space indentation for >= 3 top-level 'and' effects (without splitting 'clamp between ... and ...' or 'if ... and ... then')
+  (define multi-rule
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Multi\".\n"
+     "Lobby is a room.\n"
+     "Gizmo is a thing in Lobby.\n"
+     "Instead of using Gizmo: clamp cash between 1 and 6 and if flag-a is 1 and flag-b is 2 then set c to true and say \"done\".\n"))
+  (define r-multi (format-lsl-source multi-rule))
+  (check-true (lsl-format-result-ok? r-multi) (format "Multi errs: ~a" (lsl-format-result-errors r-multi)))
+  (define mtxt (lsl-format-result-text r-multi))
+  (check-true (string-contains? mtxt "Instead of using Gizmo:\n  clamp cash between 1 and 6 and\n  if flag-a is 1 and flag-b is 2 then set c to true and\n  say \"done\".\n"))
+  (check-equal? (lsl-format-result-text (format-lsl-source mtxt)) mtxt)
+
+  ;; Syntax error and invalid input rejection
+  (define r-bad1 (format-lsl-source "#lang lsl\nTitle is \"unterminated\n"))
+  (check-false (lsl-format-result-ok? r-bad1))
+  (check-false (lsl-format-result-text r-bad1))
+  (check-true (pair? (lsl-format-result-errors r-bad1)))
+  (check-equal? (lsl-compile-error-line (car (lsl-format-result-errors r-bad1))) 2)
+
+  (define r-bad2 (format-lsl-source "Title is \"Okay\"\nLobby is a room.\n"))
+  (check-false (lsl-format-result-ok? r-bad2))
+  (check-true (pair? (lsl-format-result-errors r-bad2)))
+
+  (define r-nul (format-lsl-source "Title is \"A\u0000B\".\n"))
+  (check-false (lsl-format-result-ok? r-nul)))
+
+(define (fmt-spec->comparable s)
+  (list (world-spec-title s)
+        (world-spec-intro s)
+        (world-spec-subtitle s)
+        (world-spec-default-mode s)
+        (world-spec-default-scope s)
+        (world-spec-theme s)
+        (world-spec-map-title s)
+        (world-spec-soundtrack s)
+        (world-spec-status-kinds s)
+        (map kind-def-name (world-spec-kinds s))
+        (map relation-def-name (world-spec-relations s))
+        (map room-def-id (world-spec-rooms s))
+        (map room-def-route (world-spec-rooms s))
+        (map thing-inst-id (world-spec-initial-things s))
+        (map thing-inst-kind (world-spec-initial-things s))
+        (map thing-inst-properties (world-spec-initial-things s))
+        (map thing-inst-description (world-spec-initial-things s))
+        (length (world-spec-rules s))
+        (world-spec-initial-room s)
+        (world-spec-initial-flags s)))
+
+(test-case "format-lsl-source preserves capitalized keyword-colliding entity, room, and flag names"
+  (define kw-entities-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Keyword Names\".\n"
+     "Before entering Vault Room: say \"Locked.\".\n"
+     "Vault Room is a room at \"/vault\".\n"
+     "Inventory Room is a room at \"/inv\".\n"
+     "Main Inventory Room is a room at \"/main-inv\".\n"
+     "In Box is a thing in Vault Room.\n"
+     "Say is a thing in Vault Room.\n"
+     "Target is a thing in Vault Room.\n"
+     "Lever is a thing in Vault Room.\n"
+     "Player One is a thing in Vault Room.\n"
+     "True Grit is a thing in Vault Room.\n"
+     "Bed And Breakfast is a thing in Vault Room.\n"
+     "If Box is a thing in Vault Room.\n"
+     "When is a thing in Vault Room.\n"
+     "The description of Target is \"old\".\n"
+     "The description of True Grit is \"Novel.\".\n"
+     "The description of Player One is \"Hero.\".\n"
+     "The player starts in Vault Room.\n"
+     "The player starts not Count.\n"
+     "Instead of examining In Box: say \"Box.\".\n"
+     "Before examining When: say \"W.\".\n"
+     "Instead of using Say: move Say to inventory and say \"Moved\".\n"
+     "Instead of using Lever: set description of Target to \"new\".\n"
+     "Instead of using Player One: move Player One to Vault Room and say \"Moved.\".\n"
+     "Instead of using Bed And Breakfast: move Bed And Breakfast to Main Inventory Room and say \"1\" and say \"2\".\n"
+     "Instead of using If Box when player is in Inventory Room and Count is false: if If Box is in Vault Room then move If Box to inventory and say \"1\" and say \"2\".\n"))
+  (define c-orig (compile-lsl-source kw-entities-src))
+  (check-true (lsl-compile-result-ok? c-orig) (format "~a" (lsl-compile-result-errors c-orig)))
+
+  (define f1 (format-lsl-source kw-entities-src))
+  (check-true (lsl-format-result-ok? f1) (format "~a" (lsl-format-result-errors f1)))
+  (define ftxt (lsl-format-result-text f1))
+  (check-true (string-contains? ftxt "Vault Room is a room at \"/vault\"."))
+  (check-true (string-contains? ftxt "Instead of examining In Box: say \"Box.\"."))
+  (check-true (string-contains? ftxt "Before examining When: say \"W.\"."))
+  (check-true (string-contains? ftxt "Instead of using Say: move Say to inventory and say \"Moved\"."))
+  (check-true (string-contains? ftxt "Instead of using Lever: set description of Target to \"new\"."))
+  (check-true (string-contains? ftxt "Instead of using Player One: move Player One to Vault Room and say \"Moved.\"."))
+  (check-true (string-contains? ftxt "The description of True Grit is \"Novel.\"."))
+  (check-true (string-contains? ftxt "The description of Player One is \"Hero.\"."))
+  (check-true (string-contains? ftxt "  move Bed And Breakfast to Main Inventory Room and\n"))
+  (check-true (string-contains? ftxt "Instead of using If Box when player is in Inventory Room and Count is false:\n"))
+  (check-true (string-contains? ftxt "  if If Box is in Vault Room then move If Box to inventory and\n"))
+
+  (define f2 (format-lsl-source ftxt))
+  (check-true (lsl-format-result-ok? f2) (format "~a" (lsl-format-result-errors f2)))
+  (check-equal? (lsl-format-result-text f2) ftxt)
+
+  (define c-fmt (compile-lsl-source ftxt))
+  (check-true (lsl-compile-result-ok? c-fmt) (format "~a" (lsl-compile-result-errors c-fmt)))
+  (check-equal? (fmt-spec->comparable (lsl-compile-result-spec c-fmt))
+                (fmt-spec->comparable (lsl-compile-result-spec c-orig)))
+
+  ;; Semantic runtime check: Target vs target ('Lever')
+  (define s0 (make-initial-state (lsl-compile-result-spec c-fmt)))
+  (define res (execute-action s0 (action 'use 'lever #f (hasheq))))
+  (check-true (action-result-ok? res))
+  (define s1 (action-result-state res))
+  (check-equal? (thing-inst-description (world-get-thing s1 'target)) "new")
+  (check-equal? (thing-inst-description (world-get-thing s1 'lever)) ""))
+
+(test-case "format-lsl-source preserves mid-statement # comments without swallowing code"
+  (define cases
+    (list
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Foo\" # inline\n"
+      ".\n"
+      "Lobby is a room.\n")
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Foo\".\n"
+      "Lobby is a room # main room\n"
+      "at \"/lobby\".\n")
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Foo\".\n"
+      "Lobby is a room # first comment\n"
+      "  # second comment\n"
+      "  at \"/lobby\".\n")
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Post\".\n"
+      "A Post is a kind of content.\n"
+      "A Post has a text called title # title field\n"
+      "  and a boolean called published.\n"
+      "Desk is a room at \"/desk\".\n"
+      "The player starts in Desk.\n")
+     (string-append
+      "#lang lsl\n"
+      "Title is \"When Comment\".\n"
+      "Lobby is a room.\n"
+      "Key is a thing in Lobby.\n"
+      "The player starts in Lobby.\n"
+      "Instead of using Key when flag-a is 1 # cmt\n"
+      "and flag-b is 2: say \"1\".\n")
+     (string-append
+      "#lang lsl\n"
+      "Title is \"If Comment\".\n"
+      "Desk is a room at \"/desk\".\n"
+      "Key is a thing in Desk.\n"
+      "The player starts in Desk.\n"
+      "The player starts not unlocked.\n"
+      "Instead of using Key:\n"
+      "  if unlocked is true # already unlocked\n"
+      "  then say \"Already.\" and set unlocked to true and record revision.\n")
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Rule Comment Shapes\".\n"
+      "Lobby is a room.\n"
+      "Key is a thing in Lobby.\n"
+      "The player starts in Lobby.\n"
+      "Instead of using Key:\n"
+      "  say \"1\" # trailing before dot\n"
+      ".\n"
+      "Before using Key:\n"
+      "  say \"A\" # before and\n"
+      "  and # after and\n"
+      "  say \"B\".\n")))
+  (for ([src (in-list cases)]
+        [idx (in-naturals)])
+    (define c-orig (compile-lsl-source src))
+    (check-true (lsl-compile-result-ok? c-orig)
+                (format "Original case ~a failed compile: ~a" idx (lsl-compile-result-errors c-orig)))
+    (define f1 (format-lsl-source src))
+    (check-true (lsl-format-result-ok? f1)
+                (format "Case ~a pass 1 failed: ~a" idx (lsl-format-result-errors f1)))
+    (define txt1 (lsl-format-result-text f1))
+    (define f2 (format-lsl-source txt1))
+    (check-true (lsl-format-result-ok? f2)
+                (format "Case ~a pass 2 failed: ~a\nFormatted:\n~a" idx (lsl-format-result-errors f2) txt1))
+    (check-equal? (lsl-format-result-text f2) txt1
+                  (format "Case ~a not idempotent:\n~a" idx txt1))
+    (define c-fmt (compile-lsl-source txt1))
+    (check-true (lsl-compile-result-ok? c-fmt)
+                (format "Case ~a formatted failed compile: ~a\nFormatted:\n~a" idx (lsl-compile-result-errors c-fmt) txt1))
+    (check-equal? (fmt-spec->comparable (lsl-compile-result-spec c-fmt))
+                  (fmt-spec->comparable (lsl-compile-result-spec c-orig))
+                  (format "Case ~a semantic drift" idx))))
+
+(test-case "format-lsl-source preserves Allow targets starting with verb words (Create Post, Delete Log, Order)"
+  (define allow-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Allow Target Boundary\".\n"
+     "Lobby is a room at \"/lobby\".\n"
+     "A Create Post is a kind of content.\n"
+     "A Delete Log is a kind of content.\n"
+     "An Order is a kind of content.\n"
+     "Allow admins to manage Create Post and Delete Log.\n"
+     "Allow admins to manage Order and Create Post.\n"
+     "Allow admins to read Order.\n"
+     "Allow admins to read, write, and delete Create Post.\n"
+     "Allow admins to go to Order.\n"
+     "The player starts in Lobby.\n"))
+  (define c-orig (compile-lsl-source allow-src))
+  (check-true (lsl-compile-result-ok? c-orig)
+              (format "Allow original compile failed: ~a" (lsl-compile-result-errors c-orig)))
+
+  (define f1 (format-lsl-source allow-src))
+  (check-true (lsl-format-result-ok? f1)
+              (format "Allow format pass 1 failed: ~a" (lsl-format-result-errors f1)))
+  (define ftxt (lsl-format-result-text f1))
+  (check-true (string-contains? ftxt "Allow admins to manage Create Post and Delete Log."))
+  (check-true (string-contains? ftxt "Allow admins to manage Order and Create Post."))
+  (check-true (string-contains? ftxt "Allow admins to read Order."))
+  (check-true (string-contains? ftxt "Allow admins to read, write, and delete Create Post."))
+  (check-true (string-contains? ftxt "Allow admins to go to Order."))
+
+  (define f2 (format-lsl-source ftxt))
+  (check-true (lsl-format-result-ok? f2)
+              (format "Allow format pass 2 failed: ~a\nFormatted:\n~a" (lsl-format-result-errors f2) ftxt))
+  (check-equal? (lsl-format-result-text f2) ftxt)
+
+  (define c-fmt (compile-lsl-source ftxt))
+  (check-true (lsl-compile-result-ok? c-fmt)
+              (format "Allow formatted compile failed: ~a\nFormatted:\n~a" (lsl-compile-result-errors c-fmt) ftxt))
+  (check-equal? (fmt-spec->comparable (lsl-compile-result-spec c-fmt))
+                (fmt-spec->comparable (lsl-compile-result-spec c-orig))))
+
+(test-case "format-lsl-source preserves consecutive # comments before '.' and 'and' in colon bodies"
+  (define cases
+    (list
+     ;; 1-effect rule with 2 consecutive trailing comments before '.'
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Consec Dot 1\".\n"
+      "Lobby is a room.\n"
+      "Key is a thing in Lobby.\n"
+      "The player starts in Lobby.\n"
+      "Instead of using Key:\n"
+      "  say \"1\" # cmt1\n"
+      "  # cmt2\n"
+      "  .\n")
+     ;; 3-effect rule with 2 consecutive comments before 'and' and before '.'
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Consec 3 Eff\".\n"
+      "Lobby is a room.\n"
+      "Key is a thing in Lobby.\n"
+      "The player starts in Lobby.\n"
+      "Instead of using Key:\n"
+      "  say \"1\" # c1\n"
+      "  # c2\n"
+      "  and say \"2\"\n"
+      "  and say \"3\" # c3\n"
+      "  # c4\n"
+      "  .\n")
+     ;; Every turn and To phrase with consecutive comments before 'and' and '.'
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Every And To Consec\".\n"
+      "Lobby is a room.\n"
+      "Key is a thing in Lobby.\n"
+      "The player starts in Lobby.\n"
+      "To ping (item):\n"
+      "  say \"p1\" # t1\n"
+      "  # t2\n"
+      "  and say \"p2\" # t3\n"
+      "  # t4\n"
+      "  .\n"
+      "Every turn:\n"
+      "  say \"e1\" # e1a\n"
+      "  # e1b\n"
+      "  and # e-after\n"
+      "  # e2-pre\n"
+      "  say \"e2\" # e2a\n"
+      "  # e2b\n"
+      "  and say \"e3\" # e3a\n"
+      "  # e3b\n"
+      "  .\n")
+     ;; Colon followed by 2 comments + trailing comment after '.'
+     (string-append
+      "#lang lsl\n"
+      "Title is \"Colon And Trailing\".\n"
+      "Lobby is a room.\n"
+      "Key is a thing in Lobby.\n"
+      "The player starts in Lobby.\n"
+      "Instead of using Key: # col1\n"
+      "  # col2\n"
+      "  say \"1\" # end1\n"
+      "  # end2\n"
+      "  . # after-dot\n")))
+  (for ([src (in-list cases)]
+        [idx (in-naturals)])
+    (define c-orig (compile-lsl-source src))
+    (check-true (lsl-compile-result-ok? c-orig)
+                (format "Consec case ~a original compile failed: ~a" idx (lsl-compile-result-errors c-orig)))
+    (define f1 (format-lsl-source src))
+    (check-true (lsl-format-result-ok? f1)
+                (format "Consec case ~a pass 1 failed: ~a" idx (lsl-format-result-errors f1)))
+    (define txt1 (lsl-format-result-text f1))
+    (define f2 (format-lsl-source txt1))
+    (check-true (lsl-format-result-ok? f2)
+                (format "Consec case ~a pass 2 failed: ~a\nFormatted:\n~a" idx (lsl-format-result-errors f2) txt1))
+    (check-equal? (lsl-format-result-text f2) txt1
+                  (format "Consec case ~a not idempotent:\n~a" idx txt1))
+    (define c-fmt (compile-lsl-source txt1))
+    (check-true (lsl-compile-result-ok? c-fmt)
+                (format "Consec case ~a formatted compile failed: ~a\nFormatted:\n~a" idx (lsl-compile-result-errors c-fmt) txt1))
+    (check-equal? (fmt-spec->comparable (lsl-compile-result-spec c-fmt))
+                  (fmt-spec->comparable (lsl-compile-result-spec c-orig))
+                  (format "Consec case ~a semantic drift" idx))))

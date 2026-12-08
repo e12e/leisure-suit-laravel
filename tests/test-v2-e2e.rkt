@@ -158,7 +158,7 @@
          (define j-map0 (response-json r-map0))
          (check-equal? (hash-ref j-map0 'currentRoom) "back-alley")
          (check-true (hash-ref (find-room-node j-map0 "vip-lounge") 'locked))
-         (check-equal? (hash-ref (find-room-node j-map0 "back-alley") 'entityCount) 3)
+         (check-equal? (hash-ref (find-room-node j-map0 "back-alley") 'entityCount) 5)
 
          ;; Synonyms: grab bar map -> inventory (roomId null in JSON search hit)
          (define r-grab (handler (make-test-request "POST" "/api/action" (hasheq 'command "grab the bar map"))))
@@ -251,7 +251,7 @@
          (check-equal? (hash-ref (hash-ref (hash-ref j-reset 'scene) 'room) 'id) "back-alley")
          (check-false (hash-ref (hash-ref (hash-ref j-reset 'scene) 'flags) 'authenticated))
          (define r-map-reset (handler (make-test-request "GET" "/api/sitemap")))
-         (check-equal? (hash-ref (find-room-node (response-json r-map-reset) "back-alley") 'entityCount) 3))
+         (check-equal? (hash-ref (find-room-node (response-json r-map-reset) "back-alley") 'entityCount) 5))
        (lambda ()
          (disconnect conn))))))
 
@@ -272,7 +272,7 @@
       (check-equal? (response-mime r-plate) #"image/webp")
 
       (define initial-count (query-value conn "SELECT COUNT(*) FROM lsl_entities"))
-      (check-equal? initial-count 8)
+      (check-equal? initial-count 9)
 
       ;; Unauthenticated 401 guards across NL, travel, and REST
       (check-equal?
@@ -481,7 +481,7 @@
          (check-true (string-contains? tink-out "[200]"))
          (check-true (string-contains? tink-out "Elena Vance"))
          (check-true (string-contains? tink-out "Principal SQLite Architect"))
-         (check-true (string-contains? tink-out "Database Maintainer"))
+         (check-true (string-contains? tink-out "Core Storage Engineer"))
 
          ;; Delete Contact cascades relation rows + FTS5 cleanup, then fast travel to /cv
          (define r-del-c

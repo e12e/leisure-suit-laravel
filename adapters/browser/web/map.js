@@ -56,6 +56,15 @@ function createSvgElement(doc, tag, attrs = {}) {
 }
 
 function clampCoord(val, fallback) {
+  if (
+    val === null ||
+    val === undefined ||
+    typeof val === "boolean" ||
+    (typeof val === "string" && val.trim() === "") ||
+    (typeof val !== "number" && typeof val !== "string")
+  ) {
+    return fallback;
+  }
   const n = Number(val);
   if (!Number.isFinite(n)) {
     return fallback;
@@ -65,7 +74,7 @@ function clampCoord(val, fallback) {
 
 function normalizeRooms(sitemap) {
   const rawRooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
-  return rawRooms.map((room, idx) => {
+  const normalized = rawRooms.map((room, idx) => {
     const fallbackX = 25 + (idx % 3) * 25;
     const fallbackY = 30 + Math.floor(idx / 3) * 35;
     return {
@@ -83,6 +92,100 @@ function normalizeRooms(sitemap) {
       y: clampCoord(room?.y, fallbackY),
     };
   });
+  // Group rooms into vertical bands, sort ascending by avgY, split >5-room bands,
+  // and reflow vertically if any band splits or adjacent bands are closer than 14%.
+  const rows = new Map();
+  for (const r of normalized) {
+    const band = Math.round(r.y / 12);
+    if (!rows.has(band)) rows.set(band, []);
+    rows.get(band).push(r);
+  }
+  const initialBands = [...rows.values()]
+    .map((bandRooms) => {
+      bandRooms.sort((a, b) => a.x - b.x || a.y - b.y);
+      const avgY =
+        bandRooms.reduce((acc, r) => acc + r.y, 0) / bandRooms.length;
+      return { rooms: bandRooms, avgY };
+    })
+    .sort((a, b) => a.avgY - b.avgY);
+
+  const subBands = [];
+  let anySplit = false;
+  for (const band of initialBands) {
+    const bandRooms = band.rooms;
+    if (bandRooms.length > 5) {
+      anySplit = true;
+      const numSubRows = Math.ceil(bandRooms.length / 5);
+      const baseSize = Math.floor(bandRooms.length / numSubRows);
+      const extra = bandRooms.length % numSubRows;
+      let offset = 0;
+      for (let rowIdx = 0; rowIdx < numSubRows; rowIdx += 1) {
+        const count = baseSize + (rowIdx < extra ? 1 : 0);
+        const slice = bandRooms.slice(offset, offset + count);
+        subBands.push({
+          rooms: slice,
+          avgY: band.avgY,
+          minY: Math.min(...slice.map((r) => r.y)),
+          maxY: Math.max(...slice.map((r) => r.y)),
+        });
+        offset += count;
+      }
+    } else {
+      subBands.push({
+        rooms: bandRooms,
+        avgY: band.avgY,
+        minY: Math.min(...bandRooms.map((r) => r.y)),
+        maxY: Math.max(...bandRooms.map((r) => r.y)),
+      });
+    }
+  }
+
+  let needsVerticalReflow = anySplit;
+  for (let i = 0; i < subBands.length && !needsVerticalReflow; i += 1) {
+    if (subBands[i].minY < 12 || subBands[i].maxY > 88) {
+      needsVerticalReflow = true;
+    } else if (i > 0 && subBands[i].minY - subBands[i - 1].maxY < 14) {
+      needsVerticalReflow = true;
+    }
+  }
+
+  if (needsVerticalReflow) {
+    for (let idx = 0; idx < subBands.length; idx += 1) {
+      const targetY =
+        subBands.length === 1
+          ? clampCoord(subBands[0].avgY, 50)
+          : Number((12 + (76 * idx) / (subBands.length - 1)).toFixed(2));
+      for (const room of subBands[idx].rooms) {
+        room.y = targetY;
+      }
+    }
+  }
+
+  for (const band of subBands) {
+    const bandRooms = band.rooms;
+    if (bandRooms.length === 1) {
+      bandRooms[0].x = clampCoord(bandRooms[0].x, 50);
+      continue;
+    }
+    let needsSpread = false;
+    for (let i = 1; i < bandRooms.length; i += 1) {
+      if (bandRooms[i].x - bandRooms[i - 1].x < 18) {
+        needsSpread = true;
+        break;
+      }
+    }
+    if (needsSpread) {
+      const minX = 14;
+      const maxX = 86;
+      const span = maxX - minX;
+      for (let i = 0; i < bandRooms.length; i += 1) {
+        bandRooms[i].x = Number(
+          (minX + (i * span) / (bandRooms.length - 1)).toFixed(2),
+        );
+      }
+    }
+  }
+  return normalized;
 }
 
 function buildDecorativeParchmentSvg(doc, rooms, edges, compact = false) {
@@ -199,16 +302,18 @@ function buildDecorativeParchmentSvg(doc, rooms, edges, compact = false) {
 }
 
 function buildNodeAccessibleLabel(room) {
-  const parts = [
-    `${room.name} (${room.route})`,
-    `${room.entityCount} ${room.entityCount === 1 ? "record" : "records"}`,
-  ];
+  const parts = [`${room.name} (${room.route})`];
+  if (!room.locked || room.current) {
+    parts.push(`${room.entityCount} ${room.entityCount === 1 ? "record" : "records"}`);
+  }
   if (room.current) {
     parts.push("You are here");
   }
   if (room.locked) {
     parts.push(
-      room.lockReason ? `Locked: ${room.lockReason}` : "Locked: authentication required",
+      room.current && room.lockReason
+        ? `Locked: ${room.lockReason}`
+        : "Locked: complete earlier stop to unlock",
     );
   }
   return parts.join(", ");
@@ -217,7 +322,9 @@ function buildNodeAccessibleLabel(room) {
 function createRoomButton(doc, room, className, onTravel) {
   const btn = doc.createElement("button");
   btn.type = "button";
-  btn.className = className;
+  btn.className = className === "map-node-btn"
+    ? `map-node ${className}`
+    : className;
   btn.dataset.roomId = room.id;
   btn.dataset.current = String(room.current);
   btn.dataset.locked = String(room.locked);
@@ -225,8 +332,11 @@ function createRoomButton(doc, room, className, onTravel) {
     btn.setAttribute("aria-current", "location");
   }
   btn.setAttribute("aria-label", buildNodeAccessibleLabel(room));
-  if (room.locked && room.lockReason) {
-    btn.title = room.lockReason;
+  if (room.locked) {
+    btn.title =
+      room.current && room.lockReason
+        ? room.lockReason
+        : "Locked — complete earlier stop to unlock";
   }
 
   const head = doc.createElement("span");
@@ -258,19 +368,22 @@ function createRoomButton(doc, room, className, onTravel) {
     lockBadge.className = "map-badge map-badge-locked";
     lockBadge.textContent = "Locked";
     meta.append(lockBadge);
+  } else {
+    const countBadge = doc.createElement("span");
+    countBadge.className = "map-badge map-badge-count";
+    countBadge.textContent = `${room.entityCount} ${room.entityCount === 1 ? "item" : "items"}`;
+    meta.append(countBadge);
   }
-
-  const countBadge = doc.createElement("span");
-  countBadge.className = "map-badge map-badge-count";
-  countBadge.textContent = `${room.entityCount} ${room.entityCount === 1 ? "item" : "items"}`;
-  meta.append(countBadge);
 
   btn.append(meta);
 
-  if (room.locked && room.lockReason) {
+  if (room.locked) {
     const lockText = doc.createElement("span");
     lockText.className = "map-lock-reason";
-    lockText.textContent = room.lockReason;
+    lockText.textContent =
+      room.current && room.lockReason
+        ? room.lockReason
+        : "Locked — complete earlier stop to unlock";
     btn.append(lockText);
   }
 
@@ -378,7 +491,7 @@ export function createMapController(options = {}) {
     if (!room || typeof onTravel !== "function") {
       return null;
     }
-    const res = await onTravel(room.id, room);
+    const res = await onTravel(room.id, room, source);
     if (!res || !res.ok) {
       const status = res?.status ?? 401;
       const reason = res?.messages?.[0] || room.lockReason || "Travel refused.";
@@ -480,7 +593,7 @@ export function createMapController(options = {}) {
     const pill = doc.createElement("span");
     pill.className = "route-pill";
     const roomsCount = Array.isArray(lastSitemap?.rooms) ? lastSitemap.rooms.length : 0;
-    pill.textContent = `${roomsCount} routes`;
+    pill.textContent = `${roomsCount} ${roomsCount === 1 ? "route" : "routes"}`;
     header.append(h3, pill);
 
     const graphContainer = doc.createElement("div");

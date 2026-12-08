@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0d111a">
+  <script src="./theme-init.js"></script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="lsl-transport" content="auto">
   <meta name="lsl-edge-url" content="https://lsl.updraft.work">
@@ -67,10 +69,11 @@
                 type="button"
                 id="stage-open-browse-btn"
                 class="action-btn stage-lens-btn"
-                title="Switch between the Adventure stage and its live Wiki / Web App view"
-              >Open Wiki / Web App</button>
+                title="Switch between the Game stage and its live Web view"
+              >Open in Web</button>
             </div>
           </div>
+          <div id="game-status-hud" class="game-status-hud" role="status" aria-live="off">Records: 0 | Kinds: 0</div>
           <p id="stage-description" class="visually-hidden">Interactive #lang lsl stage viewport.</p>
 
           <div class="stage-frame" id="stage-frame">
@@ -97,6 +100,7 @@
             </div>
           </div>
 
+          <div id="latest-response" class="latest-response" role="status" aria-live="off" hidden></div>
           <div id="adventure-unlock-banner" class="adventure-unlock-banner" role="status" hidden></div>
         </section>
 
@@ -104,7 +108,10 @@
           <div class="section-bar">
             <h2 id="transcript-heading">Turn Transcript</h2>
           </div>
-          <ol id="transcript" class="transcript-list"></ol>
+          <details id="transcript-drawer" class="transcript-drawer" open>
+            <summary class="transcript-drawer-summary">Turn Transcript History</summary>
+            <ol id="transcript" class="transcript-list"></ol>
+          </details>
         </section>
 
         <section aria-labelledby="controls-heading" class="panel controls-panel">
@@ -157,12 +164,15 @@
               <input
                 id="parser-input"
                 type="text"
+                list="parser-autocomplete"
                 aria-describedby="parser-hint"
                 autocomplete="off"
                 spellcheck="false"
               >
               <button type="submit" id="parser-submit-btn" class="action-btn primary-btn">Send</button>
             </div>
+            <datalist id="parser-autocomplete"></datalist>
+            <div id="parser-suggestions" class="parser-suggestions" data-autocomplete="true" role="group" aria-label="Command suggestions"></div>
           </form>
         </section>
       </div>
@@ -189,7 +199,7 @@
         <svg class="mode-tab-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
           <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3H9v14H4.5A1.5 1.5 0 0 1 3 15.5v-11Zm8-1.5h4.5A1.5 1.5 0 0 1 17 4.5v11a1.5 1.5 0 0 1-1.5 1.5H11V3Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
         </svg>
-        <span class="mode-tab-label">Wiki</span>
+        <span class="mode-tab-label">Web</span>
       </button>
 
       <button
@@ -200,13 +210,13 @@
         data-mode="adventure"
         aria-selected="true"
         tabindex="0"
-        title="Play the world as a Sierra/SCUMM adventure stage"
+        title="Play the world as a Sierra/SCUMM game stage"
       >
         <svg class="mode-tab-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
           <rect x="2.5" y="4" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
           <circle cx="10" cy="9.5" r="2.2" fill="currentColor"/>
         </svg>
-        <span class="mode-tab-label">Adventure</span>
+        <span class="mode-tab-label">Game</span>
       </button>
 
       <button
@@ -246,6 +256,15 @@
           <select id="graphics-select" name="graphics">
             <option value="sci">SCI / VGA (1990s)</option>
             <option value="noir">90s LA Street-Noir (Terminator / Blade Runner)</option>
+          </select>
+        </div>
+
+        <div class="theme-picker">
+          <label for="theme-select">Theme</label>
+          <select id="theme-select" name="theme">
+            <option value="auto">Auto (System)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
           </select>
         </div>
 
@@ -387,7 +406,7 @@
       Sign in with an existing passkey or register a new discoverable passkey on the Cloudflare Workers Edge deployment.
     </p>
     <div id="auth-fallback-notice" class="auth-notice" hidden></div>
-    <form id="auth-form" class="auth-form">
+    <form id="auth-form" class="auth-form" novalidate>
       <div class="dialog-field">
         <label for="auth-handle">Account handle</label>
         <input
@@ -423,6 +442,9 @@
           autocomplete="email"
           placeholder="ada@example.com"
           maxlength="254"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
         >
       </div>
       <div id="auth-email-verify-box" class="auth-email-verify-box" hidden>

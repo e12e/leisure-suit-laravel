@@ -9,6 +9,7 @@ import {
   initWorld,
   getScene,
   getSitemap,
+  isThingReadable,
   runCommand,
   runAction,
   getBlueprint,
@@ -859,10 +860,12 @@ export async function handleSiteAction(request, env, slug) {
     diffs = [{ type: "spec", slug }];
   } else if (body.command !== undefined || (body.verb !== undefined && (existingSpecSource || nextState?.lslSource))) {
     const effectiveRow = { ...siteRow, world_template: nextWorldTemplate, state_json: JSON.stringify(nextState) };
+    const effectiveRole =
+      user.role === "admin" || user.role === "super_admin" ? user.role : "owner";
     const hydrated = await hydrateSiteState(
       env,
       effectiveRow,
-      { id: user.id, handle: user.handle, role: user.role || "owner" },
+      { id: user.id, handle: user.handle, role: effectiveRole },
       newLslSource || existingSpecSource || null,
     );
     if (!hydrated.wrapped) {
@@ -982,6 +985,62 @@ export async function handleSiteAction(request, env, slug) {
   });
 }
 
+export function filterPublicSiteData(hydrated, engine = null) {
+  if (!hydrated || typeof hydrated !== "object") return hydrated;
+  const lockedRoomIds = new Set(
+    (Array.isArray(hydrated.sitemap?.rooms) ? hydrated.sitemap.rooms : [])
+      .filter((r) => r?.locked === true && r?.id)
+      .map((r) => String(r.id)),
+  );
+  const checkReadable =
+    typeof engine?.isThingReadable === "function" ? engine.isThingReadable : isThingReadable;
+  const canGuestReadThing = (t) => {
+    if (!t || typeof t !== "object") return false;
+    const pubVal = t.properties?.published ?? t.props?.published;
+    if (pubVal === false) return false;
+    if (hydrated.wrapped && typeof checkReadable === "function" && t.id) {
+      return Boolean(checkReadable(hydrated.wrapped, String(t.id)));
+    }
+    if (pubVal === true) return true;
+    if (t.roomId && lockedRoomIds.has(String(t.roomId))) return false;
+    return true;
+  };
+  const rawStateThings = Array.isArray(hydrated.state?.things) ? hydrated.state.things : [];
+  const filteredStateThings = rawStateThings.filter(canGuestReadThing);
+  const visibleIds = new Set(filteredStateThings.map((t) => String(t.id)));
+  const filterRevMap = (revMap) => {
+    if (!revMap || typeof revMap !== "object") return {};
+    const out = {};
+    for (const [k, v] of Object.entries(revMap)) {
+      if (visibleIds.has(k)) out[k] = v;
+    }
+    return out;
+  };
+  const nextState = hydrated.state
+    ? {
+        ...hydrated.state,
+        things: filteredStateThings,
+        revisions: filterRevMap(hydrated.state.revisions),
+        log: [],
+      }
+    : hydrated.state;
+  const nextScene = hydrated.scene
+    ? {
+        ...hydrated.scene,
+        things: (Array.isArray(hydrated.scene.things) ? hydrated.scene.things : []).filter(canGuestReadThing),
+        inventory: (Array.isArray(hydrated.scene.inventory) ? hydrated.scene.inventory : []).filter(canGuestReadThing),
+        allThings: (Array.isArray(hydrated.scene.allThings) ? hydrated.scene.allThings : []).filter(canGuestReadThing),
+        revisions: filterRevMap(hydrated.scene.revisions),
+        log: [],
+      }
+    : hydrated.scene;
+  return {
+    ...hydrated,
+    state: nextState,
+    scene: nextScene,
+  };
+}
+
 async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
   const decodedHandle = safeDecodeURIComponent(rawHandle);
   const decodedSlug = safeDecodeURIComponent(rawSlug);
@@ -1007,20 +1066,23 @@ async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
   let state = rawParsedState || defaultStateForWorld(row.world_template);
   let sitemap = null;
   let blueprint = null;
+  let wrapped = null;
 
-  if (specSource || rawParsedState?.lslSource) {
+  if (specSource || rawParsedState?.lslSource || isBundledWorld(row.world_template)) {
     const hydrated = await hydrateSiteState(env, row, null, specSource);
     if (hydrated?.wrapped) {
+      wrapped = hydrated.wrapped;
       state = hydrated.state;
       sitemap = hydrated.sitemap;
       blueprint = hydrated.blueprint;
+    } else if (isBundledWorld(row.world_template)) {
+      blueprint = getBlueprint(row.world_template);
+      sitemap = getSitemap(initWorld(row.world_template));
     }
-  } else if (isBundledWorld(row.world_template)) {
-    blueprint = getBlueprint(row.world_template);
-    sitemap = getSitemap(initWorld(row.world_template));
   }
   await ensureLazyNormalizedBackfill(env, row, state);
-  return { row, specSource, state, sitemap, blueprint };
+  const filtered = filterPublicSiteData({ wrapped, state, sitemap }, { isThingReadable });
+  return { row, specSource, state: filtered.state, sitemap, blueprint };
 }
 
 function canUsePublicEdgeCache(request) {
@@ -1276,4 +1338,5 @@ export const SITE_ENGINE_HELPERS = {
   normalizeWorldTemplate,
   syncNormalizedTables,
   recordNormalizedRevision,
+  filterPublicSiteData,
 };

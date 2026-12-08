@@ -44,20 +44,24 @@ The exit south of Saved Vault is at 42, 84 size 16 by 14.
 
 # Initial Entities & Hotspots
 The Feed Index is a map in Inbox Desk.
-The description of The Feed Index is "Reader routes: /inbox (Inbox Desk), /feeds (Subscriptions Shelf, east), and /saved (Saved Vault, north, Reader Pass required).".
+The description of The Feed Index is "Reader routes: /inbox (Inbox Desk), /feeds (Subscriptions Shelf, east), and /saved (Saved Vault, north, Reader Pass required). Portal links: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar), [Blog & Wiki](lsl://world/blog-wiki/site), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), and [Chirper](lsl://world/chirper/chirps).".
 The hotspot of The Feed Index is at 14, 52 size 14 by 14.
+
+Lighter Fluid is a thing in Inbox Desk.
+The description of Lighter Fluid is "A tin of Lefty's Lighter Fluid returning to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar).".
+The hotspot of Lighter Fluid is at 44, 74 size 10 by 12.
 
 The Reader Pass is a thing in Inbox Desk.
 The description of The Reader Pass is "A brass subscriber keycard unlocking feed subscriptions, article triage, and /saved vault access.".
-The hotspot of The Reader Pass is at 74, 72 size 12 by 10.
+The hotspot of The Reader Pass is at 68, 74 size 12 by 10.
 
 Mina is a person in Inbox Desk.
 The description of Mina is "The wire desk curator sorting incoming Atom and RSS dispatches by topic.".
 The hotspot of Mina is at 44, 34 size 16 by 30.
 
-Racket Release Dispatch is an Article in Inbox Desk with title "Racket Release Dispatch" and slug "racket-release-dispatch" and link "https://blog.racket-lang.org/2026/01/racket-release.html" and body "## Portable Dispatches\n\nNotes on compiling `#lang lsl` modules to native Racket CS and ES6 JavaScript.\n\n- Compare [[local-first-syndication|Local-First Syndication]]\n- Architecture: [[feed-architecture-notes|Feed Architecture Notes]]" and published-on "2026-01-15" and read false and starred false.
+Racket Release Dispatch is an Article in Inbox Desk with title "Racket Release Dispatch" and slug "racket-release-dispatch" and link "https://blog.racket-lang.org/2026/01/racket-release.html" and body "## Portable Dispatches\n\nNotes on compiling `#lang lsl` modules to native Racket CS and ES6 JavaScript.\n\n- Compare [[local-first-syndication|Local-First Syndication]]\n- Architecture: [[feed-architecture-notes|Feed Architecture Notes]]\n- Portals: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar) | [Blog & Wiki](lsl://world/blog-wiki/site) | [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby) | [Chirper](lsl://world/chirper/chirps)" and published-on "2026-01-15" and read false and starred false.
 The description of Racket Release Dispatch is "Unread syndicated post summarizing portable compiler milestones.".
-The hotspot of Racket Release Dispatch is at 18, 30 size 14 by 14.
+The hotspot of Racket Release Dispatch is at 16, 18 size 14 by 14.
 
 Local First Syndication is an Article in Inbox Desk with title "Local-First Syndication" and slug "local-first-syndication" and link "https://indieweb.org/syndication" and body "## Why RSS Persists\n\nChronological feeds keep reading calm, inspectable, and portable across local databases.\n\nSee [[racket-release-dispatch|Racket Release Dispatch]] and [[opml-import-guide|OPML Import Guide]]." and published-on "2026-01-18" and read false and starred false.
 The description of Local First Syndication is "Unread essay on chronological feeds and offline-first reading queues.".
@@ -77,7 +81,7 @@ The hotspot of IndieWeb Wire is at 68, 44 size 14 by 14.
 
 OPML Import Guide is an Article in Subscriptions Shelf with title "OPML Import Guide" and slug "opml-import-guide" and link "https://indieweb.org/OPML" and body "## Backing Up Subscriptions\n\nStore unique feed URLs cleanly so duplicate outlines never pollute the reading queue.\n\nRelated: [[racket-release-dispatch|Racket Release Dispatch]] and [[feed-architecture-notes|Feed Architecture Notes]]." and published-on "2026-01-12" and read true and starred false.
 The description of OPML Import Guide is "Reference note explaining unique feed URL checks during import.".
-The hotspot of OPML Import Guide is at 56, 66 size 14 by 14.
+The hotspot of OPML Import Guide is at 44, 70 size 14 by 14.
 
 Feed Architecture Notes is an Article in Saved Vault with title "Feed Architecture Notes" and slug "feed-architecture-notes" and link "https://example.org/rss-architecture" and body "## Saved Clipping\n\nModel feeds as `Feed` records and dispatches as `Article` content nodes linked by `FeedItem`.\n\nCross-references: [[local-first-syndication|Local-First Syndication]] | [[opml-import-guide|OPML Import Guide]]." and published-on "2026-01-10" and read true and starred true.
 The description of Feed Architecture Notes is "Starred clipping stored inside Saved Vault.".
@@ -90,12 +94,18 @@ The player starts not authenticated.
 # Rulebooks (Before / Check / Instead / Carry out / Report)
 Before creating a Feed when the player is not authenticated: refuse 401 with "Reader Pass required to add feeds.".
 Before updating a Feed when the player is not authenticated: refuse 401 with "Reader Pass required to update feeds.".
+Before updating a Feed when the player is authenticated and the player is not owner and the player is not admin: refuse 403 with "Only the Feed owner can update this feed.".
 Before deleting a Feed when the player is not authenticated: refuse 401 with "Reader Pass required to unsubscribe from feeds.".
+Before deleting a Feed when the player is authenticated and the player is not owner and the player is not admin: refuse 403 with "Only the Feed owner can delete this feed.".
 Before creating an Article when the player is not authenticated: refuse 401 with "Reader Pass required to ingest articles.".
 Before updating an Article when the player is not authenticated: refuse 401 with "Reader Pass required to mark or edit articles.".
+Before updating an Article when the player is authenticated and the player is not owner and the player is not admin: refuse 403 with "Only the Article owner can edit this article.".
 Before deleting an Article when the player is not authenticated: refuse 401 with "Reader Pass required to archive or delete articles.".
+Before deleting an Article when the player is authenticated and the player is not owner and the player is not admin: refuse 403 with "Only the Article owner can delete this article.".
 Check entering Saved Vault when the player is not authenticated: refuse 401 with "Saved Vault is restricted to authenticated readers. Use The Reader Pass first.".
-Instead of using The Reader Pass: set authenticated to true and say "You tap The Reader Pass. Feed subscriptions, article triage, and /saved vault access are now unlocked.".
+Instead of using The Reader Pass when the player is not authenticated: set authenticated to true and say "You tap The Reader Pass. Feed subscriptions, article triage, and /saved vault access are now unlocked.".
+Instead of using The Reader Pass when the player is authenticated: say "Your Reader Pass is already active. Feed subscriptions, article triage, and /saved vault access are unlocked.".
+Instead of using Lighter Fluid: teleport to world "leftys-bar" at "/bar" and say "You tip a splash of Lighter Fluid beside the ticker tape and step back into Lefty's Bar.".
 Instead of using The Feed Index: say "Reader routes: /inbox (Inbox Desk), /feeds (Subscriptions Shelf, east), and /saved (Saved Vault, north, Reader Pass required).".
 Instead of talking to Mina when the player is not authenticated: say "Mina stacks the morning dispatches. Take and use The Reader Pass to subscribe to new feeds, mark articles read, or enter /saved.".
 Instead of talking to Mina when the player is authenticated: say "Mina points to the inbox queue. Add feeds in /feeds, mark dispatches read or starred, and browse clippings in /saved.".

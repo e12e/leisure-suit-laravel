@@ -143,6 +143,42 @@ export function resolveStyleSpriteMeta(manifest, graphicsStyle = DEFAULT_GRAPHIC
 }
 
 /**
+ * Extract an explicit sprite key from an entity (`thing.sprite` or `props/properties.sprite`).
+ * Returns null when unset so non-player entities never default to the player sprite.
+ */
+export function resolveEntitySpriteKey(thing) {
+  if (!thing || typeof thing !== "object") {
+    return null;
+  }
+  const raw = thing.sprite ?? thing.props?.sprite ?? thing.properties?.sprite;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+}
+
+/**
+ * Resolve manifest sprite metadata for a non-player entity without defaulting to "larry".
+ */
+export function resolveEntitySpriteMeta(
+  manifest,
+  thing,
+  graphicsStyle = DEFAULT_GRAPHICS_STYLE,
+) {
+  const key = resolveEntitySpriteKey(thing);
+  const sprites = manifest?.sprites;
+  if (!key || !sprites || typeof sprites !== "object") {
+    return null;
+  }
+  const style = normalizeGraphicsStyle(graphicsStyle);
+  const styledKey = `${key}-${style}`;
+  if (style !== "sci" && Object.prototype.hasOwnProperty.call(sprites, styledKey) && sprites[styledKey]) {
+    return { key: styledKey, ...sprites[styledKey] };
+  }
+  if (Object.prototype.hasOwnProperty.call(sprites, key) && sprites[key]) {
+    return { key, ...sprites[key] };
+  }
+  return null;
+}
+
+/**
  * Load and parse stage manifest.json from a relative URL.
  */
 export async function loadStageManifest(

@@ -5,7 +5,10 @@
          "../core/actions.rkt"
          "../core/effects.rkt"
          "../core/rulebooks.rkt"
-         "../core/lsl-compiler.rkt")
+         "../core/lsl-compiler.rkt"
+         (prefix-in linkedin: "../examples/tiny-linkedin.lsl")
+         (prefix-in rss: "../examples/rss-reader.lsl")
+         (prefix-in chirper: "../examples/chirper.lsl"))
 
 (define validation-world-src #<<LSL
 Title is "Validation & Ownership Test World".
@@ -204,5 +207,132 @@ LSL
     (world-set-flag (world-set-flag st0 'session-role "admin") 'session-auth-enforced #t))
   (check-true (player-is-admin? st-admin))
   (check-true (player-is-editor? st-admin))
+  (check-false (player-is-super-admin? st-admin))
+  (check-true (player-is-authenticated? st-admin))
   (define admin-vault (execute-action st-admin (action 'go 'north #f (hasheq))))
-  (check-true (action-result-ok? admin-vault)))
+  (check-true (action-result-ok? admin-vault))
+
+  ;; Enforced super_admin satisfies super-admin, admin, editor, and authenticated
+  (define st-super
+    (world-set-flag (world-set-flag st0 'session-role "super_admin") 'session-auth-enforced #t))
+  (check-true (player-is-super-admin? st-super))
+  (check-true (player-is-admin? st-super))
+  (check-true (player-is-editor? st-super))
+  (check-true (player-is-authenticated? st-super))
+  (define super-vault (execute-action st-super (action 'go 'north #f (hasheq))))
+  (check-true (action-result-ok? super-vault))
+
+  ;; Enforced guest with spoofed super-admin flag still fails
+  (define st-spoof-super
+    (world-set-flag st-enforced-guest 'super-admin #t))
+  (check-false (player-is-super-admin? st-spoof-super))
+  (check-false (player-is-authenticated? st-spoof-super))
+  (check-true (protected-auth-flag? 'super-admin)))
+
+(test-case "GAP-06: cross-user isolation (userA create -> userB 403 -> admin 200) across tiny-linkedin, rss-reader, and chirper"
+  (define (as-user st uid handle role)
+    (world-set-flag
+     (world-set-flag
+      (world-set-flag
+       (world-set-flag
+        (world-set-flag st 'session-auth-enforced #t)
+        'authenticated #t)
+       'session-user-id uid)
+      'session-handle handle)
+     'session-role role))
+
+  (define (created-id res)
+    (for/first ([d (in-list (action-result-diffs res))]
+                #:when (equal? (hash-ref d "type" #f) "create"))
+      (string->symbol (hash-ref d "id"))))
+
+  ;; 1. tiny-linkedin: Contact, WebPage, Experience
+  (let* ([s0 (linkedin:make-world-state)]
+         [sA (as-user s0 "user-a" "alice" "user")])
+    (for ([spec-row (in-list (list (list 'contact (hasheq 'name "Alice Contact" 'headline "Dev") (hasheq 'headline "Tampered"))
+                                   (list 'webpage (hasheq 'title "Alice Page" 'url "https://alice.example.org" 'summary "Notes") (hasheq 'title "Tampered"))
+                                   (list 'experience (hasheq 'role "Alice Role" 'company "Co" 'years 3 'skills "LSL") (hasheq 'years 99))))])
+      (define kind-sym (car spec-row))
+      (define create-payload (cadr spec-row))
+      (define upd-payload (caddr spec-row))
+      (define r-create (execute-action sA (action 'create kind-sym #f create-payload)))
+      (check-true (action-result-ok? r-create))
+      (check-equal? (action-result-status r-create) 201)
+      (define tid (created-id r-create))
+      (check-not-false tid)
+
+      (define sB (as-user (action-result-state r-create) "user-b" "bob" "user"))
+      (define r-b-upd (execute-action sB (action 'update tid #f upd-payload)))
+      (check-false (action-result-ok? r-b-upd))
+      (check-equal? (action-result-status r-b-upd) 403)
+      (define r-b-del (execute-action sB (action 'delete tid #f (hasheq))))
+      (check-false (action-result-ok? r-b-del))
+      (check-equal? (action-result-status r-b-del) 403)
+
+      (define sAdmin (as-user (action-result-state r-create) "user-admin" "root" "admin"))
+      (define r-adm-upd (execute-action sAdmin (action 'update tid #f upd-payload)))
+      (check-true (action-result-ok? r-adm-upd))
+      (check-equal? (action-result-status r-adm-upd) 200)
+      (define r-adm-del (execute-action (action-result-state r-adm-upd) (action 'delete tid #f (hasheq))))
+      (check-true (action-result-ok? r-adm-del))
+      (check-equal? (action-result-status r-adm-del) 200)))
+
+  ;; 2. rss-reader: Feed and Article
+  (let* ([s0 (rss:make-world-state)]
+         [sA (as-user s0 "user-a" "alice" "user")])
+    (for ([spec-row (in-list (list (list 'feed (hasheq 'title "Alice Feed" 'feed-url "https://alice.example.org/rss.xml" 'category "tech" 'subscribed #t) (hasheq 'title "Tampered Feed"))
+                                   (list 'article (hasheq 'title "Alice Article" 'slug "alice-art-1" 'link "https://alice.example.org/1" 'body "Body" 'published-on "2026-12-07" 'read #f 'starred #f) (hasheq 'title "Tampered Art"))))])
+      (define kind-sym (car spec-row))
+      (define create-payload (cadr spec-row))
+      (define upd-payload (caddr spec-row))
+      (define r-create (execute-action sA (action 'create kind-sym #f create-payload)))
+      (check-true (action-result-ok? r-create))
+      (check-equal? (action-result-status r-create) 201)
+      (define tid (created-id r-create))
+      (check-not-false tid)
+
+      (define sB (as-user (action-result-state r-create) "user-b" "bob" "user"))
+      (define r-b-upd (execute-action sB (action 'update tid #f upd-payload)))
+      (check-false (action-result-ok? r-b-upd))
+      (check-equal? (action-result-status r-b-upd) 403)
+      (define r-b-del (execute-action sB (action 'delete tid #f (hasheq))))
+      (check-false (action-result-ok? r-b-del))
+      (check-equal? (action-result-status r-b-del) 403)
+
+      (define sAdmin (as-user (action-result-state r-create) "user-admin" "root" "admin"))
+      (define r-adm-upd (execute-action sAdmin (action 'update tid #f upd-payload)))
+      (check-true (action-result-ok? r-adm-upd))
+      (check-equal? (action-result-status r-adm-upd) 200)
+      (define r-adm-del (execute-action (action-result-state r-adm-upd) (action 'delete tid #f (hasheq))))
+      (check-true (action-result-ok? r-adm-del))
+      (check-equal? (action-result-status r-adm-del) 200)))
+
+  ;; 3. chirper: Author and Chirp
+  (let* ([s0 (chirper:make-world-state)]
+         [sA (as-user s0 "user-a" "alice" "user")])
+    (for ([spec-row (in-list (list (list 'author (hasheq 'name "Alice Author" 'email "alice@example.org" 'handle "alice") (hasheq 'handle "tampered"))
+                                   (list 'chirp (hasheq 'title "Alice Chirp" 'slug "alice-chirp-gap06" 'message "Hello" 'posted-on "2026-12-07") (hasheq 'title "Moderated"))))])
+      (define kind-sym (car spec-row))
+      (define create-payload (cadr spec-row))
+      (define upd-payload (caddr spec-row))
+      (define r-create (execute-action sA (action 'create kind-sym #f create-payload)))
+      (check-true (action-result-ok? r-create))
+      (check-equal? (action-result-status r-create) 201)
+      (define tid (created-id r-create))
+      (check-not-false tid)
+
+      (define sB (as-user (action-result-state r-create) "user-b" "bob" "user"))
+      (define r-b-upd (execute-action sB (action 'update tid #f upd-payload)))
+      (check-false (action-result-ok? r-b-upd))
+      (check-equal? (action-result-status r-b-upd) 403)
+      (define r-b-del (execute-action sB (action 'delete tid #f (hasheq))))
+      (check-false (action-result-ok? r-b-del))
+      (check-equal? (action-result-status r-b-del) 403)
+
+      (define sAdmin (as-user (action-result-state r-create) "user-admin" "root" "admin"))
+      (define r-adm-upd (execute-action sAdmin (action 'update tid #f upd-payload)))
+      (check-true (action-result-ok? r-adm-upd))
+      (check-equal? (action-result-status r-adm-upd) 200)
+      (define r-adm-del (execute-action (action-result-state r-adm-upd) (action 'delete tid #f (hasheq))))
+      (check-true (action-result-ok? r-adm-del))
+      (check-equal? (action-result-status r-adm-del) 200))))

@@ -626,7 +626,7 @@ function createCdpPage(cdp, { baseUrl, browserContextId, targetId, sessionId, in
   }
 
   async function resolveElementCenter(selector, label = null) {
-    const res = await evalFn((sel) => {
+    const res = await evalFn(async (sel) => {
       const el = document.querySelector(sel);
       if (!el) return { ok: false, reason: "element not found in DOM" };
       if (el.inert || el.closest("[inert]")) {
@@ -636,10 +636,28 @@ function createCdpPage(cdp, { baseUrl, browserContextId, targetId, sessionId, in
       if (st.display === "none" || st.visibility === "hidden") {
         return { ok: false, reason: `element is hidden (${st.display}/${st.visibility})` };
       }
-      el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-      const r = el.getBoundingClientRect();
+      let r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) {
         return { ok: false, reason: `element has zero dimensions (${r.width}x${r.height})` };
+      }
+      const inViewport =
+        r.top >= 0 &&
+        r.left >= 0 &&
+        r.bottom <= window.innerHeight &&
+        r.right <= window.innerWidth;
+      const hitAtCenter = inViewport
+        ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        : null;
+      const hittable = Boolean(hitAtCenter && (el === hitAtCenter || el.contains(hitAtCenter)));
+      if (!inViewport || !hittable) {
+        el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        if (typeof requestAnimationFrame === "function") {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) {
+          return { ok: false, reason: `element has zero dimensions (${r.width}x${r.height})` };
+        }
       }
       const vv = window.visualViewport;
       const scale = vv?.scale || 1;
@@ -715,11 +733,21 @@ function createCdpPage(cdp, { baseUrl, browserContextId, targetId, sessionId, in
     const literalText = regexOrText instanceof RegExp ? null : String(regexOrText).toLowerCase();
 
     const info = await evalFn(
-      (sel, pStr, pFlags, lit) => {
+      async (sel, pStr, pFlags, lit) => {
         const re = pStr ? new RegExp(pStr, pFlags || "") : null;
+        const openDialogs = Array.from(document.querySelectorAll("dialog[open]"));
+        const modalDialog =
+          openDialogs.reverse().find((d) => {
+            try {
+              return d.matches(":modal");
+            } catch {
+              return false;
+            }
+          }) || null;
         const nodes = Array.from(document.querySelectorAll(sel));
         for (const el of nodes) {
           if (el.inert || el.closest("[inert]")) continue;
+          if (modalDialog && !modalDialog.contains(el)) continue;
           const st = getComputedStyle(el);
           if (st.display === "none" || st.visibility === "hidden") continue;
           const label = [
@@ -729,9 +757,27 @@ function createCdpPage(cdp, { baseUrl, browserContextId, targetId, sessionId, in
           ].join(" ").trim();
           const matched = re ? re.test(label) : label.toLowerCase().includes(lit);
           if (!matched) continue;
-          el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-          const r = el.getBoundingClientRect();
+          let r = el.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) continue;
+          const inViewport =
+            r.top >= 0 &&
+            r.left >= 0 &&
+            r.bottom <= window.innerHeight &&
+            r.right <= window.innerWidth;
+          const hitAtCenter = inViewport
+            ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+            : null;
+          const hittable = Boolean(
+            hitAtCenter && (el === hitAtCenter || el.contains(hitAtCenter)),
+          );
+          if (!inViewport || !hittable) {
+            el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+            if (typeof requestAnimationFrame === "function") {
+              await new Promise((resolve) => requestAnimationFrame(resolve));
+            }
+            r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) continue;
+          }
           const vv = window.visualViewport;
           const scale = vv?.scale || 1;
           return {

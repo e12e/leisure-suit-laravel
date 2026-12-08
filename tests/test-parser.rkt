@@ -578,3 +578,122 @@
   (define r-bad (default-carry-out (action-result-state r5) (parse-ok-action p-bad)))
   (check-false (action-result-ok? r-bad))
   (check-equal? (action-result-status r-bad) 422))
+
+(test-case "Phase 2 Wave 1: diagonal directions, unlock/lock/tell aliases, and quoted prepositional nouns"
+  (define s0 (make-initial-state (make-parser-test-spec)))
+  (define s-bar (world-move-thing (world-set-current-room s0 'bar) 'id-card #f 'player))
+
+  ;; Diagonal direction shortcuts & full names
+  (check-equal? (parse-command s0 "ne") (parse-ok (action 'go 'northeast #f (hasheq))))
+  (check-equal? (parse-command s0 "northeast") (parse-ok (action 'go 'northeast #f (hasheq))))
+  (check-equal? (parse-command s0 "nw") (parse-ok (action 'go 'northwest #f (hasheq))))
+  (check-equal? (parse-command s0 "northwest") (parse-ok (action 'go 'northwest #f (hasheq))))
+  (check-equal? (parse-command s0 "se") (parse-ok (action 'go 'southeast #f (hasheq))))
+  (check-equal? (parse-command s0 "southeast") (parse-ok (action 'go 'southeast #f (hasheq))))
+  (check-equal? (parse-command s0 "sw") (parse-ok (action 'go 'southwest #f (hasheq))))
+  (check-equal? (parse-command s0 "southwest") (parse-ok (action 'go 'southwest #f (hasheq))))
+
+  ;; unlock / lock / tell / eat / quaff / press / flip aliases
+  (check-equal? (parse-command s-bar "unlock counter with id card")
+                (parse-ok (action 'use 'bar-counter 'id-card (hasheq))))
+  (check-equal? (parse-command s-bar "lock counter with id card")
+                (parse-ok (action 'use 'bar-counter 'id-card (hasheq))))
+  (check-equal? (parse-command s-bar "tell Lefty about Paris")
+                (parse-ok (action 'talk 'lefty 'paris (hasheq))))
+  (check-equal? (parse-command s-bar "quaff house ale")
+                (parse-ok (action 'use 'house-ale #f (hasheq))))
+  (check-equal? (parse-command s-bar "press id card")
+                (parse-ok (action 'use 'id-card #f (hasheq))))
+
+  ;; Quoted nouns combined with prepositions
+  (check-equal? (parse-command s-bar "use ID Card on \"Mahogany Counter\"")
+                (parse-ok (action 'use 'id-card 'bar-counter (hasheq))))
+  (check-equal? (parse-command s-bar "use \"ID Card\" on counter")
+                (parse-ok (action 'use 'id-card 'bar-counter (hasheq))))
+  (check-equal? (parse-command s-bar "use \"ID Card\" on \"Mahogany Counter\"")
+                (parse-ok (action 'use 'id-card 'bar-counter (hasheq))))
+  (check-equal? (parse-command s-bar "ask Lefty about \"House Ale\"")
+                (parse-ok (action 'talk 'lefty 'house-ale (hasheq))))
+  (check-equal? (parse-command s-bar "talk to \"Lefty\" about \"House Ale\"")
+                (parse-ok (action 'talk 'lefty 'house-ale (hasheq)))))
+
+(test-case "Phase 2 Wave 1: Understand rules (zero-slot, verb-alias, slotted, quoted slots, noun/room synonyms)"
+  (define thing-kd (kind-def 'thing #f '()))
+  (define person-kd (kind-def 'person 'thing '()))
+  (define alley
+    (room-def 'alley "The Back Alley" "/alley" "Alley." "alley.svg"
+              (hasheq 'west 'bar) (hasheq)))
+  (define bar
+    (room-def 'bar "Leftys Bar" "/bar" "Bar." "bar.svg"
+              (hasheq 'east 'alley 'northeast 'vip) (hasheq)))
+  (define vip
+    (room-def 'vip "The VIP Lounge" "/vip" "VIP." "vip.svg"
+              (hasheq 'southwest 'bar) (hasheq)))
+  (define id-card
+    (thing-inst 'id-card 'thing "ID Card" 'bar #f (hasheq) "Card." #t))
+  (define lefty
+    (thing-inst 'lefty 'person "Lefty" 'bar #f (hasheq) "Bartender." #f))
+  (define chest
+    (thing-inst 'oak-chest 'thing "Oak Chest" 'bar #f (hasheq) "Heavy chest." #f))
+  (define spec
+    (world-spec "Understand Test" "Intro"
+                (list thing-kd person-kd) '()
+                (list alley bar vip)
+                (list id-card lefty chest)
+                '()
+                'bar
+                (hasheq)
+                "" "adventure" "room" "sci" "" "" '()
+                (list
+                 (understand-def "badge" #f 'id-card #f)
+                 (understand-def "vip room" #f 'vip #f)
+                 (understand-def "z" 'look #f #f)
+                 (understand-def "drink the special" 'use 'id-card #f)
+                 (understand-def "consult" 'examine #f #f)
+                 (understand-def "pry [something] with [something]" 'use #f #f)
+                 (understand-def "interrogate [someone] about [text]" 'talk #f #f)
+                 (understand-def "quiz lefty on [text]" 'talk 'lefty #f))))
+  (define st (make-initial-state spec))
+
+  ;; Zero-slot fixed actions
+  (check-equal? (parse-command st "z") (parse-ok (action 'look #f #f (hasheq))))
+  (check-equal? (parse-command st "drink the special") (parse-ok (action 'use 'id-card #f (hasheq))))
+
+  ;; Verb alias
+  (check-equal? (parse-command st "consult Oak Chest") (parse-ok (action 'examine 'oak-chest #f (hasheq))))
+
+  ;; Noun & room synonyms
+  (check-equal? (parse-command st "take badge") (parse-ok (action 'take 'id-card #f (hasheq))))
+  (check-equal? (parse-command st "go to vip room") (parse-ok (action 'go 'vip #f (hasheq))))
+
+  ;; Slotted patterns (including quoted slots & synonym inside slot)
+  (check-equal? (parse-command st "pry Oak Chest with badge")
+                (parse-ok (action 'use 'oak-chest 'id-card (hasheq))))
+  (check-equal? (parse-command st "pry \"Oak Chest\" with \"ID Card\"")
+                (parse-ok (action 'use 'oak-chest 'id-card (hasheq))))
+  (check-equal? (parse-command st "interrogate Lefty about Paris")
+                (parse-ok (action 'talk 'lefty 'paris (hasheq))))
+  (check-equal? (parse-command st "quiz lefty on Oslo")
+                (parse-ok (action 'talk 'lefty 'oslo (hasheq))))
+
+  ;; Quoted single-filler-word noun names ("A", "The") must not be stripped to empty
+  (define thing-a (thing-inst 'a 'thing "A" 'bar #f (hasheq) "Letter A." #t))
+  (define thing-the (thing-inst 'the 'thing "The" 'bar #f (hasheq) "Article." #t))
+  (define spec-fillers
+    (world-spec "Quoted Filler Names" "Intro"
+                (list thing-kd person-kd) '()
+                (list bar)
+                (list thing-a thing-the chest)
+                '()
+                'bar
+                (hasheq)))
+  (define st-fill (make-initial-state spec-fillers))
+  (check-equal? (parse-command st-fill "x \"A\"")
+                (parse-ok (action 'examine 'a #f (hasheq))))
+  (check-equal? (parse-command st-fill "take \"The\"")
+                (parse-ok (action 'take 'the #f (hasheq))))
+  (check-equal? (parse-command st-fill "use \"A\" on \"The\"")
+                (parse-ok (action 'use 'a 'the (hasheq))))
+  (check-equal? (parse-command st-fill "edit \"A\" \"Alpha\"")
+                (parse-ok (action 'update 'a #f (hasheq 'name "Alpha"))))
+  (check-pred parse-error? (parse-command st-fill "x \"\"")))

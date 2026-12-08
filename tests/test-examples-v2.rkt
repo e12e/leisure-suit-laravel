@@ -20,6 +20,7 @@
 (define-runtime-path linkedin-lsl-path "../examples/tiny-linkedin.lsl")
 (define-runtime-path oregon-lsl-path "../examples/oregon-trail.lsl")
 (define-runtime-path larry-lsl-path "../examples/where-in-the-world-is-larry.lsl")
+(define-runtime-path chirper-lsl-path "../examples/chirper.lsl")
 (define-runtime-path rss-lsl-path "../examples/rss-reader.lsl")
 
 (define (run-cmd state text)
@@ -45,7 +46,7 @@
 
 (test-case "leftys-crud-bar preserves v1 backdrops/rules and adds The Bar Map"
   (check-true (world-spec? bar:world-spec))
-  (check-equal? (length (world-spec-rules bar:world-spec)) 8)
+  (check-equal? (length (world-spec-rules bar:world-spec)) 23)
 
   (define alley (world-room bar:world-spec 'back-alley))
   (define bar (world-room bar:world-spec 'leftys-bar))
@@ -351,6 +352,9 @@
   (check-true (world-kind-is-a? linkedin:world-spec 'experience 'thing))
   (check-equal? (map prop-def-name (world-kind-properties linkedin:world-spec 'contact))
                 '(name headline company website email))
+  (check-true (prop-type-required?
+               (prop-def-type
+                (find-prop-def (world-kind-properties linkedin:world-spec 'contact) 'name))))
   (check-equal? (map prop-def-name (world-kind-properties linkedin:world-spec 'webpage))
                 '(title url summary))
   (check-equal? (map prop-def-name (world-kind-properties linkedin:world-spec 'experience))
@@ -436,6 +440,27 @@
   (check-true (string-contains? (string-join (action-result-messages r-exam-contact) " ")
                                 "Contact profile verified"))
 
+  ;; Create Contact with empty or whitespace name fails with 422
+  (define r-create-empty-contact
+    (dispatch-http-intent s0
+                          "POST"
+                          "/rolodex/contacts"
+                          (hasheq 'name ""
+                                  'headline "Nameless")))
+  (check-false (action-result-ok? r-create-empty-contact))
+  (check-equal? (action-result-status r-create-empty-contact) 422)
+  (check-false (find-created-id r-create-empty-contact))
+
+  (define r-create-blank-contact
+    (dispatch-http-intent s0
+                          "POST"
+                          "/rolodex/contacts"
+                          (hasheq 'name "   "
+                                  'headline "Whitespace")))
+  (check-false (action-result-ok? r-create-blank-contact))
+  (check-equal? (action-result-status r-create-blank-contact) 422)
+  (check-false (find-created-id r-create-blank-contact))
+
   ;; Create Contact, WebPage, Experience + relations + cascade delete
   (define r-create-contact
     (dispatch-http-intent s0
@@ -499,7 +524,7 @@
 ;; 4. RacketScript (`racks`) Portability Check Across All 3 Examples
 ;; ---------------------------------------------------------------------------
 
-(test-case "all 6 .lsl examples compile cleanly via RacketScript (racks)"
+(test-case "all 7 .lsl examples compile cleanly via RacketScript (racks)"
   (define racks-exe (find-racks-exe))
   (check-not-false racks-exe "Could not locate racks executable")
   (define tmp-root (make-temporary-file "lsl-v2-racks-~a" 'directory))
@@ -511,6 +536,7 @@
                                   (list "linkedin" linkedin-lsl-path "tiny-linkedin.lsl.js")
                                   (list "oregon" oregon-lsl-path "oregon-trail.lsl.js")
                                   (list "larry" larry-lsl-path "where-in-the-world-is-larry.lsl.js")
+                                  (list "chirper" chirper-lsl-path "chirper.lsl.js")
                                   (list "rss" rss-lsl-path "rss-reader.lsl.js")))])
         (define sub (car entry))
         (define lsl-file (cadr entry))

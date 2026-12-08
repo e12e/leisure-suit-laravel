@@ -6,6 +6,7 @@
          "../core/world.rkt"
          "../core/actions.rkt"
          "../core/effects.rkt"
+         "../core/rulebooks.rkt"
          "../core/search.rkt"
          "../core/lsl-compiler.rkt"
          "../lang/reader.rkt"
@@ -103,4 +104,74 @@
   (define st0 (make-initial-state bar:world-spec))
   (define st-enforced
     (world-set-flag (world-set-flag st0 'owner #t) 'session-auth-enforced #t))
-  (check-false (player-is-owner? st-enforced (action 'look 'house-ale #f (hasheq)))))
+  (check-false (player-is-owner? st-enforced (action 'look 'house-ale #f (hasheq))))
+
+  ;; protected-auth-flag? blocks in-world mutation of super-admin under session-auth-enforced
+  (check-true (protected-auth-flag? 'super-admin))
+  (define spoof-super-spec
+    (lsl-compile-result-spec
+     (compile-lsl-source
+      (string-append
+       "#lang lsl\n"
+       "Title is \"Spoof Guard\".\n"
+       "Lobby is a room.\n"
+       "Badge is a thing in Lobby.\n"
+       "Instead of using Badge: set super-admin to true.\n"))))
+  (define st-spoof
+    (world-set-flag (world-set-flag (make-initial-state spoof-super-spec)
+                                    'session-role "guest")
+                    'session-auth-enforced #t))
+  (define spoof-res (execute-action st-spoof (action 'use 'badge #f (hasheq))))
+  (check-false (action-result-ok? spoof-res))
+  (check-equal? (action-result-status spoof-res) 403)
+  (check-false (player-is-super-admin? (action-result-state spoof-res)))
+
+  ;; M2.2 Fix 4 & Fix 6 security guarantees:
+  ;; 1. Unauthenticated session with spoofed/stale admin role yields 401, not 403, and owner predicate is false
+  ;; 2. Owner role still enforces owner-id match on entities owned by another user
+  ;; 3. search action cannot bypass Allow ... read <Kind>
+  (define sec-spec
+    (lsl-compile-result-spec
+     (compile-lsl-source
+      (string-append
+       "#lang lsl\n"
+       "Title is \"Search & Auth Sec\".\n"
+       "Include \"auth\".\n"
+       "Include \"publishing\".\n"
+       "Desk is a room at \"/desk\".\n"
+       "SecretPost is a Post in Desk with title \"Top Secret\" and slug \"secret\" and body \"classified-xyz\" and published false.\n"
+       "Allow users to create and read Post.\n"
+       "Allow owners to update Post.\n"))))
+  (define s-sec0 (make-initial-state sec-spec))
+  (define s-unauth-admin
+    (world-set-flag
+     (world-set-flag
+      (world-set-flag s-sec0 'session-auth-enforced #t)
+      'authenticated #f)
+     'session-role "admin"))
+  (check-false (player-is-authenticated? s-unauth-admin))
+  (check-false (player-is-owner? s-unauth-admin (action 'create 'post #f (hasheq))))
+  (check-equal? (action-result-status (execute-action s-unauth-admin (action 'examine 'secretpost #f (hasheq)))) 401)
+  (check-equal? (action-result-status (execute-action s-unauth-admin (action 'search "classified-xyz" #f (hasheq)))) 401)
+
+  ;; User Alice creates a Post; Bob with session-role="owner" cannot update Alice's Post
+  (define s-alice
+    (world-set-flag
+     (world-set-flag
+      (world-set-flag
+       (world-set-flag s-sec0 'session-auth-enforced #t)
+       'authenticated #t)
+      'session-user-id "u-alice")
+     'session-role "user"))
+  (define alice-cr (execute-action s-alice (action 'create 'post #f (hasheq 'id "alice-sec" 'title "Alice Sec" 'slug "alice-sec" 'body "b"))))
+  (check-equal? (action-result-status alice-cr) 201)
+  (define s-bob-owner
+    (world-set-flag
+     (world-set-flag
+      (world-set-flag
+       (world-set-flag (action-result-state alice-cr) 'session-auth-enforced #t)
+       'authenticated #t)
+      'session-user-id "u-bob")
+     'session-role "owner"))
+  (check-false (player-is-owner? s-bob-owner (action 'update 'alice-sec #f (hasheq))))
+  (check-equal? (action-result-status (execute-action s-bob-owner (action 'update 'alice-sec #f (hasheq 'body "tamper")))) 403))
