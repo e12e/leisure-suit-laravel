@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   hygiene-and-assets:
     runs-on: ubuntu-latest
@@ -84,41 +88,6 @@ jobs:
           path: dist
           retention-days: 1
 
-  node-independent-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-
-      - name: Set up Node.js 24
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-
-      - name: Syntax-check Edge modules and E2E suites
-        run: |
-          node --check adapters/edge/cloudflare/src/edge/site-delete.js
-          node --check adapters/edge/cloudflare/src/edge/render-feed.js
-          node --check tests/e2e/suites/beta-polish-features.e2e.mjs
-
-      - name: Run independent Node 24 unit and Edge/render tests
-        run: |
-          node --test \
-            tests/unit/audio-quick.test.mjs \
-            tests/unit/client-homepage-render.test.mjs \
-            tests/unit/computer-ui.test.mjs \
-            tests/unit/design-and-wikis.test.mjs \
-            tests/unit/m3-ui-voice-theme.test.mjs \
-            tests/unit/mobile-shell.test.mjs \
-            tests/unit/mod-browser.test.mjs \
-            tests/unit/pwa-offline-sync.test.mjs \
-            tests/unit/reader-modal.test.mjs \
-            tests/unit/rss-feed-and-comments.test.mjs \
-            tests/unit/security-injection.test.mjs \
-            tests/unit/static-bundle.test.mjs \
-            tests/unit/vault-ui.test.mjs \
-            tests/unit/verbs.test.mjs \
-            tests/unit/voice-pack.test.mjs
-
   node-tests-and-smoke:
     needs: racket-build-and-test
     runs-on: ubuntu-latest
@@ -141,6 +110,12 @@ jobs:
       - name: Install Edge Worker dependencies
         working-directory: adapters/edge/cloudflare
         run: npm ci
+
+      - name: Syntax-check Edge modules and E2E suites
+        run: |
+          node --check adapters/edge/cloudflare/src/edge/site-delete.js
+          node --check adapters/edge/cloudflare/src/edge/render-feed.js
+          node --check tests/e2e/suites/beta-polish-features.e2e.mjs
 
       - name: Run Node 24 smoke, unit, Gherkin, and Edge tests in parallel
         env:

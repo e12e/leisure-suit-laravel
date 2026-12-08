@@ -28,21 +28,35 @@ jobs:
           variant: 'CS'
           version: 'stable'
 
+      - name: Cache Racket user addon packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/share/racket
+          key: ${{ runner.os }}-racket-pkgs-v1-${{ hashFiles('info.rkt') }}
+
       - name: Install Racket package dependencies
         run: |
-          raco pkg install --auto --batch --name anaphoric https://github.com/SuzanneSoy/anaphoric.git
-          raco pkg install --auto --batch ollama racketscript-compiler
+          if ! raco pkg show --user | grep -q 'anaphoric'; then
+            raco pkg install --auto --batch --name anaphoric https://github.com/SuzanneSoy/anaphoric.git
+          fi
+          if ! raco pkg show --user | grep -q 'ollama'; then
+            raco pkg install --auto --batch ollama
+          fi
+          if ! raco pkg show --user | grep -q 'racketscript-compiler'; then
+            raco pkg install --auto --batch racketscript-compiler
+          fi
 
       - name: Link local lsl package
-        run: raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
+        run: |
+          if raco pkg show --user | grep -q 'leisure-suit-laravel'; then
+            raco pkg remove --no-setup --batch leisure-suit-laravel
+          fi
+          raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-
-      - name: Run Racket test suite
-        run: raco test tests/
 
       - name: Build static browser bundle
         run: python3 scripts/build_browser.py

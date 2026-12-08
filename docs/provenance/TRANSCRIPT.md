@@ -8461,4 +8461,45 @@ Node unit (`203/203`), Edge Worker, and browser bundle smoke tests passed. Waiti
 
 _Tools invoked: `update_steps`, `update_focus`, `run_command` x4_
 
-_Tools invoked: `update_focus`, `run_command`_
+#### Assistant (2026-12-08 21:43 UTC)
+
+Pushed commit `2ba3b05` to `main`. Watching GitHub Actions workflows `48168355717` (`Deploy Cloudflare Edge Worker`), `48168355617` (`CI`), and `48168355679` (`Deploy GitHub Pages Demo`). Once the Edge Worker finishes deploying, I will verify the flip-over cardboard sign and gallery on `https://lsl.updraft.work/`.
+
+_Tools invoked: `update_focus` x3, `run_command` x10, `edit_file`_
+
+#### Assistant (2026-12-08 21:47 UTC)
+
+Uploaded Drive audio summary (`1BujiqyhAhyO-LkyZSx4Rj4dw8ZKa8XGF`). Waiting for `CI` (`48168355617` / `task-12380`) to finish after `Deploy Cloudflare Edge Worker` (`48168355717`) and `Deploy GitHub Pages Demo` (`48168355679`) completed with `success`.
+
+_Tools invoked: `update_focus`, `run_command` x8, `manage_task`_
+
+#### Assistant (2026-12-08 21:47 UTC)
+
+Audio summary: [powerbuilder-sign-flip-side-2026-12-08.mp3](https://drive.google.com/file/d/1BujiqyhAhyO-LkyZSx4Rj4dw8ZKa8XGF/view?usp=drivesdk) (`codec_name=mp3`, `sample_rate=24000`, `channels=1`, `duration=37.080000`, `size=222480`, `bit_rate=48000`).
+
+Added the reverse-side backup pitch (`WILL DEBUG YOUR UNDOCUMENTED PBL FILES FOR SOUP.`) to `PowerBuilder Sign` in The Back Alley, wired into both the poster lightbox gallery and text commands.
+
+### Changes (`2ba3b05` on `main`)
+
+- [scripts/generate_retro_posters.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_retro_posters.py) & [powerbuilder-sign-back.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/powerbuilder-sign-back.webp): Rendered the `960x1200` reverse cardboard side (`51294` bytes) with `WILL DEBUG YOUR UNDOCUMENTED PBL FILES FOR SOUP.` and `(That's where the real ransom money is.)`.
+- [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl):
+  - Added `poster-gallery "./assets/posters/powerbuilder-sign.webp,./assets/posters/powerbuilder-sign-back.webp"` to `PowerBuilder Sign`.
+  - Added `Understand` synonyms: `flip sign`, `flip cardboard sign`, and `flip PowerBuilder Sign`.
+  - Updated `use PowerBuilder Sign` and `Report examining PowerBuilder Sign` to describe flipping the sign over and reveal `"WILL DEBUG YOUR UNDOCUMENTED PBL FILES FOR SOUP. (That's where the real ransom money is.)"` while retaining the `$5 Hot Soup` trade cue.
+- [scripts/build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py) & [adapters/browser/web/sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js): Bundled `powerbuilder-sign-back.webp` and bumped service worker caches to `lsl-shell-v12` / `lsl-pages-v12`.
+- [tests/test-world-hub.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-world-hub.rkt) & [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md): Added assertions for `poster-gallery` (both fresh state and migrated legacy state) and `flip sign`, and refreshed the provenance transcript (`8464` lines).
+
+### Verification
+
+- **Voice pack & R2:** Synthesized the updated `PowerBuilder Sign` voice clips (`418` total clips in `voice-manifest.json`) and uploaded `4` files (`554b17...`, `fb6f52...` in `.ogg` and `.mp3`) plus `voice-manifest.json` to `r2://lsl-site-assets/voice/`.
+- **Local suite on `2ba3b05`:** `raco test tests/test-world-hub.rkt tests/test-leftys-easter-eggs.rkt` (`12 tests passed`), `build_browser.py` (`exit 0`), `test-unit` (`203/203`), `test-edge` (`[ok]`), `smoke_browser_bundle.mjs` (`passed`), `test-mobile-shell.mjs` (`PASS`), and `check-hygiene` (`0 secret patterns`, `0 forbidden artifacts`, `0 host-specific user paths`).
+- **GitHub Actions for `2ba3b05`:** `Deploy Cloudflare Edge Worker` (`48168355717`), `Deploy GitHub Pages Demo` (`48168355679`), and `CI` (`48168355617`) all concluded `success`.
+- **Live site (`https://lsl.updraft.work/?world=leftys-bar&mode=adventure`):** `powerbuilder-sign-back.webp` returned `HTTP/2 200` (`image/webp`), and live CDP browser checks verified both clicking `Next` inside `PowerBuilder Sign` (`powerbuilder-sign.webp` -> `powerbuilder-sign-back.webp`) and running `flip sign` cleanly.
+
+_Tools invoked: `update_steps`, `update_focus`_
+
+### Turn 140 — User (2026-12-08 21:16 UTC)
+
+Fix or remove GitHub CI - runs keep failing
+
+_Tools invoked: `enter_plan_mode`, `run_command` x14, `read_file` x9, `update_focus` x3, `exit_plan_mode`, `update_steps` x3, `edit_file` x4_
