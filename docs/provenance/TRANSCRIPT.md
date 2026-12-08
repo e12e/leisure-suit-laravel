@@ -6845,4 +6845,170 @@ Pushed `e2e25d6` to `origin/main`. `hygiene-and-assets` passed in `11s`; watchin
 
 _Tools invoked: `run_command` x11, `enter_plan_mode`, `read_file` x2, `exit_plan_mode`, `edit_file` x4_
 
-_Tools invoked: `run_command` x2, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x2, `read_file`, `edit_file`_
+#### Assistant (2026-12-08 01:05 UTC)
+
+Pushed commit `387b16b` (`Make CI local lsl package link idempotent on warm Racket cache`) to `origin/main` after refreshing `docs/provenance/TRANSCRIPT.md` and running `mise run check-hygiene` (0 findings). Watching GitHub Actions CI run `47959577268` in the background (`hygiene-and-assets` passed in 11s; `racket-build-and-test` and `node-tests-and-smoke` are running).
+
+_Tools invoked: `run_command` x8, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x5, `read_file`, `edit_file`_
+
+#### Assistant (2026-12-08 01:10 UTC)
+
+GitHub Actions workflows for commit `387b16b` (`CI`, `Deploy GitHub Pages Demo`, and `Deploy Cloudflare Edge Worker`) all completed with `success`. Synthesizing the audio summary now before posting the full release status and UI audit report.
+
+_Tools invoked: `update_focus` x4, `run_command` x3, `read_file` x3, `write_file`_
+
+#### Assistant (2026-12-08 01:10 UTC)
+
+Audio synthesis completed (`63.3s`, `380016` bytes). Google Drive API returned a per-minute `rateLimitExceeded` error; scheduled a 65-second timer before retrying the private Drive upload.
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `read_file`, `schedule`_
+
+#### Assistant (2026-12-08 01:12 UTC)
+
+[Audio summary (MP3, 63.3s, 380,016 bytes)](https://drive.google.com/file/d/1cOiGPBekm9G4fefipgLyzuqKfHK-F82C/view?usp=drivesdk)
+
+## Part 1: CI Parallelization, Release Push, and Benchmarks
+
+### Pushed Commits (`origin/main`)
+- `fb0d5d7`: Launch features, auth and workerd fixes, and [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md) (117 files changed).
+- `3cf9b78`: Parallelized GitHub Actions workflow, parallel [runner.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/runner.mjs) with pooled Chromium/static servers and shared precompiled Racket `.zo` staging, SHA-256 cached [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py), parallel [check_racks.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_racks.rkt) / [check_tutorial_snippets.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_tutorial_snippets.py), [run_ci_parallel.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/run_ci_parallel.py), and refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+- `fcaf02c`: Fixed RacketScript runtime test fallback path lookup under `modules/` for CI.
+- `e2e25d6`: Added `LSL_CI_NODE_ONLY=1` `RACKET_BIN_DIR` stub in `tests/unit/sponsor-and-selfhosting.test.mjs` and verified `scripts/run_racket.py` in both Racket and Node-only CI jobs.
+- `387b16b`: Made `Link local lsl package` in [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml#L59-L64) idempotent on warm Racket cache (`raco pkg show --user` check + `raco pkg remove --no-setup --batch leisure-suit-laravel`) and refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (6,848 lines, 34 PRs, 0 verification findings).
+
+### Local Verification & Benchmarks
+- `/opt/homebrew/bin/mise run check-hygiene`: passed with 0 issues across 283 tracked files (117 commits / 890 blobs scanned).
+- Cached [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py): warm cache hit completed in `0.57s` inside `ci-fast`.
+- `tests/e2e/runner.mjs --self-check --strict-coverage`: passed (`540 tests across 9 suite(s), 25 feature(s)`).
+- `tests/e2e/runner.mjs --jobs 1 --tier 1`: `230/230 passed, 0 failed` (`95261ms`).
+- `tests/e2e/runner.mjs` full parallel runs: Run 1 `540/540 passed, 0 failed` (`235192ms`); Run 2 `540/540 passed, 0 failed` (`313959ms`).
+- `/opt/homebrew/bin/mise run ci-fast`: `All stages passed in 391.78s` (Stage 1: `build-browser 0.57s`, `assets 1.66s`, `hygiene 38.51s`, `racks-check 45.04s`, `tutorial-snippets 82.78s`, `racket-tests 155.24s`; Stage 2: `stage-smoke 0.15s`, `tracker-mod 0.36s`, `gherkin 1.27s`, `smoke-browser 2.23s`, `edge-worker 2.27s`, `unit-tests 3.13s`, `smoke-v2-worlds 5.20s`, `e2e 236.53s`).
+
+### GitHub Actions Status (`387b16b`)
+- `CI` (run `47959577268`): `success` — `hygiene-and-assets` (`11s`), `racket-build-and-test` (`3m5s`), `node-tests-and-smoke` (`36s`).
+- `Deploy GitHub Pages Demo` (run `47959577246`): `success`.
+- `Deploy Cloudflare Edge Worker` (run `47959577176`): `success`.
+
+`https://lsl.updraft.work/` is live on Worker version `[REDACTED_UUID]` with `@e12e` set to `super_admin` and 1 registered passkey. You can switch GitHub repository visibility to public in Settings when ready.
+
+---
+
+## Part 2: UI Audit (`LLM_UI_SMELLS.md` & Magpie Architect Canon)
+
+Read-only review against `LLM_UI_SMELLS.md` and [SKILL.md](<local-artifact>) (no UI edits made yet):
+
+### Already Clean
+- **Emoji over-decoration (Smell 6):** no emoji prefixes in UI controls or headers.
+- **Startup hype copy (Smell 7 verbs):** zero matches in `adapters/browser/web/` for `Elevate`, `Supercharge`, `Unleash`, `Streamline`, `Empower`, or `Transform` (`Unlock` is only used for puzzle unlock verbs and `Unlock Mic`).
+- **Editorial serif / oatmeal trap (Smell 8):** zero matches for `Fraunces`, `Playfair`, `Cormorant`, or `#FBF9F5`.
+- **Pulsing DOM dots (Smell 3 animations):** zero CSS `@keyframes` pulse animations on DOM badges (pulses only exist in canvas stage particle effects).
+
+### Concrete Lessons to Apply
+1. **Context leakage in user-facing copy (Smell 2):**
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L25): `Interactive #lang lsl Web Application` leaks language/runtime internals in the main subtitle.
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L119) and [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L136): `SCUMM Controls & Command Parser` and `SCUMM Verbs` expose implementation engine jargon.
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L287) and [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js#L109): `Local ES6 + IndexedDB mode` and `local browser IndexedDB` ([wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js#L168)) plus HTTP status strings (`authenticated (200)` / `unauthenticated (401 on protected routes)` at [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js#L159)) leak storage and protocol details.
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L406) and [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L437): `on the Cloudflare Workers Edge deployment` and `Email address (verified on sign-up; stored as salted hash)` leak hosting and storage details inside the Passkey dialog.
+2. **Perpetual badges & telemetry chrome (Smell 3, Magpie Rules 2/7):**
+   - [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js#L180-L214) renders 4 to 5 pills per card (`route-pill` kind/price/years plus perpetual `status-badge` values like `Published`/`Draft` and `VIP`/`Regular`); suppress normal default states (`Published`, `Regular`) so pills mark only non-default states (`Draft`, `VIP`).
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L76): `#game-status-hud` (`Records: 0 | Kinds: 0`) displays static counts by default.
+3. **Monospace eyebrows & machine status strings (Smell 1):**
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L123): idle `EXAMINE ...` preview acts as decorative tactical chrome when no verb/noun is active.
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L317) and [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L329): raw machine strings `AUTH: false` and `PROBING...`.
+   - [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L156-L161): `.wizard-template-bar h3` applies uppercase tracked eyebrow styling.
+4. **Ambient gradients & glow framing (Smell 4, Magpie Rule 8):**
+   - [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css#L95-L101) (with fallbacks at [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css#L149-L155) and [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css#L201-L206)) applies radial ambient glow blobs, and [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css#L220-L223) adds a neon box-shadow glow on `:root[data-graphics-style="noir"] .stage-frame`.
+5. **Nested bordered containers (Smell 5, Magpie Rule 7):**
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L141-L154) nests bordered `.sub-panel` containers inside `.controls-panel`, and [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L59-L67) combines full card borders with a `4px solid var(--accent-cyan)` left stripe on `.record-card`; spacing and hairline rules would remove the extra box chrome.
+6. **Redundant instructional sentences (Smell 7, Magpie Rule 5):**
+   - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L159-L161) (`#parser-hint`) and [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L334) (`.discovery-note`) add prose where direct control labels and concise input placeholders would suffice.
+
+Would you like me to apply these UI cleanup items in a follow-up pass?
+
+_Tools invoked: `update_focus`, `run_command` x2_
+
+### Turn 116 — User (2026-12-08 00:54 UTC)
+
+We will need easier access to button/settings to toggle audio than via menu as today - probably inline icon/toggles over "game scene" - and find somewhere to have easy toggle for read-aloud and music when in other modes.
+
+#### Assistant (2026-12-08 01:21 UTC)
+
+Implemented the inline scene audio toolbar, cross-mode header toggles/popover, controller wiring, and tests. Rebuilding `dist/` with `scripts/build_browser.py --force` now before running the unit, smoke, mobile shell, and E2E suites.
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x10, `read_file` x58, `run_command` x15, `exit_plan_mode`, `update_steps` x5, `edit_file` x25, `write_file` x2_
+
+#### Assistant (2026-12-08 01:22 UTC)
+
+Browser build succeeded, 21/21 unit tests (`audio-quick.test.mjs`, `m3-ui-voice-theme.test.mjs`, `vault-ui.test.mjs`) passed, and `test-stage-smoke.mjs` passed. Running `tests/test-mobile-shell.mjs` across mobile `390x844` and desktop `1280x800` viewports now.
+
+_Tools invoked: `update_focus`, `run_command` x4, `read_file`, `edit_file`_
+
+#### Assistant (2026-12-08 01:23 UTC)
+
+Reviewing the `tests/test-mobile-shell.mjs` line 595 timeout in Plan Mode; waiting for the diagnostic run to complete.
+
+_Tools invoked: `update_focus` x3, `read_file` x4, `enter_plan_mode`, `run_command`_
+
+#### Assistant (2026-12-08 01:24 UTC)
+
+Running Tier 1 E2E checks for features 15–18 (`task-8793`) to see whether the `test-mobile-shell.mjs` line 595 timeout is isolated to the IntersectionObserver fallback test before handing execution back.
+
+_Tools invoked: `update_focus`, `read_file`, `run_command` x6_
+
+#### Assistant (2026-12-08 01:26 UTC)
+
+Fixed mobile 390px header overflow by constraining `body` grid tracks to `minmax(0, 1fr)` and collapsing the header Search text label to an icon-only button below 480px (rebuilding `dist/` via cached `scripts/build_browser.py` and confirming `390px` pager width in diagnostics). Running `tests/test-mobile-shell.mjs` now.
+
+_Tools invoked: `exit_plan_mode`, `update_steps` x2, `update_focus` x3, `write_file` x2, `run_command` x6, `read_file`, `edit_file` x4_
+
+#### Assistant (2026-12-08 01:27 UTC)
+
+Fixed `DOMRect` serialization and `waitForModeSettled` helper calls in `tests/test-mobile-shell.mjs`; re-running the full mobile and desktop shell verification now.
+
+_Tools invoked: `read_file` x2, `edit_file`, `run_command`_
+
+#### Assistant (2026-12-08 01:28 UTC)
+
+`tests/test-mobile-shell.mjs` passed across both mobile `390x844` and desktop `1280x800` checks. Running the 230-test Tier 1 E2E suite in parallel (`--jobs 4`) now.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-08 01:29 UTC)
+
+All verification checks passed (21/21 unit tests, `test-stage-smoke.mjs`, `test-mobile-shell.mjs`, 230/230 Tier 1 E2E tests, and `mise run check-hygiene`). Synthesizing the Drive MP3 audio summary now.
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `update_steps`, `write_file`_
+
+#### Assistant (2026-12-08 01:29 UTC)
+
+[Audio summary (MP3, 53.6s, 321,408 bytes, 24 kHz mono)](https://drive.google.com/file/d/1ftAU2F80qDjomKAPrcfxewFojpqlpHFU/view?usp=drivesdk)
+
+Implemented inline scene audio controls in Game mode and cross-mode quick Read Aloud and Music controls in Web and Build modes, following **Modern Web Guidance** patterns for semantic `role="toolbar"` focus management, `aria-disabled` retention, popover fallbacks, and touch target sizing.
+
+### Summary of Changes
+
+- **Game Scene Inline Toolbar (`#stage-audio-toolbar`):** Added a 4-button monochrome SVG toolbar anchored at the top-end corner of `#stage-frame` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L172-L228) and styled in [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css#L820-L905) (`#stage-music-toggle-btn`, `#stage-tts-toggle-btn`, `#stage-earcons-toggle-btn`, `#stage-audio-settings-btn`). Updated `layoutHotspotTags()` in [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L637-L648) so room hotspot tags avoid overlapping `#stage-audio-toolbar`.
+- **Cross-Mode Header Quick Controls & Popover:** Added `data-mode` syncing in [modes.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js#L162-L165), inline desktop `Read` and `Music` toggles (`#header-audio-quick`, shown at `>= 640px` in `browse` and `wizard` modes) plus an anchored speaker trigger (`#header-audio-btn`) and top-layer `#header-audio-popover` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L28-L135), [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css#L279-L416), and [audio-tracker.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/audio-tracker.css#L195-L306). Added `grid-template-columns: minmax(0, 1fr)` on `body` and collapsed `#header-search-btn .header-btn-label` below `480px` so the `390x844` mobile header and pager stay strictly `390px` wide and `52px` tall.
+- **Bidirectional Controller & Mode-Aware Read Aloud:**
+  - Added `lsl:audio-state` events, `toggle()`/`getTrackLabel()`, `toggleTts()`/`toggleEarcons()`, and mode-aware `readActiveContent()` (reading open `#browse-article-reader` text, Web directory summary, Build summary, or Game response/scene description) in [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js#L879-L970) and [tracker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js#L716-L804).
+  - Created [audio-quick.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/audio-quick.js) (`initQuickAudioControls`, `installToolbarRovingFocus`) wired via [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L1569-L2156) (`openUtilityDialog({ focusSection: "audio" })`), with roving-tabindex, `aria-disabled="true"` when TTS is unavailable, and JS popover/anchor fallbacks.
+  - Registered `./audio-quick.js` and bumped the service worker cache to `lsl-shell-v6` / `lsl-pages-v6` in [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L7-L50) and [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py#L57-L60).
+- **Tests:** Added [audio-quick.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/audio-quick.test.mjs) and appended mobile `390x844` + desktop `1280x800` quick-audio checks in [test-mobile-shell.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-mobile-shell.mjs#L641-L786).
+
+### Verification (Run After Final Edits)
+- `/opt/homebrew/bin/mise x -- python3 scripts/build_browser.py`: exited `0` (reused cached RacketScript build, copied updated web assets into `dist/`).
+- `/opt/homebrew/bin/mise x -- node --test tests/unit/audio-quick.test.mjs tests/unit/m3-ui-voice-theme.test.mjs tests/unit/vault-ui.test.mjs`: `21/21` passed (`73.99ms`).
+- `/opt/homebrew/bin/mise x -- node tests/test-stage-smoke.mjs`: passed (`exit 0`).
+- `/opt/homebrew/bin/mise x -- node tests/test-mobile-shell.mjs`: `test-mobile-shell.mjs: PASS` (verified `390x844` header `52px`, `scrollWidth <= 390`, non-overlapping `#stage-audio-toolbar`, popover mode labels `Read Page`/`Read Summary`, settings dialog handoff, and `1280x800` inline Web/Build header sync).
+- `/opt/homebrew/bin/mise x -- node tests/e2e/runner.mjs --tier 1 --jobs 4`: `230/230` passed, `0` failed (`38047ms`).
+- `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0` findings across `283` tracked files).
+
+These changes are in the local working tree and rebuilt in `dist/`, not yet committed or pushed to `origin/main`. Ready to commit, refresh the transcript, and deploy when you are ready.
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 117 — User (2026-12-08 02:05 UTC)
+
+Proceed.
+
+_Tools invoked: `exit_plan_mode`, `update_steps`, `update_focus`, `run_command` x2_

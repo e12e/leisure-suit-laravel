@@ -12,6 +12,7 @@ import {
   readRoomRouteFromLocation,
 } from "./transport.js";
 import { initSpeechControls } from "./speech.js";
+import { initQuickAudioControls } from "./audio-quick.js";
 import {
   createStageController,
   loadStageManifest,
@@ -154,6 +155,7 @@ const dom = {
   roomRouteCaption: document.getElementById("room-route-caption"),
   stageOpenBrowseBtn: document.getElementById("stage-open-browse-btn"),
   stageFrame: document.getElementById("stage-frame"),
+  stageAudioToolbar: document.getElementById("stage-audio-toolbar"),
   roomBackdrop: document.getElementById("room-backdrop"),
   hotspotLayer: document.getElementById("hotspot-layer"),
   playerMarker: document.getElementById("player-marker"),
@@ -197,6 +199,8 @@ const dom = {
   readerCloseBtn: document.getElementById("reader-close-btn"),
   musicSlot: document.getElementById("music-controls-slot"),
   speechSlot: document.getElementById("speech-controls-slot"),
+  utilityAudioSection: document.getElementById("utility-audio-section"),
+  utilityAudioHeading: document.getElementById("utility-audio-heading"),
   pwaStatusSlot: document.getElementById("pwa-status-slot"),
   conflictDialog: document.getElementById("conflict-dialog"),
   vaultOpenBtn: document.getElementById("vault-open-btn"),
@@ -631,6 +635,17 @@ function layoutHotspotTags() {
   }
 
   const placed = [];
+  if (dom.stageAudioToolbar) {
+    const toolbarRect = dom.stageAudioToolbar.getBoundingClientRect?.();
+    if (toolbarRect && toolbarRect.width > 0 && toolbarRect.height > 0) {
+      placed.push({
+        left: toolbarRect.left,
+        top: toolbarRect.top,
+        right: toolbarRect.right,
+        bottom: toolbarRect.bottom,
+      });
+    }
+  }
   const gap = 2;
   const overlapsPlaced = (rect) =>
     placed.some(
@@ -1551,6 +1566,25 @@ function closeUtilityDialogIfOpen() {
   }
 }
 
+function openUtilityDialog(opts = {}) {
+  if (!dom.utilityDialog) return;
+  if (typeof dom.utilityDialog.showModal === "function" && !dom.utilityDialog.open) {
+    try {
+      dom.utilityDialog.showModal();
+    } catch {
+      dom.utilityDialog.open = true;
+    }
+  } else {
+    dom.utilityDialog.open = true;
+  }
+  dom.headerOverflowBtn?.setAttribute?.("aria-expanded", "true");
+  if (opts?.focusSection === "audio") {
+    dom.utilityAudioSection?.scrollIntoView?.({ behavior: "auto", block: "start" });
+    const target = document.getElementById("voice-tts-btn") || dom.utilityAudioHeading;
+    target?.focus?.();
+  }
+}
+
 function setupEventListeners() {
   dom.worldSelect?.addEventListener("change", () => {
     selectWorld(dom.worldSelect.value);
@@ -1588,18 +1622,7 @@ function setupEventListeners() {
   });
 
   dom.headerOverflowBtn?.addEventListener("click", () => {
-    if (!dom.utilityDialog) return;
-    if (typeof dom.utilityDialog.showModal === "function" && !dom.utilityDialog.open) {
-      try {
-        dom.utilityDialog.showModal();
-      } catch {
-        dom.utilityDialog.open = true;
-      }
-      dom.headerOverflowBtn.setAttribute("aria-expanded", "true");
-    } else {
-      dom.utilityDialog.open = true;
-      dom.headerOverflowBtn.setAttribute("aria-expanded", "true");
-    }
+    openUtilityDialog();
   });
 
   dom.utilityCloseBtn?.addEventListener("click", () => {
@@ -1852,6 +1875,7 @@ async function initApp() {
   setupEventListeners();
   appState.speechController = initSpeechControls(window.lslApp);
   appState.trackerController = initTrackerControls(window.lslApp);
+  appState.quickAudioController = initQuickAudioControls(window.lslApp);
   appState.syncController = createSyncController({
     statusSlotEl: dom.pwaStatusSlot,
     dialogEl: dom.conflictDialog,
@@ -1996,6 +2020,7 @@ async function initApp() {
         app: window.lslApp,
         ...(initialMode ? { initialMode } : {}),
         onModeChange: (mode) => {
+          appState.quickAudioController?.syncMode?.(mode);
           if (mode === "adventure") {
             layoutHotspotTags();
           }
@@ -2127,6 +2152,7 @@ window.lslApp = {
     appState.modesController?.setMode?.(mode, { instant: true, ...opts }),
   getMode: () => appState.modesController?.getMode?.() || "adventure",
   openMap: openMapModal,
+  openUtilityDialog,
   openReader: (thing, opts) => appState.readerModal?.openThing?.(thing, appState.scene, opts),
   openCompose: (opts) => appState.composeModal?.open?.(opts),
   openSearch: (opts) => appState.searchModal?.open?.(opts),

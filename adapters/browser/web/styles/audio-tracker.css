@@ -191,4 +191,117 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  .audio-popover {
+    position-anchor: --header-audio-trigger;
+    inset: auto;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline;
+    margin-block-start: 0.35rem;
+    min-inline-size: 230px;
+    max-inline-size: min(290px, calc(100dvw - 1rem));
+    padding: 0.75rem;
+    border: 2px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg-panel);
+    color: var(--text-primary);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  }
+
+  .audio-popover:is(:popover-open, .\:popover-open, .is-open) {
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  @supports not selector(:popover-open) {
+    .audio-popover:not(.\:popover-open):not(.is-open) {
+      display: none;
+    }
+
+    .audio-popover.is-open {
+      position: fixed;
+      z-index: 60;
+    }
+  }
+
+  @supports not (position-area: block-end) {
+    .audio-popover {
+      position: fixed;
+      inset: auto;
+      margin: 0;
+    }
+  }
+
+  .audio-popover-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border-block-end: 1px solid var(--border-subtle);
+    padding-block-end: 0.35rem;
+  }
+
+  .audio-popover-summary {
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: var(--text-muted);
+  }
+
+  .audio-popover-toggles {
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .audio-popover-btn {
+    inline-size: 100%;
+    min-block-size: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    justify-content: flex-start;
+    padding-inline: 0.65rem;
+  }
+
+  .audio-popover-btn[aria-pressed="true"] {
+    background: var(--accent-amber);
+    color: var(--accent-amber-ink);
+    border-color: var(--accent-amber);
+    font-weight: 700;
+  }
+
+  .audio-popover-btn[aria-disabled="true"],
+  .audio-popover-action[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .audio-popover-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .audio-popover-action {
+    flex: 1 1 auto;
+    min-block-size: 44px;
+  }
+
+  .audio-popover-settings-btn {
+    inline-size: 100%;
+    min-block-size: 44px;
+  }
+
+  @media (forced-colors: active) {
+    .audio-popover {
+      border-color: ButtonText;
+      background: Canvas;
+      color: CanvasText;
+    }
+
+    .audio-popover-btn[aria-pressed="true"] {
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
+    }
+  }
 }

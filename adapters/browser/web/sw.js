@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v5";
-const PAGES_CACHE = "lsl-pages-v5";
+const SHELL_CACHE = "lsl-shell-v6";
+const PAGES_CACHE = "lsl-pages-v6";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_REL_PATHS = [
@@ -43,6 +43,7 @@ const PRECACHE_REL_PATHS = [
   "./stage/particles.js",
   "./stage/renderer.js",
   "./speech.js",
+  "./audio-quick.js",
   "./voice.js",
   "./earcons.js",
   "./tracker.js",

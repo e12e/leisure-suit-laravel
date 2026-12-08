@@ -713,12 +713,30 @@ export function initTrackerControls(app) {
     return builtinModModule;
   }
 
+  function getTrackLabel() {
+    return activeMod()?.title || activeSongData?.title || "80s Tracker";
+  }
+
+  function emitAudioState() {
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+      window.dispatchEvent(
+        new CustomEvent("lsl:audio-state", {
+          detail: {
+            musicPlaying: isPlaying,
+            trackLabel: getTrackLabel(),
+          },
+        }),
+      );
+    }
+  }
+
   async function resolveTrackData(modeValue) {
     if (modeValue === "custom-mod" && customModModule) {
       currentOrderIdx = 0;
       currentRow = 0;
       currentBpm = 108;
       currentSpeed = 6;
+      emitAudioState();
       return;
     }
     if (modeValue === "builtin-mod") {
@@ -728,6 +746,7 @@ export function initTrackerControls(app) {
       currentBpm = 108;
       currentSpeed = 6;
       updateStatusReadout(mod.title, mod.channels, 0, 0);
+      emitAudioState();
       return;
     }
 
@@ -748,6 +767,7 @@ export function initTrackerControls(app) {
       currentOrderIdx = 0;
       updateStatusReadout(activeSongData.title || songId, 4, 0, 0);
     }
+    emitAudioState();
   }
 
   async function startPlayback() {
@@ -767,6 +787,7 @@ export function initTrackerControls(app) {
     }
     timerId = setInterval(schedulerTick, 25);
     schedulerTick();
+    emitAudioState();
   }
 
   function stopModVoicesNow() {
@@ -785,9 +806,8 @@ export function initTrackerControls(app) {
     stopModVoicesNow();
     playBtn.setAttribute("aria-pressed", "false");
     playBtn.textContent = "Play 80s Music";
-    const label =
-      activeMod()?.title || activeSongData?.title || "80s Tracker";
-    updateStatusReadout(label, activeMod()?.channels || 4, 0, 0);
+    updateStatusReadout(getTrackLabel(), activeMod()?.channels || 4, 0, 0);
+    emitAudioState();
   }
 
   async function populateTrackSelector() {
@@ -956,15 +976,18 @@ export function initTrackerControls(app) {
     await resolveTrackData("auto");
   });
 
+  emitAudioState();
   populateTrackSelector().then(() => resolveTrackData("auto")).catch(() => null);
 
   return {
     isPlaying: () => isPlaying,
     isDucked: () => ducked,
+    getTrackLabel,
     setDucking: (active) => {
       ducked = Boolean(active);
       applyEffectiveVolume();
     },
+    toggle: () => (isPlaying ? (stopPlayback(), Promise.resolve(false)) : startPlayback().then(() => true)),
     start: startPlayback,
     stop: stopPlayback,
     loadModArrayBuffer,

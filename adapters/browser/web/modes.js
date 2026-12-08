@@ -160,6 +160,9 @@ export function createModesController(options = {}) {
   }
 
   function updateModeVisibility() {
+    if (typeof document !== "undefined" && document.body?.dataset) {
+      document.body.dataset.mode = currentMode;
+    }
     updatePaneInert(adventureView, currentMode === "adventure");
     updatePaneInert(browseView, currentMode === "browse");
     updatePaneInert(wizardView, currentMode === "wizard");

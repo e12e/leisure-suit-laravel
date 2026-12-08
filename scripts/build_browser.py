@@ -55,6 +55,7 @@ REQUIRED_WEB_FILES = (
     "storage.js",
     "transport.js",
     "speech.js",
+    "audio-quick.js",
     "auth.js",
     "auth/vault.js",
     "static-bundle.js",

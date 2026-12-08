@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./assets/pwa-icon-192.png">
   <link rel="stylesheet" href="./style.css">
 </head>
-<body>
+<body data-mode="adventure">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
 
   <header class="top-header">
@@ -26,7 +26,53 @@
     </div>
 
     <div class="header-actions">
-      <button type="button" id="header-search-btn" class="action-btn header-action-btn" aria-label="Search">
+      <div id="header-audio-quick" class="header-audio-quick" role="toolbar" focusgroup="toolbar wrap" aria-label="Quick audio controls">
+        <button
+          type="button"
+          id="header-tts-toggle-btn"
+          class="action-btn header-action-btn header-audio-toggle"
+          aria-pressed="false"
+          aria-label="Read aloud"
+          title="Toggle read aloud (Alt+R)"
+        >
+          <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M3 8v4h3.2l4.3 3.4V4.6L6.2 8H3Z" fill="currentColor"/>
+            <path d="M13.5 6.8a4.5 4.5 0 0 1 0 6.4M15.8 4.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span class="header-audio-label">Read</span>
+        </button>
+        <button
+          type="button"
+          id="header-music-toggle-btn"
+          class="action-btn header-action-btn header-audio-toggle"
+          aria-pressed="false"
+          aria-label="Music"
+          title="Toggle background music"
+        >
+          <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M8 14.5V5.2l7-1.4v9.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="6" cy="14.5" r="2.2" fill="currentColor"/>
+            <circle cx="13" cy="13.2" r="2.2" fill="currentColor"/>
+          </svg>
+          <span class="header-audio-label">Music</span>
+        </button>
+      </div>
+      <button
+        type="button"
+        id="header-audio-btn"
+        class="action-btn header-action-btn header-audio-trigger"
+        popovertarget="header-audio-popover"
+        aria-label="Audio controls"
+        aria-haspopup="true"
+        aria-expanded="false"
+        title="Audio, read aloud, and music"
+      >
+        <svg class="audio-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+          <path d="M3 8v4h3.2l4.3 3.4V4.6L6.2 8H3Z" fill="currentColor"/>
+          <path d="M13.5 7.2a4 4 0 0 1 0 5.6M15.7 5a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button type="button" id="header-search-btn" class="action-btn header-action-btn" aria-label="Search" title="Search">
         <span class="header-btn-icon" aria-hidden="true">&#x2315;</span>
         <span class="header-btn-label">Search</span>
       </button>
@@ -51,6 +97,42 @@
       >&#x22ef;</button>
     </div>
   </header>
+
+  <div id="header-audio-popover" class="audio-popover" popover="auto" role="region" aria-label="Audio controls">
+    <div class="audio-popover-header">
+      <strong>Audio</strong>
+      <span id="popover-audio-summary" class="audio-popover-summary">Off</span>
+    </div>
+    <div class="audio-popover-toggles" role="group" aria-label="Audio toggles">
+      <button type="button" id="popover-music-toggle-btn" class="action-btn audio-popover-btn" aria-pressed="false">
+        <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          <path d="M8 14.5V5.2l7-1.4v9.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="6" cy="14.5" r="2.2" fill="currentColor"/>
+          <circle cx="13" cy="13.2" r="2.2" fill="currentColor"/>
+        </svg>
+        <span>Music</span>
+      </button>
+      <button type="button" id="popover-tts-toggle-btn" class="action-btn audio-popover-btn" aria-pressed="false">
+        <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          <path d="M3 8v4h3.2l4.3 3.4V4.6L6.2 8H3Z" fill="currentColor"/>
+          <path d="M13.5 6.8a4.5 4.5 0 0 1 0 6.4M15.8 4.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span>Read Aloud</span>
+      </button>
+      <button type="button" id="popover-earcons-toggle-btn" class="action-btn audio-popover-btn" aria-pressed="true">
+        <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          <path d="M10 3.2a4.5 4.5 0 0 0-4.5 4.5v3.1L4 13v1h12v-1l-1.5-2.2V7.7A4.5 4.5 0 0 0 10 3.2Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M8.4 15.8a1.8 1.8 0 0 0 3.2 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span>Audio Cues</span>
+      </button>
+    </div>
+    <div class="audio-popover-actions" role="group" aria-label="Speech actions">
+      <button type="button" id="popover-read-now-btn" class="action-btn audio-popover-action">Describe Scene</button>
+      <button type="button" id="popover-stop-speech-btn" class="action-btn audio-popover-action">Stop Speech</button>
+    </div>
+    <button type="button" id="popover-audio-settings-btn" class="action-btn audio-popover-settings-btn">Audio &amp; Music Settings</button>
+  </div>
 
   <main id="main-content" class="main-shell" tabindex="-1">
     <div id="mode-pager" class="mode-pager" aria-label="Workspace modes">
@@ -97,6 +179,62 @@
                 <rect x="9" y="43" width="6" height="4" rx="1" fill="#181820"/>
                 <rect x="17" y="43" width="6" height="4" rx="1" fill="#181820"/>
               </svg>
+            </div>
+            <div id="stage-audio-toolbar" class="stage-audio-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Scene audio controls">
+              <button
+                type="button"
+                id="stage-music-toggle-btn"
+                class="action-btn stage-audio-btn"
+                aria-pressed="false"
+                aria-label="Music"
+                title="Toggle background music"
+              >
+                <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <path d="M8 14.5V5.2l7-1.4v9.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="6" cy="14.5" r="2.2" fill="currentColor"/>
+                  <circle cx="13" cy="13.2" r="2.2" fill="currentColor"/>
+                </svg>
+              </button>
+              <button
+                type="button"
+                id="stage-tts-toggle-btn"
+                class="action-btn stage-audio-btn"
+                aria-pressed="false"
+                aria-label="Read aloud"
+                title="Toggle read aloud (Alt+R)"
+              >
+                <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <path d="M3 8v4h3.2l4.3 3.4V4.6L6.2 8H3Z" fill="currentColor"/>
+                  <path d="M13.5 6.8a4.5 4.5 0 0 1 0 6.4M15.8 4.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </button>
+              <button
+                type="button"
+                id="stage-earcons-toggle-btn"
+                class="action-btn stage-audio-btn"
+                aria-pressed="true"
+                aria-label="Audio cues"
+                title="Toggle sound effects (Alt+C)"
+              >
+                <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <path d="M10 3.2a4.5 4.5 0 0 0-4.5 4.5v3.1L4 13v1h12v-1l-1.5-2.2V7.7A4.5 4.5 0 0 0 10 3.2Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                  <path d="M8.4 15.8a1.8 1.8 0 0 0 3.2 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </button>
+              <button
+                type="button"
+                id="stage-audio-settings-btn"
+                class="action-btn stage-audio-btn"
+                aria-label="Audio settings"
+                title="Open audio and music settings"
+              >
+                <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <path d="M4 6h12M4 10h12M4 14h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                  <circle cx="7" cy="6" r="1.6" fill="currentColor"/>
+                  <circle cx="13" cy="10" r="1.6" fill="currentColor"/>
+                  <circle cx="9" cy="14" r="1.6" fill="currentColor"/>
+                </svg>
+              </button>
             </div>
           </div>
 
@@ -293,8 +431,8 @@
       </div>
     </section>
 
-    <section class="utility-section" aria-label="Audio and voice controls">
-      <h3>Audio &amp; Voice</h3>
+    <section id="utility-audio-section" class="utility-section" aria-label="Audio and voice controls">
+      <h3 id="utility-audio-heading" tabindex="-1">Audio &amp; Voice</h3>
       <div class="accessible-audio-bar" role="region" aria-label="Accessible audio and voice controls">
         <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
       </div>

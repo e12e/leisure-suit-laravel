@@ -277,6 +277,7 @@
     font-family: var(--font-ui);
     line-height: 1.45;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     gap: 0.35rem;
     padding-block: env(safe-area-inset-top, 0px) calc(56px + env(safe-area-inset-bottom, 0px));
@@ -308,6 +309,8 @@
   .top-header {
     position: relative;
     z-index: 20;
+    inline-size: 100%;
+    min-inline-size: 0;
     background: var(--bg-panel);
     border-block-end: 2px solid var(--border-subtle);
     padding-block: 0.2rem;
@@ -358,8 +361,59 @@
   }
 
   @media (max-width: 480px) {
-    .header-sponsor-link .header-btn-label {
+    .header-actions {
+      gap: 0.25rem;
+    }
+
+    .header-action-btn {
+      padding-inline: 0.35rem;
+    }
+
+    .header-action-btn .header-btn-label {
       display: none;
+    }
+  }
+
+  .header-audio-quick {
+    display: none;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .header-audio-label {
+    font-size: 0.8rem;
+  }
+
+  @media (min-width: 640px) {
+    body[data-mode="browse"] .header-audio-quick,
+    body[data-mode="wizard"] .header-audio-quick {
+      display: inline-flex;
+    }
+  }
+
+  #header-audio-btn {
+    anchor-name: --header-audio-trigger;
+  }
+
+  .header-audio-toggle[aria-pressed="true"],
+  .header-audio-trigger[data-audio-active="true"] {
+    background: var(--accent-amber);
+    color: var(--accent-amber-ink);
+    border-color: var(--accent-amber);
+    font-weight: 700;
+  }
+
+  .header-audio-toggle[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  @media (forced-colors: active) {
+    .header-audio-toggle[aria-pressed="true"],
+    .header-audio-trigger[data-audio-active="true"] {
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
     }
   }
 

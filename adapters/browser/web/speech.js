@@ -876,9 +876,24 @@ export function initSpeechControls(app, options = {}) {
     }
   });
 
+  function emitAudioState() {
+    const EventCtor = windowObj?.CustomEvent || globalThis.CustomEvent;
+    if (typeof windowObj?.dispatchEvent === "function" && typeof EventCtor === "function") {
+      windowObj.dispatchEvent(
+        new EventCtor("lsl:audio-state", {
+          detail: {
+            ttsEnabled,
+            ttsAvailable: Boolean(synth),
+            earconsEnabled,
+          },
+        }),
+      );
+    }
+  }
+
   function toggleTts() {
     if (!synth) {
-      return;
+      return false;
     }
     ttsEnabled = !ttsEnabled;
     writePref(storage, SPEECH_TTS_KEY, String(ttsEnabled));
@@ -887,13 +902,13 @@ export function initSpeechControls(app, options = {}) {
     if (!ttsEnabled) {
       stopSpeaking();
       setStatus("Read aloud off");
-      return;
+      emitAudioState();
+      return ttsEnabled;
     }
     setStatus("Read aloud on");
-    const last = typeof app?.getLastResponse === "function" ? app.getLastResponse() : null;
-    if (last) {
-      speakResponseMessages(last);
-    }
+    readActiveContent();
+    emitAudioState();
+    return ttsEnabled;
   }
 
   function describeScene() {
@@ -906,6 +921,47 @@ export function initSpeechControls(app, options = {}) {
     return summary;
   }
 
+  function readActiveContent() {
+    const mode = typeof app?.getMode === "function" ? app.getMode() : "adventure";
+    if (mode === "browse") {
+      const reader = doc?.querySelector?.("#browse-article-reader");
+      const readerVisible =
+        reader &&
+        !reader.closest?.("[inert]") &&
+        !reader.closest?.("[hidden]");
+      let parts = [];
+      if (readerVisible) {
+        const title = reader.querySelector?.("#article-reader-title")?.textContent?.trim();
+        const body = reader.querySelector?.(".article-body")?.textContent?.trim();
+        parts = [title, body].filter(Boolean);
+      } else {
+        const browseView = doc?.querySelector?.("#browse-view");
+        const heading = browseView?.querySelector?.("#browse-heading")?.textContent?.trim();
+        const desc = browseView?.querySelector?.(".browse-description")?.textContent?.trim();
+        parts = [heading, desc].filter(Boolean);
+      }
+      const joined = parts.join(". ").trim();
+      if (joined) {
+        setStatus("Reading page aloud");
+        return speakText(joined);
+      }
+      return describeScene();
+    }
+    if (mode === "wizard") {
+      const scene = typeof app?.getScene === "function" ? app.getScene() : null;
+      const summary = `Build mode: ${scene?.title || "Workspace"} (${scene?.room?.route || "/"}).`;
+      setStatus("Read build summary");
+      return speakText(summary);
+    }
+    const last = typeof app?.getLastResponse === "function" ? app.getLastResponse() : null;
+    if (last) {
+      speakResponseMessages(last);
+      return true;
+    }
+    describeScene();
+    return Boolean(synth);
+  }
+
   function toggleEarcons() {
     earconsEnabled = !earconsEnabled;
     writePref(storage, SPEECH_EARCONS_KEY, String(earconsEnabled));
@@ -915,7 +971,11 @@ export function initSpeechControls(app, options = {}) {
     if (earconsEnabled) {
       playEarcon("ok");
     }
+    emitAudioState();
+    return earconsEnabled;
   }
+
+  emitAudioState();
 
   ttsBtn.addEventListener("click", toggleTts);
   stopBtn.addEventListener("click", stopSpeaking);
@@ -1006,11 +1066,16 @@ export function initSpeechControls(app, options = {}) {
 
   return {
     isTtsEnabled: () => ttsEnabled,
+    isTtsAvailable: () => Boolean(synth),
     isEarconsEnabled: () => earconsEnabled,
     isBridgeEnabled: () => bridgeEnabled,
     getSpeechRate: () => speechRate,
     getSelectedVoice: () => selectedVoiceKey,
     getMicPermissionState: () => micPermissionState,
+    toggleTts,
+    toggleEarcons,
+    speakText,
+    readActiveContent,
     describeScene,
     stopSpeaking,
     playEarcon,
