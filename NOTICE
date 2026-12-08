@@ -16,11 +16,20 @@ Third-party dependency notices, copyright headers for bundled JavaScript
 runtime components, and license compatibility details are listed in
 THIRD_PARTY_NOTICES.md.
 
-AI-Generated Retro Computing Tribute Posters:
+Period Packaging / Historical Box Art Reference:
+The poster asset adapters/browser/web/assets/posters/os2-warp-ad.webp displays
+IBM's 1994 OS/2 Warp Version 3 box art designed by Paul Rand, sourced from Wikimedia
+Commons (File:OS-2_Warp_Version_3_box_art.svg, tagged PD-textlogo on Commons).
+OS/2 and IBM are trademarks and copyrighted brand works of International Business
+Machines Corporation; the artwork is reproduced strictly with attribution for
+historical retro-computing reference and is excluded from the Apache 2.0 grant.
+
+Project-Created / AI-Generated Retro Computing Tribute Posters:
 The poster assets under adapters/browser/web/assets/posters/
 (thinking-machines-1.webp, thinking-machines-2.webp, thinking-machines-3.webp,
-and lotus-notes-ad.webp) are AI-generated tribute artwork created for this
-project and are not original period prints or official corporate materials.
-For historical reference, the archival Thinking Machines Connection Machine
-brochure is cataloged by the Computer History Museum at:
+lotus-notes-ad.webp, os2-neon-billboard.webp, powerbuilder-sign.webp,
+powerbuilder-sign-back.webp, and flopperus-sign.webp) are AI-generated or
+project-created tribute artwork for this project and are not original period prints
+or official corporate materials. For historical reference, the archival Thinking
+Machines Connection Machine brochure is cataloged by the Computer History Museum at:
 https://www.computerhistory.org/brochures/doc-437295724ba41/

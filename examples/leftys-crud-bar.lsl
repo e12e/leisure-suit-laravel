@@ -71,7 +71,7 @@ The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia port
 The hotspot of The Bar Map is at 78, 38 size 12 by 16.
 
 OS2 Warp Ad is a scenery in The Back Alley with poster "./assets/posters/os2-warp-ad.webp".
-The description of OS2 Warp Ad is "A rain-streaked wheatpaste poster for IBM OS/2 Warp 3: 'The 32-bit Preemptive Multitasking Powerhouse — Crash-Proof BonusPak Included, 4MB RAM Recommended!' (AI-generated tribute art, asset: ./assets/posters/os2-warp-ad.webp).".
+The description of OS2 Warp Ad is "A rain-streaked wheatpaste poster displaying IBM's genuine 1994 OS/2 Warp 3 box art designed by Paul Rand (OS/2 and IBM are trademarks/copyrights of International Business Machines Corporation; source: Wikimedia Commons File:OS-2_Warp_Version_3_box_art.svg, asset: ./assets/posters/os2-warp-ad.webp).".
 The hotspot of OS2 Warp Ad is at 22, 14 size 20 by 16.
 
 Thinking Machines Ad is a scenery in The Back Alley with poster "./assets/posters/thinking-machines-1.webp" and poster-gallery "./assets/posters/thinking-machines-1.webp,./assets/posters/thinking-machines-2.webp,./assets/posters/thinking-machines-3.webp".
@@ -116,7 +116,7 @@ The description of Bar Terminal is "A beige 1995 desktop workstation running OS/
 The hotspot of Bar Terminal is at 44, 80 size 10 by 12.
 
 Elite Status Radio is a scenery in Leftys Bar.
-The description of Elite Status Radio is "A 1984 chrome shortwave radio on the bar shelf tuned to the UK Acornsoft Order of Elite broadcast, relayed over Windows for Workgroups TCP/IP-32 and OS/2 Warp.".
+The description of Elite Status Radio is "A 1984 chrome shortwave radio on the bar shelf, its amber dial tuned to a late-night British computing programme broadcasting the Acornsoft Order of Elite winner bulletin.".
 The hotspot of Elite Status Radio is at 4, 6 size 10 by 12.
 
 House Ale is a Drink in Leftys Bar with name "House Ale" and price 6.
@@ -332,9 +332,9 @@ Instead of using Lotus Seller when the player is carrying Lotus License: say "Th
 Instead of using Lotus Seller when player's cash is less than 8: refuse 422 with "The peddler taps his briefcase: Come back with $8 cash for a genuine Lotus 1-2-3 Release 5 & Lotus Notes license.".
 Instead of using Lotus Seller: decrease cash by 8 and clamp cash between 0 and 9999 and move Lotus License to player and say "You pay $8 cash, shake hands with the peddler, and pocket a genuine Lotus 1-2-3 Release 5 & Lotus Notes license.".
 Instead of using Lotus License: say "License LOTUS-123R5-OS2-WFW validated! Lotus 1-2-3 Release 5 and Lotus SmartSuite chime over OS/2 Warp Connect — AutoExec macro @SUM(BAR_TAB) returns 1995.".
-Instead of using Elite Status Radio: say "Crackling over Lave Station beacons and an OS/2 Warp and Windows for Workgroups TCP/IP-32 relay, the UK radio announcer declares: Order of Elite Winner Bulletin! Hal Bertram's BBC Micro cryptographic competition code has been verified by Acornsoft — first commander in Britain to reach Elite status on Saturday, 3 November 1984 at 11:39 GMT, awarded the enameled Order of Elite badge, £100 in Acornsoft software, and a seat at the 1985 London National Elite Finals. Right on, Commander!".
-Instead of talking to Elite Status Radio: say "The shortwave radio chimes with Cobra Mk III docking tones as the UK radio announcer reads the 1984 roll of honour: Attention Lave sector — Commander Hal Bertram has been inducted into the Acornsoft Order of Elite, outranking every Mostly Harmless trader from Cambridge to London. Post your official sepia verification card before March 1985!".
-Report examining Elite Status Radio: say "The amber dial locks onto 1984 UK BBC Micro frequency and a crisp British radio announcer breaks through the static: Right on, Commander! Acornsoft Order of Elite special bulletin — congratulations to Hal Bertram, verified on 3 November 1984 as the first UK winner to achieve Elite status across OS/2 and Windows for Workgroups relays.".
+Instead of using Elite Status Radio: say "Through warm medium-wave static and the faint warble of a BBC Micro cassette loader, a clipped 1984 British radio presenter breaks in: Acornsoft Order of Elite Winner Bulletin! Hal Bertram's BBC Micro Model B cryptographic competition code has been verified in Cambridge — the first commander in Britain to log 6,400 kills and reach Elite status on Saturday, 3 November 1984 at 11:39 GMT. He receives the enameled Order of Elite badge, £100 in Acornsoft software, and a seat at the May 1985 Westminster 6502 Second Processor finals. Right on, Commander!".
+Instead of talking to Elite Status Radio: say "The chrome radio chimes with Cobra Mk III docking tones as the 1984 British announcer reads the roll of honour: Attention Lave sector — Commander Hal Bertram has been inducted into the Acornsoft Order of Elite on the BBC Micro, outranking every Mostly Harmless trader from Cambridge to Westminster. Post your official sepia verification card before March 1985!".
+Report examining Elite Status Radio: say "The amber tuning dial locks onto a crackly 1984 UK BBC Micro frequency as a British radio announcer reads the Acornsoft Order of Elite bulletin: Right on, Commander! Congratulations to Hal Bertram, verified on 3 November 1984 as Britain's first Elite commander — ahead of the May 1985 London championship on 6502 Second Processors.".
 Instead of talking to Lefty when the player is not authenticated: say "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours.".
 Instead of talking to Lefty when the player is authenticated: say "Lefty grins. You are on the list. Order a Drink or void one off your tab.".
 Instead of using Lefty when the player is carrying Hot Soup: say "Lefty nods toward the steaming bowl in your hands: Better take that Hot Soup out to the alley before it cools.".

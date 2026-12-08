@@ -101,45 +101,9 @@ POWERBUILDER_BACK_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 </svg>
 """
 
-OS2_WARP_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1280" width="960" height="1280">
-  <defs>
-    <linearGradient id="os2-bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0b2447"/>
-      <stop offset="55%" stop-color="#19376d"/>
-      <stop offset="100%" stop-color="#091529"/>
-    </linearGradient>
-    <linearGradient id="os2-ring" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ef4444"/>
-      <stop offset="55%" stop-color="#f59e0b"/>
-      <stop offset="100%" stop-color="#38bdf8"/>
-    </linearGradient>
-  </defs>
-  <rect width="960" height="1280" fill="url(#os2-bg)"/>
-  <!-- Border -->
-  <rect x="28" y="28" width="904" height="1224" fill="none" stroke="#60a5fa" stroke-width="6"/>
-  <!-- Top burned-in disclaimer banner -->
-  <rect x="0" y="0" width="960" height="62" fill="#111827"/>
-  <text x="480" y="40" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="22" fill="#fde047">AI-GENERATED TRIBUTE POSTER — NOT AN ORIGINAL IBM PRINT</text>
-  <!-- Big header -->
-  <text x="480" y="176" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="68" fill="#e2e8f0" letter-spacing="4">OS/2 WARP 3</text>
-  <text x="480" y="230" text-anchor="middle" font-family="monospace" font-size="28" fill="#93c5fd">THE 32-BIT PREEMPTIVE MULTITASKING POWERHOUSE</text>
-  <!-- Planet Warp Rings emblem -->
-  <g transform="translate(480, 520)">
-    <circle cx="0" cy="0" r="145" fill="#1e293b" stroke="#cbd5e1" stroke-width="5"/>
-    <ellipse cx="0" cy="0" rx="285" ry="74" transform="rotate(-18)" fill="none" stroke="url(#os2-ring)" stroke-width="26"/>
-    <ellipse cx="0" cy="0" rx="240" ry="58" transform="rotate(14)" fill="none" stroke="#38bdf8" stroke-width="14" stroke-dasharray="28 12"/>
-    <text x="0" y="20" text-anchor="middle" font-family="Impact, sans-serif" font-size="84" fill="#ffffff">OS/2</text>
-  </g>
-  <!-- Callout card -->
-  <rect x="92" y="758" width="776" height="296" rx="14" fill="#0f172a" fill-opacity="0.88" stroke="#f59e0b" stroke-width="4"/>
-  <text x="480" y="822" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="34" fill="#fbbf24">Crash-Proof BonusPak Included!</text>
-  <text x="480" y="876" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#f8fafc">• Run DOS, Windows 3.1 &amp; 32-bit OS/2 Side-by-Side</text>
-  <text x="480" y="924" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#f8fafc">• Includes IBM WebExplorer &amp; Internet Access Kit</text>
-  <text x="480" y="972" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#93c5fd">• Just 4 MB RAM Recommended (High Performance FS)</text>
-  <text x="480" y="1024" text-anchor="middle" font-family="monospace" font-size="22" fill="#34d399">INFORMATION SUPERHIGHWAY READY — 1994 EDITION</text>
-  <text x="480" y="1178" text-anchor="middle" font-family="monospace" font-size="20" fill="#94a3b8">Fictionalized vintage tribute displayed in Lefty's Back Alley</text>
-</svg>
-"""
+# NOTE: adapters/browser/web/assets/posters/os2-warp-ad.webp uses genuine 1994 Paul Rand / IBM
+# OS/2 Warp Version 3 box art sourced from Wikimedia Commons (File:OS-2_Warp_Version_3_box_art.svg)
+# and is intentionally not overwritten by this synthetic poster generator.
 
 OS2_NEON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" width="1120" height="760">
   <rect width="1120" height="760" fill="#070b14"/>
@@ -215,7 +179,6 @@ FLOPPERUS_SIGN_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960
 SPECS = [
     ("powerbuilder-sign.webp", POWERBUILDER_SVG),
     ("powerbuilder-sign-back.webp", POWERBUILDER_BACK_SVG),
-    ("os2-warp-ad.webp", OS2_WARP_SVG),
     ("os2-neon-billboard.webp", OS2_NEON_SVG),
     ("flopperus-sign.webp", FLOPPERUS_SIGN_SVG),
 ]

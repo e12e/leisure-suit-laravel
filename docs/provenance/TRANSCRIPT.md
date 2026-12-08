@@ -8728,4 +8728,89 @@ The updated test files are in place, `scripts/check_assets.py` passed, and all 7
 
 _Tools invoked: `manage_task` x3, `run_command` x4, `read_file` x5, `enter_plan_mode`, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `edit_file` x5_
 
-_Tools invoked: `update_focus`, `run_command` x2_
+#### Assistant (2026-12-08 23:01 UTC)
+
+Running repository hygiene check across history (`task-13103`). Waiting for it to complete before committing and pushing.
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-08 23:02 UTC)
+
+Pushed commit `2b6f331` to `main`. Synthesizing the audio summary and monitoring the three GitHub Actions runs (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages Demo`).
+
+_Tools invoked: `update_focus` x2, `run_command` x6_
+
+#### Assistant (2026-12-08 23:03 UTC)
+
+Audio summary uploaded privately to Google Drive. Waiting 75 seconds for the three GitHub Actions workflows on commit `2b6f331` to complete before verifying `https://lsl.updraft.work/`.
+
+_Tools invoked: `run_command` x6, `read_file`, `schedule`_
+
+#### Assistant (2026-12-08 23:04 UTC)
+
+`Deploy Cloudflare Edge Worker` (`48182558599`) and `Deploy GitHub Pages Demo` (`48182558788`) completed with `success`, and `https://lsl.updraft.work/` returned `HTTP/2 200`. Waiting 90 seconds for `CI` (`48182558549`) to finish.
+
+_Tools invoked: `run_command` x3, `schedule`_
+
+#### Assistant (2026-12-08 23:06 UTC)
+
+[Google Drive audio summary (`en-GB-SoniaNeural`, `mp3`, `54.7s`, `328,176 B`, `24000 Hz` mono, `48 kbps`)](https://drive.google.com/file/d/153Df8mq-sTZheAsTbU5QYufofbqvxA02/view?usp=drivesdk)
+
+Implemented **Flopperus Loft** (Larry's second-floor attic office across the back alley at `/office`) and pushed commit `2b6f331` (`2b6f331dfc0ba9d17f71dac9c739eec50644b35da7328db06398640ed11dcf70`) to `main`.
+
+### Changes
+
+1. **Compiler `open screen` Extension** ([core/lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt#L2944-L2949)):
+   - Expanded `open screen` tab validation to accept `"vault"`, `"publish"`, `"self-host"`, `"admin"`, and `"media"` alongside `"form"`, `"datasheet"`, `"modern"`, and `"vintage"`.
+2. **Browser Runtime Handlers** ([adapters/browser/web/auth/vault.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/vault.js#L415-L618), [adapters/browser/web/app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L1212-L1254)):
+   - Marked each provider form card in `#vault-dialog` with `data-vault-provider` and `data-vault-key-input`, and extended `openDialog({ provider })` to scroll to and focus the requested provider's key input (`cloudflare_pages`).
+   - Updated `handleResponseSideEffects` in `app.js` to dispatch `open-screen` diffs generically for `"vault"`, `"publish"`/`"self-host"` (switches to Build workbench, selects `#wizard-deploy-target` when given, scrolls and focuses the publish/deploy control), `"admin"` (opens `#auth-dialog` account/admin/observability panel), and `"media"` (opens `openVoiceoverRecorder`).
+3. **Flopperus Loft World Room & Fixtures** ([examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L35-L299)):
+   - Connected `Flopperus Loft` (`/office`) `up` from `The Back Alley` (`exit up` at `84, 4 size 13 by 22`, return `exit down` at `4, 68 size 13 by 22`), updated `The Bar Map`, and preserved all `Flopperus Loft` fixtures via `reconcile-state-fixtures` on saved states.
+   - Added six interactive fixtures and command synonyms (`"I want to self-host"`, `"insert secret key"`, `"admin"`, `"voiceover"`, `"duplicator"`):
+     - `Flopperus Sign` (`./assets/posters/flopperus-sign.webp`): `"Flopperus — We will distribute it for you wholesale."`
+     - `Self Host Desk`: `open screen "publish" with mode "cloudflare-pages"`
+     - `Cloudflare Vault Safe`: `open screen "vault" with mode "cloudflare_pages"`
+     - `Admin Telemetry Console`: `open screen "admin"`
+     - `Voiceover Tape Deck`: `open screen "media"`
+     - `Floppy Duplicator Tower`: disused seven-bay 3.5-inch duplicator prop.
+4. **Artwork, Manifest, Service Worker & Tests**:
+   - Generated `1280x720` SCI (`136,030 B` WebP, `261,342 B` PNG) and Noir (`106,756 B` WebP) stage plates ([flopperus-plate.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus-plate.webp), [flopperus-plate.png](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus-plate.png), [flopperus-noir-plate.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus-noir-plate.webp)), vector fallback ([flopperus.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus.svg)), and close-up signboard ([flopperus-sign.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/flopperus-sign.webp)).
+   - Registered `flopperus-loft` (`office` / `flopperus` aliases) in [manifest.json](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json#L200-L360), bumped [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L7-L84) to `lsl-shell-v14` / `lsl-pages-v14`, and enforced the new plates in [check_assets.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_assets.py#L23-L68).
+   - Added coverage in [test-leftys-easter-eggs.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-leftys-easter-eggs.rkt#L350-L445), [test-lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-lsl-compiler.rkt#L1022-L1052), and [flopperus-office.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/flopperus-office.test.mjs), and updated affected assertions in [test-v2-e2e.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-v2-e2e.rkt#L515-L524), [smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs#L207-L231), [test-examples-v2.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-examples-v2.rkt#L49-L52), [test-lang.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-lang.rkt#L138-L141), [test-server.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-server.rkt#L407-L416), and [test-stage-smoke.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-stage-smoke.mjs#L627-L637).
+   - Refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification
+
+- `"/Applications/Racket v9.3/bin/raco" test -j 4 tests/`: `211 tests passed`.
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py`: passed (`15` rooms, all plates `1280x720`, `<= 300 KB`).
+- `/opt/homebrew/bin/mise x -- python3 scripts/build_browser.py`: built ES6 bundle into `dist/`.
+- `/opt/homebrew/bin/mise x -- python3 scripts/run_ci_parallel.py --node-only --skip-e2e`: all 7 stages passed in `5.33s`.
+- `/opt/homebrew/bin/mise run check-hygiene`: passed (`0` secrets, `0` forbidden artifacts, `0` host-specific paths).
+- GitHub Actions on `2b6f331dfc0ba9d17f71dac9c739eec50644b35da7328db06398640ed11dcf70`: `CI` (`48182558549`), `Deploy Cloudflare Edge Worker` (`48182558599`), and `Deploy GitHub Pages Demo` (`48182558788`) all `completed` with `success`; `https://lsl.updraft.work/` returned `HTTP/2 200`.
+
+### Pending User Decisions From Earlier Thread
+
+Two earlier questions remain open whenever you are ready to decide:
+1. **OS/2 Warp poster source (`os2-warp-ad.webp`)**: whether to use Paul Rand's 1994 OS/2 Warp Version 3 box art from Wikimedia Commons, a scanned 1994–1995 IBM magazine ad from the Internet Archive, or your own supplied image.
+2. **1984 UK *Elite* radio broadcast wording (`Elite Status Radio`)**: whether to remove all Windows for Workgroups and OS/2 references and stick strictly to the verified 1984–1985 BBC Micro / Acornsoft *Order of Elite* facts (Hal Bertram, 3 Nov 1984, 6,400 kills, May 1985 Westminster championship), or use a specific UK radio programme or winner detail you remember.
+
+_Tools invoked: `run_command`, `update_steps`_
+
+### Turn 145 — User (2026-12-08 22:56 UTC)
+
+I recommend we use the genuine Poise posters that are under copyright, with reference to the copyright of the holder. If Wikipedia can list them and show them, so can we. I don't see a problem. If that's too hard use the genuine artwork and make some new artificial poster that is clearly marked as AI but closer to the original. For the radio broadcast let's just go with something that's closer to real but still sort of artistically licenced.
+
+#### Assistant (2026-12-08 23:09 UTC)
+
+Updated the OS/2 Warp poster artwork (`Paul Rand` / IBM attribution), rewrote the `Elite Status Radio` broadcast to focus on 1984 UK BBC Micro / Acornsoft lore, updated `NOTICE`, bumped `sw.js`, and extended the tests. `scripts/check_assets.py` passed; waiting for `raco test -j 4 tests/` (`task-13202`) to complete.
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x5, `search_web` x2, `run_command` x7, `read_file` x7, `exit_plan_mode`, `update_steps` x4, `write_file`, `edit_file` x9_
+
+#### Assistant (2026-12-08 23:11 UTC)
+
+`raco test -j 4 tests/` passed (`211 tests passed`). Building the browser ES6 bundle (`task-13206`).
+
+_Tools invoked: `run_command`_
+
+_Tools invoked: `run_command` x2_

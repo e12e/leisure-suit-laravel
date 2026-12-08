@@ -97,6 +97,9 @@
   (check-not-false warp-ad)
   (check-equal? (thing-inst-room-id warp-ad) 'back-alley)
   (check-false (thing-inst-portable? warp-ad))
+  (check-true (string-contains? (thing-inst-description warp-ad) "Paul Rand"))
+  (check-true (string-contains? (thing-inst-description warp-ad) "International Business Machines"))
+  (check-false (string-contains? (thing-inst-description warp-ad) "AI-generated"))
 
   (define r-ex-ad (run-cmd s0 "examine OS/2 Warp Ad"))
   (check-true (action-result-ok? r-ex-ad))
