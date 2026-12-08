@@ -11,6 +11,7 @@ import {
   VOICE_CACHE_NAME,
   VOICE_FALLBACK_STATUS,
   computeVoiceClipHash,
+  computeTextOnlyHash,
   detectSpeakerFromLine,
   resolveVoiceProfile,
   setVoiceManifest,
@@ -614,4 +615,117 @@ test("Tier 1 voice manifest matches room summaries to bare room description Opus
   assert.equal(res.url, `./assets/voice/${bareHash}.ogg`);
   assert.equal(played.length, 1);
   assert.equal(played[0].meta.mimeType, "audio/ogg");
+});
+
+test("Tier 1 voice manifest matches speaker-hashed NPC dialogue via byTextHash", async () => {
+  setVoiceManifest(null);
+  const line = "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours.";
+  const barkeepHash = await computeVoiceClipHash(line, "barkeep");
+  const textHash = await computeTextOnlyHash(line);
+  const played = [];
+  const res = await resolveAndPlaySpeechAudio(line, {
+    manifest: {
+      version: 1,
+      byTextHash: {
+        [textHash]: barkeepHash,
+      },
+      clips: {
+        [barkeepHash]: {
+          hash: barkeepHash,
+          textHash,
+          speaker: "barkeep",
+          file: `${barkeepHash}.ogg`,
+          mimeType: "audio/ogg",
+          mp3File: `${barkeepHash}.mp3`,
+          mp3MimeType: "audio/mpeg",
+        },
+      },
+    },
+    voiceBaseUrl: "./assets/voice/",
+    cacheStorage: makeMemoryCacheStorage(),
+    indexedDB: makeMemoryIdb(),
+    playAudio: async (src, meta) => {
+      played.push({ src, meta });
+      return true;
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.tier, 1);
+  assert.equal(res.hash, barkeepHash);
+  assert.equal(played.length, 1);
+});
+
+test("Safari/iOS without Ogg Opus support selects companion mp3File directly without Tier 4 fallback", async () => {
+  setVoiceManifest(null);
+  const line = "The Back Alley rain glistens beside a dented dumpster.";
+  const hash = await computeVoiceClipHash(line, "narrator");
+  class SafariAudioMock {
+    canPlayType(mime) {
+      if (String(mime).includes("mpeg")) return "probably";
+      return "";
+    }
+  }
+  const played = [];
+  const res = await resolveAndPlaySpeechAudio(line, {
+    windowObj: { Audio: SafariAudioMock },
+    manifest: {
+      version: 1,
+      clips: {
+        [hash]: {
+          hash,
+          file: `${hash}.ogg`,
+          mimeType: "audio/ogg",
+          mp3File: `${hash}.mp3`,
+          mp3MimeType: "audio/mpeg",
+        },
+      },
+    },
+    voiceBaseUrl: "./assets/voice/",
+    cacheStorage: makeMemoryCacheStorage(),
+    indexedDB: makeMemoryIdb(),
+    playAudio: async (src, meta) => {
+      played.push({ src, meta });
+      return true;
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.tier, 1);
+  assert.equal(res.mimeType, "audio/mpeg");
+  assert.equal(res.url, `./assets/voice/${hash}.mp3`);
+  assert.equal(played.length, 1);
+  assert.equal(played[0].src, `./assets/voice/${hash}.mp3`);
+});
+
+test("Opus decode failure automatically retries companion mp3File before falling back to Tier 4", async () => {
+  setVoiceManifest(null);
+  const line = "Decode fallback test line.";
+  const hash = await computeVoiceClipHash(line, "narrator");
+  const attempts = [];
+  const res = await resolveAndPlaySpeechAudio(line, {
+    manifest: {
+      version: 1,
+      clips: {
+        [hash]: {
+          hash,
+          file: `${hash}.ogg`,
+          mimeType: "audio/ogg",
+          mp3File: `${hash}.mp3`,
+          mp3MimeType: "audio/mpeg",
+        },
+      },
+    },
+    voiceBaseUrl: "./assets/voice/",
+    cacheStorage: makeMemoryCacheStorage(),
+    indexedDB: makeMemoryIdb(),
+    playAudio: async (src, meta) => {
+      attempts.push({ src, mimeType: meta.mimeType });
+      return String(src).endsWith(".mp3");
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.tier, 1);
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts[0].src, `./assets/voice/${hash}.ogg`);
+  assert.equal(attempts[1].src, `./assets/voice/${hash}.mp3`);
+  assert.equal(res.mimeType, "audio/mpeg");
 });

@@ -305,10 +305,8 @@ function sha256HexFallback(bytes) {
   return hex;
 }
 
-export async function computeVoiceClipHash(text, speaker = "narrator") {
-  const normalizedText = normalizeSpeechText(text);
-  const normalizedSpeaker = normalizeSpeakerId(speaker);
-  const bytes = utf8Encode(`${normalizedSpeaker}|${normalizedText}`);
+async function sha256Utf8(text) {
+  const bytes = utf8Encode(text);
   const subtle = globalThis.crypto?.subtle;
   if (subtle && typeof subtle.digest === "function") {
     try {
@@ -319,6 +317,16 @@ export async function computeVoiceClipHash(text, speaker = "narrator") {
     }
   }
   return sha256HexFallback(bytes);
+}
+
+export async function computeVoiceClipHash(text, speaker = "narrator") {
+  const normalizedText = normalizeSpeechText(text);
+  const normalizedSpeaker = normalizeSpeakerId(speaker);
+  return sha256Utf8(`${normalizedSpeaker}|${normalizedText}`);
+}
+
+export async function computeTextOnlyHash(text) {
+  return sha256Utf8(normalizeSpeechText(text));
 }
 
 function classifyRoleFromDescriptor(descriptor) {
@@ -878,6 +886,92 @@ async function fetchLiveNeuralTts({
   return job;
 }
 
+const SILENT_WAV_DATA_URI =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+const sharedAudioStateByCtor = new WeakMap();
+
+function getSharedAudioState(windowObj = null) {
+  const AudioCtor = windowObj?.Audio || (typeof globalThis.Audio === "function" ? globalThis.Audio : null);
+  if (typeof AudioCtor !== "function") return null;
+  let state = sharedAudioStateByCtor.get(AudioCtor);
+  if (!state) {
+    state = {
+      AudioCtor,
+      element: null,
+      unlocked: false,
+      activeToken: 0,
+    };
+    sharedAudioStateByCtor.set(AudioCtor, state);
+  }
+  return state;
+}
+
+function canPlayOggOpus(windowObj = null) {
+  const state = getSharedAudioState(windowObj);
+  if (!state) return true;
+  try {
+    const probe = state.element || new state.AudioCtor();
+    if (!state.element) state.element = probe;
+    if (typeof probe?.canPlayType !== "function") return true;
+    const result = String(
+      probe.canPlayType('audio/ogg; codecs="opus"') || probe.canPlayType("audio/ogg") || "",
+    )
+      .trim()
+      .toLowerCase();
+    return result === "probably" || result === "maybe";
+  } catch {
+    return true;
+  }
+}
+
+export function unlockSharedVoiceAudio(windowObj = null) {
+  const state = getSharedAudioState(windowObj);
+  if (!state || state.unlocked) return false;
+  try {
+    if (!state.element) {
+      state.element = new state.AudioCtor();
+    }
+    const el = state.element;
+    if (!el || typeof el.play !== "function") return false;
+    const prevSrc = el.src;
+    if (prevSrc && !String(prevSrc).startsWith("data:audio/wav") && state.activeToken > 0) {
+      state.unlocked = true;
+      return true;
+    }
+    el.muted = true;
+    el.src = SILENT_WAV_DATA_URI;
+    state.unlocked = true;
+    const ret = el.play();
+    if (ret && typeof ret.then === "function") {
+      ret
+        .then(() => {
+          if (state.activeToken === 0) {
+            try {
+              el.pause?.();
+              el.muted = false;
+            } catch {
+              // Ignore pause cleanup error
+            }
+          }
+        })
+        .catch(() => {
+          state.unlocked = false;
+          try {
+            el.muted = false;
+          } catch {
+            // Ignore
+          }
+        });
+    } else {
+      el.muted = false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function playAudioSource(
   source,
   { rate = 1, mimeType = "audio/mpeg", windowObj = null, isCancelled = null, onRegisterStop = null, setBgmDucking = null } = {},
@@ -904,11 +998,33 @@ async function playAudioSource(
 
   return new Promise((resolve) => {
     let settled = false;
-    const audio = new AudioCtor(srcUrl);
+    const shared = getSharedAudioState(windowObj);
+    let audio;
+    let playToken = 0;
+    if (shared && shared.AudioCtor === AudioCtor) {
+      if (!shared.element) {
+        shared.element = new AudioCtor();
+      }
+      audio = shared.element;
+      shared.activeToken += 1;
+      playToken = shared.activeToken;
+      try {
+        audio.pause?.();
+        audio.muted = false;
+        audio.src = srcUrl;
+      } catch {
+        audio = new AudioCtor(srcUrl);
+      }
+    } else {
+      audio = new AudioCtor(srcUrl);
+    }
     if ("playbackRate" in audio) {
       audio.playbackRate = Number(rate) || 1;
     }
     const cleanup = () => {
+      if (shared && playToken && shared.activeToken === playToken) {
+        shared.activeToken = 0;
+      }
       if (objectUrl && urlApi && typeof urlApi.revokeObjectURL === "function") {
         try {
           urlApi.revokeObjectURL(objectUrl);
@@ -926,6 +1042,8 @@ async function playAudioSource(
       } catch {
         // Ignore stop errors
       }
+      audio.onended = null;
+      audio.onerror = null;
       cleanup();
       if (!settled) {
         settled = true;
@@ -938,6 +1056,9 @@ async function playAudioSource(
       return;
     }
     audio.onended = () => {
+      if (shared && playToken && shared.activeToken !== playToken) return;
+      audio.onended = null;
+      audio.onerror = null;
       cleanup();
       if (!settled) {
         settled = true;
@@ -945,6 +1066,9 @@ async function playAudioSource(
       }
     };
     audio.onerror = () => {
+      if (shared && playToken && shared.activeToken !== playToken) return;
+      audio.onended = null;
+      audio.onerror = null;
       cleanup();
       if (!settled) {
         settled = true;
@@ -956,6 +1080,9 @@ async function playAudioSource(
       const playRet = audio.play?.();
       if (playRet && typeof playRet.then === "function") {
         playRet.catch(() => {
+          if (shared && playToken && shared.activeToken !== playToken) return;
+          audio.onended = null;
+          audio.onerror = null;
           cleanup();
           if (!settled) {
             settled = true;
@@ -964,6 +1091,8 @@ async function playAudioSource(
         });
       }
     } catch {
+      audio.onended = null;
+      audio.onerror = null;
       cleanup();
       if (!settled) {
         settled = true;
@@ -1046,6 +1175,61 @@ function stripRoomSummaryFraming(cleanText) {
   return text;
 }
 
+async function lookupByTextHashInManifest(manifest, normText) {
+  if (!manifest || typeof manifest !== "object" || !normText) return null;
+  const th = await computeTextOnlyHash(normText);
+  if (manifest.byTextHash && typeof manifest.byTextHash === "object") {
+    const mappedHash = manifest.byTextHash[th];
+    if (mappedHash) {
+      const hit = lookupManifestClip(manifest, mappedHash);
+      if (hit) return { entry: hit, hash: mappedHash };
+    }
+  }
+  const table = manifest.clips && typeof manifest.clips === "object" ? manifest.clips : manifest;
+  if (table && typeof table === "object") {
+    for (const [k, v] of Object.entries(table)) {
+      if (v && typeof v === "object" && v.textHash === th) {
+        return { entry: v, hash: v.hash || k };
+      }
+    }
+  }
+  return null;
+}
+
+function inferAudioMimeFromUrl(url, explicitMime = "") {
+  if (explicitMime) return explicitMime;
+  const lower = String(url || "").toLowerCase();
+  if (lower.endsWith(".ogg") || lower.endsWith(".opus")) return "audio/ogg";
+  if (lower.endsWith(".wav")) return "audio/wav";
+  return "audio/mpeg";
+}
+
+function buildTier1AudioCandidates(manifestEntry, matchedHash, baseUrl, windowObj = null) {
+  const primaryRel = manifestEntry.url || manifestEntry.file || `${matchedHash}.ogg`;
+  const primaryUrl = joinVoiceUrl(baseUrl, primaryRel);
+  const primaryMime = inferAudioMimeFromUrl(primaryUrl, manifestEntry.mimeType);
+
+  const mp3Rel = manifestEntry.mp3Url || manifestEntry.mp3File || "";
+  const mp3Url = mp3Rel ? joinVoiceUrl(baseUrl, mp3Rel) : "";
+  const mp3Mime = mp3Url ? inferAudioMimeFromUrl(mp3Url, manifestEntry.mp3MimeType || "audio/mpeg") : "";
+
+  const candidates = [];
+  const pushUnique = (url, mimeType) => {
+    if (!url || candidates.some((c) => c.url === url)) return;
+    candidates.push({ url, mimeType });
+  };
+
+  const prefersOpus = canPlayOggOpus(windowObj);
+  if (!prefersOpus && mp3Url) {
+    pushUnique(mp3Url, mp3Mime);
+  }
+  pushUnique(primaryUrl, primaryMime);
+  if (prefersOpus && mp3Url) {
+    pushUnique(mp3Url, mp3Mime);
+  }
+  return candidates;
+}
+
 async function findManifestEntryWithFallbacks(manifest, cleanText, primarySpeaker, primaryHash, options = {}) {
   const direct = lookupManifestClip(manifest, primaryHash);
   if (direct) {
@@ -1056,12 +1240,23 @@ async function findManifestEntryWithFallbacks(manifest, cleanText, primarySpeake
     return null;
   }
 
+  const directTextHit = await lookupByTextHashInManifest(manifest, cleanText);
+  if (directTextHit) {
+    return directTextHit;
+  }
+
   const seen = new Set([`${primarySpeaker}|${cleanText}`]);
+  const textSeen = new Set([cleanText]);
   const candidates = [];
+  const uniqueTexts = [];
   const pushCandidate = (txt, spk = "narrator") => {
     const normTxt = normalizeSpeechText(txt);
     const normSpk = normalizeSpeakerId(spk);
     if (!normTxt) return;
+    if (!textSeen.has(normTxt)) {
+      textSeen.add(normTxt);
+      uniqueTexts.push(normTxt);
+    }
     const key = `${normSpk}|${normTxt}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -1117,6 +1312,12 @@ async function findManifestEntryWithFallbacks(manifest, cleanText, primarySpeake
       return { entry: hit, hash: candHash };
     }
   }
+  for (const candText of uniqueTexts) {
+    const textHit = await lookupByTextHashInManifest(manifest, candText);
+    if (textHit) {
+      return textHit;
+    }
+  }
   return null;
 }
 
@@ -1153,35 +1354,38 @@ export async function resolveAndPlaySpeechAudio(text, options = {}) {
     });
   };
 
-  // Tier 1: Static pre-generated voice pack manifest
+  // Tier 1: Static pre-generated voice pack manifest (Opus with Safari/iOS MP3 fallback)
   const manifest = await loadVoiceManifest({ ...options, fetchImpl, windowObj });
   const manifestMatch = await findManifestEntryWithFallbacks(manifest, cleanText, speaker, hash, options);
   if (manifestMatch?.entry) {
     const manifestEntry = manifestMatch.entry;
     const matchedHash = manifestMatch.hash || hash;
     const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || manifest?.baseUrl || moduleVoiceBaseUrl);
-    const clipUrl = manifestEntry.url || joinVoiceUrl(baseUrl, manifestEntry.file || `${matchedHash}.ogg`);
-    if (options.isCancelled?.()) {
-      return { ok: false, tier: 1, cancelled: true, hash: matchedHash, speaker, profile: profile.profile, text: cleanText };
-    }
-    onStatus?.(`Neural voice pack (${profile.profile})`);
-    const played = await playSource(clipUrl, {
-      tier: 1,
-      hash: matchedHash,
-      mimeType: manifestEntry.mimeType || (clipUrl.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg"),
-      url: clipUrl,
-    });
-    if (played) {
-      return {
-        ok: true,
+    const clipCandidates = buildTier1AudioCandidates(manifestEntry, matchedHash, baseUrl, windowObj);
+    for (const candidate of clipCandidates) {
+      if (options.isCancelled?.()) {
+        return { ok: false, tier: 1, cancelled: true, hash: matchedHash, speaker, profile: profile.profile, text: cleanText };
+      }
+      const codecLabel = candidate.mimeType.includes("ogg") || candidate.mimeType.includes("opus") ? "Opus" : "MP3";
+      onStatus?.(`Neural ${codecLabel} (${profile.profile})`);
+      const played = await playSource(candidate.url, {
         tier: 1,
         hash: matchedHash,
-        speaker,
-        profile: profile.profile,
-        text: cleanText,
-        url: clipUrl,
-        mimeType: manifestEntry.mimeType || (clipUrl.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg"),
-      };
+        mimeType: candidate.mimeType,
+        url: candidate.url,
+      });
+      if (played) {
+        return {
+          ok: true,
+          tier: 1,
+          hash: matchedHash,
+          speaker,
+          profile: profile.profile,
+          text: cleanText,
+          url: candidate.url,
+          mimeType: candidate.mimeType,
+        };
+      }
     }
   }
 
@@ -1796,6 +2000,7 @@ export function initSpeechControls(app, options = {}) {
     if (!clean) {
       return false;
     }
+    unlockSharedVoiceAudio(windowObj);
     speechQueueToken += 1;
     const token = speechQueueToken;
     stopActiveAudio();
@@ -2336,6 +2541,7 @@ export function initSpeechControls(app, options = {}) {
     if (!ttsCapable) {
       return false;
     }
+    unlockSharedVoiceAudio(windowObj);
     ttsEnabled = !ttsEnabled;
     writePref(storage, SPEECH_TTS_KEY, String(ttsEnabled));
     ttsBtn.setAttribute("aria-pressed", String(ttsEnabled));
@@ -2353,6 +2559,7 @@ export function initSpeechControls(app, options = {}) {
   }
 
   function describeScene() {
+    unlockSharedVoiceAudio(windowObj);
     const summary = buildSceneDescriptionText(app);
     setStatus("Described current scene");
     app?.announce?.(summary);
@@ -2363,6 +2570,7 @@ export function initSpeechControls(app, options = {}) {
   }
 
   function readActiveContent() {
+    unlockSharedVoiceAudio(windowObj);
     const mode = typeof app?.getMode === "function" ? app.getMode() : "adventure";
     if (mode === "browse") {
       const reader = doc?.querySelector?.("#browse-article-reader");
@@ -2449,7 +2657,25 @@ export function initSpeechControls(app, options = {}) {
     );
   });
 
+  if (hasNeuralAudioCapability) {
+    void loadVoiceManifest({
+      windowObj,
+      fetchImpl: options.fetchImpl,
+      voiceBaseUrl: options.voiceBaseUrl,
+      voiceManifestUrl: options.voiceManifestUrl,
+      manifest: options.voiceManifest,
+    });
+  }
+
   if (typeof windowObj?.addEventListener === "function") {
+    const onFirstUserGesture = () => {
+      unlockSharedVoiceAudio(windowObj);
+    };
+    windowObj.addEventListener("pointerdown", onFirstUserGesture, { once: true, passive: true });
+    windowObj.addEventListener("touchstart", onFirstUserGesture, { once: true, passive: true });
+    windowObj.addEventListener("click", onFirstUserGesture, { once: true, passive: true });
+    windowObj.addEventListener("keydown", onFirstUserGesture, { once: true, passive: true });
+
     windowObj.addEventListener("lsl:turn", (event) => {
       const label = String(event?.detail?.label || "");
       const res = event?.detail?.response;

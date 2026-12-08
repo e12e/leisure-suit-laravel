@@ -216,6 +216,11 @@ def compute_voice_clip_hash(text: str, speaker: str = "narrator") -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def compute_text_only_hash(text: str) -> str:
+    norm_text = normalize_speech_text(text)
+    return hashlib.sha256(norm_text.encode("utf-8")).hexdigest()
+
+
 def classify_role(descriptor: str) -> str:
     text = str(descriptor or "").strip()
     if not text:
@@ -800,12 +805,83 @@ def load_existing_manifest(manifest_path: Path) -> dict[str, Any]:
 
 def save_manifest_atomic(manifest_path: Path, manifest: dict[str, Any]) -> None:
     manifest["generatedAt"] = datetime.now(timezone.utc).isoformat()
+    clips = manifest.get("clips")
+    if isinstance(clips, dict):
+        by_text: dict[str, str] = {}
+        for clip_hash in sorted(clips.keys()):
+            entry = clips.get(clip_hash)
+            if not isinstance(entry, dict):
+                continue
+            th = str(entry.get("textHash") or "").strip()
+            if not th:
+                continue
+            prev_hash = by_text.get(th)
+            if not prev_hash:
+                by_text[th] = clip_hash
+            else:
+                prev_entry = clips.get(prev_hash, {})
+                if (
+                    isinstance(prev_entry, dict)
+                    and prev_entry.get("speaker") == "narrator"
+                    and entry.get("speaker") != "narrator"
+                ):
+                    by_text[th] = clip_hash
+        manifest["byTextHash"] = by_text
     tmp_fd, tmp_name = tempfile.mkstemp(dir=manifest_path.parent, suffix=".json.tmp")
     os.close(tmp_fd)
     Path(tmp_name).write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     os.replace(tmp_name, manifest_path)
+
+
+def ensure_companion_mp3(source_path: Path) -> tuple[Path, str]:
+    if source_path.suffix.lower() == ".mp3":
+        return source_path, "audio/mpeg"
+    mp3_path = source_path.with_suffix(".mp3")
+    if mp3_path.is_file() and mp3_path.stat().st_size > 0:
+        return mp3_path, "audio/mpeg"
+    ffmpeg_bin = resolve_ffmpeg_bin()
+    if not ffmpeg_bin:
+        raise RuntimeError("ffmpeg is required to transcode companion MP3 audio.")
+    tmp_fd, tmp_name = tempfile.mkstemp(
+        dir=mp3_path.parent, prefix=f".{mp3_path.stem}.", suffix=".tmp.mp3"
+    )
+    os.close(tmp_fd)
+    try:
+        subprocess.run(
+            [
+                ffmpeg_bin,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(source_path),
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "48k",
+                "-ar",
+                "24000",
+                "-ac",
+                "1",
+                "-f",
+                "mp3",
+                "-y",
+                tmp_name,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        os.replace(tmp_name, mp3_path)
+        return mp3_path, "audio/mpeg"
+    except subprocess.CalledProcessError as err:
+        Path(tmp_name).unlink(missing_ok=True)
+        stderr_txt = (err.stderr or b"").decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"ffmpeg mp3 encode failed ({err.returncode}): {stderr_txt}") from err
+    except Exception:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -834,6 +910,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default="opus",
         help="Audio container format: opus (.ogg, 48kHz mono) or mp3 (default: opus).",
     )
+    parser.add_argument(
+        "--no-companion-mp3",
+        dest="companion_mp3",
+        action="store_false",
+        help="Skip generating companion .mp3 fallback files alongside .ogg Opus clips.",
+    )
+    parser.set_defaults(companion_mp3=True)
     parser.add_argument(
         "--workers",
         type=int,
@@ -900,10 +983,12 @@ def main(argv: list[str] | None = None) -> int:
     for wf in world_files:
         for item in extract_lines_from_lsl(wf):
             clip_hash = compute_voice_clip_hash(item["text"], item["speaker"])
+            text_hash = compute_text_only_hash(item["text"])
             profile = resolve_voice_profile(item["speaker"], voice_map)
             if clip_hash not in deduped:
                 deduped[clip_hash] = {
                     "hash": clip_hash,
+                    "textHash": text_hash,
                     "speaker": item["speaker"],
                     "profile": profile["profile"],
                     "geminiVoice": profile["geminiVoice"],
@@ -923,6 +1008,7 @@ def main(argv: list[str] | None = None) -> int:
 
     target_ext = ".ogg" if args.format == "opus" else ".mp3"
     existing_count = 0
+    cached_items: list[tuple[dict[str, Any], Path]] = []
     pending: list[dict[str, Any]] = []
     for clip_hash, item in deduped.items():
         expected_target = out_dir / f"{clip_hash}{target_ext}"
@@ -938,6 +1024,7 @@ def main(argv: list[str] | None = None) -> int:
             and existing_file.suffix == target_ext
         ):
             existing_count += 1
+            cached_items.append((item, existing_file))
         else:
             pending.append(item)
 
@@ -1043,8 +1130,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             used_model = "edge-tts"
 
-        return {
+        entry_out: dict[str, Any] = {
             "hash": clip_hash,
+            "textHash": item["textHash"],
             "file": written_path.name,
             "speaker": item["speaker"],
             "profile": item["profile"],
@@ -1056,6 +1144,12 @@ def main(argv: list[str] | None = None) -> int:
             "worlds": item["worlds"],
             "textPreview": item["text"][:80],
         }
+        if args.format == "opus" and args.companion_mp3 and written_path.suffix.lower() == ".ogg":
+            mp3_path, mp3_mime = ensure_companion_mp3(written_path)
+            entry_out["mp3File"] = mp3_path.name
+            entry_out["mp3MimeType"] = mp3_mime
+            entry_out["mp3ByteSize"] = mp3_path.stat().st_size
+        return entry_out
 
     worker_count = max(1, min(args.workers, total_pending or 1))
     if pending:
@@ -1077,7 +1171,57 @@ def main(argv: list[str] | None = None) -> int:
                         flush=True,
                     )
 
-    if not manifest_path.is_file() or synthesized > 0:
+    backfilled_mp3 = 0
+    manifest_updated = synthesized > 0
+    if args.format == "opus" and args.companion_mp3 and cached_items:
+        need_mp3: list[tuple[dict[str, Any], Path]] = []
+        for item, ogg_path in cached_items:
+            clip_hash = item["hash"]
+            cur_entry = manifest["clips"].get(clip_hash)
+            if not isinstance(cur_entry, dict):
+                cur_entry = {
+                    "hash": clip_hash,
+                    "file": ogg_path.name,
+                    "speaker": item["speaker"],
+                    "profile": item["profile"],
+                    "voice": item["edgeVoice"],
+                    "provider": "cached",
+                    "mimeType": "audio/ogg",
+                    "byteSize": ogg_path.stat().st_size,
+                    "worlds": item["worlds"],
+                    "textPreview": item["text"][:80],
+                }
+                manifest["clips"][clip_hash] = cur_entry
+                manifest_updated = True
+            if cur_entry.get("textHash") != item["textHash"]:
+                cur_entry["textHash"] = item["textHash"]
+                manifest_updated = True
+            expected_mp3 = ogg_path.with_suffix(".mp3")
+            if (
+                not expected_mp3.is_file()
+                or expected_mp3.stat().st_size == 0
+                or cur_entry.get("mp3File") != expected_mp3.name
+            ):
+                need_mp3.append((item, ogg_path))
+
+        if need_mp3:
+            mp3_workers = max(1, min(args.workers, len(need_mp3)))
+
+            def _make_mp3(pair: tuple[dict[str, Any], Path]) -> tuple[str, str, str, int]:
+                it, opath = pair
+                mp3_p, mp3_m = ensure_companion_mp3(opath)
+                return it["hash"], mp3_p.name, mp3_m, mp3_p.stat().st_size
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=mp3_workers) as pool:
+                for chash, mname, mmime, msize in pool.map(_make_mp3, need_mp3):
+                    cur_entry = manifest["clips"][chash]
+                    cur_entry["mp3File"] = mname
+                    cur_entry["mp3MimeType"] = mmime
+                    cur_entry["mp3ByteSize"] = msize
+                    backfilled_mp3 += 1
+            manifest_updated = True
+
+    if not manifest_path.is_file() or manifest_updated:
         save_manifest_atomic(manifest_path, manifest)
 
     total_bytes = sum(
@@ -1085,9 +1229,15 @@ def main(argv: list[str] | None = None) -> int:
         for c in manifest["clips"].values()
         if isinstance(c, dict)
     )
+    total_mp3_bytes = sum(
+        int(c.get("mp3ByteSize") or 0)
+        for c in manifest["clips"].values()
+        if isinstance(c, dict)
+    )
     print(
         f"Voice pack ready: {len(deduped)} total clips ({existing_count} cached, {synthesized} synthesized, "
-        f"{total_bytes} bytes, providers={json.dumps(provider_counts)}) -> {manifest_path}"
+        f"{backfilled_mp3} companion MP3s updated, {total_bytes} opus bytes, {total_mp3_bytes} mp3 bytes, "
+        f"providers={json.dumps(provider_counts)}) -> {manifest_path}"
     )
     return 0
 

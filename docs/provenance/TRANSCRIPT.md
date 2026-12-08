@@ -8121,4 +8121,58 @@ Waiting for the Speech / Read Aloud E2E check (`task-11532`) to finish.
 
 _Tools invoked: `update_focus`, `run_command` x5_
 
-_Tools invoked: `run_command` x4, `read_file` x5, `update_focus` x3, `edit_file`_
+#### Assistant (2026-12-08 19:56 UTC)
+
+`node-independent-tests` passed on `5cca84b`. Waiting for `CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages Demo` (`task-11572`, `task-11573`, `task-11574`) to complete.
+
+_Tools invoked: `run_command` x13, `read_file` x5, `update_focus` x5, `edit_file`_
+
+#### Assistant (2026-12-08 19:58 UTC)
+
+Live Edge endpoints confirmed (`HTTP/2 200`, `audio/ogg` and 254 KB `voice-manifest.json`), and both Edge and Pages deploys succeeded. Waiting for `CI` (`task-11572`) and MP3 summary synthesis (`task-11581`).
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-08 19:59 UTC)
+
+Waiting for the `CI` workflow (`task-11572`) to complete.
+
+_Tools invoked: `update_focus` x2, `run_command` x3, `enter_plan_mode`, `exit_plan_mode`, `manage_task`_
+
+#### Assistant (2026-12-08 20:00 UTC)
+
+Audio summary (private MP3 on Google Drive): [opus-voice-pack-r2-2026-12-08.mp3](https://drive.google.com/file/d/1oQI4wUz_0_pZ05yJCI00vynKYa49r4IH/view?usp=drivesdk) (`mp3`, `24000` Hz, `1` channel, `71.38` s, `428256` bytes, `48000` bps).
+
+### Why Read Aloud Fell Back to Browser Synthesis
+1. The generated voice directory (`adapters/browser/web/assets/voice/`) is git-ignored and had never been synthesized or uploaded, so [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py) wrote an empty manifest (`{"version": 1, "clips": {}}`) and `https://lsl.updraft.work/assets/voice/voice-manifest.json` served zero clips.
+2. [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) did not route `/assets/voice/*` through the Worker, and [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js) had no handler reading `voice/*` from the `SITE_ASSETS` R2 bucket.
+3. [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js) hashed only the full composite line (e.g., `"<Room Name>: <description> You see: ... Exits: ..."`), missing bare room/intro/entity description hashes stored in `voice-manifest.json`, and [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) cached `voice-manifest.json` stale-while-revalidate.
+
+### What Was Fixed and Published
+- **Gemini 3.8 + Ogg Opus Voice Pack Generator:** Updated [generate_voice_pack.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_voice_pack.py) to use the Gemini 3.8 Interactions API (`gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`) with fallback to `gemini-2.5-flash-preview-tts` and neural `edge-tts`, encoding clips via `ffmpeg` (`libopus`, `32k` VBR, `48000` Hz, mono) into `.ogg` (`audio/ogg`) with `--format opus` and `--workers`.
+- **Synthesized 418-Clip Opus Pack:** Across all 9 `.lsl` worlds, `418` unique `.ogg` clips (`11,070,374` bytes) were synthesized: `7` via `gemini-2.5-flash-preview-tts` and `411` via neural `edge-tts-fallback` (`en-GB-SoniaNeural`, `en-GB-RyanNeural`, `en-US-GuyNeural`, `en-US-AriaNeural` encoded to 48 kHz mono Opus `.ogg`) after `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts` (`10` req/day Free Tier limit) and `gemini-2.5-flash-preview-tts` daily quota returned HTTP `429`. Re-running `scripts/generate_voice_pack.py` and `scripts/upload_voice_pack_r2.py` with a paid-tier `GEMINI_API_KEY` will regenerate those clips with Gemini 3.8 TTS.
+- **Cloudflare R2 Upload & Edge Serving:** Added [upload_voice_pack_r2.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/upload_voice_pack_r2.py) and uploaded all `418` `.ogg` clips (`public, max-age=31536000, immutable`) plus `voice/voice-manifest.json` (`public, max-age=300`) to `lsl-site-assets`. Updated [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) and [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js) to serve `GET`/`HEAD` `/assets/voice/*` from `SITE_ASSETS` with `audio/ogg` and CORS headers, and added `429` fallback from `gemini-3.8-flash-tts` to `gemini-2.5-flash-preview-tts` in [ai.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js).
+- **Browser Tier 1 Matching & Cache Invalidation:** Updated `findManifestEntryWithFallbacks()` and static CDN fallback (`https://lsl.updraft.work/assets/voice/`) in [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js), updated [pub-audio.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pub-audio.js) (`mimeType` + narrator fallback), and bumped [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) caches to `v9` with network-first handling for `voice-manifest.json`. Note that returning visitors with an active service worker may need one reload for the `v9` worker to replace cached `v8` assets.
+
+### Verification
+- `ffprobe` on sample `.ogg` clips:
+  - `584df2ea4ddfb124c428bb6f9652110818811c953af13c6a2246dc4afe95568b.ogg` (Gemini): `opus`, `48000` Hz, `1` channel, `2.537458` s, `10330` bytes, `32568` bps.
+  - `a08d5338a04f037fa893875c11ad544e21cd808098ce9b1f53430ac4ee742920.ogg` (Edge TTS fallback): `opus`, `48000` Hz, `1` channel, `3.246500` s, `12979` bytes, `31982` bps.
+- Unit suite (`/opt/homebrew/bin/mise run test-unit`, including new tests in [voice-pack.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/voice-pack.test.mjs)): `200/200 passed`.
+- Edge Worker suite (`/opt/homebrew/bin/mise run test-edge`, including `/assets/voice/*` tests in [test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs)): passed (`[ok]`).
+- Browser bundle smoke (`scripts/smoke_browser_bundle.mjs`) and Speech E2E (`tests/e2e/runner.mjs --feature 15 --tier 1`): passed (`10/10` E2E with Tier 4 `withMockedSpeechBrowser` in [launch-tier1-features.e2e.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/suites/launch-tier1-features.e2e.mjs) explicitly mocking an empty manifest).
+- Hygiene gate (`mise run check-hygiene`): `0` secret patterns, `0` forbidden artifacts, and `0` host-specific user paths (`adapters/browser/web/assets/voice/` remains git-ignored).
+- Pushed commit `5cca84b` to `main`: `CI` (`48147769933`), `Deploy Cloudflare Edge Worker` (`48147769022`), and `Deploy GitHub Pages Demo` (`48147769479`) all concluded `success`.
+- Live Edge `curl` checks: `https://lsl.updraft.work/assets/voice/voice-manifest.json` returned `HTTP/2 200` (`content-type: application/json; charset=utf-8`, `content-length: 254510`), and `https://lsl.updraft.work/assets/voice/584df2ea4ddfb124c428bb6f9652110818811c953af13c6a2246dc4afe95568b.ogg` returned `HTTP/2 200` (`content-type: audio/ogg`, `content-length: 10330`).
+
+### Turn 136 — User (2026-12-08 20:48 UTC)
+
+Voiceovers unchanged? Still robotic crap?
+
+#### Assistant (2026-12-08 20:54 UTC)
+
+Uploading the 418 companion `.mp3` clips and updated `voice-manifest.json` (`byTextHash`) to Cloudflare R2 `lsl-site-assets` (`task-11684`).
+
+_Tools invoked: `update_focus` x8, `run_command` x11, `read_file` x20, `exit_plan_mode`, `edit_file` x20_
+
+_Tools invoked: `update_focus` x3, `run_command` x7, `edit_file`_

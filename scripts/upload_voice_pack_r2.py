@@ -167,17 +167,23 @@ def main(argv: list[str] | None = None) -> int:
     for _clip_hash, entry in sorted(clips.items()):
         if not isinstance(entry, dict):
             continue
-        filename = str(entry.get("file") or "").strip()
-        if not filename:
-            continue
-        clip_path = voice_dir / filename
-        if not clip_path.is_file() or clip_path.stat().st_size == 0:
-            raise FileNotFoundError(f"Missing or empty voice clip referenced in manifest: {clip_path}")
-        digest = sha256_file(clip_path)
-        if not args.force and uploaded_state.get(filename) == digest:
-            continue
-        mime = infer_mime_type(filename, entry)
-        unique_files[filename] = (clip_path, mime, digest)
+        candidates = [
+            (str(entry.get("file") or "").strip(), str(entry.get("mimeType") or "").strip().lower()),
+            (str(entry.get("mp3File") or "").strip(), str(entry.get("mp3MimeType") or "audio/mpeg").strip().lower()),
+        ]
+        for filename, explicit_mime in candidates:
+            if not filename:
+                continue
+            clip_path = voice_dir / filename
+            if not clip_path.is_file() or clip_path.stat().st_size == 0:
+                raise FileNotFoundError(
+                    f"Missing or empty voice clip referenced in manifest: {clip_path}"
+                )
+            digest = sha256_file(clip_path)
+            if not args.force and uploaded_state.get(filename) == digest:
+                continue
+            mime = explicit_mime or infer_mime_type(filename, entry)
+            unique_files[filename] = (clip_path, mime, digest)
 
     pending = list(unique_files.items())
     prefix = args.prefix.strip("/")
