@@ -8813,4 +8813,73 @@ _Tools invoked: `enter_plan_mode`, `update_focus` x5, `search_web` x2, `run_comm
 
 _Tools invoked: `run_command`_
 
-_Tools invoked: `run_command` x2_
+#### Assistant (2026-12-08 23:11 UTC)
+
+All 7 Node CI stages passed (`5.45s`) and `docs/provenance/TRANSCRIPT.md` refreshed. Waiting for `check-hygiene` (`task-13213`) to finish before committing and pushing.
+
+_Tools invoked: `run_command` x4_
+
+#### Assistant (2026-12-08 23:12 UTC)
+
+Pushed commit `c840e29` to `main`. Synthesizing the audio summary (`task-13228`) while the three GitHub Actions workflows run.
+
+_Tools invoked: `update_focus` x2, `run_command` x6, `write_file`_
+
+#### Assistant (2026-12-08 23:13 UTC)
+
+Audio summary uploaded privately to Google Drive. Waiting 120 seconds for the three GitHub Actions workflows on commit `c840e29` to complete before verifying `https://lsl.updraft.work/assets/posters/os2-warp-ad.webp`.
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-08 23:15 UTC)
+
+`Deploy Cloudflare Edge Worker` (`48184355442`) and `Deploy GitHub Pages Demo` (`48184355287`) completed with `success`, and `https://lsl.updraft.work/assets/posters/os2-warp-ad.webp` returned `HTTP/2 200` (`image/webp`). Waiting 120 seconds for `CI` (`48184355618`) to finish.
+
+_Tools invoked: `run_command` x3, `schedule`_
+
+#### Assistant (2026-12-08 23:18 UTC)
+
+`racket-build-and-test` passed inside `CI` (`48184355618`). Waiting 60 seconds for the downstream Node and E2E CI jobs to finish.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-08 23:19 UTC)
+
+[Google Drive audio summary (`en-GB-SoniaNeural`, `mp3`, `68.1s`, `408,528 B`, `24000 Hz` mono, `48 kbps`)](https://drive.google.com/file/d/1VzE75rsC2SgtDUN8e7hnYeUxR2RbkWqw/view?usp=drivesdk)
+
+Updated the OS/2 Warp poster artwork and the 1984 UK *Elite* radio broadcast, and pushed commit `c840e29` (`c840e290182ce4f900b00ebd15ba2f12b13bc1cecd8bf33ffcac2a974561bec8`) to `main`.
+
+### Changes
+
+1. **Genuine 1994 Paul Rand OS/2 Warp 3 Artwork** ([os2-warp-ad.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/os2-warp-ad.webp), [generate_retro_posters.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_retro_posters.py#L104-L185), [NOTICE](https://github.com/e12e/leisure-suit-laravel/blob/main/NOTICE#L19-L35)):
+   - Replaced the synthetic OS/2 Warp poster with a `78,258 B` WebP render of IBM's 1994 OS/2 Warp Version 3 box art designed by Paul Rand (sourced from Wikimedia Commons `File:OS-2_Warp_Version_3_box_art.svg`, tagged `PD-textlogo`), framed with a bottom caption attributing Paul Rand and International Business Machines Corp.
+   - Removed `OS2_WARP_SVG` from `scripts/generate_retro_posters.py` so future runs do not overwrite the genuine artwork.
+   - Updated [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L73-L75) and [NOTICE](https://github.com/e12e/leisure-suit-laravel/blob/main/NOTICE#L19-L35) with explicit IBM trademark/copyright attribution and Paul Rand credit, and bumped [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L7-L8) to `lsl-shell-v15` / `lsl-pages-v15`.
+2. **1984 UK *Elite* Radio Broadcast** ([examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L118-L120), [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L335-L337)):
+   - Removed all anachronistic OS/2 Warp and Windows for Workgroups references from `Elite Status Radio` (description, `use`, `talk`, and `examine`).
+   - Rewrote the broadcast around verified 1984–1985 BBC Micro / Acornsoft *Order of Elite* details with light radio-presenter license: Hal Bertram's BBC Micro Model B verification in Cambridge on Saturday, 3 November 1984 at 11:39 GMT, 6,400 kills, enameled *Order of Elite* badge, £100 in Acornsoft software, and the May 1985 Westminster 6502 Second Processor finals.
+3. **Tests & Provenance**:
+   - Added positive and negative assertions in [test-leftys-easter-eggs.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-leftys-easter-eggs.rkt#L96-L102) and [test-world-hub.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-world-hub.rkt#L187-L234), and refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification
+
+- `"/Applications/Racket v9.3/bin/raco" test -j 4 tests/`: `211 tests passed`.
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py`: passed (`15` rooms, all plates `1280x720`, `<= 300 KB`).
+- `/opt/homebrew/bin/mise x -- python3 scripts/build_browser.py`: built ES6 bundle into `dist/`.
+- `/opt/homebrew/bin/mise x -- python3 scripts/run_ci_parallel.py --node-only --skip-e2e`: all 7 stages passed in `5.45s`.
+- `/opt/homebrew/bin/mise run check-hygiene`: passed (`0` secrets, `0` forbidden artifacts, `0` host-specific paths).
+- GitHub Actions on `c840e290182ce4f900b00ebd15ba2f12b13bc1cecd8bf33ffcac2a974561bec8`: `CI` (`48184355618`), `Deploy Cloudflare Edge Worker` (`48184355442`), and `Deploy GitHub Pages Demo` (`48184355287`) all `completed` with `success`; `https://lsl.updraft.work/assets/posters/os2-warp-ad.webp` returned `HTTP/2 200` (`image/webp`).
+
+_Tools invoked: `enter_plan_mode`, `run_command`, `update_steps`_
+
+### Turn 146 — User (2026-12-08 23:21 UTC)
+
+Doesn't look like mobile will allow pop-up or microphone access. I can't record. It just goes automatically to "microphone denied." Also where is the good-quality digital voice that we had? We shouldn't fall back to bad voice just because we also support voiceover. We should default to good AI voice.
+
+#### Assistant (2026-12-08 23:26 UTC)
+
+Uploaded all 44 new `.ogg` and `.mp3` voice clips plus `voice/voice-manifest.json` to Cloudflare R2 (`lsl-site-assets`) and rebuilt the browser bundle (`dist/`). Waiting for `raco test -j 4 tests/` (`task-13349`) to complete.
+
+_Tools invoked: `update_focus` x3, `read_file` x27, `run_command` x19, `exit_plan_mode`, `update_steps` x3, `edit_file` x12, `manage_task`_
+
+_Tools invoked: `update_steps`, `run_command` x4_

@@ -7,13 +7,95 @@
  * - Resizes and strips EXIF from uploaded photos or webcam captures onto an offscreen <canvas>.
  */
 
-import { computeTextOnlyHash, computeVoiceClipHash, normalizeSpeechText, normalizeSpeakerId } from "./speech.js";
+import {
+  computeTextOnlyHash,
+  computeVoiceClipHash,
+  isLikelyInAppBrowser,
+  normalizeSpeechText,
+  normalizeSpeakerId,
+} from "./speech.js";
 import { installDialogLightDismiss } from "./modes/helpers.js";
 import { deleteUserMedia, listUserMedia, loadUserMedia, saveUserMedia } from "./storage.js";
 
 const VOICEOVER_CLIP_PREFIX = "voiceover:clip:";
 const VOICEOVER_TEXT_PREFIX = "voiceover:text:";
 const VOICEOVER_MAX_SECONDS = 90;
+const VOICEOVER_MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+function inferAudioMimeFromFile(file) {
+  const rawType = String(file?.type || "").trim();
+  if (rawType) {
+    return normalizeAudioMime(rawType);
+  }
+  const name = String(file?.name || "").toLowerCase();
+  if (name.endsWith(".ogg") || name.endsWith(".opus")) return "audio/ogg";
+  if (name.endsWith(".mp3")) return "audio/mpeg";
+  if (name.endsWith(".m4a") || name.endsWith(".mp4") || name.endsWith(".aac")) return "audio/mp4";
+  if (name.endsWith(".wav")) return "audio/wav";
+  return "audio/webm";
+}
+
+/**
+ * Classify microphone/camera capture failures into actionable mobile guidance.
+ */
+export function diagnoseMediaPermissionError(kind = "microphone", err = null, env = {}) {
+  const feature = kind === "camera" ? "camera" : "microphone";
+  const featureTitle = feature === "camera" ? "Camera" : "Microphone";
+  const doc = env.doc ?? (typeof document !== "undefined" ? document : null);
+  const userAgent =
+    env.userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+
+  const policyBlocked =
+    doc?.permissionsPolicy?.allowsFeature?.(feature) === false ||
+    doc?.featurePolicy?.allowsFeature?.(feature) === false;
+  if (policyBlocked) {
+    return {
+      reason: "policy-blocked",
+      showReload: true,
+      message:
+        feature === "microphone"
+          ? "This tab loaded under an older cached security policy that blocks microphone access. Tap Reload Page to activate permissions, or use Upload / Record Audio File below."
+          : "This tab loaded under an older cached security policy that blocks camera access. Tap Reload Page to activate permissions, or upload an image file above.",
+    };
+  }
+
+  if (isLikelyInAppBrowser(userAgent)) {
+    return {
+      reason: "in-app-browser",
+      showReload: false,
+      message:
+        feature === "microphone"
+          ? "In-app browsers block live microphone pop-ups. Open this link in Safari or Chrome for live capture, or use Upload / Record Audio File below."
+          : "In-app browsers block live camera pop-ups. Open this link in Safari or Chrome for live capture, or upload an image file above.",
+    };
+  }
+
+  const errName = String(err?.name || "");
+  if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+    return {
+      reason: "denied",
+      showReload: false,
+      message:
+        feature === "microphone"
+          ? "Microphone permission was blocked without a pop-up. Allow Microphone in your browser site settings (address bar lock/aA icon) and OS privacy settings, or use Upload / Record Audio File below."
+          : "Camera permission was blocked without a pop-up. Allow Camera in your browser site settings (address bar lock/aA icon) and OS privacy settings, or upload an image file above.",
+    };
+  }
+
+  if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+    return {
+      reason: "not-found",
+      showReload: false,
+      message: `No ${feature} device was detected.`,
+    };
+  }
+
+  return {
+    reason: "error",
+    showReload: false,
+    message: err?.message || `Could not access ${featureTitle.toLowerCase()}.`,
+  };
+}
 
 const AUDIO_MIME_PREFERENCE = [
   { mimeType: "audio/ogg;codecs=opus", baseMime: "audio/ogg", ext: "ogg" },
@@ -563,8 +645,9 @@ export function createMediaCaptureController({
     let elapsedSec = 0;
     let statusText = existingVoiceover
       ? "A saved human voiceover already overrides AI speech for this text."
-      : "Press Start Recording when ready to record your own voiceover.";
+      : "Press Start Recording or Upload / Record Audio File when ready.";
     let statusOk = true;
+    let lastMicDiag = null;
     let isRecording = false;
     let chunks = [];
 
@@ -577,7 +660,7 @@ export function createMediaCaptureController({
       const privacyNote = doc.createElement("p");
       privacyNote.className = "hint-text media-privacy-note";
       privacyNote.textContent =
-        "Microphone access runs only after you click Start Recording. Audio saves locally in your browser (and only uploads to your hosted site if you publish/upload while signed in).";
+        "Microphone access runs only after you click Start Recording (or use Upload / Record Audio File on mobile). Saving only overrides this specific line; default neural AI voice continues for all other lines.";
 
       const textGroup = doc.createElement("div");
       textGroup.className = "field-group";
@@ -625,14 +708,16 @@ export function createMediaCaptureController({
         }
         const mediaDevices = globalThis.navigator?.mediaDevices;
         if (!mediaDevices || typeof mediaDevices.getUserMedia !== "function") {
+          lastMicDiag = diagnoseMediaPermissionError("microphone", { name: "NotSupportedError", message: "Microphone capture is not available in this browser context (HTTPS or localhost required)." }, { doc });
           statusOk = false;
-          statusText = "Microphone capture is not available in this browser context (HTTPS or localhost required).";
+          statusText = lastMicDiag.message;
           renderRecorder();
           announce(statusText);
           return;
         }
         try {
           cleanupAudioPreview();
+          lastMicDiag = null;
           const stream = await mediaDevices.getUserMedia({ audio: true });
           activeStream = stream;
           const MediaRec = globalThis.MediaRecorder;
@@ -640,13 +725,22 @@ export function createMediaCaptureController({
             stopMediaStream(stream);
             activeStream = null;
             statusOk = false;
-            statusText = "MediaRecorder is unsupported in this browser.";
+            statusText = "MediaRecorder is unsupported in this browser. Use Upload / Record Audio File below.";
             renderRecorder();
             return;
           }
           const picked = pickBestAudioRecorderMime(MediaRec);
           const recOpts = picked.mimeType ? { mimeType: picked.mimeType } : undefined;
-          const recorder = recOpts ? new MediaRec(stream, recOpts) : new MediaRec(stream);
+          let recorder;
+          if (recOpts) {
+            try {
+              recorder = new MediaRec(stream, recOpts);
+            } catch {
+              recorder = new MediaRec(stream);
+            }
+          } else {
+            recorder = new MediaRec(stream);
+          }
           activeRecorder = recorder;
           chunks = [];
           recordedBlob = null;
@@ -701,14 +795,67 @@ export function createMediaCaptureController({
           stopActiveStreams();
           isRecording = false;
           statusOk = false;
-          statusText = err?.name === "NotAllowedError"
-            ? "Microphone permission was denied."
-            : err?.message || "Could not access microphone.";
+          lastMicDiag = diagnoseMediaPermissionError("microphone", err, {
+            doc,
+            userAgent: globalThis.navigator?.userAgent || "",
+          });
+          statusText = lastMicDiag.message;
           renderRecorder();
           announce(statusText);
         }
       });
       controls.append(recordBtn);
+
+      if (!isRecording) {
+        const uploadLabel = doc.createElement("label");
+        uploadLabel.className = "action-btn";
+        uploadLabel.htmlFor = "media-voice-file-input";
+        uploadLabel.textContent = "Upload / Record Audio File";
+        const fileInput = doc.createElement("input");
+        fileInput.type = "file";
+        fileInput.id = "media-voice-file-input";
+        fileInput.accept = "audio/*";
+        fileInput.className = "sr-only";
+        fileInput.addEventListener("change", () => {
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          if (file.size <= 0) {
+            statusOk = false;
+            statusText = "Selected audio file is empty.";
+            renderRecorder();
+            announce(statusText);
+            return;
+          }
+          if (file.size > VOICEOVER_MAX_FILE_BYTES) {
+            statusOk = false;
+            statusText = "Audio file exceeds 10 MB limit.";
+            renderRecorder();
+            announce(statusText);
+            return;
+          }
+          lastMicDiag = null;
+          recordedMime = inferAudioMimeFromFile(file);
+          recordedBlob = file;
+          statusOk = true;
+          statusText = `Loaded ${file.name || "audio clip"} (${(file.size / 1024).toFixed(1)} KB). Preview or Save Voiceover to activate.`;
+          renderRecorder();
+          announce(statusText);
+        });
+        uploadLabel.append(fileInput);
+        controls.append(uploadLabel);
+      }
+
+      if (lastMicDiag?.showReload) {
+        const reloadBtn = doc.createElement("button");
+        reloadBtn.type = "button";
+        reloadBtn.id = "media-voice-reload-btn";
+        reloadBtn.className = "action-btn";
+        reloadBtn.textContent = "Reload Page";
+        reloadBtn.addEventListener("click", () => {
+          globalThis.location?.reload?.();
+        });
+        controls.append(reloadBtn);
+      }
 
       const playableBlob = recordedBlob || existingVoiceover?.blob || null;
       if (playableBlob) {
@@ -845,6 +992,7 @@ export function createMediaCaptureController({
       : null;
     let statusText = "Upload an image file or open the camera on demand (nothing leaves your device unless you upload to a hosted site).";
     let statusOk = true;
+    let lastCamDiag = null;
 
     titleEl.textContent = title;
 
@@ -925,13 +1073,15 @@ export function createMediaCaptureController({
         }
         const mediaDevices = globalThis.navigator?.mediaDevices;
         if (!mediaDevices || typeof mediaDevices.getUserMedia !== "function") {
+          lastCamDiag = diagnoseMediaPermissionError("camera", { name: "NotSupportedError", message: "Camera capture is not available in this browser context (HTTPS or localhost required)." }, { doc });
           statusOk = false;
-          statusText = "Camera capture is not available in this browser context (HTTPS or localhost required).";
+          statusText = lastCamDiag.message;
           renderPhotoDialog();
           announce(statusText);
           return;
         }
         try {
+          lastCamDiag = null;
           const stream = await mediaDevices.getUserMedia({
             video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
           });
@@ -944,14 +1094,28 @@ export function createMediaCaptureController({
           stopActiveStreams();
           cameraActive = false;
           statusOk = false;
-          statusText = err?.name === "NotAllowedError"
-            ? "Camera permission was denied."
-            : err?.message || "Could not open camera.";
+          lastCamDiag = diagnoseMediaPermissionError("camera", err, {
+            doc,
+            userAgent: globalThis.navigator?.userAgent || "",
+          });
+          statusText = lastCamDiag.message;
           renderPhotoDialog();
           announce(statusText);
         }
       });
       camControls.append(openCamBtn);
+
+      if (lastCamDiag?.showReload) {
+        const reloadCamBtn = doc.createElement("button");
+        reloadCamBtn.type = "button";
+        reloadCamBtn.id = "media-camera-reload-btn";
+        reloadCamBtn.className = "action-btn";
+        reloadCamBtn.textContent = "Reload Page";
+        reloadCamBtn.addEventListener("click", () => {
+          globalThis.location?.reload?.();
+        });
+        camControls.append(reloadCamBtn);
+      }
 
       let videoEl = null;
       if (cameraActive && activeStream) {

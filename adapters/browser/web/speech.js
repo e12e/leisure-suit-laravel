@@ -525,6 +525,7 @@ export async function loadVoiceManifest(options = {}) {
   const promise = (async () => {
     try {
       const resp = await fetchImpl(manifestUrl, {
+        cache: "no-cache",
         headers: { Accept: "application/json" },
         signal: createTimeoutSignal(4000),
       });
@@ -542,6 +543,7 @@ export async function loadVoiceManifest(options = {}) {
       ) {
         try {
           const fallbackResp = await fetchImpl(`${EDGE_PUBLIC_VOICE_BASE_URL}voice-manifest.json`, {
+            cache: "no-cache",
             headers: { Accept: "application/json" },
             signal: createTimeoutSignal(5000),
           });
@@ -2139,6 +2141,7 @@ export function initSpeechControls(app, options = {}) {
       return;
     }
     if (messages.length > 1 && hasNeuralCascadeSupport()) {
+      unlockSharedVoiceAudio(windowObj);
       speechQueueToken += 1;
       const token = speechQueueToken;
       stopActiveAudio();

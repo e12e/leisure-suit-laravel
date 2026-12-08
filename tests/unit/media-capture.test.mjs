@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   createMediaCaptureController,
   deleteHumanVoiceover,
+  diagnoseMediaPermissionError,
   encodePcmFloatToWav,
   pickBestAudioRecorderMime,
   saveHumanVoiceover,
@@ -183,4 +184,127 @@ test("compileStaticBundle extracts data:image hero and contact photos into ./ass
 
   const zipBytes = createStoredZipBytes(bundle.files);
   assert.ok(zipBytes.byteLength > 200);
+});
+
+test("diagnoseMediaPermissionError distinguishes policy-blocked, in-app-browser, and site-settings denied", () => {
+  const policyRes = diagnoseMediaPermissionError("microphone", { name: "NotAllowedError" }, {
+    doc: { permissionsPolicy: { allowsFeature: (feat) => feat !== "microphone" } },
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+  });
+  assert.equal(policyRes.reason, "policy-blocked");
+  assert.equal(policyRes.showReload, true);
+  assert.match(policyRes.message, /Reload Page/);
+
+  const webViewRes = diagnoseMediaPermissionError("microphone", { name: "NotAllowedError" }, {
+    doc: { permissionsPolicy: { allowsFeature: () => true } },
+    userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Discord/245.0 Mobile Safari/537.36",
+  });
+  assert.equal(webViewRes.reason, "in-app-browser");
+  assert.equal(webViewRes.showReload, false);
+  assert.match(webViewRes.message, /Safari or Chrome/i);
+
+  const deniedRes = diagnoseMediaPermissionError("microphone", { name: "NotAllowedError" }, {
+    doc: { permissionsPolicy: { allowsFeature: () => true } },
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  });
+  assert.equal(deniedRes.reason, "denied");
+  assert.equal(deniedRes.showReload, false);
+  assert.match(deniedRes.message, /Upload \/ Record Audio File/);
+});
+
+test("openVoiceoverRecorder renders #media-voice-file-input and loads uploaded audio clip for preview + Save Voiceover", async () => {
+  class MiniEl {
+    constructor(tag) {
+      this.tagName = String(tag).toUpperCase();
+      this.children = [];
+      this.listeners = new Map();
+      this.id = "";
+      this.type = "";
+      this.accept = "";
+      this.className = "";
+      this.textContent = "";
+      this.value = "";
+      this.src = "";
+      this.href = "";
+      this.download = "";
+      this.files = [];
+      this.open = false;
+      this.attributes = new Map();
+      this.ownerDocument = null;
+    }
+    append(...nodes) {
+      for (const n of nodes) {
+        if (!n) continue;
+        n.ownerDocument = this.ownerDocument;
+        this.children.push(n);
+      }
+    }
+    replaceChildren(...nodes) {
+      this.children = [];
+      this.append(...nodes);
+    }
+    addEventListener(ev, fn) {
+      if (!this.listeners.has(ev)) this.listeners.set(ev, []);
+      this.listeners.get(ev).push(fn);
+    }
+    dispatchEvent(ev) {
+      for (const fn of this.listeners.get(ev.type) || []) {
+        fn(ev);
+      }
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+    }
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+    }
+  }
+
+  function findById(root, id) {
+    if (!root) return null;
+    if (root.id === id) return root;
+    for (const ch of root.children || []) {
+      const hit = findById(ch, id);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  const doc = {
+    createElement(tag) {
+      const el = new MiniEl(tag);
+      el.ownerDocument = doc;
+      return el;
+    },
+    getElementById(id) {
+      return findById(bodyEl, id);
+    },
+  };
+  const dialogEl = doc.createElement("dialog");
+  const titleEl = doc.createElement("h2");
+  const bodyEl = doc.createElement("div");
+
+  const ctrl = createMediaCaptureController({ dialogEl, titleEl, bodyEl });
+  await ctrl.openVoiceoverRecorder({
+    text: "Uploaded mobile test clip line.",
+    speaker: "narrator",
+    label: "Mobile Clip",
+  });
+
+  const fileInput = doc.getElementById("media-voice-file-input");
+  assert.ok(fileInput, "Expected #media-voice-file-input in recorder dialog");
+  assert.equal(fileInput.accept, "audio/*");
+
+  const wavBytes = encodePcmFloatToWav([0.1, -0.1, 0.2, -0.2], 24000);
+  const uploadedBlob = new Blob([wavBytes], { type: "audio/wav" });
+  uploadedBlob.name = "mobile-memo.wav";
+  fileInput.files = [uploadedBlob];
+  fileInput.dispatchEvent({ type: "change" });
+
+  assert.ok(doc.getElementById("media-voice-preview-audio"), "Expected audio preview after file selection");
+  assert.ok(doc.getElementById("media-voice-save-btn"), "Expected Save Voiceover button after file selection");
+  assert.match(doc.getElementById("media-voice-status").textContent, /Loaded mobile-memo\.wav/);
 });
