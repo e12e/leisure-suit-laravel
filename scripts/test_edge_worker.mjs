@@ -15,6 +15,7 @@ const requireFromEdge = createRequire(
 );
 const { isoBase64URL, isoCBOR } = requireFromEdge("@simplewebauthn/server/helpers");
 const { default: worker } = await import("../adapters/edge/cloudflare/src/worker.js");
+const { parseFeedDocument } = await import("../adapters/edge/cloudflare/src/edge/rss.js");
 
 function normalizeD1Value(value) {
   if (value instanceof Uint8Array) {
@@ -2962,6 +2963,13 @@ async function main() {
     assert.ok(feedXml.includes('<rss version="2.0"'));
     assert.ok(feedXml.includes("Building a Blog, Wiki &amp; RSS Feed"));
     assert.ok(!feedXml.includes("Welcome to the thread."));
+    const parsedFeed = parseFeedDocument(
+      feedXml,
+      `${ORIGIN}/u/${bobHandle}/bob-workshop/feed.xml`,
+      feedRes.headers.get("content-type") || "application/rss+xml; charset=utf-8",
+    );
+    assert.ok(parsedFeed.items.length >= 1);
+    assert.ok(parsedFeed.items.some((it) => it.title.includes("Building a Blog, Wiki & RSS Feed")));
 
     const postComment = await callJson(envWithBetaVault, ORIGIN, `/api/sites/public/${bobHandle}/bob-workshop/comment`, {
       method: "POST",

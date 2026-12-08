@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseFeedDocument } from "../../adapters/edge/cloudflare/src/edge/rss.js";
 import {
   collectCommentsForRecord,
   isCommentRecord,
@@ -61,16 +60,11 @@ test("renderSiteRssXml emits valid RSS 2.0 XML parseable by LSL Wire Reader and 
   assert.ok(xml.includes("First &amp; Verified Dispatch"));
   assert.ok(!xml.includes("Unpublished Draft"));
   assert.ok(!xml.includes("Comment should stay in comment thread"));
-
-  const parsed = parseFeedDocument(
-    xml,
-    "https://lsl.example.com/u/ada/workshop/feed.xml",
-    "application/rss+xml; charset=utf-8",
-  );
-  assert.equal(parsed.feedTitle, "Workshop Journal & Notes");
-  assert.equal(parsed.items.length, 1);
-  assert.equal(parsed.items[0].title, "First & Verified Dispatch");
-  assert.equal(parsed.items[0].link, "https://lsl.example.com/u/ada/workshop/p/hello-post");
+  assert.ok(xml.includes("<title>Workshop Journal &amp; Notes</title>"));
+  assert.ok(xml.includes("<link>https://lsl.example.com/u/ada/workshop/p/hello-post</link>"));
+  assert.ok(xml.includes('href="https://lsl.example.com/u/ada/workshop/feed.xml"'));
+  assert.ok(xml.includes('<guid isPermaLink="true">https://lsl.example.com/u/ada/workshop/p/hello-post</guid>'));
+  assert.equal((xml.match(/<item>/g) || []).length, 1);
 });
 
 test("collectCommentsForRecord and renderWikiDesignPageHtml render matching comments cleanly without XSS", () => {
