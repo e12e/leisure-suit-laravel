@@ -481,6 +481,21 @@ function lookupManifestClip(manifest, hash) {
   return null;
 }
 
+const EDGE_PUBLIC_VOICE_BASE_URL = "https://lsl.updraft.work/assets/voice/";
+
+function isStaticHostedOrigin(windowObj = null) {
+  const loc = windowObj?.location || (typeof window !== "undefined" ? window.location : null);
+  if (!loc) return false;
+  const host = String(loc.hostname || "").trim().toLowerCase();
+  const proto = String(loc.protocol || "").trim().toLowerCase();
+  return (
+    proto === "file:" ||
+    host === "pages.dev" ||
+    host.endsWith(".pages.dev") ||
+    host.endsWith(".github.io")
+  );
+}
+
 export async function loadVoiceManifest(options = {}) {
   if (options.manifest && typeof options.manifest === "object") {
     return options.manifest;
@@ -503,10 +518,39 @@ export async function loadVoiceManifest(options = {}) {
         headers: { Accept: "application/json" },
         signal: createTimeoutSignal(4000),
       });
-      if (!resp || !resp.ok) {
-        return null;
+      const parsed = resp && resp.ok ? await resp.json().catch(() => null) : null;
+      const clipCount =
+        parsed && parsed.clips && typeof parsed.clips === "object"
+          ? Object.keys(parsed.clips).length
+          : 0;
+      if (
+        clipCount === 0 &&
+        !options.voiceManifestUrl &&
+        !options.voiceBaseUrl &&
+        baseUrl !== EDGE_PUBLIC_VOICE_BASE_URL &&
+        isStaticHostedOrigin(options.windowObj)
+      ) {
+        try {
+          const fallbackResp = await fetchImpl(`${EDGE_PUBLIC_VOICE_BASE_URL}voice-manifest.json`, {
+            headers: { Accept: "application/json" },
+            signal: createTimeoutSignal(5000),
+          });
+          if (fallbackResp && fallbackResp.ok) {
+            const fallbackParsed = await fallbackResp.json().catch(() => null);
+            const fallbackCount =
+              fallbackParsed && fallbackParsed.clips && typeof fallbackParsed.clips === "object"
+                ? Object.keys(fallbackParsed.clips).length
+                : 0;
+            if (fallbackCount > 0) {
+              moduleVoiceManifest = { ...fallbackParsed, baseUrl: EDGE_PUBLIC_VOICE_BASE_URL };
+              moduleVoiceBaseUrl = EDGE_PUBLIC_VOICE_BASE_URL;
+              return moduleVoiceManifest;
+            }
+          }
+        } catch {
+          // Ignore static CDN fallback error
+        }
       }
-      const parsed = await resp.json().catch(() => null);
       if (!parsed || typeof parsed !== "object") {
         return null;
       }
@@ -834,7 +878,10 @@ async function fetchLiveNeuralTts({
   return job;
 }
 
-async function playAudioSource(source, { rate = 1, windowObj = null, isCancelled = null, onRegisterStop = null, setBgmDucking = null } = {}) {
+async function playAudioSource(
+  source,
+  { rate = 1, mimeType = "audio/mpeg", windowObj = null, isCancelled = null, onRegisterStop = null, setBgmDucking = null } = {},
+) {
   const AudioCtor = windowObj?.Audio || globalThis.Audio;
   if (typeof AudioCtor !== "function") {
     return false;
@@ -847,7 +894,7 @@ async function playAudioSource(source, { rate = 1, windowObj = null, isCancelled
   } else if (urlApi && typeof urlApi.createObjectURL === "function") {
     const blob =
       typeof Blob !== "undefined" && !(source instanceof Blob)
-        ? new Blob([source], { type: "audio/mpeg" })
+        ? new Blob([source], { type: mimeType || "audio/mpeg" })
         : source;
     objectUrl = urlApi.createObjectURL(blob);
     srcUrl = objectUrl;
@@ -984,6 +1031,95 @@ function speakWithBrowserSynthesis(cleanText, options = {}) {
   return true;
 }
 
+function stripRoomSummaryFraming(cleanText) {
+  let text = String(cleanText || "").trim();
+  if (!text) return "";
+  text = text.replace(/\s+(?:You see:|Exits:|Visible items:)\s.*$/i, "").trim();
+  const routeMatch = text.match(/^[^:()]{1,64}\s+\(\/[a-z0-9/_-]*\)\.\s+(.+)$/i);
+  if (routeMatch) {
+    text = routeMatch[1].trim();
+  }
+  const colonIdx = text.indexOf(":");
+  if (colonIdx > 0 && colonIdx <= 48) {
+    text = text.slice(colonIdx + 1).trim();
+  }
+  return text;
+}
+
+async function findManifestEntryWithFallbacks(manifest, cleanText, primarySpeaker, primaryHash, options = {}) {
+  const direct = lookupManifestClip(manifest, primaryHash);
+  if (direct) {
+    return { entry: direct, hash: primaryHash };
+  }
+  const table = manifest?.clips && typeof manifest.clips === "object" ? manifest.clips : manifest;
+  if (!table || typeof table !== "object") {
+    return null;
+  }
+
+  const seen = new Set([`${primarySpeaker}|${cleanText}`]);
+  const candidates = [];
+  const pushCandidate = (txt, spk = "narrator") => {
+    const normTxt = normalizeSpeechText(txt);
+    const normSpk = normalizeSpeakerId(spk);
+    if (!normTxt) return;
+    const key = `${normSpk}|${normTxt}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ text: normTxt, speaker: normSpk });
+  };
+
+  if (primarySpeaker !== "narrator") {
+    pushCandidate(cleanText, "narrator");
+  }
+
+  const scene = options.scene && typeof options.scene === "object" ? options.scene : null;
+  if (scene?.room?.description) {
+    const roomDesc = normalizeSpeechText(scene.room.description);
+    if (roomDesc && cleanText.includes(roomDesc)) {
+      pushCandidate(roomDesc, "narrator");
+    }
+  }
+  if (scene?.intro) {
+    const introText = normalizeSpeechText(scene.intro);
+    if (introText && cleanText.includes(introText)) {
+      pushCandidate(introText, "narrator");
+    }
+  }
+
+  const stripped = stripRoomSummaryFraming(cleanText);
+  if (stripped && stripped !== cleanText) {
+    pushCandidate(stripped, primarySpeaker);
+    if (primarySpeaker !== "narrator") {
+      pushCandidate(stripped, "narrator");
+    }
+  }
+
+  const sceneThings = [
+    ...(Array.isArray(scene?.things) ? scene.things : []),
+    ...(Array.isArray(scene?.inventory) ? scene.inventory : []),
+  ];
+  for (const t of sceneThings) {
+    if (!t?.description) continue;
+    const descNorm = normalizeSpeechText(t.description);
+    if (descNorm && cleanText.includes(descNorm)) {
+      const entitySpeaker = detectSpeakerFromLine(t.description, { entity: t });
+      pushCandidate(descNorm, entitySpeaker);
+      if (entitySpeaker !== "narrator") {
+        pushCandidate(descNorm, "narrator");
+      }
+    }
+  }
+
+  for (const cand of candidates) {
+    const candHash = await computeVoiceClipHash(cand.text, cand.speaker);
+    const hit = lookupManifestClip(manifest, candHash);
+    if (hit) {
+      return { entry: hit, hash: candHash };
+    }
+  }
+  return null;
+}
+
 export async function resolveAndPlaySpeechAudio(text, options = {}) {
   const cleanText = normalizeSpeechText(text);
   if (!cleanText) {
@@ -1004,11 +1140,12 @@ export async function resolveAndPlaySpeechAudio(text, options = {}) {
 
   const playSource = async (src, meta = {}) => {
     if (typeof options.playAudio === "function") {
-      const ok = await options.playAudio(src, { ...meta, hash, speaker, profile, rate });
+      const ok = await options.playAudio(src, { ...meta, hash: meta.hash || hash, speaker, profile, rate });
       return ok !== false;
     }
     return playAudioSource(src, {
       rate,
+      mimeType: meta.mimeType || "audio/mpeg",
       windowObj,
       isCancelled: options.isCancelled,
       onRegisterStop: options.onRegisterStop,
@@ -1017,30 +1154,33 @@ export async function resolveAndPlaySpeechAudio(text, options = {}) {
   };
 
   // Tier 1: Static pre-generated voice pack manifest
-  const manifest = await loadVoiceManifest({ ...options, fetchImpl });
-  const manifestEntry = lookupManifestClip(manifest, hash);
-  if (manifestEntry) {
-    const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || moduleVoiceBaseUrl);
-    const clipUrl = manifestEntry.url || joinVoiceUrl(baseUrl, manifestEntry.file || `${hash}.mp3`);
+  const manifest = await loadVoiceManifest({ ...options, fetchImpl, windowObj });
+  const manifestMatch = await findManifestEntryWithFallbacks(manifest, cleanText, speaker, hash, options);
+  if (manifestMatch?.entry) {
+    const manifestEntry = manifestMatch.entry;
+    const matchedHash = manifestMatch.hash || hash;
+    const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || manifest?.baseUrl || moduleVoiceBaseUrl);
+    const clipUrl = manifestEntry.url || joinVoiceUrl(baseUrl, manifestEntry.file || `${matchedHash}.ogg`);
     if (options.isCancelled?.()) {
-      return { ok: false, tier: 1, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
+      return { ok: false, tier: 1, cancelled: true, hash: matchedHash, speaker, profile: profile.profile, text: cleanText };
     }
     onStatus?.(`Neural voice pack (${profile.profile})`);
     const played = await playSource(clipUrl, {
       tier: 1,
-      mimeType: manifestEntry.mimeType || "audio/mpeg",
+      hash: matchedHash,
+      mimeType: manifestEntry.mimeType || (clipUrl.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg"),
       url: clipUrl,
     });
     if (played) {
       return {
         ok: true,
         tier: 1,
-        hash,
+        hash: matchedHash,
         speaker,
         profile: profile.profile,
         text: cleanText,
         url: clipUrl,
-        mimeType: manifestEntry.mimeType || "audio/mpeg",
+        mimeType: manifestEntry.mimeType || (clipUrl.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg"),
       };
     }
   }

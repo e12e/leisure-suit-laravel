@@ -8029,4 +8029,96 @@ Both `Deploy Cloudflare Edge Worker` and `Deploy GitHub Pages Demo` completed wi
 
 _Tools invoked: `run_command` x6, `manage_task`, `read_file`_
 
-_Tools invoked: `run_command` x7, `read_file` x8, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x3, `edit_file` x5_
+#### Assistant (2026-12-08 19:21 UTC)
+
+`node-independent-tests` passed on `9ce17f4`. Waiting for the remaining CI, Edge deployment, and GitHub Pages jobs (`task-11312`, `task-11313`, `task-11314`).
+
+_Tools invoked: `run_command` x15, `read_file` x8, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x5, `edit_file` x5_
+
+#### Assistant (2026-12-08 19:23 UTC)
+
+`Deploy Cloudflare Edge Worker` (`48141050181`) completed with `success`. Waiting for `CI` (`task-11312`) and `Deploy GitHub Pages Demo` (`task-11314`).
+
+#### Assistant (2026-12-08 19:24 UTC)
+
+`Deploy GitHub Pages Demo` (`48141049911`) completed with `success`. Waiting for `CI` (`task-11312`).
+
+#### Assistant (2026-12-08 19:26 UTC)
+
+Generating the MP3 audio summary (`task-11324`).
+
+_Tools invoked: `update_focus`, `run_command` x2_
+
+#### Assistant (2026-12-08 19:27 UTC)
+
+Audio summary (private MP3 on Google Drive): [avatar-landscape-posters-workshop-2026-12-08.mp3](https://drive.google.com/file/d/1fxl7EfALD-m9cM4OqzemhZCA4DfzXJ2k/view?usp=drivesdk) (`mp3`, `24000` Hz, `1` channel, `84.48` s, `506880` bytes, `48000` bps).
+
+Changes were committed and pushed to `main` (`8dba595` and `9ce17f4`) and deployed to the Cloudflare Edge Worker (`https://lsl.updraft.work/`) and GitHub Pages.
+
+### 1. Larger Avatar Sizing
+- Increased `sprites.larry.displayScale` to `3.0` (`64x96` scaled to `192x288`) and `sprites["larry-noir"].displayScale` to `1.5` (`128x192` scaled to `192x288`) in [manifest.json](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json), with matching checks updated in [check_assets.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_assets.py) and [test-stage-smoke.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-stage-smoke.mjs).
+- Increased `.player-marker` from `32px x 48px` to `56px x 84px` in [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css).
+
+### 2. Mobile Landscape Fullscreen / Cinema Interaction Mode
+- Added `#stage-fullscreen-bar` (`#stage-fullscreen-btn` and `#stage-menu-shortcut-btn`) inside `#stage-frame` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html).
+- Added `@media (orientation: landscape) and (max-height: 500px)` and `body[data-stage-fullscreen="true"]` cinema styles in [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css) that hide the header chrome, mode tabs, and transcript pane, center the 16:9 stage across the viewport, float `#latest-response` along the bottom, and expose `#stage-menu-shortcut-btn`.
+- Wired fullscreen toggles, `fullscreenchange` syncing, and landscape `isMobileViewport()` detection in [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js).
+
+### 3. PowerBuilder Trade, Cardboard Sign Detail, and Fullscreen Poster Lightbox
+- Preserved the full 3-line cardboard inscription on `PowerBuilder Sign` (`WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL` / `(No DataWindows were harmed in the making of this sign)` / `Please help: My legacy client-server app didn't survive Y2K, and SAP won't return my calls.`), added `PowerBuilder Hawker` and `PowerBuilder Sign` examination reports plus `Understand` synonyms (`"hawker"`, `"seller"`, `"cardboard sign"`, `"sign"`, `"powerbuilder license"`, etc.) and a `Web App Workshop` portal link in [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl).
+- Generated WebP poster assets ([powerbuilder-sign.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/powerbuilder-sign.webp), [os2-warp-ad.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/os2-warp-ad.webp), [os2-neon-billboard.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/os2-neon-billboard.webp)) via [generate_retro_posters.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_retro_posters.py) and registered them in [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py) and [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js).
+- Upgraded `#poster-dialog` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) and [computer.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/computer.css) to a fullscreen lightbox supporting `poster-gallery` multi-slide navigation (including the 3-slide `Thinking Machines Ad` gallery), zoom toggle (`.is-zoomed`), and keyboard arrow controls.
+- Prioritized `examine` ("Examine Poster") for poster scenery in [verbs.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/verbs.js) and preserved `resolvedTargetId` across [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt), [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt), [transport.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js), and `maybeOpenPosterFromCommand()` in [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js) so typed `examine` synonyms such as `examine cardboard sign` open the poster lightbox generically.
+
+### 4. Interactive Blog / Wiki + Comments + RSS Feed Tutorial & Live Support
+To answer directly: previously the repository had written tutorial chapters (`00-quickstart-wiki.md` through `09-chirper.md`, including blog/wiki and `rss-reader` guides) plus the `blog-wiki`, `chirper`, and `rss-reader` worlds, rather than a dedicated interactive in-game tutorial for building a blog/wiki with comment threads and an RSS feed compatible with `rss-reader`. That interactive workshop and live RSS/comment stack are now implemented:
+- Added the interactive workshop world (`webapp-tutorial`, "LSL Web App Workshop", 9th bundled world) in [webapp-tutorial.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/webapp-tutorial.lsl) with DokuWiki styling, `Post`, `WikiPage`, `Comment` (`Allow anyone to create Comment.`), `Workshop Keycard`, a 4-step mentor quest on `Grace`, `RSS Press Terminal` (`open screen "modern"`), and `Wire Reader Portal` (`teleport to world "rss-reader" at "/inbox"`).
+- Added [10-interactive-blog-comments-rss.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/10-interactive-blog-comments-rss.md) and linked it from [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md).
+- Implemented shared RSS 2.0 generation and comment-matching in [render-feed.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-feed.js), wired into Cloudflare Edge routes (`GET /u/:handle/:slug/feed.xml`, `GET /u/:handle/:slug/rss.xml`, and rate-limited `POST /api/sites/public/:handle/:slug/comment`) in [sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js), [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js), [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js), [render-wiki-design.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-wiki-design.js), and [render-standard-web.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-standard-web.js).
+- Added `feed.xml` emission to static exports in [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js), inline `#article-comments` and `#article-comment-form` in [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js), and `GET /feed.xml` / `GET /rss.xml` in [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt).
+
+### Verification
+- Racket suites (`tests/test-webapp-tutorial.rkt`, `tests/test-server.rkt`, `tests/test-v2-e2e.rkt`, `tests/test-leftys-easter-eggs.rkt`, `tests/test-world-hub.rkt`, `tests/test-examples-v2.rkt`, `tests/test-lang.rkt`, `tests/test-racketscript-runtime.rkt`): `41 tests passed`; [test-server.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-server.rkt) re-ran after the final `resolvedTargetId` edit and passed `11 tests passed`.
+- Browser bundle build and smoke check (`scripts/build_browser.py` and `scripts/smoke_browser_bundle.mjs`): exited `0`.
+- Full Playwright E2E suite (`/opt/homebrew/bin/mise run test-e2e`): `547/547 passed, 0 failed` (covering `BETA-T1-05`, `BETA-T1-06`, `BETA-T1-07`, and `LAUNCH-T1-F06-04`).
+- Unit tests (`tests/unit/rss-feed-and-comments.test.mjs`): `3/3 passed` (`dist/`-independent); Edge Worker test suite (`/opt/homebrew/bin/mise run test-edge`, including `parseFeedDocument` round-trip on `/u/bob/bob-workshop/feed.xml`): passed.
+- Provenance and hygiene (`mise run export-transcript`, `mise run check-hygiene`): `0` verification findings, `0` secret patterns across `334` tracked files, `0` forbidden artifacts, and `0` host-specific user paths.
+- GitHub Actions on commit `9ce17f4`: `CI` (`48141049928`), `Deploy Cloudflare Edge Worker` (`48141050181`), and `Deploy GitHub Pages Demo` (`48141049911`) all concluded `success`; `curl -sI https://lsl.updraft.work/` returned `HTTP/2 200`.
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+### Turn 135 — User (2026-12-08 18:38 UTC)
+
+Read out lout voice is still crappy - didn't we pregenetate high quality opus voice via API?
+
+#### Assistant (2026-12-08 19:34 UTC)
+
+Synthesizing the 418 Opus voice clips via the Gemini TTS API (`task-11457`).
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x8, `run_command` x17, `read_file` x39, `mcp_gemini-api_gemini-api-docs_gemini_search_docs` x3, `mcp_gemini-api_gemini-api-docs_gemini_get_doc`, `exit_plan_mode`, `edit_file` x14, `write_file`_
+
+#### Assistant (2026-12-08 19:40 UTC)
+
+Testing single-clip Gemini TTS API synthesis and fallback (`task-11481`).
+
+_Tools invoked: `manage_task` x2, `read_file` x5, `run_command` x2, `update_focus`, `edit_file` x3_
+
+#### Assistant (2026-12-08 19:42 UTC)
+
+`test-unit` passed `200/200` and `test-edge` passed. Waiting for the 418-clip Opus voice pack synthesis (`task-11506`) to finish before uploading to Cloudflare R2.
+
+_Tools invoked: `read_file` x2, `update_focus` x4, `edit_file` x5, `run_command` x6, `enter_plan_mode`, `exit_plan_mode`, `manage_task`_
+
+#### Assistant (2026-12-08 19:51 UTC)
+
+Uploading the 418 Opus voice clips and `voice-manifest.json` to Cloudflare R2 `lsl-site-assets` (`task-11522`).
+
+_Tools invoked: `update_focus`, `run_command` x2_
+
+#### Assistant (2026-12-08 19:53 UTC)
+
+Waiting for the Speech / Read Aloud E2E check (`task-11532`) to finish.
+
+_Tools invoked: `update_focus`, `run_command` x5_
+
+_Tools invoked: `run_command` x4, `read_file` x5, `update_focus` x3, `edit_file`_

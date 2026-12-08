@@ -5,15 +5,19 @@ from __future__ import annotations
 
 import argparse
 import base64
+import concurrent.futures
 import hashlib
 import io
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.request
 import wave
@@ -22,7 +26,13 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_OUT_DIR = "adapters/browser/web/assets/voice"
-DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+DEFAULT_GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
+GEMINI_TTS_FALLBACK_CHAIN: tuple[str, ...] = (
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-2.5-flash-preview-tts",
+)
+GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 
 SPEAKER_PROFILES: dict[str, dict[str, str]] = {
     "narrator": {
@@ -425,19 +435,192 @@ def wrap_pcm16_as_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
     return buf.getvalue()
 
 
-def synthesize_with_gemini(
+def resolve_ffmpeg_bin() -> str | None:
+    which_ff = shutil.which("ffmpeg")
+    if which_ff:
+        return which_ff
+    for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"):
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def transcode_audio_bytes(
+    raw_bytes: bytes,
+    input_fmt: str,
+    out_path: Path,
+    audio_format: str = "opus",
+) -> tuple[Path, str]:
+    ffmpeg_bin = resolve_ffmpeg_bin()
+    if audio_format == "opus":
+        if not ffmpeg_bin:
+            raise RuntimeError("ffmpeg is required to encode Ogg Opus audio.")
+        target = out_path.with_suffix(".ogg")
+        tmp_fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.stem}.", suffix=".tmp.ogg")
+        os.close(tmp_fd)
+        try:
+            subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    input_fmt,
+                    "-i",
+                    "pipe:0",
+                    "-c:a",
+                    "libopus",
+                    "-b:a",
+                    "32k",
+                    "-vbr",
+                    "on",
+                    "-compression_level",
+                    "10",
+                    "-application",
+                    "audio",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "1",
+                    "-f",
+                    "ogg",
+                    "-y",
+                    tmp_name,
+                ],
+                input=raw_bytes,
+                check=True,
+                capture_output=True,
+            )
+            os.replace(tmp_name, target)
+            return target, "audio/ogg"
+        except subprocess.CalledProcessError as err:
+            Path(tmp_name).unlink(missing_ok=True)
+            stderr_txt = (err.stderr or b"").decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"ffmpeg opus encode failed ({err.returncode}): {stderr_txt}") from err
+        except Exception:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+
+    if input_fmt == "mp3":
+        target = out_path.with_suffix(".mp3")
+        tmp_fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp.mp3")
+        os.close(tmp_fd)
+        try:
+            Path(tmp_name).write_bytes(raw_bytes)
+            os.replace(tmp_name, target)
+            return target, "audio/mpeg"
+        except Exception:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+
+    if ffmpeg_bin:
+        target = out_path.with_suffix(".mp3")
+        tmp_fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".tmp.mp3")
+        os.close(tmp_fd)
+        try:
+            subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    input_fmt,
+                    "-i",
+                    "pipe:0",
+                    "-codec:a",
+                    "libmp3lame",
+                    "-q:a",
+                    "4",
+                    "-f",
+                    "mp3",
+                    "-y",
+                    tmp_name,
+                ],
+                input=raw_bytes,
+                check=True,
+                capture_output=True,
+            )
+            os.replace(tmp_name, target)
+            return target, "audio/mpeg"
+        except Exception:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+
+    out_wav = out_path.with_suffix(".wav")
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=out_wav.parent, suffix=".tmp.wav")
+    os.close(tmp_fd)
+    Path(tmp_name).write_bytes(raw_bytes)
+    os.replace(tmp_name, out_wav)
+    return out_wav, "audio/wav"
+
+
+def extract_gemini_audio_payload(body: dict[str, Any]) -> tuple[str, str]:
+    output_audio = body.get("output_audio")
+    if isinstance(output_audio, dict) and isinstance(output_audio.get("data"), str) and output_audio["data"]:
+        mime = str(output_audio.get("mime_type") or output_audio.get("mimeType") or "audio/wav")
+        return output_audio["data"], mime
+
+    items: list[dict[str, Any]] = []
+    for step in body.get("steps", []) if isinstance(body.get("steps"), list) else []:
+        if not isinstance(step, dict):
+            continue
+        if isinstance(step.get("content"), list):
+            items.extend(c for c in step["content"] if isinstance(c, dict))
+        if isinstance(step.get("outputs"), list):
+            items.extend(o for o in step["outputs"] if isinstance(o, dict))
+    if isinstance(body.get("outputs"), list):
+        items.extend(o for o in body["outputs"] if isinstance(o, dict))
+    for cand in body.get("candidates", []) if isinstance(body.get("candidates"), list) else []:
+        if isinstance(cand, dict) and isinstance(cand.get("content"), dict):
+            parts = cand["content"].get("parts")
+            if isinstance(parts, list):
+                items.extend(p for p in parts if isinstance(p, dict))
+
+    for item in items:
+        if isinstance(item.get("data"), str) and item["data"] and item.get("type") in (None, "audio"):
+            mime = str(item.get("mime_type") or item.get("mimeType") or "audio/wav")
+            return item["data"], mime
+        inline = item.get("inlineData") or item.get("inline_data")
+        if isinstance(inline, dict) and isinstance(inline.get("data"), str) and inline["data"]:
+            mime = str(inline.get("mimeType") or inline.get("mime_type") or "audio/L16;rate=24000")
+            return inline["data"], mime
+
+    raise RuntimeError("Gemini TTS response contained no inline audio data")
+
+
+def synthesize_with_gemini_model(
     text: str,
     voice_name: str,
     api_key: str,
-    out_mp3: Path,
+    out_path: Path,
     model: str = DEFAULT_GEMINI_TTS_MODEL,
+    audio_format: str = "opus",
+    max_retries: int = 3,
 ) -> tuple[Path, str]:
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent"
-    )
-    payload = json.dumps(
-        {
+    use_interactions = model.startswith("gemini-3.8-")
+    if use_interactions:
+        url = GEMINI_INTERACTIONS_URL
+        payload_obj: dict[str, Any] = {
+            "model": model,
+            "input": [
+                {
+                    "type": "user_input",
+                    "content": [{"type": "text", "text": text}],
+                }
+            ],
+            "response_format": {"type": "audio"},
+            "generation_config": {
+                "speech_config": [{"voice": voice_name}],
+            },
+        }
+    else:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent"
+        )
+        payload_obj = {
             "contents": [{"parts": [{"text": text}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
@@ -450,45 +633,67 @@ def synthesize_with_gemini(
                 },
             },
         }
-    ).encode("utf-8")
 
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": api_key,
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as err:
-        detail = err.read().decode("utf-8", errors="replace")[:300]
-        raise RuntimeError(f"Gemini TTS HTTP {err.code}: {detail}") from err
+    payload = json.dumps(payload_obj).encode("utf-8")
+    body: dict[str, Any] | None = None
+    last_err: Exception | None = None
 
-    inline = None
-    for cand in body.get("candidates", []):
-        for part in cand.get("content", {}).get("parts", []):
-            if isinstance(part, dict) and isinstance(part.get("inlineData"), dict):
-                inline = part["inlineData"]
-                break
-        if inline:
+    for attempt in range(max_retries + 1):
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
             break
-    if not inline or not inline.get("data"):
-        raise RuntimeError("Gemini TTS response contained no inline audio data")
+        except urllib.error.HTTPError as err:
+            detail = err.read().decode("utf-8", errors="replace")[:300]
+            last_err = RuntimeError(f"Gemini TTS HTTP {err.code} ({model}): {detail}")
+            print(f"[warn] {last_err}", file=sys.stderr, flush=True)
+            if err.code in (401, 403):
+                raise last_err from err
+            lower_detail = detail.lower()
+            if err.code == 429 and ("per day" in lower_detail or "daily" in lower_detail):
+                raise last_err from err
+            if err.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                retry_after = err.headers.get("Retry-After") if err.headers else None
+                delay = float(retry_after) if retry_after and retry_after.isdigit() else (1.5 * (2 ** attempt) + random.uniform(0.1, 0.6))
+                time.sleep(min(delay, 12.0))
+                continue
+            raise last_err from err
+        except (urllib.error.URLError, TimeoutError) as err:
+            last_err = RuntimeError(f"Gemini TTS network error ({model}): {err}")
+            print(f"[warn] {last_err}", file=sys.stderr, flush=True)
+            if attempt < max_retries:
+                time.sleep(1.5 * (2 ** attempt))
+                continue
+            raise last_err from err
 
-    raw_audio = base64.b64decode(inline["data"])
-    raw_mime = str(inline.get("mimeType") or "audio/L16;rate=24000").lower()
+    if body is None:
+        raise last_err or RuntimeError(f"Gemini TTS request failed ({model})")
+
+    b64_data, raw_mime_full = extract_gemini_audio_payload(body)
+    raw_audio = base64.b64decode(b64_data)
+    raw_mime = raw_mime_full.lower()
     base_mime = raw_mime.split(";")[0].strip()
 
     if base_mime in {"audio/mpeg", "audio/mp3"}:
-        tmp_fd, tmp_name = tempfile.mkstemp(dir=out_mp3.parent, suffix=".mp3.tmp")
-        os.close(tmp_fd)
-        Path(tmp_name).write_bytes(raw_audio)
-        os.replace(tmp_name, out_mp3)
-        return out_mp3, "audio/mpeg"
+        return transcode_audio_bytes(raw_audio, "mp3", out_path, audio_format=audio_format)
+    if base_mime in {"audio/ogg", "audio/opus"}:
+        if audio_format == "opus":
+            target = out_path.with_suffix(".ogg")
+            tmp_fd, tmp_name = tempfile.mkstemp(dir=target.parent, suffix=".ogg.tmp")
+            os.close(tmp_fd)
+            Path(tmp_name).write_bytes(raw_audio)
+            os.replace(tmp_name, target)
+            return target, "audio/ogg"
+        return transcode_audio_bytes(raw_audio, "ogg", out_path, audio_format=audio_format)
 
     if base_mime in {"audio/l16", "audio/pcm"} and not raw_audio.startswith(b"RIFF"):
         rate_match = re.search(r"rate=(\d+)", raw_mime)
@@ -497,53 +702,35 @@ def synthesize_with_gemini(
     else:
         wav_bytes = raw_audio
 
-    ffmpeg_bin = shutil.which("ffmpeg")
-    if ffmpeg_bin:
-        tmp_fd, tmp_name = tempfile.mkstemp(dir=out_mp3.parent, suffix=".mp3.tmp")
-        os.close(tmp_fd)
-        try:
-            subprocess.run(
-                [
-                    ffmpeg_bin,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-f",
-                    "wav",
-                    "-i",
-                    "pipe:0",
-                    "-codec:a",
-                    "libmp3lame",
-                    "-q:a",
-                    "4",
-                    "-y",
-                    tmp_name,
-                ],
-                input=wav_bytes,
-                check=True,
-                capture_output=True,
-            )
-            os.replace(tmp_name, out_mp3)
-            return out_mp3, "audio/mpeg"
-        except Exception:
-            Path(tmp_name).unlink(missing_ok=True)
-            raise
+    return transcode_audio_bytes(wav_bytes, "wav", out_path, audio_format=audio_format)
 
-    out_wav = out_mp3.with_suffix(".wav")
-    tmp_fd, tmp_name = tempfile.mkstemp(dir=out_wav.parent, suffix=".wav.tmp")
-    os.close(tmp_fd)
-    Path(tmp_name).write_bytes(wav_bytes)
-    os.replace(tmp_name, out_wav)
-    return out_wav, "audio/wav"
+
+def synthesize_with_gemini(
+    text: str,
+    voice_name: str,
+    api_key: str,
+    out_path: Path,
+    model: str = DEFAULT_GEMINI_TTS_MODEL,
+    audio_format: str = "opus",
+) -> tuple[Path, str]:
+    return synthesize_with_gemini_model(
+        text,
+        voice_name,
+        api_key,
+        out_path,
+        model=model,
+        audio_format=audio_format,
+    )
 
 
 def synthesize_with_edge_tts(
     text: str,
     voice_name: str,
     edge_tts_bin: str,
-    out_mp3: Path,
+    out_path: Path,
+    audio_format: str = "opus",
 ) -> tuple[Path, str]:
-    tmp_fd, tmp_name = tempfile.mkstemp(dir=out_mp3.parent, suffix=".mp3.tmp")
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=out_path.parent, suffix=".mp3.tmp")
     os.close(tmp_fd)
     try:
         subprocess.run(
@@ -561,8 +748,9 @@ def synthesize_with_edge_tts(
             capture_output=True,
             text=True,
         )
-        os.replace(tmp_name, out_mp3)
-        return out_mp3, "audio/mpeg"
+        mp3_bytes = Path(tmp_name).read_bytes()
+        Path(tmp_name).unlink(missing_ok=True)
+        return transcode_audio_bytes(mp3_bytes, "mp3", out_path, audio_format=audio_format)
     except Exception:
         Path(tmp_name).unlink(missing_ok=True)
         raise
@@ -632,13 +820,31 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--out-dir",
         default=DEFAULT_OUT_DIR,
-        help=f"Output directory for voice-manifest.json and <hash>.mp3 (default: {DEFAULT_OUT_DIR}).",
+        help=f"Output directory for voice-manifest.json and <hash>.<ext> (default: {DEFAULT_OUT_DIR}).",
     )
     parser.add_argument(
         "--provider",
         choices=("auto", "gemini", "edge-tts"),
         default="auto",
         help="TTS provider selection: auto, gemini, or edge-tts (default: auto).",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("opus", "mp3"),
+        default="opus",
+        help="Audio container format: opus (.ogg, 48kHz mono) or mp3 (default: opus).",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=4,
+        help="Bounded worker threads for synthesis (default: 4).",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="Optional max pending clips to synthesize in this run (0 = all).",
     )
     parser.add_argument(
         "--voice-map",
@@ -715,25 +921,34 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path = out_dir / "voice-manifest.json"
     manifest = load_existing_manifest(manifest_path)
 
+    target_ext = ".ogg" if args.format == "opus" else ".mp3"
     existing_count = 0
     pending: list[dict[str, Any]] = []
     for clip_hash, item in deduped.items():
-        expected_mp3 = out_dir / f"{clip_hash}.mp3"
+        expected_target = out_dir / f"{clip_hash}{target_ext}"
         existing_entry = manifest["clips"].get(clip_hash)
         existing_file = (
             out_dir / existing_entry["file"]
             if isinstance(existing_entry, dict) and existing_entry.get("file")
-            else expected_mp3
+            else expected_target
         )
-        if existing_file.is_file() and existing_file.stat().st_size > 0:
+        if (
+            existing_file.is_file()
+            and existing_file.stat().st_size > 0
+            and existing_file.suffix == target_ext
+        ):
             existing_count += 1
         else:
             pending.append(item)
+
+    if args.limit and args.limit > 0:
+        pending = pending[: args.limit]
 
     if args.dry_run:
         summary = {
             "dryRun": True,
             "provider": selected_provider,
+            "format": args.format,
             "geminiConfigured": bool(gemini_api_key),
             "edgeTtsBin": edge_tts_bin or None,
             "outDir": str(out_dir),
@@ -760,42 +975,119 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_lock = threading.Lock()
+    exhausted_models: set[str] = set()
+    provider_counts: dict[str, int] = {}
     synthesized = 0
-    for idx, item in enumerate(pending, start=1):
-        clip_hash = item["hash"]
-        out_mp3 = out_dir / f"{clip_hash}.mp3"
-        if selected_provider == "gemini":
-            voice = item["geminiVoice"]
-            written_path, mime_type = synthesize_with_gemini(
-                item["text"], voice, gemini_api_key, out_mp3
-            )
-        else:
-            voice = item["edgeVoice"]
-            written_path, mime_type = synthesize_with_edge_tts(
-                item["text"], voice, edge_tts_bin or "edge-tts", out_mp3
-            )
+    completed = 0
+    total_pending = len(pending)
 
-        manifest["clips"][clip_hash] = {
+    def synthesize_one(item: dict[str, Any]) -> dict[str, Any]:
+        clip_hash = item["hash"]
+        out_base = out_dir / clip_hash
+        used_provider = selected_provider
+        used_model = ""
+        voice = item["geminiVoice"] if selected_provider == "gemini" else item["edgeVoice"]
+
+        if selected_provider == "gemini":
+            last_gemini_err: Exception | None = None
+            written_path: Path | None = None
+            mime_type = "audio/ogg"
+            for model_name in GEMINI_TTS_FALLBACK_CHAIN:
+                with manifest_lock:
+                    if model_name in exhausted_models:
+                        continue
+                try:
+                    written_path, mime_type = synthesize_with_gemini_model(
+                        item["text"],
+                        voice,
+                        gemini_api_key,
+                        out_base,
+                        model=model_name,
+                        audio_format=args.format,
+                    )
+                    used_model = model_name
+                    break
+                except RuntimeError as err:
+                    msg = str(err)
+                    if "HTTP 401" in msg or "HTTP 403" in msg:
+                        raise
+                    lower_msg = msg.lower()
+                    if "http 429" in lower_msg and ("per day" in lower_msg or "daily" in lower_msg or "quota" in lower_msg):
+                        with manifest_lock:
+                            exhausted_models.add(model_name)
+                    last_gemini_err = err
+                    continue
+
+            if written_path is None:
+                if edge_tts_bin:
+                    used_provider = "edge-tts"
+                    used_model = "edge-tts-fallback"
+                    voice = item["edgeVoice"]
+                    written_path, mime_type = synthesize_with_edge_tts(
+                        item["text"],
+                        voice,
+                        edge_tts_bin,
+                        out_base,
+                        audio_format=args.format,
+                    )
+                else:
+                    raise last_gemini_err or RuntimeError("All Gemini TTS models failed")
+        else:
+            written_path, mime_type = synthesize_with_edge_tts(
+                item["text"],
+                voice,
+                edge_tts_bin or "edge-tts",
+                out_base,
+                audio_format=args.format,
+            )
+            used_model = "edge-tts"
+
+        return {
             "hash": clip_hash,
             "file": written_path.name,
             "speaker": item["speaker"],
             "profile": item["profile"],
             "voice": voice,
-            "provider": selected_provider,
+            "provider": used_provider,
+            "model": used_model,
             "mimeType": mime_type,
             "byteSize": written_path.stat().st_size,
             "worlds": item["worlds"],
             "textPreview": item["text"][:80],
         }
-        synthesized += 1
-        save_manifest_atomic(manifest_path, manifest)
-        print(f"[{idx}/{len(pending)}] {clip_hash[:12]} ({item['speaker']}/{voice}) -> {written_path.name}")
 
-    if not manifest_path.is_file():
+    worker_count = max(1, min(args.workers, total_pending or 1))
+    if pending:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futures = {pool.submit(synthesize_one, item): item for item in pending}
+            for fut in concurrent.futures.as_completed(futures):
+                entry = fut.result()
+                with manifest_lock:
+                    manifest["clips"][entry["hash"]] = entry
+                    synthesized += 1
+                    completed += 1
+                    prov_key = f"{entry['provider']}:{entry['model']}"
+                    provider_counts[prov_key] = provider_counts.get(prov_key, 0) + 1
+                    if completed % 10 == 0 or completed == total_pending:
+                        save_manifest_atomic(manifest_path, manifest)
+                    print(
+                        f"[{completed}/{total_pending}] {entry['hash'][:12]} "
+                        f"({entry['speaker']}/{entry['voice']} via {entry['model']}) -> {entry['file']}",
+                        flush=True,
+                    )
+
+    if not manifest_path.is_file() or synthesized > 0:
         save_manifest_atomic(manifest_path, manifest)
 
+    total_bytes = sum(
+        int(c.get("byteSize") or 0)
+        for c in manifest["clips"].values()
+        if isinstance(c, dict)
+    )
     print(
-        f"Voice pack ready: {len(deduped)} total clips ({existing_count} cached, {synthesized} synthesized) -> {manifest_path}"
+        f"Voice pack ready: {len(deduped)} total clips ({existing_count} cached, {synthesized} synthesized, "
+        f"{total_bytes} bytes, providers={json.dumps(provider_counts)}) -> {manifest_path}"
     )
     return 0
 

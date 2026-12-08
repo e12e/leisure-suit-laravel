@@ -772,7 +772,10 @@
     return job;
   }
 
-  async function playAudioSource(source, { rate = 1, windowObj = null, isCancelled = null, onRegisterStop = null } = {}) {
+  async function playAudioSource(
+    source,
+    { rate = 1, mimeType = "audio/mpeg", windowObj = null, isCancelled = null, onRegisterStop = null } = {},
+  ) {
     const AudioCtor = windowObj?.Audio || globalThis.Audio;
     if (typeof AudioCtor !== "function") return false;
     const urlApi = windowObj?.URL || globalThis.URL;
@@ -783,7 +786,7 @@
     } else if (urlApi && typeof urlApi.createObjectURL === "function") {
       const blob =
         typeof Blob !== "undefined" && !(source instanceof Blob)
-          ? new Blob([source], { type: "audio/mpeg" })
+          ? new Blob([source], { type: mimeType || "audio/mpeg" })
           : source;
       objectUrl = urlApi.createObjectURL(blob);
       srcUrl = objectUrl;
@@ -932,6 +935,7 @@
       }
       return playAudioSource(src, {
         rate,
+        mimeType: meta.mimeType || "audio/mpeg",
         windowObj,
         isCancelled: options.isCancelled,
         onRegisterStop: options.onRegisterStop,
@@ -940,21 +944,39 @@
 
     // Tier 1: Static pre-generated voice pack manifest
     const manifest = await loadVoiceManifest({ ...options, fetchImpl });
-    const manifestEntry = lookupManifestClip(manifest, hash);
+    let manifestEntry = lookupManifestClip(manifest, hash);
+    let matchedHash = hash;
+    if (!manifestEntry && speaker !== "narrator") {
+      const narratorHash = await computeVoiceClipHash(cleanText, "narrator");
+      const narratorEntry = lookupManifestClip(manifest, narratorHash);
+      if (narratorEntry) {
+        manifestEntry = narratorEntry;
+        matchedHash = narratorHash;
+      }
+    }
     if (manifestEntry) {
       const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || moduleVoiceBaseUrl);
-      const clipUrl = manifestEntry.url || joinVoiceUrl(baseUrl, manifestEntry.file || `${hash}.mp3`);
+      const clipUrl = manifestEntry.url || joinVoiceUrl(baseUrl, manifestEntry.file || `${matchedHash}.ogg`);
       if (options.isCancelled?.()) {
-        return { ok: false, tier: 1, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
+        return { ok: false, tier: 1, cancelled: true, hash: matchedHash, speaker, profile: profile.profile, text: cleanText };
       }
       statusCb(`Neural voice pack (${profile.profile})`);
       const played = await playSource(clipUrl, {
         tier: 1,
-        mimeType: manifestEntry.mimeType || "audio/mpeg",
+        mimeType: manifestEntry.mimeType || (clipUrl.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg"),
         url: clipUrl,
       });
       if (played) {
-        return { ok: true, tier: 1, hash, speaker, profile: profile.profile, text: cleanText, url: clipUrl };
+        return {
+          ok: true,
+          tier: 1,
+          hash: matchedHash,
+          speaker,
+          profile: profile.profile,
+          text: cleanText,
+          url: clipUrl,
+          mimeType: manifestEntry.mimeType || (clipUrl.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg"),
+        };
       }
     }
 

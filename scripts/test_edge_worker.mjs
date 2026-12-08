@@ -3022,6 +3022,72 @@ async function main() {
       .run();
   }
 
+  // /assets/voice/* R2 CDN route & traversal validation
+  {
+    const sampleHash = "a".repeat(64);
+    const sampleOpusBytes = new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0x00, 0x02]);
+    const manifestBytes = new TextEncoder().encode(
+      JSON.stringify({
+        version: 1,
+        clips: {
+          [sampleHash]: {
+            hash: sampleHash,
+            file: `${sampleHash}.ogg`,
+            mimeType: "audio/ogg",
+          },
+        },
+      }),
+    );
+    const voiceR2Map = new Map([
+      ["voice/voice-manifest.json", { bytes: manifestBytes, contentType: "application/json; charset=utf-8" }],
+      [`voice/${sampleHash}.ogg`, { bytes: sampleOpusBytes, contentType: "audio/ogg" }],
+    ]);
+    const voiceEnv = {
+      ...env,
+      SITE_ASSETS: {
+        async get(key) {
+          const item = voiceR2Map.get(key);
+          if (!item) return null;
+          return {
+            key,
+            size: item.bytes.byteLength,
+            etag: `"etag-${key}"`,
+            httpMetadata: { contentType: item.contentType },
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(item.bytes);
+                controller.close();
+              },
+            }),
+          };
+        },
+      },
+    };
+
+    const mRes = await worker.fetch(new Request(`${ORIGIN}/assets/voice/voice-manifest.json`, { method: "GET" }), voiceEnv);
+    assert.equal(mRes.status, 200);
+    assert.ok((mRes.headers.get("content-type") || "").includes("application/json"));
+    assert.equal(mRes.headers.get("access-control-allow-origin"), "*");
+    const mJson = await mRes.json();
+    assert.equal(mJson.clips[sampleHash].file, `${sampleHash}.ogg`);
+
+    const cRes = await worker.fetch(new Request(`${ORIGIN}/assets/voice/${sampleHash}.ogg`, { method: "GET" }), voiceEnv);
+    assert.equal(cRes.status, 200);
+    assert.equal(cRes.headers.get("content-type"), "audio/ogg");
+    assert.equal(cRes.headers.get("access-control-allow-origin"), "*");
+    assert.equal(cRes.headers.get("content-length"), String(sampleOpusBytes.byteLength));
+    const cBuf = new Uint8Array(await cRes.arrayBuffer());
+    assert.deepEqual(Array.from(cBuf), Array.from(sampleOpusBytes));
+
+    const hRes = await worker.fetch(new Request(`${ORIGIN}/assets/voice/${sampleHash}.ogg`, { method: "HEAD" }), voiceEnv);
+    assert.equal(hRes.status, 200);
+    assert.equal(hRes.headers.get("content-type"), "audio/ogg");
+    assert.equal((await hRes.arrayBuffer()).byteLength, 0);
+
+    const badRes = await worker.fetch(new Request(`${ORIGIN}/assets/voice/..%2Fsecret.json`, { method: "GET" }), voiceEnv);
+    assert.equal(badRes.status, 404);
+  }
+
   console.log("[ok] edge worker WebAuthn, D1 shim, normalized records/revisions, interactive wiki routes, MCP tools, and security tests passed");
 }
 

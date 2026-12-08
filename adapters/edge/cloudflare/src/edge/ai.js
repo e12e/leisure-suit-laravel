@@ -701,10 +701,8 @@ export async function handleGenerateTts(request, env) {
     );
   }
 
-  const model =
-    typeof body.model === "string" && body.model.trim()
-      ? body.model.trim()
-      : DEFAULT_TTS_MODEL;
+  const hasExplicitModel = typeof body.model === "string" && body.model.trim().length > 0;
+  let model = hasExplicitModel ? body.model.trim() : DEFAULT_TTS_MODEL;
   if (!TTS_MODELS.has(model)) {
     return jsonResponse(
       { ok: false, status: 400, code: "DISALLOWED_MODEL", error: `Unsupported TTS model: ${model}` },
@@ -765,74 +763,101 @@ export async function handleGenerateTts(request, env) {
     );
   }
 
-  const useInteractions = model.startsWith("gemini-3.8-");
-  const targetUrl = useInteractions
-    ? GEMINI_INTERACTIONS_URL
-    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const callGeminiTtsUpstream = async (targetModel) => {
+    const useInteractions = targetModel.startsWith("gemini-3.8-");
+    const targetUrl = useInteractions
+      ? GEMINI_INTERACTIONS_URL
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
 
-  if (!assertAllowedUpstreamUrl(targetUrl)) {
-    return jsonResponse({ ok: false, status: 400, error: "Disallowed upstream host." }, 400);
-  }
+    if (!assertAllowedUpstreamUrl(targetUrl)) {
+      return {
+        ok: false,
+        response: jsonResponse({ ok: false, status: 400, error: "Disallowed upstream host." }, 400),
+      };
+    }
 
-  const upstreamPayload = useInteractions
-    ? {
-        model,
-        input: [
-          {
-            type: "user_input",
-            content: [
-              {
-                type: "text",
-                text,
-                ...(style ? { annotations: [{ type: "speech_metadata", style }] } : {}),
-              },
-            ],
+    const upstreamPayload = useInteractions
+      ? {
+          model: targetModel,
+          input: [
+            {
+              type: "user_input",
+              content: [
+                {
+                  type: "text",
+                  text,
+                  ...(style ? { annotations: [{ type: "speech_metadata", style }] } : {}),
+                },
+              ],
+            },
+          ],
+          response_format: { type: "audio" },
+          generation_config: {
+            speech_config: [{ voice }],
           },
-        ],
-        response_format: { type: "audio" },
-        generation_config: {
-          speech_config: [{ voice }],
-        },
-      }
-    : {
-        contents: [
-          {
-            parts: [{ text: style ? `${style}: ${text}` : text }],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: voice,
+        }
+      : {
+          contents: [
+            {
+              parts: [{ text: style ? `${style}: ${text}` : text }],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: voice,
+                },
               },
             },
           },
-        },
-      };
+        };
 
-  let upstreamRes;
-  try {
-    upstreamRes = await fetch(targetUrl, {
-      method: "POST",
-      redirect: "manual",
-      ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
-      headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": secret.apiKey,
-      },
-      body: JSON.stringify(upstreamPayload),
-    });
-  } catch (err) {
-    return jsonResponse(
-      {
+    try {
+      const res = await fetch(targetUrl, {
+        method: "POST",
+        redirect: "manual",
+        ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": secret.apiKey,
+        },
+        body: JSON.stringify(upstreamPayload),
+      });
+      return { ok: true, res };
+    } catch (err) {
+      return {
         ok: false,
-        status: 502,
-        error: scrubBoundedDetail(err?.message || "Upstream TTS generation failed.", [secret.apiKey], 500),
-      },
-      502,
-    );
+        response: jsonResponse(
+          {
+            ok: false,
+            status: 502,
+            error: scrubBoundedDetail(err?.message || "Upstream TTS generation failed.", [secret.apiKey], 500),
+          },
+          502,
+        ),
+      };
+    }
+  };
+
+  let attempt = await callGeminiTtsUpstream(model);
+  if (!attempt.ok) {
+    return attempt.response;
+  }
+  let upstreamRes = attempt.res;
+  if (
+    !hasExplicitModel &&
+    upstreamRes.status === 429 &&
+    model !== "gemini-2.5-flash-preview-tts"
+  ) {
+    const fallbackModel = "gemini-2.5-flash-preview-tts";
+    const fallbackAttempt = await callGeminiTtsUpstream(fallbackModel);
+    if (!fallbackAttempt.ok) {
+      return fallbackAttempt.response;
+    }
+    model = fallbackModel;
+    upstreamRes = fallbackAttempt.res;
   }
 
   if (upstreamRes.status >= 300 && upstreamRes.status < 400) {

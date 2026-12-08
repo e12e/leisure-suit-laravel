@@ -565,10 +565,53 @@ test("scripts/generate_voice_pack.py --dry-run extracts lines and matches JS SHA
   );
   const parsed = JSON.parse(stdout);
   assert.equal(parsed.dryRun, true);
+  assert.equal(parsed.format, "opus");
   assert.ok(parsed.totalUniqueClips >= 50);
   assert.ok(Array.isArray(parsed.sampleClips) && parsed.sampleClips.length > 0);
 
   const first = parsed.sampleClips[0];
   const jsHash = await computeVoiceClipHash(first.textPreview, first.speaker);
   assert.equal(first.hash, jsHash);
+});
+
+test("Tier 1 voice manifest matches room summaries to bare room description Opus clip", async () => {
+  setVoiceManifest(null);
+  const roomDesc = "A rain-slick alley behind Lefty's neon doorway, stacked with wooden crates and flapping flyers.";
+  const bareHash = await computeVoiceClipHash(roomDesc, "narrator");
+  const summaryText = `The Back Alley: ${roomDesc} You see: PowerBuilder Hawker, PowerBuilder Sign. Exits: west.`;
+
+  const played = [];
+  const res = await resolveAndPlaySpeechAudio(summaryText, {
+    manifest: {
+      version: 1,
+      clips: {
+        [bareHash]: {
+          hash: bareHash,
+          file: `${bareHash}.ogg`,
+          mimeType: "audio/ogg",
+        },
+      },
+    },
+    voiceBaseUrl: "./assets/voice/",
+    scene: {
+      room: {
+        name: "The Back Alley",
+        description: roomDesc,
+      },
+    },
+    cacheStorage: makeMemoryCacheStorage(),
+    indexedDB: makeMemoryIdb(),
+    playAudio: async (src, meta) => {
+      played.push({ src, meta });
+      return true;
+    },
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.tier, 1);
+  assert.equal(res.hash, bareHash);
+  assert.equal(res.mimeType, "audio/ogg");
+  assert.equal(res.url, `./assets/voice/${bareHash}.ogg`);
+  assert.equal(played.length, 1);
+  assert.equal(played[0].meta.mimeType, "audio/ogg");
 });

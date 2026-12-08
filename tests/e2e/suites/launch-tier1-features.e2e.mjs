@@ -686,6 +686,21 @@ async function withMockedSpeechBrowser(opts, fn) {
           for (const cb of (listeners.get("voiceschanged") || [])) cb(ev);
         },
       };
+      const origFetch = typeof window.fetch === "function" ? window.fetch.bind(window) : null;
+      if (origFetch) {
+        window.fetch = (input, init) => {
+          const url = typeof input === "string" ? input : String(input?.url || "");
+          if (url.endsWith("voice-manifest.json")) {
+            return Promise.resolve(
+              new Response(JSON.stringify({ version: 1, clips: {} }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+              }),
+            );
+          }
+          return origFetch(input, init);
+        };
+      }
     })();`;
     await sendCdpCommand(
       session.browser.wsUrl,
