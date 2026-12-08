@@ -438,4 +438,158 @@ export function registerTests(suite) {
       );
     },
   });
+
+  suite.test({
+    id: "BETA-T1-05",
+    feature: 17,
+    tier: 1,
+    title: "Mobile landscape 844x390 activates cinema fullscreen stage without top/bottom bars and allows hotspot action sheet",
+    tags: ["mobile", "landscape", "fullscreen", "tier1"],
+    fn: async () => {
+      await withBrowserPage(
+        { viewport: { width: 844, height: 390, deviceScaleFactor: 2, mobile: true }, urlPath: "/?world=leftys-bar&mode=adventure" },
+        async (page) => {
+          await page.waitFor(
+            () => window.lslApp?.getScene?.()?.room?.id === "back-alley",
+            { label: "Back Alley landscape ready" },
+          );
+          const layout = await page.eval(() => {
+            const header = document.querySelector(".top-header");
+            const tabs = document.querySelector(".mode-tabs");
+            const stage = document.querySelector("#stage-frame")?.getBoundingClientRect();
+            const shortcut = document.querySelector("#stage-menu-shortcut-btn");
+            return {
+              headerDisplay: header ? getComputedStyle(header).display : "",
+              tabsDisplay: tabs ? getComputedStyle(tabs).display : "",
+              stageW: stage?.width || 0,
+              stageH: stage?.height || 0,
+              shortcutDisplay: shortcut ? getComputedStyle(shortcut).display : "",
+            };
+          });
+          assert.equal(layout.headerDisplay, "none", "Header must hide in 844x390 landscape cinema mode");
+          assert.equal(layout.tabsDisplay, "none", "Bottom mode tabs must hide in 844x390 landscape cinema mode");
+          assert.notEqual(layout.shortcutDisplay, "none", "Shortcut menu button must be accessible in landscape mode");
+          assert.ok(layout.stageH >= 350 && layout.stageW > layout.stageH, `Expected fullscreen landscape stage, got ${JSON.stringify(layout)}`);
+
+          await page.clickByMatch("#hotspot-layer button", /PowerBuilder Sign/i, {
+            touch: true,
+            label: "PowerBuilder Sign hotspot in landscape",
+          });
+          await page.waitFor(
+            () => Boolean(document.querySelector("#hotspot-action-dialog[open]")),
+            { label: "hotspot action sheet opens in landscape" },
+          );
+          await page.click("#hotspot-action-close-btn", { touch: true });
+          page.assertClean("mobile landscape cinema");
+        },
+      );
+    },
+  });
+
+  suite.test({
+    id: "BETA-T1-06",
+    feature: 19,
+    tier: 1,
+    title: "Fullscreen poster lightbox navigates Thinking Machines 3-slide gallery, zooms, and shows PowerBuilder cardboard sign close-up",
+    tags: ["poster-dialog", "gallery", "powerbuilder", "tier1"],
+    fn: async () => {
+      await withBrowserPage(
+        { viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" },
+        async (page) => {
+          await page.click('.verb-btn[data-verb="examine"]', { label: "Examine verb" });
+          await page.clickByMatch("#hotspot-layer button", /Thinking Machines Ad/i);
+          await page.waitFor(
+            () => Boolean(document.querySelector("#poster-dialog[open]")),
+            { label: "Thinking Machines poster open" },
+          );
+          const slide1 = await page.eval(() => ({
+            counter: document.querySelector("#poster-slide-counter")?.textContent?.trim(),
+            counterHidden: document.querySelector("#poster-slide-counter")?.hidden,
+            src: document.querySelector("#poster-dialog-image")?.getAttribute("src"),
+          }));
+          assert.equal(slide1.counterHidden, false);
+          assert.equal(slide1.counter, "1 / 3");
+          assert.equal(slide1.src, "./assets/posters/thinking-machines-1.webp");
+
+          await page.click("#poster-next-btn", { label: "Next poster slide" });
+          const slide2Src = await page.eval(() => document.querySelector("#poster-dialog-image")?.getAttribute("src"));
+          assert.equal(slide2Src, "./assets/posters/thinking-machines-2.webp");
+
+          await page.click("#poster-zoom-btn", { label: "Zoom poster" });
+          const zoomed = await page.eval(() =>
+            document.querySelector("#poster-dialog-image")?.classList.contains("is-zoomed"),
+          );
+          assert.equal(zoomed, true);
+          await page.click("#poster-close-btn");
+
+          // Inspect PowerBuilder Sign via typed command -> opens close-up cardboard poster
+          await page.fill("#parser-input", "examine cardboard sign");
+          await page.pressKey("Enter");
+          await page.waitFor(
+            () => Boolean(document.querySelector("#poster-dialog[open]")),
+            { label: "PowerBuilder Sign poster open via typed command" },
+          );
+          const pbInfo = await page.eval(() => ({
+            src: document.querySelector("#poster-dialog-image")?.getAttribute("src"),
+            caption: document.querySelector("#poster-dialog-caption")?.textContent || "",
+          }));
+          assert.equal(pbInfo.src, "./assets/posters/powerbuilder-sign.webp");
+          assert.ok(pbInfo.caption.includes("WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL"));
+          await page.click("#poster-close-btn");
+          page.assertClean("poster gallery & powerbuilder lightbox");
+        },
+      );
+    },
+  });
+
+  suite.test({
+    id: "BETA-T1-07",
+    feature: 19,
+    tier: 1,
+    title: "webapp-tutorial interactive workshop guides keycard unlock, DokuWiki Web browse, and inline comment thread",
+    tags: ["webapp-tutorial", "comments", "tier1"],
+    fn: async () => {
+      await withBrowserPage(
+        { viewport: "desktop", urlPath: "/?world=webapp-tutorial&mode=adventure" },
+        async (page) => {
+          await page.waitFor(
+            () => window.lslApp?.getScene?.()?.room?.id === "workshop-desk",
+            { label: "Workshop Desk loaded" },
+          );
+          await page.click('.verb-btn[data-verb="talk"]');
+          await page.clickByMatch("#hotspot-layer button", /Grace/i);
+          await page.waitFor(
+            () => (document.querySelector("#latest-response")?.textContent || "").includes("Step 1"),
+            { label: "Grace Step 1 hint" },
+          );
+
+          await page.click('.verb-btn[data-verb="use"]');
+          await page.clickByMatch("#hotspot-layer button", /Workshop Keycard/i);
+          await page.waitFor(
+            () => Boolean(window.lslApp?.getScene?.()?.flags?.authenticated),
+            { label: "Workshop Keycard authenticated" },
+          );
+
+          await page.click("#mode-browse-btn");
+          await page.waitFor(
+            () => window.lslApp?.getMode?.() === "browse",
+            { label: "Browse mode open in webapp-tutorial" },
+          );
+          await page.clickByMatch("#browse-view .record-card-title-link, #browse-view .record-card button, #browse-view .record-card a", /Building a Blog/i);
+          await page.waitFor(
+            () => Boolean(document.querySelector("#article-comments")),
+            { label: "#article-comments rendered" },
+          );
+          await page.fill("#comment-author-input", "PlaywrightTester");
+          await page.fill("#comment-body-input", "Interactive tutorial reply works.");
+          await page.click("#comment-submit-btn");
+          await page.waitFor(
+            () => (document.querySelector("#article-comments")?.textContent || "").includes("Interactive tutorial reply works."),
+            { label: "Posted comment appears in thread" },
+          );
+          page.assertClean("webapp-tutorial workshop");
+        },
+      );
+    },
+  });
 }

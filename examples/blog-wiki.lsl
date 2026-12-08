@@ -47,7 +47,7 @@ The exit south of Drafts Archive is at 42, 84 size 16 by 14.
 
 # Initial Things & Hotspots
 The Table-of-Contents is a map in Editorial Desk.
-The description of The Table-of-Contents is "Directory index: /site (Editorial Desk), /wiki (Wiki Archive, east), and /drafts (Drafts Archive, north, Author Badge required). Portals: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), [Oregon Trail](lsl://world/oregon-trail/independence), and [Where is Larry](lsl://world/where-is-larry/hq).".
+The description of The Table-of-Contents is "Directory index: /site (Editorial Desk), /wiki (Wiki Archive, east), and /drafts (Drafts Archive, north, Author Badge required). Portals: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar), [Web App Workshop](lsl://world/webapp-tutorial/blog), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), [Oregon Trail](lsl://world/oregon-trail/independence), and [Where is Larry](lsl://world/where-is-larry/hq).".
 The hotspot of The Table-of-Contents is at 14, 52 size 14 by 14.
 
 Lighter Fluid is a thing in Editorial Desk.

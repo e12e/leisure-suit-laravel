@@ -70,6 +70,9 @@ const PRECACHE_REL_PATHS = [
   "./assets/posters/thinking-machines-2.webp",
   "./assets/posters/thinking-machines-3.webp",
   "./assets/posters/lotus-notes-ad.webp",
+  "./assets/posters/powerbuilder-sign.webp",
+  "./assets/posters/os2-warp-ad.webp",
+  "./assets/posters/os2-neon-billboard.webp",
 ];
 
 function resolveRelativeUrl(relPath) {

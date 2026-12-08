@@ -18,6 +18,7 @@ A Guest is a kind of person.
 A Guest has a text called name and a boolean called vip.
 
 A scenery has a text called poster.
+A scenery has a text called poster-gallery.
 
 # Relations
 Tab relates one Guest to various Drinks.
@@ -57,14 +58,14 @@ The description of The Dumpster is "A rusted steel dumpster smelling faintly of 
 The hotspot of The Dumpster is at 16, 48 size 26 by 34.
 
 The Bar Map is a map in The Back Alley.
-The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), and [Client Homepage](lsl://world/client-homepage/studio).".
+The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Web App Workshop](lsl://world/webapp-tutorial/blog), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), and [Client Homepage](lsl://world/client-homepage/studio).".
 The hotspot of The Bar Map is at 78, 38 size 12 by 16.
 
-OS2 Warp Ad is a scenery in The Back Alley.
-The description of OS2 Warp Ad is "A rain-streaked wheatpaste poster for IBM OS/2 Warp 3: 'The 32-bit Preemptive Multitasking Powerhouse — Crash-Proof BonusPak Included, 4MB RAM Recommended!'.".
+OS2 Warp Ad is a scenery in The Back Alley with poster "./assets/posters/os2-warp-ad.webp".
+The description of OS2 Warp Ad is "A rain-streaked wheatpaste poster for IBM OS/2 Warp 3: 'The 32-bit Preemptive Multitasking Powerhouse — Crash-Proof BonusPak Included, 4MB RAM Recommended!' (AI-generated tribute art, asset: ./assets/posters/os2-warp-ad.webp).".
 The hotspot of OS2 Warp Ad is at 22, 14 size 20 by 16.
 
-Thinking Machines Ad is a scenery in The Back Alley with poster "./assets/posters/thinking-machines-1.webp".
+Thinking Machines Ad is a scenery in The Back Alley with poster "./assets/posters/thinking-machines-1.webp" and poster-gallery "./assets/posters/thinking-machines-1.webp,./assets/posters/thinking-machines-2.webp,./assets/posters/thinking-machines-3.webp".
 The description of Thinking Machines Ad is "An AI-generated Connection Machine CM-1 tribute poster (not an original print): 'Some day we will build a thinking machine.' Archival brochure: https://www.computerhistory.org/brochures/doc-437295724ba41/ (asset: ./assets/posters/thinking-machines-1.webp).".
 The hotspot of Thinking Machines Ad is at 60, 10 size 16 by 16.
 
@@ -72,7 +73,7 @@ PowerBuilder Hawker is a person in The Back Alley.
 The description of PowerBuilder Hawker is "A shivering client-server veteran sitting beside the dumpster with boxed Sybase PowerBuilder 6.5 CDs, Windows for Workgroups 3.11 disks, and a hand-lettered sign.".
 The hotspot of PowerBuilder Hawker is at 44, 46 size 12 by 30.
 
-PowerBuilder Sign is a thing in The Back Alley.
+PowerBuilder Sign is a scenery in The Back Alley with poster "./assets/posters/powerbuilder-sign.webp".
 The description of PowerBuilder Sign is "WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL\n(No DataWindows were harmed in the making of this sign)\nPlease help: My legacy client-server app didn't survive Y2K, and SAP won't return my calls.".
 The hotspot of PowerBuilder Sign is at 58, 58 size 12 by 14.
 
@@ -161,8 +162,8 @@ Client Cold Brew is a Drink in The VIP Lounge with name "Client Cold Brew" and p
 The description of Client Cold Brew is "Velvet-smooth nitro cold brew served beside Northwind Studio client briefs. Portal: [Client Homepage](lsl://world/client-homepage/studio).".
 The hotspot of Client Cold Brew is at 16, 24 size 10 by 12.
 
-OS2 Neon Billboard is a scenery in The VIP Lounge.
-The description of OS2 Neon Billboard is "A buzzing cobalt-blue neon sign above the mezzanine advertising IBM OS/2 Warp Connect and Lotus SmartSuite for networked workgroups.".
+OS2 Neon Billboard is a scenery in The VIP Lounge with poster "./assets/posters/os2-neon-billboard.webp".
+The description of OS2 Neon Billboard is "A buzzing cobalt-blue neon sign above the mezzanine advertising IBM OS/2 Warp Connect and Lotus SmartSuite for networked workgroups (AI-generated tribute art, asset: ./assets/posters/os2-neon-billboard.webp).".
 The hotspot of OS2 Neon Billboard is at 68, 24 size 16 by 14.
 
 # Player Initial State
@@ -198,6 +199,15 @@ Understand "soup" as Hot Soup.
 Understand "order soup" as ordering Hot Soup.
 Understand "buy soup" as ordering Hot Soup.
 Understand "buy Hot Soup" as ordering Hot Soup.
+Understand "hawker" as PowerBuilder Hawker.
+Understand "seller" as PowerBuilder Hawker.
+Understand "license seller" as PowerBuilder Hawker.
+Understand "powerbuilder seller" as PowerBuilder Hawker.
+Understand "veteran" as PowerBuilder Hawker.
+Understand "cardboard sign" as PowerBuilder Sign.
+Understand "sign" as PowerBuilder Sign.
+Understand "powerbuilder license" as PowerBuilder License.
+Understand "lotus" as Lotus Seller.
 
 # Rulebooks (Before / Check / Instead / Carry out / Report)
 Before ordering a Drink when the player is not authenticated: refuse 401 with "Show some ID.".
@@ -231,6 +241,8 @@ Instead of using PowerBuilder Hawker: say "The hawker rubs his freezing hands: B
 Instead of using PowerBuilder Sign when the player is carrying PowerBuilder License: say "The cardboard sign rattles in the alley breeze. You already hold the PowerBuilder 6.5 license.".
 Instead of using PowerBuilder Sign when the player is carrying Hot Soup: remove Hot Soup and move PowerBuilder License to player and say "You tap the cardboard sign and hand over the Hot Soup; the hawker gratefully hands over a boxed Sybase PowerBuilder 6.5 license.".
 Instead of using PowerBuilder Sign: say "The handwritten sign pleads for a warm meal — Lefty inside Leftys Bar sells Hot Soup for $5.".
+Report examining PowerBuilder Hawker: say "Talk to or use the PowerBuilder Hawker with $5 Hot Soup from Lefty inside Leftys Bar to trade for a Sybase PowerBuilder 6.5 license.".
+Report examining PowerBuilder Sign: say "Taped across a wooden crate in duct tape, the corrugated cardboard includes 3.5-inch DataWindow runtime floppies for OS/2 Warp and Windows for Workgroups 3.11 — trade $5 Hot Soup from Lefty inside.".
 Instead of using PowerBuilder License: say "Certificate PB65-DW95-1995-Y2K verified! Sybase PowerBuilder 6.5 boots cleanly on Windows for Workgroups 3.11: No DataWindows were harmed, and Y2K patches remain pending.".
 Instead of talking to Lotus Seller when the player is carrying Lotus License: say "The trench-coated peddler taps his briefcase: Keep that Lotus license safe — OS/2 Warp and Windows for Workgroups users swear by 1-2-3 macros.".
 Instead of talking to Lotus Seller when player's cash is less than 8: refuse 422 with "The trench-coated peddler snaps his briefcase shut: Genuine Lotus 1-2-3 Release 5 & Notes runs $8 cash.".

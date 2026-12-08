@@ -71,7 +71,7 @@ jobs:
 
       - name: Verify RacketScript core portability and tutorial snippets
         run: |
-          racket scripts/check_racks.rkt core/tracker.rkt core/design.rkt core/lsl-compiler.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl examples/client-homepage.lsl
+          racket scripts/check_racks.rkt core/tracker.rkt core/design.rkt core/lsl-compiler.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl examples/client-homepage.lsl examples/webapp-tutorial.lsl
           python3 scripts/check_tutorial_snippets.py
 
       - name: Build browser ES6 bundle
@@ -97,6 +97,7 @@ jobs:
       - name: Syntax-check Edge modules and E2E suites
         run: |
           node --check adapters/edge/cloudflare/src/edge/site-delete.js
+          node --check adapters/edge/cloudflare/src/edge/render-feed.js
           node --check tests/e2e/suites/beta-polish-features.e2e.mjs
 
       - name: Run independent Node 24 unit and Edge/render tests
@@ -111,6 +112,7 @@ jobs:
             tests/unit/mod-browser.test.mjs \
             tests/unit/pwa-offline-sync.test.mjs \
             tests/unit/reader-modal.test.mjs \
+            tests/unit/rss-feed-and-comments.test.mjs \
             tests/unit/security-injection.test.mjs \
             tests/unit/static-bundle.test.mjs \
             tests/unit/vault-ui.test.mjs \

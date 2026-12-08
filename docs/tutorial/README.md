@@ -18,6 +18,7 @@ Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` modu
 | [07. Testing and Verification Gates](07-testing.md) | `rackunit`, `racks`, Node 24 smoke tests, offline D1/WebAuthn suite, hygiene, asset, and snippet gates | Testing (PHPUnit / Pest, `RefreshDatabase`, HTTP Tests) |
 | [08. Step-by-Step Build: RSS Reader](08-rss-reader.md) | Complete progressive build of `examples/rss-reader.lsl` (`Feed`/`Article`, `FeedItem`, `/inbox`/`/feeds`/`/saved`, `401` Reader Pass guards) | Resourceful Routes & Policies |
 | [09. PHP Laravel Bootcamp Rebuild: Chirper](09-chirper.md) | Step-by-step `#lang lsl` port of the official PHP Laravel *Chirper* tutorial (`Author`/`Chirp`, `Authorship`, `403` owner policies, notifications) | Laravel Bootcamp (*Chirper*) |
+| [10. Interactive Blog, Wiki, Comments & RSS](10-interactive-blog-comments-rss.md) | Interactive in-game workshop (`examples/webapp-tutorial.lsl`) plus standalone blog/wiki, `Comment` threads, `/feed.xml`, and `rss-reader` wiring | Interactive Full-Stack Guide |
 
 ## Concept Crosswalk: PHP Laravel vs. Leisure Suit Laravel
 

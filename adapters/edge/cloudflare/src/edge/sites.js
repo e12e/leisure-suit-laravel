@@ -19,6 +19,7 @@ import {
 } from "../../../../../dist/js-entry.js";
 import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
 import { renderPublicArticleHtml, renderPublicSiteHtml, resolveDefaultSiteMode } from "./render.js";
+import { renderSiteRssXml } from "./render-feed.js";
 import { worldAllowsAnonymousWrite } from "./render-wiki-design.js";
 import {
   FORBIDDEN_PROP_KEYS,
@@ -1478,6 +1479,164 @@ export async function handlePublicSiteManifest(_request, env, rawHandle, rawSlug
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+function worldAllowsPublicComments(state, blueprint, specSource) {
+  if (state?.allowAnonymousWrite === true) return true;
+  if (worldAllowsAnonymousWrite({ allowAnonymousWrite: state?.allowAnonymousWrite, blueprint, lslSource: specSource })) {
+    return true;
+  }
+  const policies = Array.isArray(blueprint?.allowPolicies) ? blueprint.allowPolicies : [];
+  if (
+    policies.some(
+      (p) =>
+        p &&
+        String(p.actor || "").toLowerCase() === "anyone" &&
+        String(p.verb || "").toLowerCase() === "create" &&
+        String(p.target || "").toLowerCase().includes("comment"),
+    )
+  ) {
+    return true;
+  }
+  return /^\s*Allow\s+anyone\s+to\s+create\s+Comment\s*\./im.test(String(specSource || ""));
+}
+
+export async function handlePublicSiteFeed(request, env, rawHandle, rawSlug) {
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const { row, state, blueprint } = resolved;
+  const siteTitle = String(state?.title || blueprint?.title || row.title || row.slug).trim();
+  const origin = new URL(request.url).origin;
+  const basePath = `/u/${encodeURIComponent(row.handle)}/${encodeURIComponent(row.slug)}`;
+  const siteUrl = `${origin}${basePath}`;
+  const feedUrl = `${siteUrl}/feed.xml`;
+  const xml = renderSiteRssXml({
+    title: siteTitle,
+    subtitle: state?.subtitle || blueprint?.subtitle || "",
+    intro: state?.intro || blueprint?.intro || "",
+    siteUrl,
+    feedUrl,
+    updatedAt: row.updated_at || "",
+    items: Array.isArray(state?.things) ? state.things : [],
+  });
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/rss+xml; charset=utf-8",
+      "Cache-Control": "public, max-age=60",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+export async function handlePublicSiteComment(request, env, rawHandle, rawSlug) {
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const ip = clientIp(request);
+  const rate = await checkEdgeRateLimit(env, "RL_SITE", `pub_comment:${ip}`, 30, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Comment rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const { row, specSource, state, blueprint } = resolved;
+
+  if (!worldAllowsPublicComments(state, blueprint, specSource)) {
+    return jsonResponse(
+      { ok: false, status: 403, error: "Public comments are not enabled for this site." },
+      403,
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body || typeof body !== "object") {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+  const author = typeof body.author === "string" ? body.author.trim().slice(0, 80) : "Reader";
+  const targetSlug = typeof body.targetSlug === "string"
+    ? body.targetSlug.trim().toLowerCase().slice(0, 120)
+    : typeof body["target-slug"] === "string"
+      ? body["target-slug"].trim().toLowerCase().slice(0, 120)
+      : "";
+  const commentText = typeof body.body === "string" ? body.body.trim().slice(0, 4096) : "";
+  if (!targetSlug || !commentText) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "targetSlug and comment body are required." },
+      400,
+    );
+  }
+
+  const hydrated = await hydrateSiteState(env, row, null, specSource);
+  if (!hydrated?.wrapped) {
+    return jsonResponse({ ok: false, status: 422, error: "Site runtime engine unavailable." }, 422);
+  }
+  const createKinds = Array.isArray(hydrated.blueprint?.createKinds) ? hydrated.blueprint.createKinds : [];
+  const commentCk =
+    createKinds.find((ck) => String(ck?.kind || "").toLowerCase() === "comment") ||
+    createKinds.find((ck) =>
+      Array.isArray(ck?.properties) &&
+      ck.properties.some((p) => ["target-slug", "post-slug", "parent-slug"].includes(String(p?.name || "").toLowerCase())),
+    );
+  if (!commentCk) {
+    return jsonResponse({ ok: false, status: 422, error: "Site schema has no Comment model." }, 422);
+  }
+  const propNames = new Set((commentCk.properties || []).map((p) => String(p?.name || "").toLowerCase()));
+  const targetProp = propNames.has("target-slug")
+    ? "target-slug"
+    : propNames.has("post-slug")
+      ? "post-slug"
+      : "target-slug";
+  const payload = {
+    ...(propNames.has("title") ? { title: `Comment by ${author || "Reader"}` } : {}),
+    author: author || "Reader",
+    [targetProp]: targetSlug,
+    body: commentText,
+    ...(propNames.has("published") ? { published: true } : {}),
+  };
+
+  const guestWrapped = setSessionContext(hydrated.wrapped, "anonymous", "guest", false, "anonymous", true);
+  const execRes = runAction(guestWrapped, "create", commentCk.kind, null, payload);
+  if (!execRes?.ok) {
+    const errStatus = Number(execRes?.status || 422);
+    return jsonResponse(
+      { ok: false, status: errStatus, error: execRes?.messages?.[0] || "Comment refused." },
+      errStatus,
+    );
+  }
+
+  const nextState = stripTransientSessionFlags(exportState(execRes.state));
+  const preservedMeta = extractSiteMetaFields(hydrated.state);
+  for (const [k, v] of Object.entries(preservedMeta)) {
+    if (nextState[k] === undefined || nextState[k] === "") nextState[k] = v;
+  }
+  const serialized = JSON.stringify(nextState);
+  if (serialized.length > MAX_STATE_JSON_BYTES) {
+    return jsonResponse({ ok: false, status: 413, error: "state_json exceeds 512 KB limit." }, 413);
+  }
+  const currentVersion = Number(row.version ?? 1);
+  const updRes = await env.DB.prepare(
+    "UPDATE sites SET state_json = ?, version = ?, updated_at = datetime('now') WHERE id = ? AND version = ?",
+  )
+    .bind(serialized, currentVersion + 1, row.id, currentVersion)
+    .run();
+  if (Number(updRes?.meta?.changes ?? 1) === 0) {
+    return jsonResponse({ ok: false, status: 409, error: "Version conflict; retry comment." }, 409);
+  }
+  await syncNormalizedTables(env, row.id, nextState);
+  return jsonResponse(
+    {
+      ok: true,
+      status: 201,
+      version: currentVersion + 1,
+      messages: Array.isArray(execRes.messages) ? execRes.messages : [],
+      diffs: Array.isArray(execRes.diffs) ? execRes.diffs : [],
+    },
+    201,
+  );
 }
 
 export const SITE_ENGINE_HELPERS = {

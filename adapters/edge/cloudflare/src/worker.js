@@ -78,6 +78,8 @@ import {
   handleGetPublicSiteJson,
   handleGetSite,
   handleListSites,
+  handlePublicSiteComment,
+  handlePublicSiteFeed,
   handlePublicSiteManifest,
   handlePublicUserArticle,
   handlePublicUserSite,
@@ -281,6 +283,11 @@ async function routeEdgeRequest(request, env, ctx = null) {
       return handlePublicWikiEdit(request, env, publicSiteWikiEditMatch[1], publicSiteWikiEditMatch[2]);
     }
 
+    const publicSiteCommentMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)\/comment$/);
+    if (publicSiteCommentMatch && method === "POST") {
+      return handlePublicSiteComment(request, env, publicSiteCommentMatch[1], publicSiteCommentMatch[2]);
+    }
+
     const publicSiteApiMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)$/);
     if (publicSiteApiMatch && method === "GET") {
       return handleGetPublicSiteJson(request, env, publicSiteApiMatch[1], publicSiteApiMatch[2]);
@@ -346,6 +353,11 @@ async function routeEdgeRequest(request, env, ctx = null) {
     const publicManifestMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/manifest\.webmanifest$/);
     if (publicManifestMatch && method === "GET") {
       return handlePublicSiteManifest(request, env, publicManifestMatch[1], publicManifestMatch[2]);
+    }
+
+    const publicFeedMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/(?:feed|rss)\.xml$/);
+    if (publicFeedMatch && method === "GET") {
+      return handlePublicSiteFeed(request, env, publicFeedMatch[1], publicFeedMatch[2]);
     }
 
     const publicArticleMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/p\/([^/]+)\/?$/);

@@ -137,6 +137,30 @@
   (check-false (thing-inst-portable? tm-ad))
   (check-equal? (hash-ref (thing-inst-properties tm-ad) 'poster #f)
                 "./assets/posters/thinking-machines-1.webp")
+  (check-true (string-contains? (hash-ref (thing-inst-properties tm-ad) 'poster-gallery "")
+                                "./assets/posters/thinking-machines-3.webp"))
+
+  (define os2-ad (world-get-thing s0 'os2-warp-ad))
+  (check-not-false os2-ad)
+  (check-equal? (hash-ref (thing-inst-properties os2-ad) 'poster #f)
+                "./assets/posters/os2-warp-ad.webp")
+
+  (define pb-sign (world-get-thing s0 'powerbuilder-sign))
+  (check-not-false pb-sign)
+  (check-equal? (hash-ref (thing-inst-properties pb-sign) 'poster #f)
+                "./assets/posters/powerbuilder-sign.webp")
+
+  (define r-ex-hawker (run-cmd s0 "examine PowerBuilder Hawker"))
+  (check-true (action-result-ok? r-ex-hawker))
+  (check-true (string-contains? (string-join (action-result-messages r-ex-hawker) " ") "Hot Soup"))
+
+  (define r-syn-seller (run-cmd s0 "talk license seller"))
+  (check-true (action-result-ok? r-syn-seller))
+  (check-true (string-contains? (car (action-result-messages r-syn-seller)) "PowerBuilder 6.5"))
+
+  (define r-syn-sign (run-cmd s0 "examine cardboard sign"))
+  (check-true (action-result-ok? r-syn-sign))
+  (check-true (string-contains? (string-join (action-result-messages r-syn-sign) " ") "Hot Soup"))
 
   (define r-ex-tm (run-cmd s0 "examine Thinking Machines Ad"))
   (check-true (action-result-ok? r-ex-tm))

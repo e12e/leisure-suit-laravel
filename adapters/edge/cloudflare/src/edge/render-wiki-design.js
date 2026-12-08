@@ -11,6 +11,7 @@
  */
 
 import { escapeHtml } from "./security.js";
+import { collectCommentsForRecord, isCommentRecord } from "./render-feed.js";
 import {
   computeBacklinks,
   fallbackMarkdownExcerpt,
@@ -325,7 +326,9 @@ function humanizePropLabel(rawKey) {
 }
 
 function normalizeWikiPages(rawPages) {
-  const visible = (Array.isArray(rawPages) ? rawPages : []).filter(isPublishedRecord);
+  const visible = (Array.isArray(rawPages) ? rawPages : []).filter(
+    (item) => isPublishedRecord(item) && !isCommentRecord(item),
+  );
   const seenSlugs = new Set();
   const entries = [];
   const slugByKey = new Map();
@@ -751,7 +754,7 @@ function cssVintageCrt() {
   `.trim();
 }
 
-function wrapWikiDoc({ docTitle, css, bodyHtml, manifestHref = "", faviconHref = "" }) {
+function wrapWikiDoc({ docTitle, css, bodyHtml, manifestHref = "", faviconHref = "", feedHref = "" }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -760,6 +763,7 @@ function wrapWikiDoc({ docTitle, css, bodyHtml, manifestHref = "", faviconHref =
   <title>${escapeHtml(docTitle)}</title>
   ${faviconHref ? `<link rel="icon" href="${escapeHtml(faviconHref)}" type="image/svg+xml" />` : ""}
   ${manifestHref ? `<link rel="manifest" href="${escapeHtml(manifestHref)}" />` : ""}
+  ${feedHref ? `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(docTitle)} RSS Feed" href="${escapeHtml(feedHref)}" />` : ""}
   <style>${css}</style>
 </head>
 <body>
@@ -837,12 +841,36 @@ function renderSharedWikiView({
     : "";
 
   const revList = Array.isArray(revisions) ? revisions : [];
+  const comments = !isHome && targetEntry ? collectCommentsForRecord(pages, targetEntry.rec) : [];
+  const commentsSectionHtml = !isHome
+    ? `<section id="article-comments" class="comments-section" aria-label="Comments">
+      <h2>Comments (${comments.length})</h2>
+      ${
+        comments.length
+          ? `<ul>${comments
+              .map((c) => {
+                const author = String(c.properties?.author || c.props?.author || "Reader").trim();
+                const text = String(c.properties?.body || c.props?.body || c.description || "").trim();
+                return `<li><strong>${escapeHtml(author)}</strong>: ${escapeHtml(text)}</li>`;
+              })
+              .join("")}</ul>`
+          : `<p class="wiki-muted">No comments yet.</p>`
+      }
+    </section>`
+    : "";
   const faviconHref = rootRelativeLinks ? (isHome ? "./assets/pwa-icon.svg" : "../assets/pwa-icon.svg") : "";
   const manifestHref = rootRelativeLinks
     ? isHome
       ? "./manifest.webmanifest"
       : "../manifest.webmanifest"
     : "";
+  const feedHref = rootRelativeLinks
+    ? isHome
+      ? "./feed.xml"
+      : "../feed.xml"
+    : baseSitePath
+      ? `${baseSitePath}/feed.xml`
+      : "";
 
   if (canonDesign === "wikipedia") {
     const sidebarHtml = `<aside class="wp-sidebar" aria-label="Wiki index">
@@ -927,12 +955,13 @@ function renderSharedWikiView({
         ${infoboxHtml}
         <div class="wp-prose">${renderedBody}</div>
         ${cardsHtml}
+        ${commentsSectionHtml}
         ${historyHtml}
       </main>
       ${tocAsideHtml}
     </div>
     <footer class="wp-footer">
-      <p>${escapeHtml(siteTitle)}${updatedAt ? ` &middot; Updated ${escapeHtml(updatedAt)}` : ""}${canAnonymousWrite ? " &middot; Open wiki editing enabled" : ""}</p>
+      <p>${escapeHtml(siteTitle)}${updatedAt ? ` &middot; Updated ${escapeHtml(updatedAt)}` : ""}${canAnonymousWrite ? " &middot; Open wiki editing enabled" : ""}${feedHref ? ` &middot; <a href="${escapeHtml(feedHref)}">RSS Feed</a>` : ""}</p>
     </footer>`;
 
     return wrapWikiDoc({
@@ -941,6 +970,7 @@ function renderSharedWikiView({
       bodyHtml,
       manifestHref,
       faviconHref,
+      feedHref,
     });
   }
 
@@ -1003,6 +1033,7 @@ function renderSharedWikiView({
       <main id="main-content" class="dw-main" tabindex="-1">
         <h1>${escapeHtml(pageTitle)}</h1>
         <div class="dw-prose">${renderedBody}</div>
+        ${commentsSectionHtml}
         ${revisionsHtml}
         <section aria-label="Backlinks">
           <h2>Backlinks (${inbound.length})</h2>
@@ -1012,7 +1043,7 @@ function renderSharedWikiView({
       ${tocAsideHtml}
     </div>
     <footer class="dw-footer">
-      <p>${escapeHtml(siteTitle)}${cleanSubtitle ? ` — ${escapeHtml(cleanSubtitle)}` : ""}</p>
+      <p>${escapeHtml(siteTitle)}${cleanSubtitle ? ` — ${escapeHtml(cleanSubtitle)}` : ""}${feedHref ? ` &middot; <a href="${escapeHtml(feedHref)}">RSS Feed</a>` : ""}</p>
     </footer>`;
 
     return wrapWikiDoc({
@@ -1021,6 +1052,7 @@ function renderSharedWikiView({
       bodyHtml,
       manifestHref,
       faviconHref,
+      feedHref,
     });
   }
 
@@ -1048,6 +1080,7 @@ function renderSharedWikiView({
       <article class="c2-prose">
         ${renderedBody}
       </article>
+      ${commentsSectionHtml}
       ${isHome ? `<hr /><section id="recent-changes"><h2>RecentChanges</h2>${pagesListHtml}</section>` : ""}
       <hr />
       <section id="backlinks" aria-label="Backlinks">
@@ -1059,6 +1092,7 @@ function renderSharedWikiView({
         ${editLinkHtml}
         <a href="${escapeHtml(homeHref)}#recent-changes">RecentChanges</a>
         <a href="${escapeHtml(homeHref)}">FindPage</a>
+        ${feedHref ? `<a href="${escapeHtml(feedHref)}">RSS Feed</a>` : ""}
       </footer>
     </main>`;
 
@@ -1068,6 +1102,7 @@ function renderSharedWikiView({
       bodyHtml,
       manifestHref,
       faviconHref,
+      feedHref,
     });
   }
 
@@ -1107,6 +1142,7 @@ function renderSharedWikiView({
                 ${cleanSubtitle && isHome ? `<p><em>${escapeHtml(cleanSubtitle)}</em></p>` : ""}
                 <hr />
                 ${renderedBody}
+                ${commentsSectionHtml}
                 <hr />
                 <p><strong>Backlinks:</strong></p>
                 ${backlinksHtml}
@@ -1123,6 +1159,7 @@ function renderSharedWikiView({
       bodyHtml,
       manifestHref,
       faviconHref,
+      feedHref,
     });
   }
 
@@ -1162,6 +1199,7 @@ function renderSharedWikiView({
         <h1>${escapeHtml(pageTitle)}</h1>
         ${cleanSubtitle && isHome ? `<p class="wiki-muted">${escapeHtml(cleanSubtitle)}</p>` : ""}
         <div id="doc-half">${renderedBody}</div>
+        ${commentsSectionHtml}
         <div id="doc-end">
           <p class="crt-pane-label">Cross-References (${inbound.length})</p>
           ${backlinksHtml}
@@ -1176,7 +1214,7 @@ function renderSharedWikiView({
     </div>
     <footer class="crt-footer">
       <span>${escapeHtml(siteTitle)}</span>
-      <span><a href="${escapeHtml(homeHref)}">HOME</a>${canAnonymousWrite ? ` &middot; <a href="${escapeHtml(homeHref)}?edit=1#edit">EDIT</a>` : ""}</span>
+      <span><a href="${escapeHtml(homeHref)}">HOME</a>${canAnonymousWrite ? ` &middot; <a href="${escapeHtml(homeHref)}?edit=1#edit">EDIT</a>` : ""}${feedHref ? ` &middot; <a href="${escapeHtml(feedHref)}">RSS</a>` : ""}</span>
     </footer>
   </div>`;
 
@@ -1186,6 +1224,7 @@ function renderSharedWikiView({
     bodyHtml,
     manifestHref,
     faviconHref,
+    feedHref,
   });
 }
 

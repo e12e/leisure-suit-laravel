@@ -1940,7 +1940,8 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   const noirSpriteMeta = resolveStyleSpriteMeta(manifest, "noir");
   assert.equal(sciSpriteMeta.src, "./assets/larry-sheet.png");
   assert.equal(noirSpriteMeta.src, "./assets/larry-noir-sheet.png");
-  assert.equal(noirSpriteMeta.displayScale, 0.5);
+  assert.equal(sciSpriteMeta.displayScale, 3.0);
+  assert.equal(noirSpriteMeta.displayScale, 1.5);
 
   const sciBox = computeSpriteDrawBox(50, 81, barCfg, sciSpriteMeta, 1280, 720);
   const noirBox = computeSpriteDrawBox(50, 81, barCfg, noirSpriteMeta, 1280, 720);

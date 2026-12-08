@@ -19,6 +19,7 @@ import {
   computeBacklinks,
   fallbackMarkdownExcerpt,
   fallbackMarkdownToc,
+  normalizeLookupKey,
   renderMarkdownDom,
 } from "./markdown.js";
 import {
@@ -390,6 +391,55 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx) {
   footer.append(locSpan, actions);
   card.append(footer);
   return card;
+}
+
+function isCommentRecord(thing) {
+  if (!thing || typeof thing !== "object") return false;
+  const k = String(thing.kind || "").trim().toLowerCase();
+  if (k === "comment" || k === "reply") return true;
+  const p = thing.properties || thing.props || {};
+  const hasTarget = Boolean(
+    p["target-slug"] || p.targetSlug || p["post-slug"] || p.postSlug,
+  );
+  return hasTarget && k !== "post" && k !== "article" && k !== "wikipage" && k !== "page";
+}
+
+function findCommentCreateKind(scene, blueprint) {
+  const cks = Array.isArray(blueprint?.createKinds)
+    ? blueprint.createKinds
+    : Array.isArray(scene?.createKinds)
+      ? scene.createKinds
+      : [];
+  return (
+    cks.find((ck) => String(ck?.kind || "").toLowerCase() === "comment") ||
+    cks.find((ck) =>
+      Array.isArray(ck?.properties) &&
+      ck.properties.some((p) =>
+        ["target-slug", "post-slug", "parent-slug"].includes(String(p?.name || "").toLowerCase()),
+      ),
+    ) ||
+    null
+  );
+}
+
+function collectArticleComments(allThings, targetThing) {
+  if (!Array.isArray(allThings) || !targetThing) return [];
+  const p0 = targetThing.properties || targetThing.props || {};
+  const targets = new Set(
+    [p0.slug, targetThing.slug, targetThing.id, p0.title, targetThing.name]
+      .map((v) => normalizeLookupKey(v))
+      .filter(Boolean),
+  );
+  if (targets.size === 0) return [];
+  return allThings.filter((item) => {
+    if (!item || !isCommentRecord(item)) return false;
+    const p = item.properties || item.props || {};
+    if (p.published === false) return false;
+    const ref = normalizeLookupKey(
+      p["target-slug"] || p.targetSlug || p["post-slug"] || p.postSlug || p["parent-slug"] || p.parentSlug || "",
+    );
+    return Boolean(ref && targets.has(ref));
+  });
 }
 
 function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThings, worldId, ctx) {
@@ -801,6 +851,113 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
     revSec.append(ul);
   }
   panel.append(revSec);
+
+  // Comment Thread & Inline Reply Form (ADR 0017 schema-driven)
+  const commentCk = findCommentCreateKind(scene, blueprint);
+  const matchingComments = collectArticleComments(allThings, thing);
+  if (commentCk || matchingComments.length > 0) {
+    const commentsSec = doc.createElement("section");
+    commentsSec.id = "article-comments";
+    commentsSec.className = "article-subsection article-comments";
+    commentsSec.setAttribute("aria-labelledby", "article-comments-heading");
+
+    const commentsH4 = doc.createElement("h4");
+    commentsH4.id = "article-comments-heading";
+    commentsH4.textContent = `Comments (${matchingComments.length})`;
+    commentsSec.append(commentsH4);
+
+    if (matchingComments.length === 0) {
+      const noComments = doc.createElement("p");
+      noComments.className = "hint-text";
+      noComments.textContent = "No comments yet. Be the first to reply.";
+      commentsSec.append(noComments);
+    } else {
+      const commentList = doc.createElement("ul");
+      commentList.className = "comments-list";
+      for (const c of matchingComments) {
+        const cp = c.properties || c.props || {};
+        const li = doc.createElement("li");
+        const authorStrong = doc.createElement("strong");
+        authorStrong.textContent = String(cp.author || "Reader").trim();
+        const sep = doc.createTextNode(": ");
+        const bodySpan = doc.createElement("span");
+        bodySpan.textContent = String(cp.body || c.description || "").trim();
+        li.append(authorStrong, sep, bodySpan);
+        commentList.append(li);
+      }
+      commentsSec.append(commentList);
+    }
+
+    if (commentCk) {
+      const form = doc.createElement("form");
+      form.id = "article-comment-form";
+      form.className = "inline-edit-form";
+
+      const authorLabel = doc.createElement("label");
+      authorLabel.htmlFor = "comment-author-input";
+      authorLabel.textContent = "Name";
+      const authorInput = doc.createElement("input");
+      authorInput.id = "comment-author-input";
+      authorInput.type = "text";
+      authorInput.placeholder = "Reader";
+      authorInput.maxLength = 80;
+
+      const bodyLabel = doc.createElement("label");
+      bodyLabel.htmlFor = "comment-body-input";
+      bodyLabel.textContent = "Add a comment";
+      const bodyInput = doc.createElement("textarea");
+      bodyInput.id = "comment-body-input";
+      bodyInput.rows = 3;
+      bodyInput.required = true;
+      bodyInput.placeholder = "Write a concise reply...";
+
+      const submitBtn = doc.createElement("button");
+      submitBtn.type = "submit";
+      submitBtn.id = "comment-submit-btn";
+      submitBtn.className = "action-btn primary-btn";
+      submitBtn.textContent = "Post Comment";
+
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const text = bodyInput.value.trim();
+        if (!text) return;
+        const author = authorInput.value.trim() || "Reader";
+        const propNames = new Set(
+          (commentCk.properties || []).map((p) => String(p?.name || "").toLowerCase()),
+        );
+        const targetField = propNames.has("target-slug")
+          ? "target-slug"
+          : propNames.has("post-slug")
+            ? "post-slug"
+            : "target-slug";
+        const articleSlug = String(props.slug || thing.slug || thing.id || "").trim();
+        const payload = {
+          ...(propNames.has("title") ? { title: `Comment by ${author}` } : {}),
+          author,
+          [targetField]: articleSlug,
+          body: text,
+          ...(propNames.has("published") ? { published: true } : {}),
+        };
+        const res = await app.runAction(
+          "create",
+          commentCk.kind,
+          null,
+          payload,
+          `COMMENT on ${articleSlug}`,
+        );
+        browseState.readerOk = Boolean(res?.ok);
+        browseState.readerStatus =
+          res?.messages?.[0] || (res?.ok ? "Comment posted." : "Comment refused.");
+        browseState.inlineUnlockHint = res?.ok ? null : res?.unlockHint || null;
+        renderBrowseView(ctx);
+        announce?.(browseState.readerStatus);
+      });
+
+      form.append(authorLabel, authorInput, bodyLabel, bodyInput, submitBtn);
+      commentsSec.append(form);
+    }
+    panel.append(commentsSec);
+  }
 
   return panel;
 }
@@ -1407,9 +1564,10 @@ export function renderBrowseView(ctx) {
         : browseState.scope === "all"
           ? visibleThings
           : visibleRoomThings;
-      const contentFiltered = hasContentKinds
+      const contentFiltered = (hasContentKinds
         ? baseList.filter((t) => t.isContent !== false)
-        : baseList;
+        : baseList
+      ).filter((t) => searchState.kind === "comment" || !isCommentRecord(t));
       const feedModeActive = isFeedWorld(scene, blueprint);
       const feedFiltered =
         feedModeActive && browseState.feedFilter === "unread"
@@ -1493,12 +1651,12 @@ export function renderBrowseView(ctx) {
 
   // Build scope & room/category filter pills
   const contentAllCount = (hasContentKinds
-    ? visibleThings.filter((t) => t.isContent !== false)
-    : visibleThings
+    ? visibleThings.filter((t) => t.isContent !== false && !isCommentRecord(t))
+    : visibleThings.filter((t) => !isCommentRecord(t))
   ).length;
   const contentRoomCount = (hasContentKinds
-    ? visibleRoomThings.filter((t) => t.isContent !== false)
-    : visibleRoomThings
+    ? visibleRoomThings.filter((t) => t.isContent !== false && !isCommentRecord(t))
+    : visibleRoomThings.filter((t) => !isCommentRecord(t))
   ).length;
 
   const clearBrowseSearchState = () => {

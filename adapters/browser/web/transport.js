@@ -426,6 +426,10 @@ function normalizeEnvelope(raw, fallbackStatus = 200) {
     payload.unlockHint && typeof payload.unlockHint === "object" && !Array.isArray(payload.unlockHint)
       ? payload.unlockHint
       : undefined;
+  const resolvedTargetId =
+    typeof payload.resolvedTargetId === "string" && payload.resolvedTargetId.trim()
+      ? payload.resolvedTargetId.trim()
+      : undefined;
   return {
     ok,
     status,
@@ -436,6 +440,7 @@ function normalizeEnvelope(raw, fallbackStatus = 200) {
     ...(candidates ? { candidates } : {}),
     ...(results ? { results } : {}),
     ...(unlockHint ? { unlockHint } : {}),
+    ...(resolvedTargetId ? { resolvedTargetId } : {}),
   };
 }
 

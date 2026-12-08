@@ -160,6 +160,8 @@ const dom = {
   roomRouteCaption: document.getElementById("room-route-caption"),
   stageOpenBrowseBtn: document.getElementById("stage-open-browse-btn"),
   stageFrame: document.getElementById("stage-frame"),
+  stageFullscreenBtn: document.getElementById("stage-fullscreen-btn"),
+  stageMenuShortcutBtn: document.getElementById("stage-menu-shortcut-btn"),
   stageAudioToolbar: document.getElementById("stage-audio-toolbar"),
   roomBackdrop: document.getElementById("room-backdrop"),
   hotspotLayer: document.getElementById("hotspot-layer"),
@@ -221,6 +223,10 @@ const dom = {
   posterDialog: document.getElementById("poster-dialog"),
   posterDialogTitle: document.getElementById("poster-dialog-title"),
   posterCloseBtn: document.getElementById("poster-close-btn"),
+  posterPrevBtn: document.getElementById("poster-prev-btn"),
+  posterNextBtn: document.getElementById("poster-next-btn"),
+  posterSlideCounter: document.getElementById("poster-slide-counter"),
+  posterZoomBtn: document.getElementById("poster-zoom-btn"),
   posterDialogImage: document.getElementById("poster-dialog-image"),
   posterDialogCaption: document.getElementById("poster-dialog-caption"),
   posterDialogDisclaimer: document.getElementById("poster-dialog-disclaimer"),
@@ -1222,18 +1228,61 @@ function isSafeRelativePosterUrl(rawUrl) {
   return s.startsWith("./assets/") || isSafeHttpUrl(s);
 }
 
+const posterGalleryState = {
+  slides: [],
+  index: 0,
+  title: "Poster",
+};
+
+function renderPosterSlide() {
+  const slides = posterGalleryState.slides;
+  if (!slides.length) return;
+  const idx = ((posterGalleryState.index % slides.length) + slides.length) % slides.length;
+  posterGalleryState.index = idx;
+  const currentUrl = slides[idx];
+  if (dom.posterDialogImage) {
+    dom.posterDialogImage.src = currentUrl;
+    dom.posterDialogImage.alt = `${posterGalleryState.title} (${idx + 1} of ${slides.length})`;
+    dom.posterDialogImage.hidden = false;
+    dom.posterDialogImage.classList.remove("is-zoomed");
+  }
+  if (dom.posterZoomBtn) {
+    dom.posterZoomBtn.setAttribute("aria-pressed", "false");
+    dom.posterZoomBtn.textContent = "Zoom 100%";
+  }
+  const hasMultiple = slides.length > 1;
+  if (dom.posterPrevBtn) dom.posterPrevBtn.hidden = !hasMultiple;
+  if (dom.posterNextBtn) dom.posterNextBtn.hidden = !hasMultiple;
+  if (dom.posterSlideCounter) {
+    dom.posterSlideCounter.hidden = !hasMultiple;
+    dom.posterSlideCounter.textContent = `${idx + 1} / ${slides.length}`;
+  }
+}
+
 function openPosterModal(thing) {
   if (!dom.posterDialog || !thing) return;
-  const posterUrl = String(thing.properties?.poster || thing.props?.poster || "").trim();
-  if (!isSafeRelativePosterUrl(posterUrl)) return;
+  const primaryUrl = String(thing.properties?.poster || thing.props?.poster || "").trim();
+  const galleryRaw = String(
+    thing.properties?.["poster-gallery"] ||
+      thing.properties?.posterGallery ||
+      thing.props?.["poster-gallery"] ||
+      thing.props?.posterGallery ||
+      "",
+  );
+  const candidates = [primaryUrl, ...galleryRaw.split(",")]
+    .map((u) => u.trim())
+    .filter((u) => u && isSafeRelativePosterUrl(u));
+  const uniqueSlides = Array.from(new Set(candidates));
+  if (uniqueSlides.length === 0) return;
+
+  posterGalleryState.slides = uniqueSlides;
+  posterGalleryState.index = 0;
+  posterGalleryState.title = String(thing.name || "Poster");
+
   if (dom.posterDialogTitle) {
-    dom.posterDialogTitle.textContent = String(thing.name || "Poster");
+    dom.posterDialogTitle.textContent = posterGalleryState.title;
   }
-  if (dom.posterDialogImage) {
-    dom.posterDialogImage.src = posterUrl;
-    dom.posterDialogImage.alt = String(thing.name || "Poster artwork");
-    dom.posterDialogImage.hidden = false;
-  }
+  renderPosterSlide();
   if (dom.posterDialogCaption) {
     dom.posterDialogCaption.textContent = String(thing.description || "");
   }
@@ -1255,6 +1304,32 @@ function openPosterModal(thing) {
   }
 }
 
+function maybeOpenPosterFromCommand(trimmedCmd, res) {
+  if (!res?.ok) return;
+  const m = String(trimmedCmd || "")
+    .trim()
+    .match(/^(?:examine|inspect|look(?:\s+at)?|read|view|x)\s+(.+)$/i);
+  if (!m) return;
+  const needle = m[1].trim().toLowerCase().replace(/[.!?]+$/, "");
+  if (!needle) return;
+  const targetId = String(res?.resolvedTargetId || "").trim().toLowerCase();
+  const pool = [
+    ...(Array.isArray(res?.scene?.things) ? res.scene.things : []),
+    ...(Array.isArray(appState.scene?.things) ? appState.scene.things : []),
+    ...(Array.isArray(res?.scene?.inventory) ? res.scene.inventory : []),
+  ];
+  const matched = pool.find((t) => {
+    const hasPoster = isSafeRelativePosterUrl(t?.properties?.poster || t?.props?.poster);
+    if (!hasPoster) return false;
+    const name = String(t.name || "").trim().toLowerCase();
+    const id = String(t.id || "").trim().toLowerCase();
+    return (targetId && id === targetId) || name === needle || id === needle || name.includes(needle);
+  });
+  if (matched) {
+    openPosterModal(matched);
+  }
+}
+
 async function executeCommandString(cmdText) {
   const trimmed = String(cmdText || "").trim();
   if (!trimmed || !appState.transport) {
@@ -1265,6 +1340,7 @@ async function executeCommandString(cmdText) {
   appendTranscriptEntry(`> ${trimmed}`, res);
   await refreshSitemapAndViews();
   await handleResponseSideEffects(res, { preserveMode: true });
+  maybeOpenPosterFromCommand(trimmed, res);
 
   const isMapResult =
     res?.ok &&
@@ -1430,11 +1506,41 @@ async function loadCustomWorld(sourceText, worldId = "custom", opts = {}) {
 }
 
 function isMobileViewport() {
+  if (typeof document !== "undefined" && document.body?.dataset?.stageFullscreen === "true") {
+    return true;
+  }
   return (
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
-    window.matchMedia("(max-width: 767px)").matches
+    (window.matchMedia("(max-width: 767px)").matches ||
+      window.matchMedia("(orientation: landscape) and (max-height: 500px)").matches)
   );
+}
+
+function setStageFullscreenActive(active) {
+  if (typeof document === "undefined" || !document.body) return;
+  if (active) {
+    document.body.dataset.stageFullscreen = "true";
+  } else {
+    delete document.body.dataset.stageFullscreen;
+  }
+  if (dom.stageFullscreenBtn) {
+    dom.stageFullscreenBtn.setAttribute("aria-pressed", String(Boolean(active)));
+  }
+}
+
+async function toggleStageFullscreen() {
+  const next = document.body?.dataset?.stageFullscreen !== "true";
+  setStageFullscreenActive(next);
+  try {
+    if (next && !document.fullscreenElement && typeof document.documentElement?.requestFullscreen === "function") {
+      await document.documentElement.requestFullscreen();
+    } else if (!next && document.fullscreenElement && typeof document.exitFullscreen === "function") {
+      await document.exitFullscreen();
+    }
+  } catch {
+    // Graceful CSS cinema fallback when Fullscreen API is unavailable or blocked
+  }
 }
 
 function openHotspotActionSheet(thing, opts = {}) {
@@ -1557,7 +1663,11 @@ async function handleThingClick(thing, opts = {}) {
   if (verb === "examine" && thing.isContent && res?.ok) {
     appState.readerModal?.openThing?.(thing, res?.scene || appState.scene);
   }
-  if (verb === "examine" && res?.ok && thing.properties?.poster) {
+  if (
+    (verb === "examine" || verb === "look" || verb === "read") &&
+    res?.ok &&
+    (thing.properties?.poster || thing.props?.poster)
+  ) {
     openPosterModal(thing);
   }
   if (thing?.isMap === true && verb === "use" && res?.ok) {
@@ -1699,10 +1809,54 @@ function setupEventListeners() {
   if (dom.posterDialog) {
     installDialogLightDismiss(dom.posterDialog, () => dom.posterDialog?.close?.());
     dom.posterCloseBtn?.addEventListener("click", () => dom.posterDialog?.close?.());
+    dom.posterPrevBtn?.addEventListener("click", () => {
+      posterGalleryState.index -= 1;
+      renderPosterSlide();
+    });
+    dom.posterNextBtn?.addEventListener("click", () => {
+      posterGalleryState.index += 1;
+      renderPosterSlide();
+    });
+    const togglePosterZoom = () => {
+      if (!dom.posterDialogImage) return;
+      const zoomed = dom.posterDialogImage.classList.toggle("is-zoomed");
+      if (dom.posterZoomBtn) {
+        dom.posterZoomBtn.setAttribute("aria-pressed", String(zoomed));
+        dom.posterZoomBtn.textContent = zoomed ? "Fit Screen" : "Zoom 100%";
+      }
+    };
+    dom.posterZoomBtn?.addEventListener("click", togglePosterZoom);
+    dom.posterDialogImage?.addEventListener("click", togglePosterZoom);
+    dom.posterDialog.addEventListener("keydown", (ev) => {
+      if (posterGalleryState.slides.length <= 1) return;
+      if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        posterGalleryState.index -= 1;
+        renderPosterSlide();
+      } else if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        posterGalleryState.index += 1;
+        renderPosterSlide();
+      }
+    });
   }
 
   dom.stageOpenBrowseBtn?.addEventListener("click", () => {
     appState.modesController?.setMode?.("browse");
+  });
+
+  dom.stageFullscreenBtn?.addEventListener("click", () => {
+    void toggleStageFullscreen();
+  });
+
+  dom.stageMenuShortcutBtn?.addEventListener("click", () => {
+    openUtilityDialog();
+  });
+
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && document.body?.dataset?.stageFullscreen === "true") {
+      setStageFullscreenActive(false);
+    }
   });
 
   dom.headerSearchBtn?.addEventListener("click", () => {

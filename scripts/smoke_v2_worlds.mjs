@@ -65,10 +65,10 @@ function assertPlainJsValue(val, path = "root") {
 // A1. listWorlds & default/invalid world handling
 const worlds = listWorlds();
 assertPlainJsValue(worlds, "worlds");
-assert.equal(worlds.length, 8);
+assert.equal(worlds.length, 9);
 assert.deepEqual(
   worlds.map((w) => w.id),
-  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader", "client-homepage"]
+  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader", "client-homepage", "webapp-tutorial"]
 );
 for (const w of worlds) {
   assert.equal(typeof w.title, "string");
@@ -87,7 +87,7 @@ assert.throws(() => initWorld("unknown-world"), /Unknown worldId/i);
 assert.throws(() => getBlueprint("unknown-world"), /Unknown worldId/i);
 
 // A2. getBlueprint across all 8 worlds
-for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage"]) {
+for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage", "webapp-tutorial"]) {
   const bp = getBlueprint(wid);
   assertPlainJsValue(bp, `blueprint.${wid}`);
   assert.equal(bp.worldId, wid);
@@ -332,7 +332,7 @@ assert.equal(getBlueprint().worldId, "leftys-bar");
 
 // A7. M1 Iteration 2 regressions: compileLsl on all 8 examples + 25KB LSL, markdownExcerpt/markdownToc on 25KB MD & edge inputs
 {
-  for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage"]) {
+  for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage", "webapp-tutorial"]) {
     const bp = getBlueprint(wid);
     const compiled = compileLsl(bp.lslSource);
     assert.equal(compiled.ok, true, `compileLsl failed for ${wid}`);
@@ -677,7 +677,7 @@ assert.equal(writeWorldIdToLocation("blog-wiki"), false);
     assert.equal(transport.getWorldId(), "tiny-linkedin");
 
     const available = await transport.listWorlds();
-    assert.equal(available.length, 8);
+    assert.equal(available.length, 9);
 
     const smLi = await transport.getSitemap();
     assert.equal(smLi.currentRoom, "networking-lobby");

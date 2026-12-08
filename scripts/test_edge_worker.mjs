@@ -1165,7 +1165,7 @@ async function main() {
     method: "POST",
     body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_worlds", arguments: {} } },
   });
-  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 8);
+  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 9);
 
   const mcpAnonWrite = await callJson(env, ORIGIN, "/api/mcp", {
     method: "POST",
@@ -2933,6 +2933,56 @@ async function main() {
       cookie: bobCookie,
     });
     assert.equal(getDeleted.status, 404);
+
+    // Interactive workshop site: public /feed.xml + rate-limited public POST /comment
+    const { initWorld, exportState } = await import("../dist/js-entry.js");
+    const workshopSeedState = exportState(initWorld("webapp-tutorial"));
+    const bobWorkshop = await callJson(envWithBetaVault, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: bobCookie,
+      headers: { origin: ORIGIN },
+      body: {
+        slug: "bob-workshop",
+        title: "Bob Workshop",
+        world_template: "webapp-tutorial",
+        published: true,
+        state: workshopSeedState,
+      },
+    });
+    assert.equal(bobWorkshop.status, 201);
+    const bobHandle = "bob";
+
+    const feedRes = await worker.fetch(
+      new Request(`${ORIGIN}/u/${bobHandle}/bob-workshop/feed.xml`, { method: "GET" }),
+      envWithBetaVault,
+    );
+    assert.equal(feedRes.status, 200);
+    assert.ok((feedRes.headers.get("content-type") || "").includes("application/rss+xml"));
+    const feedXml = await feedRes.text();
+    assert.ok(feedXml.includes('<rss version="2.0"'));
+    assert.ok(feedXml.includes("Building a Blog, Wiki &amp; RSS Feed"));
+    assert.ok(!feedXml.includes("Welcome to the thread."));
+
+    const postComment = await callJson(envWithBetaVault, ORIGIN, `/api/sites/public/${bobHandle}/bob-workshop/comment`, {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      body: {
+        author: "EdgeTester",
+        targetSlug: "hello-workshop",
+        body: "Live comment works with <tag>escaped</tag> HTML.",
+      },
+    });
+    assert.equal(postComment.status, 201);
+
+    const pubArticleRes = await worker.fetch(
+      new Request(`${ORIGIN}/u/${bobHandle}/bob-workshop/p/hello-workshop`, { method: "GET" }),
+      envWithBetaVault,
+    );
+    assert.equal(pubArticleRes.status, 200);
+    const pubArticleHtml = await pubArticleRes.text();
+    assert.ok(pubArticleHtml.includes('type="application/rss+xml"'));
+    assert.ok(pubArticleHtml.includes("EdgeTester"));
+    assert.ok(pubArticleHtml.includes("Live comment works with &lt;tag&gt;escaped&lt;/tag&gt; HTML."));
 
     const metricsGuest = await callJson(env, ORIGIN, "/api/admin/metrics", { method: "GET" });
     assert.equal(metricsGuest.status, 401);

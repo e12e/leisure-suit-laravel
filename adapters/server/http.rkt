@@ -234,6 +234,67 @@
                  extra-headers
                  (list (jsexpr->bytes (->jsexpr data)))))
 
+(define (xml-escape s)
+  (define raw (if (string? s) s (format "~a" s)))
+  (let* ([s1 (string-replace raw "&" "&amp;")]
+         [s2 (string-replace s1 "<" "&lt;")]
+         [s3 (string-replace s2 ">" "&gt;")]
+         [s4 (string-replace s3 "\"" "&quot;")]
+         [s5 (string-replace s4 "'" "&apos;")])
+    s5))
+
+(define (comment-thing? th)
+  (eq? (thing-inst-kind th) 'comment))
+
+(define (world-rss-xml spec state)
+  (define title (world-spec-title spec))
+  (define desc (let ([sub (world-spec-subtitle spec)])
+                 (if (non-empty-string? sub) sub title)))
+  (define guest-state (guest-filtered-state state))
+  (define items
+    (for/list ([th (in-hash-values (world-state-things guest-state))]
+               #:when (and (not (comment-thing? th))
+                           (let ([props (thing-inst-properties th)])
+                             (and (not (eq? (hash-ref props 'published #t) #f))
+                                  (or (world-kind-is-content? spec (thing-inst-kind th))
+                                      (hash-has-key? props 'body)
+                                      (hash-has-key? props 'summary))))))
+      (define props (thing-inst-properties th))
+      (define item-title (let ([t (hash-ref props 'title #f)])
+                           (if (string? t) t (thing-inst-name th))))
+      (define item-slug (let ([sl (hash-ref props 'slug #f)])
+                          (if (string? sl) sl (symbol->string (thing-inst-id th)))))
+      (define item-body (let ([b (or (hash-ref props 'summary #f)
+                                     (hash-ref props 'body #f)
+                                     (thing-inst-description th))])
+                          (if (string? b) b "")))
+      (define item-link (format "/?wiki=~a" item-slug))
+      (format "    <item>\n      <title>~a</title>\n      <link>~a</link>\n      <guid isPermaLink=\"false\">~a</guid>\n      <description>~a</description>\n    </item>"
+              (xml-escape item-title)
+              (xml-escape item-link)
+              (xml-escape item-slug)
+              (xml-escape item-body))))
+  (string->bytes/utf-8
+   (string-append
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<rss version=\"2.0\">\n"
+    "  <channel>\n"
+    (format "    <title>~a</title>\n" (xml-escape title))
+    "    <link>/</link>\n"
+    (format "    <description>~a</description>\n" (xml-escape desc))
+    (string-join items "\n")
+    (if (null? items) "" "\n")
+    "  </channel>\n"
+    "</rss>\n")))
+
+(define (rss-response spec state [extra-headers '()])
+  (response/full 200
+                 #"OK"
+                 (current-seconds)
+                 #"application/rss+xml; charset=utf-8"
+                 extra-headers
+                 (list (world-rss-xml spec state))))
+
 (define (empty-response status [extra-headers '()])
   (response/full status
                  (status->reason-bytes status)
@@ -451,7 +512,7 @@
 (define (vocabulary-for-request state)
   (valid-vocabulary (guest-filtered-state state)))
 
-(define (action-result->payload res #:include-vocab? [include-vocab? #t])
+(define (action-result->payload res #:include-vocab? [include-vocab? #t] #:resolved-target-id [resolved-id #f])
   (define st (action-result-state res))
   (define base
     (hasheq 'ok (if (action-result-ok? res) #t #f)
@@ -459,15 +520,20 @@
             'messages (action-result-messages res)
             'diffs (->jsexpr (action-result-diffs res))
             'scene (->jsexpr (filter-scene-for-guest st (action-result-scene res)))))
-  (if include-vocab?
-      (hash-set base 'vocabulary (->jsexpr (vocabulary-for-request st)))
-      base))
+  (define with-vocab
+    (if include-vocab?
+        (hash-set base 'vocabulary (->jsexpr (vocabulary-for-request st)))
+        base))
+  (if (and (string? resolved-id) (not (string=? resolved-id "")))
+      (hash-set with-vocab 'resolvedTargetId resolved-id)
+      with-vocab))
 
 (define (finish-action-response conn res
                                 #:include-vocab? [include-vocab? #t]
                                 #:headers [headers '()]
                                 #:persist? [persist? #t]
-                                #:strip-session-flags? [strip-session? #f])
+                                #:strip-session-flags? [strip-session? #f]
+                                #:resolved-target-id [resolved-id #f])
   (when (and persist? (action-result-ok? res))
     (define st-to-save
       (if strip-session?
@@ -475,7 +541,7 @@
           (action-result-state res)))
     (call-with-db-lock (lambda () (save-world-state! conn st-to-save))))
   (json-response (action-result-status res)
-                 (action-result->payload res #:include-vocab? include-vocab?)
+                 (action-result->payload res #:include-vocab? include-vocab? #:resolved-target-id resolved-id)
                  headers))
 
 (define (error-with-scene status msg state headers #:include-vocab? [include-vocab? #t])
@@ -495,11 +561,18 @@
   (define parsed (parse-command state raw-cmd))
   (cond
     [(parse-ok? parsed)
-     (define res (execute-action state (parse-ok-action parsed)))
+     (define act (parse-ok-action parsed))
+     (define res (execute-action state act))
+     (define direct-sym (as-sym (action-direct act)))
+     (define resolved-id
+       (and direct-sym
+            (world-get-thing state direct-sym)
+            (symbol->string direct-sym)))
      (finish-action-response conn res
                              #:include-vocab? #t
                              #:headers headers
-                             #:strip-session-flags? strip-session?)]
+                             #:strip-session-flags? strip-session?
+                             #:resolved-target-id resolved-id)]
     [(parse-ambiguous? parsed)
      (json-response 400
                     (hasheq 'ok #f
@@ -1258,6 +1331,11 @@
         ;; Root & Static Files
         [(and (string=? method-str "GET") resolved-static-dir (static-route-segments? segs))
          (serve-static-file resolved-static-dir segs)]
+
+        [(and (string=? method-str "GET")
+              (or (string=? path-str "/feed.xml")
+                  (string=? path-str "/rss.xml")))
+         (rss-response spec (session-state) '())]
 
         [(and (string=? method-str "GET") (string=? path-str "/"))
          (define state (session-state))

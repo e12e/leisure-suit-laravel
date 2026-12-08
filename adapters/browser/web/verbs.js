@@ -104,6 +104,9 @@ export function buildMobileThingActions(thing, scene = null, blueprint = null, o
       : [];
 
   const hasPortalLink = /lsl:\/\/world\//i.test(String(thing.description || ""));
+  const hasPoster = Boolean(
+    String(thing.properties?.poster || thing.props?.poster || "").trim(),
+  );
 
   if (thing.isContent) {
     add("read", "Read", true);
@@ -116,6 +119,12 @@ export function buildMobileThingActions(thing, scene = null, blueprint = null, o
     add("talk", "Talk", true);
     add("examine", "Examine");
     add("use", "Use");
+  } else if (hasPoster) {
+    add("examine", "Examine Poster", true);
+    add("use", "Use");
+    if (thing.portable && !opts.fromInventory) {
+      add("take", "Take");
+    }
   } else if (thing.kind === "drink") {
     add("use", hasPortalLink ? "Drink / Travel" : "Drink", true);
     if (thing.portable && !opts.fromInventory) {

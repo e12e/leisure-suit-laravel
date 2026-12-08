@@ -9,6 +9,7 @@ import { markdownExcerpt, markdownToc } from "../../../../../dist/js-entry.js";
 import { computeBacklinks, normalizeLookupKey, renderMarkdown } from "../../../../browser/web/modes/markdown.js";
 import { isSafeHttpUrl, isSafeMailto } from "../../../../browser/web/modes/helpers.js";
 import { escapeHtml, safeDecodeURIComponent } from "./security.js";
+import { collectCommentsForRecord, isCommentRecord } from "./render-feed.js";
 import { renderStandardWebHomeHtml, renderStandardWebPageHtml } from "./render-standard-web.js";
 import {
   isWikiOrVintageDesign,
@@ -209,6 +210,7 @@ function renderPageShell({ pageTitle, baseSitePath, headerHtml, mainHtml, footer
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>${escapeHtml(pageTitle)}</title>
   <link rel="manifest" href="${escapeHtml(`${baseSitePath}/manifest.webmanifest`)}" />
+  <link rel="alternate" type="application/rss+xml" title="${escapeHtml(pageTitle)} RSS Feed" href="${escapeHtml(`${baseSitePath}/feed.xml`)}" />
   <link rel="icon" href="/assets/pwa-icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/assets/pwa-icon-192.png" />
   <link rel="mcp" href="${escapeHtml(mcpHref)}" />
@@ -357,7 +359,7 @@ export function renderPublicSiteHtml({
   );
   const rawThings = Array.isArray(state?.things) ? state.things : [];
   const things = rawThings.filter((item) => {
-    if (!item || typeof item !== "object") return false;
+    if (!item || typeof item !== "object" || isCommentRecord(item)) return false;
     const pubVal = item.properties?.published ?? item.props?.published;
     if (pubVal === false) return false;
     if (pubVal === true) return true;
@@ -523,6 +525,7 @@ export function renderPublicSiteHtml({
       )}</code> &middot; Updated: ${escapeHtml(updatedAt)}</p>
       <nav class="actions" aria-label="Developer and machine endpoints">
         <a href="${escapeHtml(templateSandboxHref)}">Open World in Adventure Sandbox</a>
+        <a href="${escapeHtml(`${baseSitePath}/feed.xml`)}">RSS Feed</a>
         <a href="${escapeHtml(jsonHref)}">View JSON Snapshot</a>
         <a href="${escapeHtml(mcpHref)}">MCP Endpoint</a>
       </nav>
@@ -674,10 +677,27 @@ export function renderPublicArticleHtml({
     </nav>
   </header>`;
 
+  const comments = collectCommentsForRecord(visibleAllThings, record);
+  const commentsHtml = `<section id="article-comments" aria-labelledby="article-comments-heading">
+      <h2 id="article-comments-heading">Comments (${comments.length})</h2>
+      ${
+        comments.length
+          ? `<ul class="comments-list">${comments
+              .map((c) => {
+                const author = String(c.properties?.author || c.props?.author || "Reader").trim();
+                const text = String(c.properties?.body || c.props?.body || c.description || "").trim();
+                return `<li><strong>${escapeHtml(author)}</strong>: ${escapeHtml(text)}</li>`;
+              })
+              .join("")}</ul>`
+          : `<p class="meta">No comments yet.</p>`
+      }
+    </section>`;
+
   const mainHtml = `${tocHtml}
     <article class="card prose article-prose">
       ${renderedMd || `<p>${escapeHtml(record.description || "Empty page.")}</p>`}
     </article>
+    ${commentsHtml}
     <section aria-labelledby="article-backlinks-heading">
       <h2 id="article-backlinks-heading">Backlinks (${inbound.length})</h2>
       ${backlinksHtml}

@@ -835,6 +835,7 @@ function renderDocumentShell({
   mainHtml,
   footerHtml,
   manifestHref = "",
+  feedHref = "",
 }) {
   return `<!doctype html>
 <html lang="en">
@@ -848,6 +849,7 @@ function renderDocumentShell({
   <meta property="og:type" content="website" />
   <link rel="icon" href="${escapeHtml(faviconHref)}" type="image/svg+xml" />
   ${manifestHref ? `<link rel="manifest" href="${escapeHtml(manifestHref)}" />` : ""}
+  ${feedHref ? `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(docTitle)} RSS Feed" href="${escapeHtml(feedHref)}" />` : ""}
   <style>${css}</style>
 </head>
 <body>
@@ -1043,6 +1045,7 @@ export function renderStandardWebHomeHtml({
     mainHtml: `${heroHtml}\n    ${servicesHtml}\n    ${homeProseHtml}\n    ${proofHtml}\n    ${faqHtml}\n    ${contactBandHtml}`,
     footerHtml,
     manifestHref: rootRelativeLinks ? "./manifest.webmanifest" : "",
+    feedHref: rootRelativeLinks ? "./feed.xml" : baseSitePath ? `${baseSitePath}/feed.xml` : "",
   });
 }
 
@@ -1126,6 +1129,7 @@ export function renderStandardWebPageHtml({
     mainHtml,
     footerHtml,
     manifestHref: rootRelativeLinks ? "./manifest.webmanifest" : "",
+    feedHref: rootRelativeLinks ? "./feed.xml" : baseSitePath ? `${baseSitePath}/feed.xml` : "",
   });
 }
 

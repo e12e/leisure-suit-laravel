@@ -17,7 +17,8 @@
          (prefix-in larryhunt: "../../examples/where-in-the-world-is-larry.lsl")
          (prefix-in chirper: "../../examples/chirper.lsl")
          (prefix-in rss: "../../examples/rss-reader.lsl")
-         (prefix-in client: "../../examples/client-homepage.lsl"))
+         (prefix-in client: "../../examples/client-homepage.lsl")
+         (prefix-in workshop: "../../examples/webapp-tutorial.lsl"))
 
 (provide
  listWorlds
@@ -88,6 +89,7 @@
 (define chirper-lsl-source (include-lsl-source "chirper.lsl"))
 (define rss-lsl-source (include-lsl-source "rss-reader.lsl"))
 (define client-lsl-source (include-lsl-source "client-homepage.lsl"))
+(define workshop-lsl-source (include-lsl-source "webapp-tutorial.lsl"))
 
 ;; ---------------------------------------------------------------------------
 ;; Multi-World Registry & Opaque State Wrapper
@@ -107,7 +109,8 @@
    (world-entry "where-is-larry" larryhunt:world-spec larryhunt:make-world-state larryhunt-lsl-source)
    (world-entry "chirper" chirper:world-spec chirper:make-world-state chirper-lsl-source)
    (world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)
-   (world-entry "client-homepage" client:world-spec client:make-world-state client-lsl-source)))
+   (world-entry "client-homepage" client:world-spec client:make-world-state client-lsl-source)
+   (world-entry "webapp-tutorial" workshop:world-spec workshop:make-world-state workshop-lsl-source)))
 
 (define (find-world-entry wid)
   (let loop ([es world-entries])
@@ -650,7 +653,12 @@
   (define parsed (parse-command ws raw-text))
   (cond
     [(parse-ok? parsed)
-     (action-result->js wid (execute-action ws (parse-ok-action parsed)) lsl-src)]
+     (define act (parse-ok-action parsed))
+     (define out (action-result->js wid (execute-action ws act) lsl-src))
+     (define direct-sym (as-sym (action-direct act)))
+     (when (and direct-sym (world-get-thing ws direct-sym))
+       ($/:= ($ out 'resolvedTargetId) (js-string (symbol->string direct-sym))))
+     out]
     [(parse-ambiguous? parsed)
      (make-envelope #f
                     300
@@ -697,10 +705,12 @@
        (if (hash? raw-payload)
            raw-payload
            (hasheq)))
-     (action-result->js
-      wid
-      (execute-action ws (action verb-sym direct-val indirect-val payload))
-      lsl-src)]))
+     (define act (action verb-sym direct-val indirect-val payload))
+     (define out (action-result->js wid (execute-action ws act) lsl-src))
+     (define direct-sym (as-sym direct-val))
+     (when (and direct-sym (world-get-thing ws direct-sym))
+       ($/:= ($ out 'resolvedTargetId) (js-string (symbol->string direct-sym))))
+     out]))
 
 (define (teleportArrive state room-id)
   (define-values (wid ws lsl-src) (unwrap-world-session state))

@@ -967,7 +967,7 @@
   ;; All 8 examples/*.lsl: idempotent formatting + exact semantic parity
   (for ([fname '("leftys-crud-bar.lsl" "blog-wiki.lsl" "tiny-linkedin.lsl"
                  "oregon-trail.lsl" "where-in-the-world-is-larry.lsl"
-                 "chirper.lsl" "rss-reader.lsl" "client-homepage.lsl")])
+                 "chirper.lsl" "rss-reader.lsl" "client-homepage.lsl" "webapp-tutorial.lsl")])
     (define raw (file->string (build-path examples-dir fname)))
     (define f1 (format-lsl-source raw))
     (check-true (lsl-format-result-ok? f1) (format "Format failed on ~a: ~a" fname (lsl-format-result-errors f1)))

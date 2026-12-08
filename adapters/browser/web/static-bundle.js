@@ -1109,6 +1109,7 @@ function compileStandardWebStaticBundle(opts, {
   <meta property="og:type" content="website" />
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
   <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="${escapeHtml(docTitle)} RSS Feed" href="./feed.xml" />
   <style>${css}</style>
 </head>
 <body>
@@ -1291,6 +1292,31 @@ function compileStandardWebStaticBundle(opts, {
     ],
   };
   files["manifest.webmanifest"] = `${JSON.stringify(manifestObj, null, 2)}\n`;
+
+  // 5b. Emit RSS 2.0 feed.xml for feed readers (such as LSL Wire Reader)
+  const rssItemsXml = pageEntries
+    .slice(0, 50)
+    .map((entry) => {
+      const linkRel = `./${entry.slug}.html`;
+      const descText = entry.summary || entry.title;
+      return `    <item>
+      <title>${escapeHtml(entry.title)}</title>
+      <link>${escapeHtml(linkRel)}</link>
+      <guid isPermaLink="false">${escapeHtml(entry.slug)}</guid>
+      <description>${escapeHtml(descText)}</description>
+    </item>`;
+    })
+    .join("\n");
+  files["feed.xml"] = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>${escapeHtml(title)}</title>
+    <link>./index.html</link>
+    <description>${escapeHtml(subtitle || intro || title)}</description>
+${rssItemsXml}
+  </channel>
+</rss>
+`;
 
   // Emit robots.txt, sitemap.xml, and optional CNAME
   const validCustomDomain = validateCustomDomain(opts.customDomain);
@@ -1596,6 +1622,7 @@ function renderWikiDesignStaticHtml({
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(docTitle)}</title>
   <link rel="manifest" href="${escapeHtml(manifestHref)}" />
+  <link rel="alternate" type="application/rss+xml" title="${escapeHtml(docTitle)} RSS Feed" href="${escapeHtml(isHome ? "./feed.xml" : "../feed.xml")}" />
   <link rel="icon" href="${escapeHtml(iconHref)}" type="image/svg+xml" />
   <style>${css}</style>
 </head>
@@ -1721,9 +1748,17 @@ export function compileStaticBundle(options = {}) {
         ? scene.things
         : [];
 
+  const isStaticCommentRecord = (item) => {
+    const kind = String(item?.kind || "").trim().toLowerCase();
+    if (kind === "comment" || kind === "reply") return true;
+    const p = item?.properties || item?.props || {};
+    return Boolean((p["target-slug"] || p.targetSlug || p["post-slug"] || p.postSlug) && kind !== "post" && kind !== "article" && kind !== "wikipage" && kind !== "page");
+  };
+
   const contentRecords = rawRecords.filter(
     (item) =>
       isPublicBundleItem(item) &&
+      !isStaticCommentRecord(item) &&
       (item.isContent === true ||
         (typeof item.properties?.body === "string" && item.properties.body.length > 0) ||
         (typeof item.properties?.summary === "string" && item.properties.summary.length > 0)),
@@ -1899,6 +1934,7 @@ export function compileStaticBundle(options = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(entry.title)} — ${escapeHtml(title)}</title>
   <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="alternate" type="application/rss+xml" title="${escapeHtml(title)} RSS Feed" href="../feed.xml">
   <link rel="icon" href="../assets/pwa-icon.svg" type="image/svg+xml">
   <style>${css}</style>
 </head>
@@ -1978,6 +2014,7 @@ export function compileStaticBundle(options = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(title)}</title>
   <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="alternate" type="application/rss+xml" title="${escapeHtml(title)} RSS Feed" href="./feed.xml">
   <link rel="icon" href="./assets/pwa-icon.svg" type="image/svg+xml">
   <style>${css}</style>
 </head>
@@ -2019,6 +2056,31 @@ export function compileStaticBundle(options = {}) {
     ],
   };
   files["manifest.webmanifest"] = `${JSON.stringify(manifestObj, null, 2)}\n`;
+
+  // 5b. Emit RSS 2.0 feed.xml for feed readers (such as LSL Wire Reader)
+  const rssItemsXml = pageEntries
+    .slice(0, 50)
+    .map((entry) => {
+      const linkRel = `./p/${entry.slug}.html`;
+      const descText = entry.excerpt || entry.summary || entry.title;
+      return `    <item>
+      <title>${escapeHtml(entry.title)}</title>
+      <link>${escapeHtml(linkRel)}</link>
+      <guid isPermaLink="false">${escapeHtml(entry.slug)}</guid>
+      <description>${escapeHtml(descText)}</description>
+    </item>`;
+    })
+    .join("\n");
+  files["feed.xml"] = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>${escapeHtml(title)}</title>
+    <link>./index.html</link>
+    <description>${escapeHtml(subtitle || intro || title)}</description>
+${rssItemsXml}
+  </channel>
+</rss>
+`;
 
   // 6. Emit sanitized snapshot.json and optional world.lsl
   const omitSourceForWhiteLabel = Boolean(wikiDesignKey && opts.whiteLabel === true && opts.includeSourceFiles !== true);

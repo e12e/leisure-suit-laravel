@@ -608,14 +608,21 @@ def run_checks(repo_root: Path) -> list[str]:
     sprites = manifest.get("sprites")
     if not isinstance(sprites, dict):
         raise AssetError("manifest.json missing sprites")
-    summary.append(validate_sprite_entry(web_dir, sprites, "larry"))
+    summary.append(
+        validate_sprite_entry(
+            web_dir,
+            sprites,
+            "larry",
+            expected_display_scale=3.0,
+        )
+    )
     summary.append(
         validate_sprite_entry(
             web_dir,
             sprites,
             "larry-noir",
             expected_sheet_size=(512, 576),
-            expected_display_scale=0.5,
+            expected_display_scale=1.5,
         )
     )
     return summary

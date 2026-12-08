@@ -1182,3 +1182,34 @@
       (check-equal? (response-code r-authed-item) 200))
     (lambda ()
       (disconnect conn))))
+
+(test-case "GET /feed.xml serves RSS 2.0 XML omitting unpublished drafts and comment threads"
+  (define src
+    (string-append
+     "Title is \"Server RSS Feed Test\".\n"
+     "Desk is a room at \"/blog\".\n"
+     "A Post is a kind of content.\n"
+     "A Post has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
+     "A Comment is a kind of content.\n"
+     "A Comment has a text called author and a text called target-slug and a markdown called body and a boolean called published.\n"
+     "Public Post is a Post in Desk with title \"Live & Escaped <Post>\" and slug \"public-post\" and body \"Hello feed.\" and published true.\n"
+     "Hidden Draft is a Post in Desk with title \"Secret Draft Title\" and slug \"hidden-draft\" and body \"Private.\" and published false.\n"
+     "Reply Comment is a Comment in Desk with author \"Bob\" and target-slug \"public-post\" and body \"Excluded from RSS.\" and published true.\n"))
+  (define cres (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? cres))
+  (define rss-spec (lsl-compile-result-spec cres))
+  (define conn (open-world-db ":memory:" rss-spec))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler (make-lsl-handler rss-spec conn))
+      (define r-feed (handler (make-test-request "GET" "/feed.xml")))
+      (check-equal? (response-code r-feed) 200)
+      (check-equal? (response-mime r-feed) #"application/rss+xml; charset=utf-8")
+      (define xml (bytes->string/utf-8 (response-body-bytes r-feed)))
+      (check-true (string-contains? xml "<rss version=\"2.0\">"))
+      (check-true (string-contains? xml "Live &amp; Escaped &lt;Post&gt;"))
+      (check-false (string-contains? xml "Secret Draft Title"))
+      (check-false (string-contains? xml "Excluded from RSS.")))
+    (lambda ()
+      (disconnect conn))))

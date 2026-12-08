@@ -180,6 +180,31 @@
                 <rect x="17" y="43" width="6" height="4" rx="1" fill="#181820"/>
               </svg>
             </div>
+            <div id="stage-fullscreen-bar" class="stage-fullscreen-bar" role="toolbar" aria-label="Stage view controls">
+              <button
+                type="button"
+                id="stage-fullscreen-btn"
+                class="action-btn stage-audio-btn"
+                aria-pressed="false"
+                aria-label="Fullscreen stage"
+                title="Toggle fullscreen stage"
+              >
+                <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <button
+                type="button"
+                id="stage-menu-shortcut-btn"
+                class="action-btn stage-audio-btn stage-menu-shortcut-btn"
+                aria-label="Open game menu and modes"
+                title="Open menu, worlds, and modes"
+              >
+                <svg class="audio-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <path d="M4 5.5h12M4 10h12M4 14.5h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
             <div id="stage-audio-toolbar" class="stage-audio-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Scene audio controls">
               <button
                 type="button"
@@ -747,9 +772,15 @@
   </dialog>
 
   <dialog id="poster-dialog" class="reader-dialog poster-dialog" closedby="any" aria-labelledby="poster-dialog-title">
-    <div class="dialog-header">
+    <div class="dialog-header poster-dialog-header">
       <h2 id="poster-dialog-title">Poster View</h2>
-      <button type="button" id="poster-close-btn" class="action-btn dialog-close-btn" aria-label="Close poster view" autofocus>Close</button>
+      <div class="poster-dialog-actions">
+        <button type="button" id="poster-prev-btn" class="action-btn" aria-label="Previous poster" hidden>Prev</button>
+        <span id="poster-slide-counter" class="route-pill" hidden>1 / 1</span>
+        <button type="button" id="poster-next-btn" class="action-btn" aria-label="Next poster" hidden>Next</button>
+        <button type="button" id="poster-zoom-btn" class="action-btn" aria-pressed="false" aria-label="Toggle poster zoom">Zoom 100%</button>
+        <button type="button" id="poster-close-btn" class="action-btn dialog-close-btn" aria-label="Close poster view" autofocus>Close</button>
+      </div>
     </div>
     <div class="poster-dialog-body">
       <img id="poster-dialog-image" class="poster-dialog-image" src="" alt="" hidden />
