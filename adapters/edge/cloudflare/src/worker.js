@@ -53,6 +53,7 @@ import {
 import { handleGenerateDraft, handleGenerateImage, handleGenerateTts } from "./edge/ai.js";
 import { handleGetSiteAsset } from "./edge/assets.js";
 import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
+import { handleRssFetch, handleSiteRssSync, syncScheduledRssSites } from "./edge/rss.js";
 import {
   handleDeleteVaultKey,
   handleListVaultKeys,
@@ -245,6 +246,17 @@ export default {
     if (pathname === "/api/ai/tts" && method === "POST") {
       return handleGenerateTts(request, env);
     }
+    if (pathname === "/api/rss/fetch" && method === "POST") {
+      return handleRssFetch(request, env);
+    }
+    const siteRssSyncMatch = pathname.match(/^\/api\/sites\/([^/]+)\/rss\/sync$/);
+    if (siteRssSyncMatch && method === "POST") {
+      const decodedSlug = safeDecodeURIComponent(siteRssSyncMatch[1]);
+      if (decodedSlug === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleSiteRssSync(request, env, decodedSlug.trim().toLowerCase(), MCP_ENGINE_CTX);
+    }
     if (pathname === "/api/sites" && method === "GET") {
       return handleListSites(request, env);
     }
@@ -354,5 +366,6 @@ export default {
         await s.run();
       }
     }
+    await syncScheduledRssSites(env, MCP_ENGINE_CTX).catch(() => {});
   },
 };

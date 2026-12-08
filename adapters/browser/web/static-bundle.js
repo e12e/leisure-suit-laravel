@@ -5,7 +5,7 @@
  * and synchronous stored ZIP bytes for zero-key offline archive export.
  */
 
-import { isSafeHttpUrl } from "./modes/helpers.js";
+import { isSafeHttpUrl, isSafeMailto } from "./modes/helpers.js";
 import {
   computeBacklinks,
   escapeHtml,
@@ -274,6 +274,393 @@ function rewriteWikiAnchorsForSubpage(html, slugByTargetKey) {
   return out;
 }
 
+const STANDARD_HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const STANDARD_PRESETS = new Set(["clean-business", "editorial", "minimal-studio"]);
+const CUSTOM_DOMAIN_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+function validateCustomDomain(raw) {
+  const clean = String(raw || "").trim().toLowerCase();
+  if (!clean || clean.length > 253) return "";
+  if (clean.includes("..") || clean.includes("/") || clean.includes(":")) return "";
+  return CUSTOM_DOMAIN_RE.test(clean) ? clean : "";
+}
+
+function normalizeStandardHex(raw, fallback = "#1456b8") {
+  const clean = String(raw || "").trim();
+  if (!STANDARD_HEX_COLOR_RE.test(clean)) return fallback;
+  if (clean.length === 4) {
+    return (
+      "#" +
+      clean[1] +
+      clean[1] +
+      clean[2] +
+      clean[2] +
+      clean[3] +
+      clean[3]
+    ).toLowerCase();
+  }
+  return clean.toLowerCase();
+}
+
+function isStandardLightHex(hex) {
+  const norm = normalizeStandardHex(hex, "#1456b8");
+  const r = parseInt(norm.slice(1, 3), 16);
+  const g = parseInt(norm.slice(3, 5), 16);
+  const b = parseInt(norm.slice(5, 7), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
+}
+
+function buildStandardMonogramSvg(title, accentColor = "#1456b8") {
+  const safeAccent = normalizeStandardHex(accentColor, "#1456b8");
+  const textColor = isStandardLightHex(safeAccent) ? "#111827" : "#ffffff";
+  const words = String(title || "")
+    .trim()
+    .match(/[A-Za-z0-9]+/g);
+  const initials =
+    !words || words.length === 0
+      ? "W"
+      : words.length >= 2
+        ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+        : words[0].slice(0, 2).toUpperCase();
+  const label = String(title || "Website").trim() || "Website";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="${escapeHtml(label)}">
+  <rect width="64" height="64" rx="14" fill="${safeAccent}"/>
+  <rect x="4" y="4" width="56" height="56" rx="10" fill="none" stroke="${textColor}" stroke-opacity="0.22" stroke-width="2"/>
+  <text x="32" y="40" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-weight="700" font-size="24" letter-spacing="1" fill="${textColor}">${escapeHtml(initials)}</text>
+</svg>
+`;
+}
+
+function buildStandardWebCss(preset = "clean-business", brandAccent = "") {
+  const normalizedPreset = STANDARD_PRESETS.has(String(preset || "").trim())
+    ? String(preset).trim()
+    : "clean-business";
+
+  const presetDefaults = {
+    "clean-business": {
+      bg: "#f8fafc",
+      paper: "#ffffff",
+      surface: "#f1f5f9",
+      ink: "#0f172a",
+      muted: "#475569",
+      border: "#cbd5e1",
+      accent: "#1456b8",
+      link: "#1456b8",
+      darkBg: "#0f172a",
+      darkPaper: "#1e293b",
+      darkSurface: "#0b1120",
+      darkInk: "#f8fafc",
+      darkMuted: "#cbd5e1",
+      darkBorder: "#334155",
+      darkAccent: "#60a5fa",
+      darkLink: "#93c5fd",
+      headingFont: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+      bodyFont: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    },
+    editorial: {
+      bg: "#f8f7f3",
+      paper: "#ffffff",
+      surface: "#f1efe9",
+      ink: "#1b1e23",
+      muted: "#525866",
+      border: "#d8d4c8",
+      accent: "#0f766e",
+      link: "#0f766e",
+      darkBg: "#12141a",
+      darkPaper: "#191c24",
+      darkSurface: "#222633",
+      darkInk: "#f1f5f9",
+      darkMuted: "#cbd5e1",
+      darkBorder: "#333b4d",
+      darkAccent: "#5eead4",
+      darkLink: "#5eead4",
+      headingFont: 'Georgia, "Iowan Old Style", "Palatino Linotype", serif',
+      bodyFont: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    },
+    "minimal-studio": {
+      bg: "#fafaf9",
+      paper: "#ffffff",
+      surface: "#f5f5f4",
+      ink: "#18181b",
+      muted: "#52525b",
+      border: "#e4e4e7",
+      accent: "#18181b",
+      link: "#18181b",
+      darkBg: "#09090b",
+      darkPaper: "#18181b",
+      darkSurface: "#27272a",
+      darkInk: "#fafafa",
+      darkMuted: "#a1a1aa",
+      darkBorder: "#3f3f46",
+      darkAccent: "#fafafa",
+      darkLink: "#e4e4e7",
+      headingFont: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+      bodyFont: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    },
+  };
+
+  const p = presetDefaults[normalizedPreset];
+  const hasBrandAccent = STANDARD_HEX_COLOR_RE.test(String(brandAccent || "").trim());
+  const lightAccent = hasBrandAccent ? normalizeStandardHex(brandAccent, p.accent) : p.accent;
+  const accentInk = isStandardLightHex(lightAccent) ? "#111827" : "#ffffff";
+  const darkAccent = p.darkAccent;
+  const darkAccentInk = isStandardLightHex(darkAccent) ? "#0f172a" : "#ffffff";
+
+  return `
+    :root {
+      color-scheme: light dark;
+      --bg: ${p.bg};
+      --paper: ${p.paper};
+      --surface: ${p.surface};
+      --ink: ${p.ink};
+      --muted: ${p.muted};
+      --border: ${p.border};
+      --accent: ${lightAccent};
+      --accent-ink: ${accentInk};
+      --link: ${hasBrandAccent && !isStandardLightHex(lightAccent) ? lightAccent : p.link};
+      --font-heading: ${p.headingFont};
+      --font-body: ${p.bodyFont};
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: ${p.darkBg};
+        --paper: ${p.darkPaper};
+        --surface: ${p.darkSurface};
+        --ink: ${p.darkInk};
+        --muted: ${p.darkMuted};
+        --border: ${p.darkBorder};
+        --accent: ${darkAccent};
+        --accent-ink: ${darkAccentInk};
+        --link: ${p.darkLink};
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      overflow-wrap: break-word;
+    }
+    .container {
+      max-width: 64rem;
+      margin: 0 auto;
+      padding-inline: 1rem;
+    }
+    .skip-link { position: absolute; left: -9999px; }
+    .skip-link:focus {
+      position: static;
+      display: inline-block;
+      margin: 0.75rem 1rem;
+      padding: 0.5rem 0.9rem;
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-radius: 0.35rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .site-header {
+      background: var(--paper);
+      border-bottom: 1px solid var(--border);
+      padding-block: 0.85rem;
+    }
+    .header-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: var(--ink);
+      text-decoration: none;
+      font-family: var(--font-heading);
+      font-weight: 700;
+      font-size: 1.1rem;
+      min-height: 44px;
+    }
+    .brand-mark { display: inline-flex; width: 2rem; height: 2rem; flex: none; }
+    .brand-mark svg { width: 100%; height: 100%; display: block; }
+    .site-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+    .site-nav a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0.35rem 0.75rem;
+      border-radius: 0.35rem;
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 500;
+      font-size: 0.96rem;
+    }
+    .site-nav a:hover { background: var(--surface); color: var(--link); }
+    .site-nav a[aria-current="page"] { color: var(--link); font-weight: 700; background: var(--surface); }
+    main { padding-block: 2rem 3rem; }
+    h1, h2, h3 { font-family: var(--font-heading); color: var(--ink); line-height: 1.22; text-wrap: balance; }
+    p, li { text-wrap: pretty; }
+    a { color: var(--link); }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+    .hero {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: clamp(1.5rem, 4vw, 2.75rem);
+      margin-bottom: 2.25rem;
+    }
+    .hero-has-media {
+      display: grid;
+      gap: 1.5rem;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      align-items: center;
+    }
+    .hero h1 { margin: 0 0 0.5rem; font-size: clamp(1.85rem, 4.5vw, 2.75rem); }
+    .hero-subtitle { margin: 0 0 0.75rem; font-size: 1.1rem; font-weight: 600; color: var(--muted); }
+    .hero-intro { margin: 0 0 1.25rem; max-inline-size: 58ch; font-size: 1.05rem; color: var(--ink); }
+    .cta-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0.65rem 1.25rem;
+      border-radius: 0.45rem;
+      background: var(--accent);
+      color: var(--accent-ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+    .cta-btn:hover { opacity: 0.92; }
+    .hero-media img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 0.5rem;
+      border: 1px solid var(--border);
+    }
+    .services-section { margin-bottom: 2.5rem; }
+    .services-section h2 { margin: 0 0 1rem; font-size: 1.45rem; }
+    .services-grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    }
+    .service-card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: 0.6rem;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .service-card h3 { margin: 0; font-size: 1.15rem; }
+    .service-price { margin: 0; font-weight: 700; font-size: 0.92rem; color: var(--link); }
+    .service-summary { margin: 0; color: var(--muted); font-size: 0.96rem; }
+    .service-action { margin: auto 0 0; padding-top: 0.4rem; }
+    .service-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: none; }
+    .service-link:hover { text-decoration: underline; }
+    .prose {
+      max-inline-size: 65ch;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: clamp(1.25rem, 3.5vw, 2.25rem);
+    }
+    .prose h1 { margin: 0 0 0.65rem; font-size: clamp(1.65rem, 4vw, 2.25rem); }
+    .page-summary {
+      margin: 0 0 1.25rem;
+      font-size: 1.08rem;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1rem;
+    }
+    .prose h2, .prose h3 { margin-top: 1.5rem; margin-bottom: 0.5rem; }
+    .prose pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 0.4rem;
+      padding: 0.85rem;
+      overflow-x: auto;
+    }
+    .prose blockquote {
+      margin: 1rem 0;
+      padding: 0.5rem 1rem;
+      border-left: 3px solid var(--accent);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .prose code {
+      background: var(--surface);
+      padding: 0.1rem 0.35rem;
+      border-radius: 0.25rem;
+      font-size: 0.92em;
+    }
+    .site-footer {
+      border-top: 1px solid var(--border);
+      padding-block: 1.5rem 2.5rem;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem 1.25rem;
+    }
+    .footer-inner p { margin: 0; }
+    @media (max-width: 640px) {
+      .hero-has-media { grid-template-columns: 1fr; }
+      .header-inner { gap: 0.5rem; }
+    }
+  `.trim();
+}
+
+function isSafeStandardRelativeOrHttpUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return false;
+  if (isSafeHttpUrl(trimmed)) return true;
+  if (trimmed.startsWith("#")) return true;
+  if (trimmed.startsWith("./") && !trimmed.includes("..")) return true;
+  if (trimmed.toLowerCase().startsWith("mailto:") && isSafeMailto(trimmed.slice(7))) return true;
+  return false;
+}
+
+function rewriteStandardStaticWikiLinks(html, slugByTargetKey) {
+  return String(html || "")
+    .replace(/href="#wiki\/([^"]+)"/gi, (_m, rawTarget) => {
+      const key = normalizeLookupKey(rawTarget);
+      const resolvedSlug = slugByTargetKey.get(key) || key || "home";
+      const targetHref = resolvedSlug === "home" ? "./index.html" : `./${resolvedSlug}.html`;
+      return `href="${escapeHtml(targetHref)}"`;
+    })
+    .replace(/<a\b[^>]*href="#create\/[^"]*"[^>]*>([\s\S]*?)<\/a>/gi, (_m, label) => {
+      return `<span>${label}</span>`;
+    })
+    .replace(/<a\b[^>]*href="lsl:\/\/[^"]*"[^>]*>([\s\S]*?)<\/a>/gi, (_m, label) => {
+      return `<span>${label}</span>`;
+    });
+}
+
+function isAuthOrUtilityProp(item) {
+  const kind = String(item?.kind || "").toLowerCase();
+  if (kind === "map" || kind === "person") return true;
+  if (kind === "service") return false;
+  const props = item?.properties || item?.props || {};
+  const hasOfferFields = Boolean(props.summary || props["price-note"] || props.priceNote);
+  if (!hasOfferFields) return true;
+  const idLower = String(item?.id || "").toLowerCase();
+  const nameLower = String(item?.name || props.title || "").toLowerCase();
+  return /\b(?:site-pass|pass|badge|keycard|lighter-fluid)\b/.test(`${idLower} ${nameLower}`);
+}
+
 function buildGithubPagesWorkflowYaml() {
   return `name: Deploy Static LSL Site
 
@@ -336,6 +723,472 @@ jobs:
 `;
 }
 
+function compileStandardWebStaticBundle(opts, {
+  knownSecrets,
+  scene,
+  blueprint,
+  rawSnapshot,
+  title,
+  subtitle,
+  intro,
+}) {
+  const files = {};
+  const brandAccent = String(opts.brandAccent || "").trim();
+  const themePreset = String(opts.themePreset || "clean-business").trim();
+  const monogramSvg = buildStandardMonogramSvg(title, brandAccent || "#1456b8");
+  files["assets/favicon.svg"] = monogramSvg;
+  files["assets/pwa-icon.svg"] = monogramSvg;
+
+  const assetPathById = new Map();
+  const assetPathBySafeId = new Map();
+  const generatedAssets = Array.isArray(opts.generatedAssets) ? opts.generatedAssets : [];
+  for (const asset of generatedAssets) {
+    if (!asset || typeof asset !== "object") continue;
+    const rawId = String(asset.id || "").trim();
+    if (!rawId) continue;
+    const safeId = sanitizeAssetSegment(rawId);
+    const ext = extensionForMime(asset.mimeType);
+    const prefix = safeId.startsWith("generated-") ? "" : "generated-";
+    const baseRelPath = `assets/${prefix}${safeId}.${ext}`;
+    let relPath = baseRelPath;
+    let assetSuffix = 2;
+    while (Object.hasOwn(files, relPath)) {
+      relPath = `assets/${prefix}${safeId}-${assetSuffix}.${ext}`;
+      assetSuffix += 1;
+    }
+    files[relPath] = toUint8Array(asset.bytes || new Uint8Array(0));
+    if (!assetPathById.has(rawId)) assetPathById.set(rawId, relPath);
+    if (!assetPathBySafeId.has(safeId)) assetPathBySafeId.set(safeId, relPath);
+  }
+
+  const sitemap = opts.sitemap && typeof opts.sitemap === "object" ? opts.sitemap : null;
+  const lockedRoomIds = new Set(
+    (Array.isArray(sitemap?.rooms) ? sitemap.rooms : [])
+      .filter((r) => r?.locked === true && r?.id)
+      .map((r) => String(r.id)),
+  );
+  const isStandardPublicItem = (item) => {
+    if (!item || typeof item !== "object") return false;
+    const pubVal = item.properties?.published ?? item.props?.published;
+    if (pubVal === false) return false;
+    if (pubVal === true) return true;
+    if (item.roomId && lockedRoomIds.has(String(item.roomId))) return false;
+    return true;
+  };
+
+  const rawRecords = Array.isArray(scene.allThings)
+    ? scene.allThings
+    : Array.isArray(rawSnapshot.things)
+      ? rawSnapshot.things
+      : Array.isArray(scene.things)
+        ? scene.things
+        : [];
+
+  const publicRecords = rawRecords.filter(isStandardPublicItem);
+  const rawContentRecords = publicRecords.filter((item) => {
+    const kind = String(item.kind || "").toLowerCase();
+    return (
+      item.isContent === true ||
+      kind === "page" ||
+      (typeof item.properties?.body === "string" && item.properties.body.length > 0)
+    );
+  });
+
+  const sortedContentRecords = rawContentRecords
+    .map((item, idx) => {
+      const orderRaw = Number(item.properties?.["nav-order"] ?? item.properties?.navOrder);
+      const order = Number.isFinite(orderRaw) ? orderRaw : 1000 + idx;
+      const itemTitle = String(item.properties?.title || item.name || item.id || "");
+      return { item, idx, order, itemTitle };
+    })
+    .sort((a, b) => a.order - b.order || a.itemTitle.localeCompare(b.itemTitle) || a.idx - b.idx)
+    .map((x) => x.item);
+
+  const seenSlugs = new Set();
+  const usedSafeIds = new Set();
+  const pageEntries = [];
+  const safePageRecords = [];
+  const slugByTargetKey = new Map();
+
+  const cleanSlugCandidate = (val) => {
+    if (val === undefined || val === null) return "";
+    const raw = String(val);
+    if (!raw.trim()) return "";
+    const scrubbed = scrubHostAndSecrets(raw, knownSecrets);
+    if (scrubbed !== raw) return "";
+    return normalizeLookupKey(scrubbed);
+  };
+
+  for (let i = 0; i < sortedContentRecords.length; i += 1) {
+    const rec = sortedContentRecords[i];
+    const rawRecId = String(rec.id || "");
+    const scrubbedRecId = scrubHostAndSecrets(rawRecId, knownSecrets);
+    const idHasSecret = rawRecId && scrubbedRecId !== rawRecId;
+
+    const baseSlug =
+      cleanSlugCandidate(rec.properties?.slug) ||
+      cleanSlugCandidate(rec.slug) ||
+      cleanSlugCandidate(rec.properties?.title) ||
+      cleanSlugCandidate(rec.name) ||
+      (idHasSecret ? "" : cleanSlugCandidate(rawRecId)) ||
+      `page-${i + 1}`;
+    let slug = baseSlug;
+    let suffix = 2;
+    while (seenSlugs.has(slug)) {
+      slug = `${baseSlug}-${suffix}`;
+      suffix += 1;
+    }
+    seenSlugs.add(slug);
+
+    const recTitle = sanitizeUntrustedMarkup(
+      scrubHostAndSecrets(
+        String(rec.properties?.title || rec.name || (idHasSecret ? slug : rawRecId) || slug),
+        knownSecrets,
+      ),
+    );
+    const recNavLabel = sanitizeUntrustedMarkup(
+      scrubHostAndSecrets(
+        String(rec.properties?.["nav-label"] || rec.properties?.navLabel || recTitle),
+        knownSecrets,
+      ),
+    );
+    const recSummary = sanitizeUntrustedMarkup(
+      scrubHostAndSecrets(String(rec.properties?.summary || rec.description || ""), knownSecrets),
+    );
+    const recBody = sanitizeUntrustedMarkup(
+      scrubHostAndSecrets(
+        String(rec.properties?.body || rec.properties?.summary || rec.description || ""),
+        knownSecrets,
+      ),
+    );
+
+    let safeId = !idHasSecret && rawRecId ? rawRecId : slug;
+    let safeIdSuffix = 2;
+    while (usedSafeIds.has(safeId)) {
+      safeId = `${slug}-${safeIdSuffix}`;
+      safeIdSuffix += 1;
+    }
+    usedSafeIds.add(safeId);
+
+    const safeRec = {
+      id: safeId,
+      slug,
+      name: recTitle,
+      kind: rec.kind ? scrubHostAndSecrets(String(rec.kind), knownSecrets) : "",
+      description: recSummary,
+      properties: {
+        title: recTitle,
+        slug,
+        body: recBody,
+      },
+    };
+    const entry = {
+      rec,
+      safeId,
+      slug,
+      title: recTitle,
+      navLabel: recNavLabel,
+      summary: recSummary,
+      body: recBody,
+    };
+    pageEntries.push(entry);
+    safePageRecords.push(safeRec);
+
+    for (const candidate of [
+      idHasSecret ? "" : rawRecId,
+      cleanSlugCandidate(rec.slug) ? String(rec.slug) : "",
+      slug,
+      recTitle,
+      rec.name,
+    ]) {
+      const k = normalizeLookupKey(candidate);
+      if (k && !slugByTargetKey.has(k)) slugByTargetKey.set(k, slug);
+    }
+  }
+
+  for (const entry of pageEntries) {
+    const slugKey = normalizeLookupKey(entry.slug);
+    if (slugKey) slugByTargetKey.set(slugKey, entry.slug);
+    slugByTargetKey.set(entry.slug, entry.slug);
+  }
+
+  const contentIdSet = new Set(sortedContentRecords);
+  const serviceRecords = publicRecords.filter(
+    (item) => !contentIdSet.has(item) && !isAuthOrUtilityProp(item),
+  );
+
+  const css = buildStandardWebCss(themePreset, brandAccent);
+  const copyrightName = scrubHostAndSecrets(
+    String(opts.copyrightName || title).trim() || title,
+    knownSecrets,
+  );
+  const rawContactEmail = scrubHostAndSecrets(String(opts.contactEmail || "").trim(), knownSecrets);
+  const safeContactEmail = isSafeMailto(rawContactEmail) ? rawContactEmail : "";
+  const updatedAt = scrubHostAndSecrets(String(opts.updatedAt || "").trim(), knownSecrets);
+  const yearMatch = updatedAt.match(/\b(20\d{2})\b/);
+  const copyrightYear = yearMatch ? yearMatch[1] : String(new Date().getUTCFullYear());
+
+  const ctaLabel = sanitizeUntrustedMarkup(
+    scrubHostAndSecrets(String(opts.ctaLabel || "").trim(), knownSecrets),
+  );
+  const rawCtaUrl = scrubHostAndSecrets(String(opts.ctaUrl || "").trim(), knownSecrets);
+  const safeCtaUrl = ctaLabel && isSafeStandardRelativeOrHttpUrl(rawCtaUrl) ? rawCtaUrl : "";
+
+  let resolvedHeroImg = "";
+  const rawHeroUrl = scrubHostAndSecrets(String(opts.heroImageUrl || "").trim(), knownSecrets);
+  if (rawHeroUrl.startsWith("asset:")) {
+    const rawAssetId = rawHeroUrl.slice("asset:".length);
+    const assetRel =
+      assetPathById.get(rawAssetId) || assetPathBySafeId.get(sanitizeAssetSegment(rawAssetId));
+    if (assetRel) resolvedHeroImg = `./${assetRel}`;
+  } else if (isSafeHttpUrl(rawHeroUrl) || (rawHeroUrl.startsWith("./") && !rawHeroUrl.includes(".."))) {
+    resolvedHeroImg = rawHeroUrl;
+  }
+
+  const renderNavHtml = (currentSlug) => {
+    const links = pageEntries
+      .map((entry) => {
+        const href = entry.slug === "home" ? "./index.html" : `./${encodeURIComponent(entry.slug)}.html`;
+        const isCurrent = entry.slug === currentSlug;
+        return `<a href="${escapeHtml(href)}"${isCurrent ? ' aria-current="page"' : ""}>${escapeHtml(entry.navLabel)}</a>`;
+      })
+      .join("\n        ");
+    return `<header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./index.html">
+        <span class="brand-mark" aria-hidden="true">${monogramSvg}</span>
+        <span>${escapeHtml(title)}</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary navigation">
+        ${links}
+      </nav>
+    </div>
+  </header>`;
+  };
+
+  const footerHtml = `<footer class="site-footer">
+    <div class="container footer-inner">
+      <p>&copy; ${escapeHtml(copyrightYear)} ${escapeHtml(copyrightName)}</p>
+      ${safeContactEmail ? `<p><a href="${escapeHtml(`mailto:${safeContactEmail}`)}">${escapeHtml(safeContactEmail)}</a></p>` : ""}
+    </div>
+  </footer>`;
+
+  const wrapHtml = ({ docTitle, metaDescription, ogTitle, currentSlug, mainHtml }) => `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(docTitle)}</title>
+  <meta name="description" content="${escapeHtml(metaDescription)}" />
+  <meta property="og:title" content="${escapeHtml(ogTitle)}" />
+  <meta property="og:description" content="${escapeHtml(metaDescription)}" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <style>${css}</style>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  ${renderNavHtml(currentSlug)}
+  <main id="main-content" class="container" tabindex="-1">
+    ${mainHtml}
+  </main>
+  ${footerHtml}
+</body>
+</html>
+`;
+
+  // Emit non-home subpages at root level ./<slug>.html
+  for (const entry of pageEntries) {
+    if (entry.slug === "home") continue;
+    const renderedBody = entry.body
+      ? rewriteStandardStaticWikiLinks(renderMarkdown(entry.body, safePageRecords), slugByTargetKey)
+      : "";
+    const pageMain = `<article class="prose">
+      <h1>${escapeHtml(entry.title)}</h1>
+      ${entry.summary ? `<p class="page-summary">${escapeHtml(entry.summary)}</p>` : ""}
+      ${renderedBody || "<p>Page content coming soon.</p>"}
+    </article>`;
+    files[`${entry.slug}.html`] = wrapHtml({
+      docTitle: `${entry.title} — ${title}`,
+      metaDescription: entry.summary || `${entry.title} — ${title}`,
+      ogTitle: `${entry.title} — ${title}`,
+      currentSlug: entry.slug,
+      mainHtml: pageMain,
+    });
+  }
+
+  // Emit index.html
+  const heroHtml = `<section class="hero${resolvedHeroImg ? " hero-has-media" : ""}">
+    <div class="hero-copy">
+      <h1>${escapeHtml(title)}</h1>
+      ${subtitle ? `<p class="hero-subtitle">${escapeHtml(subtitle)}</p>` : ""}
+      ${intro ? `<p class="hero-intro">${escapeHtml(intro)}</p>` : ""}
+      ${safeCtaUrl ? `<p><a class="cta-btn" href="${escapeHtml(safeCtaUrl)}">${escapeHtml(ctaLabel)}</a></p>` : ""}
+    </div>
+    ${resolvedHeroImg ? `<div class="hero-media"><img src="${escapeHtml(resolvedHeroImg)}" alt="${escapeHtml(title)}" /></div>` : ""}
+  </section>`;
+
+  const servicesHtml = serviceRecords.length
+    ? `<section class="services-section" aria-labelledby="services-heading">
+      <h2 id="services-heading">Services</h2>
+      <div class="services-grid">
+        ${serviceRecords
+          .map((svc) => {
+            const props = svc?.properties || svc?.props || {};
+            const svcTitle = sanitizeUntrustedMarkup(
+              scrubHostAndSecrets(String(props.title || svc.name || "Service"), knownSecrets),
+            );
+            const svcSummary = sanitizeUntrustedMarkup(
+              scrubHostAndSecrets(String(props.summary || svc.description || ""), knownSecrets),
+            );
+            const priceNote = sanitizeUntrustedMarkup(
+              scrubHostAndSecrets(String(props["price-note"] || props.priceNote || ""), knownSecrets),
+            );
+            const rawLink = scrubHostAndSecrets(
+              String(props.link || props.url || "").trim(),
+              knownSecrets,
+            );
+            const safeLink = isSafeHttpUrl(rawLink) ? rawLink : "";
+            return `<article class="service-card">
+          <h3>${escapeHtml(svcTitle)}</h3>
+          ${priceNote ? `<p class="service-price">${escapeHtml(priceNote)}</p>` : ""}
+          ${svcSummary ? `<p class="service-summary">${escapeHtml(svcSummary)}</p>` : ""}
+          ${safeLink ? `<p class="service-action"><a class="service-link" href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer">Learn more</a></p>` : ""}
+        </article>`;
+          })
+          .join("\n        ")}
+      </div>
+    </section>`
+    : "";
+
+  const homeEntry = pageEntries.find((entry) => entry.slug === "home") || null;
+  const homeBodyHtml =
+    homeEntry && homeEntry.body
+      ? rewriteStandardStaticWikiLinks(
+          renderMarkdown(homeEntry.body, safePageRecords),
+          slugByTargetKey,
+        )
+      : "";
+  const homeProseHtml = homeBodyHtml
+    ? `<section class="prose" aria-label="Overview">${homeBodyHtml}</section>`
+    : "";
+
+  files["index.html"] = wrapHtml({
+    docTitle: subtitle ? `${title} — ${subtitle}` : title,
+    metaDescription: intro || subtitle || title,
+    ogTitle: title,
+    currentSlug: "home",
+    mainHtml: `${heroHtml}\n    ${servicesHtml}\n    ${homeProseHtml}`,
+  });
+
+  // Emit clean manifest.webmanifest
+  const manifestObj = {
+    id: "./",
+    name: title,
+    short_name: title.slice(0, 12) || "Site",
+    description: subtitle || intro || title,
+    start_url: "./",
+    scope: "./",
+    display: "standalone",
+    background_color: "#ffffff",
+    theme_color: normalizeStandardHex(brandAccent, "#1456b8"),
+    icons: [
+      {
+        src: "./assets/pwa-icon.svg",
+        sizes: "any",
+        type: "image/svg+xml",
+        purpose: "any",
+      },
+    ],
+  };
+  files["manifest.webmanifest"] = `${JSON.stringify(manifestObj, null, 2)}\n`;
+
+  // Emit robots.txt, sitemap.xml, and optional CNAME
+  const validCustomDomain = validateCustomDomain(opts.customDomain);
+  if (validCustomDomain) {
+    files["CNAME"] = `${validCustomDomain}\n`;
+  }
+  const siteBase = validCustomDomain ? `https://${validCustomDomain}` : ".";
+  const sitemapBasePrefix = validCustomDomain ? `https://${validCustomDomain}` : ".";
+  const sitemapLocs = [
+    `${sitemapBasePrefix}/`,
+    ...pageEntries
+      .filter((entry) => entry.slug !== "home")
+      .map((entry) => `${sitemapBasePrefix}/${encodeURIComponent(entry.slug)}.html`),
+  ];
+
+  files["robots.txt"] = `User-agent: *\nAllow: /\nSitemap: ${siteBase}/sitemap.xml\n`;
+  files["sitemap.xml"] = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapLocs
+    .map((loc) => `  <url><loc>${escapeHtml(loc)}</loc></url>`)
+    .join("\n")}\n</urlset>\n`;
+
+  // Optional source files only if explicitly requested
+  if (opts.includeSourceFiles === true) {
+    const rawThings = Array.isArray(rawSnapshot.things) ? rawSnapshot.things : [];
+    const filteredThings = rawThings.filter(isStandardPublicItem);
+    const visibleIds = new Set(filteredThings.map((t) => String(t.id || "")));
+    const cleanRevs = {};
+    if (rawSnapshot.revisions && typeof rawSnapshot.revisions === "object") {
+      for (const [k, v] of Object.entries(rawSnapshot.revisions)) {
+        if (visibleIds.has(k)) cleanRevs[k] = v;
+      }
+    }
+    const snapshotForOutput = {
+      ...rawSnapshot,
+      things: filteredThings,
+      ...(Array.isArray(rawSnapshot.allThings)
+        ? { allThings: rawSnapshot.allThings.filter(isStandardPublicItem) }
+        : {}),
+      ...(Array.isArray(rawSnapshot.inventory)
+        ? { inventory: rawSnapshot.inventory.filter(isStandardPublicItem) }
+        : {}),
+      revisions: cleanRevs,
+      log: [],
+    };
+    files["snapshot.json"] = `${JSON.stringify(sanitizeSnapshotValue(snapshotForOutput, knownSecrets), null, 2)}\n`;
+    const rawLsl =
+      typeof opts.lslSource === "string" && opts.lslSource
+        ? opts.lslSource
+        : typeof blueprint.lslSource === "string" && blueprint.lslSource
+          ? blueprint.lslSource
+          : typeof rawSnapshot.lslSource === "string" && rawSnapshot.lslSource
+            ? rawSnapshot.lslSource
+            : `Title is "${title.replace(/"/g, "'")}".\n`;
+    files["world.lsl"] = scrubHostAndSecrets(rawLsl, knownSecrets);
+  }
+
+  // Offline sw.js
+  const precacheRelPaths = ["./", ...Object.keys(files).map((k) => `./${k}`)];
+  files["sw.js"] = `const CACHE_NAME = "site-static-v1";
+const PRECACHE_URLS = ${JSON.stringify(precacheRelPaths, null, 2)};
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
+  event.respondWith(
+    caches.match(event.request).then((hit) => hit || fetch(event.request)),
+  );
+});
+`;
+
+  if (opts.includeWorkflows === true) {
+    files[".github/workflows/pages.yml"] = buildGithubPagesWorkflowYaml();
+  }
+  if (opts.includeCloudflareWorkflow === true) {
+    files[".github/workflows/deploy-cloudflare.yml"] = buildCloudflareWorkflowYaml(
+      opts.cloudflareProjectName || opts.slug || opts.worldId || title,
+    );
+  }
+
+  return { files, manifest: manifestObj };
+}
+
 export function compileStaticBundle(options = {}) {
   const opts = options && typeof options === "object" ? options : {};
   const knownSecrets = collectKnownSecrets(opts);
@@ -352,8 +1205,11 @@ export function compileStaticBundle(options = {}) {
         ? opts.state
         : {};
 
+  const isStandardWeb = opts.sitePresentation === "standard-web";
+  const defaultTitle = isStandardWeb ? "Website" : "LSL Static Site";
+
   const title = scrubHostAndSecrets(
-    String(opts.title || opts.siteTitle || scene.title || blueprint.title || rawSnapshot.title || "LSL Static Site"),
+    String(opts.title || opts.siteTitle || scene.title || blueprint.title || rawSnapshot.title || defaultTitle),
     knownSecrets,
   );
   const subtitle = scrubHostAndSecrets(
@@ -364,6 +1220,18 @@ export function compileStaticBundle(options = {}) {
     String(opts.intro || scene.intro || blueprint.intro || ""),
     knownSecrets,
   );
+
+  if (isStandardWeb) {
+    return compileStandardWebStaticBundle(opts, {
+      knownSecrets,
+      scene,
+      blueprint,
+      rawSnapshot,
+      title,
+      subtitle,
+      intro,
+    });
+  }
 
   const rawSponsorCandidate = scrubHostAndSecrets(
     String(opts.sponsorUrl || rawSnapshot.sponsorUrl || "").trim().slice(0, 512),

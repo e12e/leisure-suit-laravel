@@ -109,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             "examples/tiny-linkedin.lsl",
             "examples/rss-reader.lsl",
             "examples/chirper.lsl",
+            "examples/client-homepage.lsl",
             "examples/oregon-trail.lsl",
             "examples/where-in-the-world-is-larry.lsl",
         ]

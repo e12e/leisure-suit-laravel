@@ -706,6 +706,12 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
   const publicHydrated = filterPublicSiteData(publicRaw);
   const generatedAssets = await loadGeneratedAssetsForSite(env, user.id, owned.site.slug);
 
+  const siteState = publicHydrated.state || {};
+  const explicitPresentation =
+    typeof siteState.sitePresentation === "string" ? siteState.sitePresentation.trim().toLowerCase() : "";
+  const resolvedPresentation =
+    explicitPresentation || (owned.site.world_template === "client-homepage" ? "standard-web" : "");
+
   const bundle = buildStaticBundle({
     worldId: owned.site.world_template || owned.site.slug,
     title: publicHydrated.scene?.title || owned.site.title,
@@ -715,10 +721,19 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
     lslSource: publicHydrated.lslSource || "",
     blueprint: publicHydrated.blueprint || {},
     scene: publicHydrated.scene || {},
-    snapshot: publicHydrated.state || {},
+    snapshot: siteState,
     sitemap: publicHydrated.sitemap || null,
     publicOnly: true,
-    sponsorUrl: publicHydrated.state?.sponsorUrl || "",
+    sponsorUrl: siteState.sponsorUrl || "",
+    ...(resolvedPresentation ? { sitePresentation: resolvedPresentation } : {}),
+    ...(siteState.themePreset ? { themePreset: siteState.themePreset } : {}),
+    ...(siteState.brandAccent ? { brandAccent: siteState.brandAccent } : {}),
+    ...(siteState.contactEmail ? { contactEmail: siteState.contactEmail } : {}),
+    ...(siteState.ctaLabel ? { ctaLabel: siteState.ctaLabel } : {}),
+    ...(siteState.ctaUrl ? { ctaUrl: siteState.ctaUrl } : {}),
+    ...(siteState.copyrightName ? { copyrightName: siteState.copyrightName } : {}),
+    ...(siteState.heroImageUrl ? { heroImageUrl: siteState.heroImageUrl } : {}),
+    ...(siteState.customDomain ? { customDomain: siteState.customDomain } : {}),
     generatedAssets,
     includeWorkflows: target === "github-pages" && resolved.config.includeWorkflows,
     includeCloudflareWorkflow:

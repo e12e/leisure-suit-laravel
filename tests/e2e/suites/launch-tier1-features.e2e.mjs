@@ -1250,11 +1250,11 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F06-01",
     feature: 6,
     tier: 1,
-    title: "listWorlds() exposes all 7 worlds including chirper",
+    title: "listWorlds() exposes all 8 worlds including chirper and client-homepage",
     tags: ["bundle", "chirper"],
     fn: async ({ cli }) => {
       const worlds = await cli.listWorldsJs();
-      assert.equal(worlds.length, 7, `Expected 7 bundled worlds, got ${worlds.length}`);
+      assert.equal(worlds.length, 8, `Expected 8 bundled worlds, got ${worlds.length}`);
       const chirper = worlds.find((w) => w.id === "chirper");
       assert.ok(chirper, "Missing chirper in listWorlds()");
       assert.equal(chirper.title, "Chirper");
@@ -1306,7 +1306,7 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F06-04",
     feature: 6,
     tier: 1,
-    title: "Browser #world-select includes chirper alongside all 7 worlds",
+    title: "Browser #world-select includes chirper alongside all 8 worlds",
     tags: ["browser", "chirper"],
     fn: async () => {
       await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar" }, async (page) => {
@@ -1316,7 +1316,7 @@ export function registerTests(suite) {
             text: (o.textContent || "").trim(),
           })),
         );
-        assert.equal(opts.length, 7, `Expected 7 world options, got ${JSON.stringify(opts)}`);
+        assert.equal(opts.length, 8, `Expected 8 world options, got ${JSON.stringify(opts)}`);
         const chirperOpt = opts.find((o) => o.value === "chirper");
         assert.ok(chirperOpt, "Missing <option value='chirper'>");
         assert.equal(chirperOpt.text, "Chirper");
@@ -1869,6 +1869,7 @@ export function registerTests(suite) {
         "examples/where-in-the-world-is-larry.lsl",
         "examples/chirper.lsl",
         "examples/rss-reader.lsl",
+        "examples/client-homepage.lsl",
       ];
       for (const rel of files) {
         const src = cli.readRepoFile(rel);
@@ -2004,6 +2005,7 @@ export function registerTests(suite) {
         "examples/where-in-the-world-is-larry.lsl",
         "examples/chirper.lsl",
         "examples/rss-reader.lsl",
+        "examples/client-homepage.lsl",
       ];
       for (const rel of files) {
         const src = cli.readRepoFile(rel);

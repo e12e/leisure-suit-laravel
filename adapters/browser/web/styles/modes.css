@@ -1474,6 +1474,22 @@
     border-radius: 4px;
     font-size: 0.85rem;
   }
+
+  .browse-feed-bar {
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .wizard-branding-details {
+    margin-block: 0.25rem;
+  }
+
+  .wizard-branding-grid {
+    display: grid;
+    gap: 0.55rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    margin-block-start: 0.5rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

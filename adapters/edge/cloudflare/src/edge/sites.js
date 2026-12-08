@@ -285,6 +285,30 @@ export function defaultStateForWorld(worldTemplate, blueprint = null) {
   };
 }
 
+const SITE_META_LIMITS = {
+  sponsorUrl: 512,
+  sitePresentation: 32,
+  themePreset: 32,
+  brandAccent: 16,
+  contactEmail: 254,
+  ctaLabel: 80,
+  ctaUrl: 512,
+  copyrightName: 120,
+  heroImageUrl: 512,
+  customDomain: 253,
+};
+
+function extractSiteMetaFields(source) {
+  const out = {};
+  if (!source || typeof source !== "object" || Array.isArray(source)) return out;
+  for (const [key, maxLen] of Object.entries(SITE_META_LIMITS)) {
+    if (typeof source[key] === "string" && source[key].trim()) {
+      out[key] = source[key].trim().slice(0, maxLen);
+    }
+  }
+  return out;
+}
+
 export function parseStatePayload(rawState, worldTemplate, blueprint = null) {
   if (rawState === undefined || rawState === null) {
     return defaultStateForWorld(worldTemplate, blueprint);
@@ -326,9 +350,7 @@ export function parseStatePayload(rawState, worldTemplate, blueprint = null) {
     ...(typeof parsed.lslSource === "string" && parsed.lslSource.trim()
       ? { lslSource: parsed.lslSource }
       : {}),
-    ...(typeof parsed.sponsorUrl === "string" && parsed.sponsorUrl.trim()
-      ? { sponsorUrl: parsed.sponsorUrl.trim().slice(0, 512) }
-      : {}),
+    ...extractSiteMetaFields(parsed),
   };
 }
 
@@ -426,15 +448,12 @@ export async function hydrateSiteState(env, siteRow, userContext = null, lslOver
   }
 
   const baseExported = stripTransientSessionFlags(exportState(wrapped));
-  const sponsorUrl =
-    typeof parsedState?.sponsorUrl === "string" && parsedState.sponsorUrl.trim()
-      ? parsedState.sponsorUrl.trim().slice(0, 512)
-      : "";
+  const preservedMeta = extractSiteMetaFields(parsedState);
   return {
     isCompiled: Boolean(specSource),
     lslSource: specSource,
     wrapped,
-    state: sponsorUrl ? { ...baseExported, sponsorUrl } : baseExported,
+    state: { ...baseExported, ...preservedMeta },
     scene: getScene(wrapped),
     sitemap: getSitemap(wrapped),
     blueprint: getBlueprint(wrapped),
@@ -889,8 +908,9 @@ export async function handleSiteAction(request, env, slug) {
       );
     }
     nextState = stripTransientSessionFlags(exportState(execRes.state));
-    if (hydrated.state?.sponsorUrl && !nextState.sponsorUrl) {
-      nextState.sponsorUrl = hydrated.state.sponsorUrl;
+    const preservedMeta = extractSiteMetaFields(hydrated.state);
+    for (const [k, v] of Object.entries(preservedMeta)) {
+      if (!nextState[k]) nextState[k] = v;
     }
     engineScene = execRes.scene || null;
     engineBlueprint = getBlueprint(execRes.state);
@@ -1263,6 +1283,8 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
         displayName: row.display_name,
         slug: row.slug,
         title: row.title,
+        worldTemplate: row.world_template,
+        state,
         record,
         allThings: things,
         revisions,

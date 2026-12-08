@@ -6,6 +6,14 @@
  *   and history.pushState / popstate navigation.
  */
 
+import {
+  buildOpmlXml,
+  isFeedWorld,
+  parseOpmlXml,
+  refreshAllFeedsInApp,
+  resolveFeedSchemaKinds,
+  syncFeedIntoApp,
+} from "../rss-client.js";
 import { getMapThemeForWorld } from "../map.js";
 import {
   computeBacklinks,
@@ -322,6 +330,61 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx) {
     });
 
     actions.append(viewBtn, editBtn);
+  }
+
+  if (readable && (typeof props.read === "boolean" || typeof props.starred === "boolean")) {
+    if (typeof props.read === "boolean") {
+      const readToggleBtn = doc.createElement("button");
+      readToggleBtn.type = "button";
+      readToggleBtn.className = "action-btn";
+      readToggleBtn.setAttribute("aria-pressed", String(Boolean(props.read)));
+      readToggleBtn.textContent = props.read ? "Read" : "Mark Read";
+      readToggleBtn.addEventListener("click", async () => {
+        const res = await ctx.app?.runAction?.(
+          "update",
+          thing.id,
+          null,
+          { read: !props.read },
+          `UPDATE ${thing.name || thing.id}`,
+        );
+        ctx.browseState.rssOk = res?.ok !== false;
+        ctx.browseState.rssStatus =
+          res?.ok === false
+            ? res?.messages?.[0] || "Sign in or unlock Reader Pass to update articles."
+            : !props.read
+              ? `Marked "${titleText}" read.`
+              : `Marked "${titleText}" unread.`;
+        ctx.announce?.(ctx.browseState.rssStatus);
+        renderBrowseView(ctx);
+      });
+      actions.append(readToggleBtn);
+    }
+    if (typeof props.starred === "boolean") {
+      const starBtn = doc.createElement("button");
+      starBtn.type = "button";
+      starBtn.className = "action-btn";
+      starBtn.setAttribute("aria-pressed", String(Boolean(props.starred)));
+      starBtn.textContent = props.starred ? "Starred" : "Star";
+      starBtn.addEventListener("click", async () => {
+        const res = await ctx.app?.runAction?.(
+          "update",
+          thing.id,
+          null,
+          { starred: !props.starred },
+          `UPDATE ${thing.name || thing.id}`,
+        );
+        ctx.browseState.rssOk = res?.ok !== false;
+        ctx.browseState.rssStatus =
+          res?.ok === false
+            ? res?.messages?.[0] || "Sign in or unlock Reader Pass to star articles."
+            : !props.starred
+              ? `Starred "${titleText}".`
+              : `Unstarred "${titleText}".`;
+        ctx.announce?.(ctx.browseState.rssStatus);
+        renderBrowseView(ctx);
+      });
+      actions.append(starBtn);
+    }
   }
 
   footer.append(locSpan, actions);
@@ -1304,13 +1367,20 @@ export function renderBrowseView(ctx) {
       const contentFiltered = hasContentKinds
         ? baseList.filter((t) => t.isContent !== false)
         : baseList;
-      const primaryMatches = contentFiltered.filter((t) =>
+      const feedModeActive = isFeedWorld(scene, blueprint);
+      const feedFiltered =
+        feedModeActive && browseState.feedFilter === "unread"
+          ? contentFiltered.filter((t) => t?.properties?.read !== true)
+          : feedModeActive && browseState.feedFilter === "starred"
+            ? contentFiltered.filter((t) => t?.properties?.starred === true)
+            : contentFiltered;
+      const primaryMatches = feedFiltered.filter((t) =>
         matchesPrimaryQuery(t, browseState.filterQuery, searchState.kind, roomMap),
       );
       const listToShow =
         browseState.filterQuery.trim() && primaryMatches.length > 0
           ? primaryMatches
-          : contentFiltered.filter((t) =>
+          : feedFiltered.filter((t) =>
               matchesLiveQuery(t, browseState.filterQuery, searchState.kind, roomMap),
             );
 
@@ -1583,7 +1653,245 @@ export function renderBrowseView(ctx) {
   searchPanel.append(searchForm, scopeBar);
   renderRecordsRegion();
 
-  browseContentEl.replaceChildren(headerPanel, searchPanel, recordsContainer);
+  const browsePanels = [headerPanel];
+  if (isFeedWorld(scene, blueprint)) {
+    const feedPanel = doc.createElement("section");
+    feedPanel.id = "browse-feed-reader-bar";
+    feedPanel.className = "panel browse-feed-bar";
+    feedPanel.setAttribute("aria-label", "Blog subscriptions and RSS controls");
+
+    const feedForm = doc.createElement("form");
+    feedForm.id = "browse-feed-follow-form";
+    feedForm.className = "browse-search-form";
+
+    const feedUrlField = doc.createElement("div");
+    feedUrlField.className = "field-group";
+    const feedUrlLabel = doc.createElement("label");
+    feedUrlLabel.htmlFor = "browse-feed-url-input";
+    feedUrlLabel.textContent = "Follow Blog or Feed URL";
+    const feedUrlInput = doc.createElement("input");
+    feedUrlInput.id = "browse-feed-url-input";
+    feedUrlInput.type = "url";
+    feedUrlInput.placeholder = "https://blog.example.org/";
+    feedUrlInput.autocomplete = "off";
+    feedUrlField.append(feedUrlLabel, feedUrlInput);
+
+    const feedFormBtns = doc.createElement("div");
+    feedFormBtns.className = "browse-search-actions";
+    const followBtn = doc.createElement("button");
+    followBtn.type = "submit";
+    followBtn.id = "browse-feed-follow-btn";
+    followBtn.className = "action-btn primary-btn";
+    followBtn.disabled = Boolean(browseState.rssBusy);
+    followBtn.textContent = browseState.rssBusy ? "Subscribing..." : "Follow Blog";
+
+    const refreshBtn = doc.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.id = "browse-feed-refresh-btn";
+    refreshBtn.className = "action-btn";
+    refreshBtn.disabled = Boolean(browseState.rssBusy);
+    refreshBtn.textContent = "Refresh Feeds";
+
+    feedFormBtns.append(followBtn, refreshBtn);
+    feedForm.append(feedUrlField, feedFormBtns);
+
+    const feedToolsRow = doc.createElement("div");
+    feedToolsRow.className = "browse-scope-bar";
+    feedToolsRow.setAttribute("role", "group");
+    feedToolsRow.setAttribute("aria-label", "Feed filters and OPML");
+
+    for (const [filterKey, filterLabel] of [
+      ["all", "All Posts"],
+      ["unread", "Unread"],
+      ["starred", "Starred"],
+    ]) {
+      const fBtn = doc.createElement("button");
+      fBtn.type = "button";
+      fBtn.id = `browse-feed-filter-${filterKey}`;
+      fBtn.className = "action-btn";
+      fBtn.setAttribute("aria-pressed", String((browseState.feedFilter || "all") === filterKey));
+      fBtn.textContent = filterLabel;
+      fBtn.addEventListener("click", () => {
+        browseState.feedFilter = filterKey;
+        renderBrowseView(ctx);
+      });
+      feedToolsRow.append(fBtn);
+    }
+
+    const opmlImportBtn = doc.createElement("button");
+    opmlImportBtn.type = "button";
+    opmlImportBtn.id = "browse-feed-import-opml-btn";
+    opmlImportBtn.className = "action-btn";
+    opmlImportBtn.textContent = "Import OPML";
+
+    const opmlFileInput = doc.createElement("input");
+    opmlFileInput.id = "browse-feed-opml-file";
+    opmlFileInput.type = "file";
+    opmlFileInput.accept = ".opml,.xml,text/xml,application/xml";
+    opmlFileInput.className = "visually-hidden";
+
+    const opmlExportBtn = doc.createElement("button");
+    opmlExportBtn.type = "button";
+    opmlExportBtn.id = "browse-feed-export-opml-btn";
+    opmlExportBtn.className = "action-btn";
+    opmlExportBtn.textContent = "Export OPML";
+
+    const clearSamplesBtn = doc.createElement("button");
+    clearSamplesBtn.type = "button";
+    clearSamplesBtn.id = "browse-feed-clear-samples-btn";
+    clearSamplesBtn.className = "action-btn";
+    clearSamplesBtn.textContent = "Clear Samples";
+
+    feedToolsRow.append(opmlImportBtn, opmlFileInput, opmlExportBtn, clearSamplesBtn);
+
+    const rssStatusEl = doc.createElement("p");
+    rssStatusEl.id = "browse-feed-status";
+    rssStatusEl.className = browseState.rssOk === false ? "dialog-error" : "hint-text";
+    rssStatusEl.textContent = browseState.rssStatus || "";
+
+    feedForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const rawUrl = feedUrlInput.value.trim();
+      if (!rawUrl || browseState.rssBusy) return;
+      browseState.rssBusy = true;
+      browseState.rssOk = true;
+      browseState.rssStatus = `Fetching feed from ${rawUrl}...`;
+      renderBrowseView(ctx);
+      try {
+        const res = await syncFeedIntoApp(app, rawUrl);
+        browseState.rssOk = true;
+        browseState.rssStatus = `Subscribed to ${res.feedTitle} (${res.articlesAdded} new articles).`;
+      } catch (err) {
+        browseState.rssOk = false;
+        browseState.rssStatus = err?.message || "Could not follow feed URL.";
+      } finally {
+        browseState.rssBusy = false;
+        announce?.(browseState.rssStatus);
+        renderBrowseView(ctx);
+      }
+    });
+
+    refreshBtn.addEventListener("click", async () => {
+      if (browseState.rssBusy) return;
+      browseState.rssBusy = true;
+      browseState.rssOk = true;
+      browseState.rssStatus = "Refreshing subscribed feeds...";
+      renderBrowseView(ctx);
+      try {
+        const authPublish = app?.getAuthController?.()?.getState?.()?.publish;
+        const syncRes = await refreshAllFeedsInApp(app, {
+          siteSlug: authPublish?.publishedUrl ? authPublish.slug : "",
+        });
+        browseState.rssOk = syncRes.errors.length === 0 || syncRes.articlesAdded > 0;
+        browseState.rssStatus = `Checked ${syncRes.feedsChecked} feeds (${syncRes.articlesAdded} new articles)${
+          syncRes.errors.length > 0 ? `. Note: ${syncRes.errors[0]}` : "."
+        }`;
+      } catch (err) {
+        browseState.rssOk = false;
+        browseState.rssStatus = err?.message || "Feed refresh failed.";
+      } finally {
+        browseState.rssBusy = false;
+        announce?.(browseState.rssStatus);
+        renderBrowseView(ctx);
+      }
+    });
+
+    opmlImportBtn.addEventListener("click", () => {
+      opmlFileInput.click();
+    });
+
+    opmlFileInput.addEventListener("change", async () => {
+      const file = opmlFileInput.files?.[0];
+      if (!file || browseState.rssBusy) return;
+      browseState.rssBusy = true;
+      browseState.rssOk = true;
+      browseState.rssStatus = "Importing OPML subscriptions...";
+      renderBrowseView(ctx);
+      try {
+        const xmlText = await file.text();
+        const entries = parseOpmlXml(xmlText);
+        let addedTotal = 0;
+        let syncedCount = 0;
+        for (const item of entries.slice(0, 10)) {
+          try {
+            const r = await syncFeedIntoApp(app, item.xmlUrl, { title: item.title });
+            syncedCount += 1;
+            addedTotal += r.articlesAdded;
+          } catch {
+            // Continue importing remaining OPML feeds
+          }
+        }
+        browseState.rssStatus = `Imported ${syncedCount} of ${entries.length} OPML feeds (${addedTotal} new articles).`;
+      } catch (err) {
+        browseState.rssOk = false;
+        browseState.rssStatus = err?.message || "Invalid OPML file.";
+      } finally {
+        browseState.rssBusy = false;
+        announce?.(browseState.rssStatus);
+        renderBrowseView(ctx);
+      }
+    });
+
+    opmlExportBtn.addEventListener("click", () => {
+      const schema = resolveFeedSchemaKinds(scene, blueprint);
+      const feedKind = schema.feedKind?.name || "feed";
+      const feedList = allThings.filter(
+        (t) => t && String(t.kind || "").toLowerCase() === String(feedKind).toLowerCase(),
+      );
+      const xml = buildOpmlXml(feedList, scene.title || "Subscriptions");
+      const blob = new Blob([xml], { type: "application/xml" });
+      const dlUrl = URL.createObjectURL(blob);
+      const a = doc.createElement("a");
+      a.href = dlUrl;
+      a.download = "subscriptions.opml";
+      doc.body?.append?.(a);
+      a.click();
+      a.remove?.();
+      URL.revokeObjectURL(dlUrl);
+      browseState.rssOk = true;
+      browseState.rssStatus = `Exported ${feedList.length} feeds to subscriptions.opml.`;
+      announce?.(browseState.rssStatus);
+      renderBrowseView(ctx);
+    });
+
+    clearSamplesBtn.addEventListener("click", async () => {
+      if (browseState.rssBusy) return;
+      browseState.rssBusy = true;
+      let removed = 0;
+      try {
+        const schema = resolveFeedSchemaKinds(scene, blueprint);
+        const targetKinds = new Set(
+          [schema.feedKind?.name, schema.articleKind?.name]
+            .filter(Boolean)
+            .map((k) => String(k).toLowerCase()),
+        );
+        const samples = allThings.filter(
+          (t) => t && targetKinds.has(String(t.kind || "").toLowerCase()) && !t.ownerId,
+        );
+        for (const sample of samples) {
+          const delRes = await app?.runAction?.("delete", sample.id, null, {}, `DELETE ${sample.name || sample.id}`);
+          if (delRes?.ok) removed += 1;
+        }
+        browseState.rssOk = true;
+        browseState.rssStatus =
+          removed > 0
+            ? `Removed ${removed} seeded sample items.`
+            : "No seeded sample items remaining (unlock pass first if prompted).";
+      } catch (err) {
+        browseState.rssOk = false;
+        browseState.rssStatus = err?.message || "Could not clear seeded samples.";
+      } finally {
+        browseState.rssBusy = false;
+        announce?.(browseState.rssStatus);
+        renderBrowseView(ctx);
+      }
+    });
+
+    feedPanel.append(feedForm, feedToolsRow, rssStatusEl);
+    browsePanels.push(feedPanel);
+  }
+  browsePanels.push(searchPanel, recordsContainer);
+  browseContentEl.replaceChildren(...browsePanels);
 
   if (browseState.pendingFocusTarget === "index") {
     browseState.pendingFocusTarget = "";

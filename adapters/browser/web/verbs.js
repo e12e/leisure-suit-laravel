@@ -103,6 +103,8 @@ export function buildMobileThingActions(thing, scene = null, blueprint = null, o
       ? scene.createKinds
       : [];
 
+  const hasPortalLink = /lsl:\/\/world\//i.test(String(thing.description || ""));
+
   if (thing.isContent) {
     add("read", "Read", true);
     add("edit", "Edit");
@@ -114,6 +116,18 @@ export function buildMobileThingActions(thing, scene = null, blueprint = null, o
     add("talk", "Talk", true);
     add("examine", "Examine");
     add("use", "Use");
+  } else if (thing.kind === "drink") {
+    add("use", hasPortalLink ? "Drink / Travel" : "Drink", true);
+    if (thing.portable && !opts.fromInventory) {
+      add("take", "Take");
+    }
+    add("examine", "Examine");
+  } else if (hasPortalLink) {
+    add("use", "Use / Travel", true);
+    if (thing.portable && !opts.fromInventory) {
+      add("take", "Take");
+    }
+    add("examine", "Examine");
   } else if (thing.portable && !opts.fromInventory) {
     add("take", "Take", true);
     add("use", "Use");

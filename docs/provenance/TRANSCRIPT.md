@@ -7011,4 +7011,171 @@ _Tools invoked: `run_command` x3, `update_steps`_
 
 Proceed.
 
-_Tools invoked: `exit_plan_mode`, `update_steps`, `update_focus`, `run_command` x2_
+#### Assistant (2026-12-08 02:06 UTC)
+
+Committed `600b071` (`Add inline scene audio toolbar and cross-mode quick audio controls`) after refreshing `docs/provenance/TRANSCRIPT.md` and passing `mise run check-hygiene` (0 findings), and pushed to `origin/main`. Watching GitHub Actions `CI` run `47968049613` (`hygiene-and-assets` passed in 12s; `racket-build-and-test` and `node-tests-and-smoke` are running).
+
+_Tools invoked: `exit_plan_mode`, `update_steps` x3, `update_focus` x3, `run_command` x8_
+
+#### Assistant (2026-12-08 02:11 UTC)
+
+`CI` (`47968049613`), `Deploy GitHub Pages Demo` (`47968049739`), and `Deploy Cloudflare Edge Worker` (`47968049813`) for commit `600b071` all completed with `success`. Synthesizing the audio summary now.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x2, `write_file`_
+
+#### Assistant (2026-12-08 02:11 UTC)
+
+[Audio summary (MP3, 29.1s, 174,672 bytes, 24 kHz mono)](https://drive.google.com/file/d/19s-lVRhnSTzbhGjdXlPExx3b0G_ocX7V/view?usp=drivesdk)
+
+Committed, pushed, and deployed the inline scene audio toolbar and cross-mode Read Aloud and Music controls to `origin/main`.
+
+### Commit & Provenance
+- **Commit:** `600b071` (`Add inline scene audio toolbar and cross-mode quick audio controls`, 14 files changed).
+- **Transcript:** Refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (7,014 lines, 34 PRs, 0 verification findings).
+- **Hygiene:** `/opt/homebrew/bin/mise run check-hygiene` exited `0` (`0` secret patterns, `0` forbidden artifacts, `0` host-specific paths across `283` tracked files).
+
+### GitHub Actions (`600b07104d2f3bf4dedcb7c881bd8dd215e7e99d34912ce0052d423db16f2cda`)
+- **CI** (run `47968049613`): `success` — `hygiene-and-assets` (`12s`), `racket-build-and-test` (`3m55s`), `node-tests-and-smoke` (`26s`).
+- **Deploy GitHub Pages Demo** (run `47968049739`): `success`.
+- **Deploy Cloudflare Edge Worker** (run `47968049813`): `success`.
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 118 — User (2026-12-08 02:54 UTC)
+
+Review current status. Want to introduce some bets testers. Can they use the RSS app to follow a few blogs of their choice? Can they create a simple web homepage with our tooling that looks like a standard web page? Something that could be delivered to a paying client?
+
+Make a plan to make sure they can.
+
+#### Assistant (2026-12-08 02:56 UTC)
+
+*(Note: Plan mode is read-only, so no Drive audio summary was uploaded in this turn; I can generate one once execution begins or if you want me to exit plan mode to record it.)*
+
+## Current Status Review
+
+### What Already Works for Beta Testers
+- Live Edge deployment at `https://lsl.updraft.work/` with verified passkey sign-up, email verification, passkey recovery via Resend, and `super_admin` (`@e12e`).
+- CI (`47968049613`), GitHub Pages (`47968049739`), and Cloudflare Edge Worker (`47968049813`) are green on `600b071`.
+- Mobile (`390x844`) and desktop (`1280x800`) responsive shells, inline scene and cross-mode audio controls, BYOK encrypted key vault, zero-key Static ZIP export, and GitHub Pages / Cloudflare Pages / Neocities deploy pipelines are built and verified.
+
+### 1. Can beta testers use the RSS app to follow a few blogs of their choice?
+**No — not yet.**
+- [rss-reader.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/rss-reader.lsl) defines the `Feed` and `Article` schema with 3 seeded feeds (`Racket News`, `Lobsters Engineering`, `IndieWeb Wire`) and 4 static sample articles.
+- **Missing pieces:**
+  1. **No live feed fetching or parsing:** Neither the browser app nor [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js) fetches external RSS 2.0, Atom, or JSON Feed URLs. Adding a `Feed` only saves its URL string in state.
+  2. **No CORS-safe Edge fetch proxy:** Most external blogs block cross-origin browser `fetch()`, so feed retrieval must go through an authenticated, SSRF-hardened Edge endpoint.
+  3. **No feed auto-discovery or OPML:** Pasting a blog homepage URL does not discover `<link rel="alternate" type="application/rss+xml|application/atom+xml">`, and there is no OPML import/export.
+  4. **No reader triage UX:** There is no "Refresh Feeds" action, no automatic article deduplication, no one-tap Mark Read / Star toggles on cards, and no scheduled background sync on the Worker cron (`crons = ["15 * * * *"]` in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml#L23)).
+
+### 2. Can they create a simple, standard web homepage deliverable to a paying client?
+**No — not yet without manual edits.**
+- **Edge-hosted sites (`/u/:handle/:slug`)** in [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js#L337-L449) expose platform and game chrome directly to visitors:
+  - Header shows `@handle (Display Name)`, `Open Interactive Reader App`, and `Play in Game`.
+  - Body renders a database filter UI (`Published Records (N)`, `Search records...`, room route tabs, and `thing`/`article` schema pills).
+  - Subpages print `Kind: ...`, `Revisions: N`, `Backlinks (0)`, and `Play in Game` ([render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js#L531-L550)).
+  - Footer shows `Audio & Voice Controls`, `Developer & Machine Endpoints`, `Published via Leisure Suit Laravel Edge · MCP JSON-RPC 2.0`, and `Sponsor Hosting`.
+- **Static ZIP / Pages export** in [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js#L18-L26) and [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js#L592-L669) is cleaner, but still lacks client-ready basics:
+  - Hardcoded `"LSL STATIC"` favicon SVG (`DEFAULT_PWA_ICON_SVG`).
+  - No top navigation bar (`Home`, `Services`, `About`, `Contact`), hero CTA layout, or root-level page URLs (everything is a card list linking to `p/<slug>.html` with wiki TOC/backlinks).
+  - No business/personal homepage starter template (all 7 templates in [examples/](https://github.com/e12e/leisure-suit-laravel/blob/main/examples) include game props or `lsl://world/...` portals).
+  - No branding controls (layout preset, accent color, logo/favicon, SEO/OpenGraph tags, `sitemap.xml`, `robots.txt`, custom domain `CNAME`, or option to omit `world.lsl`/`snapshot.json` from client deliverables).
+  - Build mode ([wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js)) exposes internal jargon (`#lang lsl`, `SCUMM`, `IndexedDB`, `Auth Guard (200/401)`).
+
+---
+
+## Implementation Plan for Beta Readiness
+
+### Phase 1: Real RSS / Atom Blog Following
+1. **SSRF-hardened Edge RSS fetch & discovery (`adapters/edge/cloudflare/src/edge/rss.js`, wired in [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):**
+   - Add `POST /api/rss/fetch` (authenticated session required, rate-limited per user via existing `checkEdgeRateLimit` in [security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js)).
+   - Enforce strict outbound safety: `https:` only, reject credentials/non-standard ports, reject IPv4/IPv6 loopback/private/link-local/CGNAT/metadata literals and `.local`/`.internal` hostnames, use `redirect: "manual"` with at most 3 re-validated hops (workerd-safe), 5-second timeout, 512 KiB body cap via `readBoundedText`, and short response caching (`Cache` API) to avoid hammering source blogs.
+   - Support HTML `<link rel="alternate" type="application/rss+xml|application/atom+xml|application/feed+json">` auto-discovery when a user pastes a blog homepage URL.
+   - Parse RSS 2.0, Atom 1.0, and JSON Feed in pure JS (no external XML parser vulnerable to XXE/entity expansion), strip unsafe HTML to clean Markdown/plain text, and return normalized `{ feedTitle, feedUrl, siteUrl, items: [{ guid, title, link, publishedOn, summary }] }`.
+   - Add `POST /api/sites/:slug/rss/sync` (owner-authenticated) to refresh subscribed `Feed` records on a published RSS site, deduplicating `Article` entries by `slug`/`link` and optionally running via the existing hourly Worker cron trigger (`scheduled()` in [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js#L341)).
+2. **Reader UX in Browse Mode ([browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js)):**
+   - Detect feed-capable worlds generically from IR (`Feed` kind with `feed-url` property + `Article` kind, keeping ADR 0017 world-agnostic rules intact).
+   - Add a **Follow Blog / Feed URL** input (auto-discovers feed, creates `Feed`, ingests latest 10–20 posts), **Refresh Feeds** button with last-sync status/error feedback, **Unread / Starred / All** filter chips, and one-tap **Mark Read** / **Star** buttons on article cards.
+   - Add **Import OPML** and **Export OPML** buttons so beta testers can bring existing subscriptions and export backups.
+   - Add a "Clear Sample Feeds" action so testers can start cleanly with only their own blogs.
+
+### Phase 2: Client-Deliverable Standard Website Template & White-Label Output
+1. **New Starter Template (`examples/client-homepage.lsl`, registered in [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)):**
+   - Schema tailored to a standard small-business or portfolio homepage:
+     - `Page` (`title`, `slug`, `nav-order`, `summary`, `body`, `published`) seeded with `Home`, `Services`, `About`, and `Contact`.
+     - `Service` (or `Feature` cards: `title`, `summary`, `price-note`, `link`, `published`).
+     - Clean site metadata (`Title`, `Subtitle`, `Intro`, contact email, primary CTA label/URL, accent color, presentation mode).
+   - Zero game props, puzzles, or cross-world `lsl://` links.
+2. **White-Label `standard-web` Presentation in [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js) and [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js):**
+   - Support explicit presentation mode (`standard-web` vs existing `editorial-wiki` / `hybrid-app`) and 3 clean CSS presets (`Clean Business`, `Editorial`, `Minimal Studio`) with light/dark support and WCAG 2.2 AA/AAA contrast.
+   - In `standard-web` mode:
+     - Standard top navbar (`Brand Name` + `Home`, `Services`, `About`, `Contact` links) and responsive mobile menu.
+     - Homepage renders a hero band (headline, subtitle, primary CTA button, optional hero image), featured Services/Work cards, and body sections — no `Published Records (N)`, no `Search records...`, no `thing` pills, no `@handle`.
+     - Clean subpage routes (`/u/:handle/:slug/p/<slug>` on Edge and `./<slug>.html` in static export) without `Kind`, `Revisions`, `Backlinks (0)`, `Open in Reader App`, or `Play in Game`.
+     - Clean client footer with copyright/contact links only (omits `Developer & Machine Endpoints`, `MCP JSON-RPC 2.0`, `Leisure Suit Laravel Edge`, `Audio & Voice Controls` drawer unless enabled, and `Sponsor Hosting`).
+     - Replace hardcoded `"LSL STATIC"` favicon SVG with a clean generated client monogram SVG (initials + brand accent color) or uploaded site icon.
+     - Emit `<meta name="description">`, OpenGraph (`og:title`, `og:description`, `og:image`), `sitemap.xml`, `robots.txt`, optional `CNAME` file for custom domains, and an export option to omit `world.lsl` / `snapshot.json` from public client deliveries.
+
+### Phase 3: Non-Coder Homepage Builder & Beta Onboarding
+1. **Plain-Language Site Builder View ([wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js) and [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js)):**
+   - When editing a `standard-web` / client homepage template, default Build mode to a plain **Site Setup & Pages** editor (Site Title, Tagline, Brand Color, Theme Preset, Hero CTA, Contact Email, Custom Domain `CNAME`, Page & Service editors, Live Preview, Publish/Export), tucking `#lang lsl` source, Blueprint, and MCP under an `Advanced` disclosure.
+   - Apply the `LLM_UI_SMELLS.md` copy cleanup across [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) and [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js) (remove `IndexedDB`, `Cloudflare Workers Edge`, `SCUMM`, and `200`/`401` jargon from user-facing controls and the Passkey dialog).
+2. **Client Delivery Options:**
+   - Preview URL (`/u/:handle/:slug` in white-label `standard-web` layout) for client sign-off.
+   - One-click **Download Client Website ZIP** (clean HTML/CSS/assets/sitemap/robots/CNAME ready for any web host) and direct deploy to Cloudflare Pages / GitHub Pages / Neocities with custom-domain setup instructions.
+3. **Beta Tester Guide (`docs/beta-tester-guide.md`):**
+   - Short guide covering account sign-up, following 3 blogs + OPML import in the RSS app, and building + delivering a client homepage.
+
+### Phase 4: Security, Verification & Beta Gate
+- **RSS security tests:** Unit tests covering private IPv4/IPv6 SSRF rejection, redirect hop limits and unsafe redirect targets, oversized payloads, malformed XML/HTML sanitization, auto-discovery, OPML round-trip, and rate limiting.
+- **Client site output tests:** Unit + E2E assertions verifying `standard-web` HTML and static bundles contain zero `LSL`, `MCP`, `Play in Game`, `Published Records`, or `LSL STATIC` leakage, pass mobile `390x844` and desktop `1280x800` layout checks, and meet WCAG contrast.
+- **Live beta dry-run on `lsl.updraft.work`:** Follow real external blogs in RSS Reader and publish/export a sample client homepage end-to-end.
+
+### Decisions Needed Before Executing
+1. Should we execute **both tracks in order (Phase 1 RSS -> Phase 2/3 Client Homepage -> Phase 4 Verification)**, or prioritize one track first?
+2. For client deliverables with a custom domain, is **exporting/deploying to Cloudflare Pages, GitHub Pages, or ZIP with a `CNAME` file** sufficient for now, or do you also want custom-domain host routing directly inside the `lsl.updraft.work` Edge Worker?
+
+_Tools invoked: `update_focus` x6, `run_command` x5, `read_file` x13_
+
+### Turn 119 — User (2026-12-08 03:26 UTC)
+
+1 run tracks in parallel if possible 2 no custom domains on lsl. Think we still have some ideas not implemented - where is homeless man with sign,  selling licenses? Os2 ads? Drink based quiktravel?
+
+#### Assistant (2026-12-08 03:29 UTC)
+
+Launched three parallel track workers (`Worker A`: live RSS/Atom fetch & OPML support, `Worker B`: `client-homepage` starter template & white-label HTML/static bundle rendering, `Worker C`: Lefty's Bar license sellers, OS/2 ads & drink quicktravel). Waiting for all three workers to finish before running integration and verification.
+
+_Tools invoked: `update_focus` x4, `run_command` x6, `read_file` x4, `exit_plan_mode`, `update_steps`, `define_subagent`, `invoke_subagent` x3_
+
+#### Assistant (2026-12-08 03:33 UTC)
+
+Worker C finished (`examples/leftys-crud-bar.lsl`, `adapters/browser/web/verbs.js`, `tests/test-leftys-easter-eggs.rkt`, `10/10` hub/easter-egg Racket tests, `23/23` compiler/grammar tests, `5/5` mobile-shell unit tests, and `test-mobile-shell.mjs` passing). Waiting for Workers A and B to finish.
+
+#### Assistant (2026-12-08 03:34 UTC)
+
+Worker A finished (`adapters/edge/cloudflare/src/edge/rss.js`, `adapters/browser/web/rss-client.js`, `tests/unit/rss-reader-live.test.mjs`, `8/8` RSS unit tests and `14/14` ADR 0017 world-isolation tests passing). Waiting for Worker B to finish before starting integration.
+
+#### Assistant (2026-12-08 03:38 UTC)
+
+Integrated `client-homepage` into `adapters/browser/entry.rkt`, wired Edge RSS fetch/sync routes and `standard-web` SSR rendering (`worker.js`, `sites.js`, `render.js`, `deploy.js`), added generic feed-subscription/OPML UI in `browse.js`, added website presentation/branding options in `publish.js`, cleaned jargon copy in `index.html`/`wizard.js`, updated test world-count assertions (`7 -> 8`), and added `docs/beta-tester-guide.md`. Running `scripts/build_browser.py --force` now before executing all verification suites.
+
+_Tools invoked: `update_steps` x2, `update_focus` x5, `read_file` x48, `edit_file` x50, `run_command` x5, `write_file`_
+
+#### Assistant (2026-12-08 03:41 UTC)
+
+Updated the `leftys-crud-bar` count assertions and re-ran `/opt/homebrew/bin/mise run test`. Waiting for the run to complete.
+
+_Tools invoked: `update_focus` x4, `run_command` x3, `enter_plan_mode`, `manage_task` x5, `read_file` x8, `exit_plan_mode`, `update_steps` x2, `edit_file` x5_
+
+#### Assistant (2026-12-08 03:44 UTC)
+
+Racket tests (`195/195`), Node unit tests (`60/60`), bundle smoke tests, and Edge Worker tests passed. Running `tests/test-mobile-shell.mjs` now.
+
+_Tools invoked: `update_focus` x5, `run_command` x5_
+
+#### Assistant (2026-12-08 03:44 UTC)
+
+`tests/test-mobile-shell.mjs` passed. Running Tier 1 E2E browser suite now.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command`_

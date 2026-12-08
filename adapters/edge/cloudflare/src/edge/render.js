@@ -9,6 +9,38 @@ import { markdownExcerpt, markdownToc } from "../../../../../dist/js-entry.js";
 import { computeBacklinks, normalizeLookupKey, renderMarkdown } from "../../../../browser/web/modes/markdown.js";
 import { isSafeHttpUrl, isSafeMailto } from "../../../../browser/web/modes/helpers.js";
 import { escapeHtml, safeDecodeURIComponent } from "./security.js";
+import { renderStandardWebHomeHtml, renderStandardWebPageHtml } from "./render-standard-web.js";
+
+function isStandardWebPresentation(worldTemplate, state) {
+  const explicit = typeof state?.sitePresentation === "string" ? state.sitePresentation.trim().toLowerCase() : "";
+  if (explicit === "standard-web") return true;
+  if (explicit === "editorial-wiki" || explicit === "hybrid-app") return false;
+  return worldTemplate === "client-homepage";
+}
+
+function partitionStandardWebRecords(allThings) {
+  const list = (Array.isArray(allThings) ? allThings : []).filter(
+    (t) => t && t.properties?.published !== false && t.props?.published !== false,
+  );
+  const pages = [];
+  const services = [];
+  for (const item of list) {
+    const kind = String(item.kind || "").trim().toLowerCase();
+    const isContent = item.isContent === true || kind === "page" || kind === "article" || kind === "post" || kind === "doc";
+    if (isContent || (item.properties?.body && kind !== "service")) {
+      pages.push(item);
+    } else if (
+      kind === "service" ||
+      kind === "feature" ||
+      item.properties?.["price-note"] ||
+      item.properties?.priceNote ||
+      item.properties?.summary
+    ) {
+      services.push(item);
+    }
+  }
+  return { pages, services };
+}
 
 const BASE_CSS = `
   :root {
@@ -323,6 +355,26 @@ export function renderPublicSiteHtml({
   const encSlug = encodeURIComponent(slug);
   const siteParam = `@${handle}/${slug}`;
   const baseSitePath = `/u/${encHandle}/${encSlug}`;
+  if (isStandardWebPresentation(worldTemplate, state)) {
+    const { pages, services } = partitionStandardWebRecords(things);
+    return renderStandardWebHomeHtml({
+      title,
+      subtitle: state?.subtitle || blueprint?.subtitle || "",
+      intro: state?.intro || blueprint?.intro || "",
+      baseSitePath,
+      pages,
+      services,
+      heroImageUrl: state?.heroImageUrl || "",
+      ctaLabel: state?.ctaLabel || "",
+      ctaUrl: state?.ctaUrl || "",
+      contactEmail: state?.contactEmail || "",
+      themePreset: state?.themePreset || "clean-business",
+      brandAccent: state?.brandAccent || "",
+      copyrightName: state?.copyrightName || title,
+      updatedAt,
+      rootRelativeLinks: false,
+    });
+  }
   const rootPrefix = hasTrailingSlash ? "../../../" : "../../";
   const templateSandboxHref = `${rootPrefix}?world=${encodeURIComponent(worldTemplate)}#world=${encodeURIComponent(worldTemplate)}`;
   const playAdventureHref = `/?site=${encodeURIComponent(siteParam)}&mode=adventure`;
@@ -462,6 +514,8 @@ export function renderPublicArticleHtml({
   displayName,
   slug,
   title,
+  worldTemplate = "",
+  state = null,
   record,
   allThings,
   revisions = [],
@@ -474,6 +528,21 @@ export function renderPublicArticleHtml({
   const siteParam = `@${handle}/${slug}`;
   const baseSitePath = `/u/${encHandle}/${encSlug}`;
   const rawAllThings = Array.isArray(allThings) ? allThings : [];
+  if (isStandardWebPresentation(worldTemplate, state)) {
+    const { pages } = partitionStandardWebRecords(rawAllThings);
+    return renderStandardWebPageHtml({
+      title,
+      baseSitePath,
+      pages,
+      page: record,
+      contactEmail: state?.contactEmail || "",
+      themePreset: state?.themePreset || "clean-business",
+      brandAccent: state?.brandAccent || "",
+      copyrightName: state?.copyrightName || title,
+      updatedAt,
+      rootRelativeLinks: false,
+    });
+  }
   const visibleAllThings = rawAllThings.filter(
     (t) => t && t.properties?.published !== false && t.props?.published !== false,
   );

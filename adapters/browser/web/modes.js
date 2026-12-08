@@ -110,6 +110,10 @@ export function createModesController(options = {}) {
     hasDirectoryBehind: true,
     initialWikiSeeded: false,
     pendingFocusTarget: "",
+    feedFilter: "all",
+    rssStatus: "",
+    rssOk: true,
+    rssBusy: false,
   };
   const searchState = {
     query: "",

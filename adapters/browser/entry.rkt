@@ -16,7 +16,8 @@
          (prefix-in oregon: "../../examples/oregon-trail.lsl")
          (prefix-in larryhunt: "../../examples/where-in-the-world-is-larry.lsl")
          (prefix-in chirper: "../../examples/chirper.lsl")
-         (prefix-in rss: "../../examples/rss-reader.lsl"))
+         (prefix-in rss: "../../examples/rss-reader.lsl")
+         (prefix-in client: "../../examples/client-homepage.lsl"))
 
 (provide
  listWorlds
@@ -86,6 +87,7 @@
 (define larryhunt-lsl-source (include-lsl-source "where-in-the-world-is-larry.lsl"))
 (define chirper-lsl-source (include-lsl-source "chirper.lsl"))
 (define rss-lsl-source (include-lsl-source "rss-reader.lsl"))
+(define client-lsl-source (include-lsl-source "client-homepage.lsl"))
 
 ;; ---------------------------------------------------------------------------
 ;; Multi-World Registry & Opaque State Wrapper
@@ -104,7 +106,8 @@
    (world-entry "oregon-trail" oregon:world-spec oregon:make-world-state oregon-lsl-source)
    (world-entry "where-is-larry" larryhunt:world-spec larryhunt:make-world-state larryhunt-lsl-source)
    (world-entry "chirper" chirper:world-spec chirper:make-world-state chirper-lsl-source)
-   (world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)))
+   (world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)
+   (world-entry "client-homepage" client:world-spec client:make-world-state client-lsl-source)))
 
 (define (find-world-entry wid)
   (let loop ([es world-entries])

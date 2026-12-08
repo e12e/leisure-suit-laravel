@@ -22,6 +22,7 @@
 (define-runtime-path larry-lsl-path "../examples/where-in-the-world-is-larry.lsl")
 (define-runtime-path chirper-lsl-path "../examples/chirper.lsl")
 (define-runtime-path rss-lsl-path "../examples/rss-reader.lsl")
+(define-runtime-path client-lsl-path "../examples/client-homepage.lsl")
 
 (define (run-cmd state text)
   (define parsed (parse-command state text))
@@ -46,7 +47,7 @@
 
 (test-case "leftys-crud-bar preserves v1 backdrops/rules and adds The Bar Map"
   (check-true (world-spec? bar:world-spec))
-  (check-equal? (length (world-spec-rules bar:world-spec)) 23)
+  (check-equal? (length (world-spec-rules bar:world-spec)) 38)
 
   (define alley (world-room bar:world-spec 'back-alley))
   (define bar (world-room bar:world-spec 'leftys-bar))
@@ -524,7 +525,7 @@
 ;; 4. RacketScript (`racks`) Portability Check Across All 3 Examples
 ;; ---------------------------------------------------------------------------
 
-(test-case "all 7 .lsl examples compile cleanly via RacketScript (racks)"
+(test-case "all 8 .lsl examples compile cleanly via RacketScript (racks)"
   (define racks-exe (find-racks-exe))
   (check-not-false racks-exe "Could not locate racks executable")
   (define tmp-root (make-temporary-file "lsl-v2-racks-~a" 'directory))
@@ -537,7 +538,8 @@
                                   (list "oregon" oregon-lsl-path "oregon-trail.lsl.js")
                                   (list "larry" larry-lsl-path "where-in-the-world-is-larry.lsl.js")
                                   (list "chirper" chirper-lsl-path "chirper.lsl.js")
-                                  (list "rss" rss-lsl-path "rss-reader.lsl.js")))])
+                                  (list "rss" rss-lsl-path "rss-reader.lsl.js")
+                                  (list "client" client-lsl-path "client-homepage.lsl.js")))])
         (define sub (car entry))
         (define lsl-file (cadr entry))
         (define js-name (caddr entry))

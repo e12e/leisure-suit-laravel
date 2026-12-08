@@ -16,12 +16,57 @@ import {
 } from "./vault.js";
 import { loadSiteSyncMeta, saveSiteSyncMeta } from "../storage.js";
 
+function isWebsiteStarterSchema(scene, blueprint) {
+  const rawModels = Array.isArray(blueprint?.models)
+    ? blueprint.models
+    : Object.values(scene?.kinds || {});
+  return rawModels.some((model) => {
+    const props = Array.isArray(model?.properties) ? model.properties : [];
+    return props.some((p) => p?.name === "nav-label" || p?.name === "nav-order" || p?.name === "price-note");
+  });
+}
+
+function resolvePresentationOptions(publishState, scene, blueprint, snapshot = null) {
+  const stateMeta = snapshot && typeof snapshot === "object" ? snapshot : {};
+  const explicit =
+    typeof publishState?.sitePresentation === "string" && publishState.sitePresentation.trim()
+      ? publishState.sitePresentation.trim()
+      : typeof stateMeta.sitePresentation === "string" && stateMeta.sitePresentation.trim()
+        ? stateMeta.sitePresentation.trim()
+        : "";
+  const resolvedPresentation =
+    explicit || (isWebsiteStarterSchema(scene, blueprint) ? "standard-web" : "");
+  const fields = {};
+  if (resolvedPresentation) fields.sitePresentation = resolvedPresentation;
+  const themePreset = publishState?.themePreset || stateMeta.themePreset || "clean-business";
+  const brandAccent = publishState?.brandAccent || stateMeta.brandAccent || "";
+  const contactEmail = publishState?.contactEmail || stateMeta.contactEmail || "";
+  const ctaLabel = publishState?.ctaLabel || stateMeta.ctaLabel || "";
+  const ctaUrl = publishState?.ctaUrl || stateMeta.ctaUrl || "";
+  const copyrightName = publishState?.copyrightName || stateMeta.copyrightName || "";
+  const customDomain = publishState?.customDomain || stateMeta.customDomain || "";
+  if (themePreset) fields.themePreset = String(themePreset).trim();
+  if (brandAccent) fields.brandAccent = String(brandAccent).trim();
+  if (contactEmail) fields.contactEmail = String(contactEmail).trim();
+  if (ctaLabel) fields.ctaLabel = String(ctaLabel).trim();
+  if (ctaUrl) fields.ctaUrl = String(ctaUrl).trim();
+  if (copyrightName) fields.copyrightName = String(copyrightName).trim();
+  if (customDomain) fields.customDomain = String(customDomain).trim();
+  return fields;
+}
+
 function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
   const btn = doc.createElement("button");
   btn.type = "button";
   btn.id = "wizard-download-archive-btn";
   btn.className = "action-btn";
-  btn.textContent = "Download Static Archive (No Key Needed)";
+  const sceneInit = app?.getScene?.() || {};
+  const bpInit = app?.getBlueprint?.() || {};
+  const isClientSite =
+    resolvePresentationOptions(publishState, sceneInit, bpInit).sitePresentation === "standard-web";
+  btn.textContent = isClientSite
+    ? "Download Clean Website ZIP"
+    : "Download Static Archive (No Key Needed)";
   btn.addEventListener("click", async () => {
     const transport = app?.getTransport?.();
     let snapshot = null;
@@ -39,6 +84,7 @@ function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
       currentWizardCtx?.worldId ||
       app?.getWorldId?.() ||
       "lsl-site";
+    const presOpts = resolvePresentationOptions(publishState, scene, blueprint, snapshot);
     const { filename, zipBytes } = exportStaticArchive({
       worldId: currentWizardCtx?.worldId || app?.getWorldId?.() || slug,
       slug,
@@ -50,6 +96,8 @@ function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
         (typeof publishState?.sponsorUrl === "string" && publishState.sponsorUrl.trim()) ||
         (typeof snapshot?.sponsorUrl === "string" && snapshot.sponsorUrl.trim()) ||
         "",
+      publicOnly: presOpts.sitePresentation === "standard-web",
+      ...presOpts,
       scene,
       blueprint,
       snapshot: snapshot || {},
@@ -195,6 +243,135 @@ export function renderWizardPublishSlotView(ctx) {
     "Optional: add your own GitHub Sponsors or support link to your published site and static exports. 100% goes to your project — we take nothing.";
   sponsorWrap.append(sponsorLabel, sponsorInput, sponsorHint);
   form.append(sponsorWrap);
+
+  const sceneForBranding = currentWizardCtx?.scene || app?.getScene?.() || {};
+  const bpForBranding = currentWizardCtx?.blueprint || app?.getBlueprint?.() || {};
+  const brandDetails = doc.createElement("details");
+  brandDetails.id = "wizard-branding-details";
+  brandDetails.className = "pub-drawer wizard-branding-details";
+  if (isWebsiteStarterSchema(sceneForBranding, bpForBranding) || publishState.sitePresentation === "standard-web") {
+    brandDetails.open = true;
+  }
+  const brandSummary = doc.createElement("summary");
+  brandSummary.textContent = "Website Presentation & Branding";
+  const brandGrid = doc.createElement("div");
+  brandGrid.className = "wizard-branding-grid";
+
+  const addBrandSelect = (id, labelText, currentVal, options, onChange) => {
+    const wrap = doc.createElement("div");
+    wrap.className = "wizard-publish-field";
+    const lbl = doc.createElement("label");
+    lbl.htmlFor = id;
+    lbl.textContent = labelText;
+    const sel = doc.createElement("select");
+    sel.id = id;
+    for (const [val, txt] of options) {
+      const opt = doc.createElement("option");
+      opt.value = val;
+      opt.textContent = txt;
+      if (val === currentVal) opt.selected = true;
+      sel.append(opt);
+    }
+    sel.addEventListener("change", () => onChange(sel.value));
+    wrap.append(lbl, sel);
+    brandGrid.append(wrap);
+  };
+
+  const addBrandInput = (id, labelText, currentVal, placeholder, type = "text", onInput) => {
+    const wrap = doc.createElement("div");
+    wrap.className = "wizard-publish-field";
+    const lbl = doc.createElement("label");
+    lbl.htmlFor = id;
+    lbl.textContent = labelText;
+    const inp = doc.createElement("input");
+    inp.id = id;
+    inp.type = type;
+    inp.value = currentVal || "";
+    inp.placeholder = placeholder || "";
+    inp.addEventListener("input", () => onInput(inp.value));
+    wrap.append(lbl, inp);
+    brandGrid.append(wrap);
+  };
+
+  addBrandSelect(
+    "wizard-site-presentation",
+    "Site Presentation",
+    publishState.sitePresentation || "",
+    [
+      ["", "Auto (Match Starter)"],
+      ["standard-web", "Standard Client Website"],
+      ["editorial-wiki", "Editorial Reader / Wiki"],
+      ["hybrid-app", "Interactive Hybrid App"],
+    ],
+    (val) => {
+      publishState.sitePresentation = val;
+    },
+  );
+  addBrandSelect(
+    "wizard-theme-preset",
+    "Theme Preset",
+    publishState.themePreset || "clean-business",
+    [
+      ["clean-business", "Clean Business"],
+      ["editorial", "Editorial"],
+      ["minimal-studio", "Minimal Studio"],
+    ],
+    (val) => {
+      publishState.themePreset = val;
+    },
+  );
+  addBrandInput(
+    "wizard-brand-accent",
+    "Brand Accent Color",
+    publishState.brandAccent || "#1456b8",
+    "#1456b8",
+    "text",
+    (val) => {
+      publishState.brandAccent = val;
+    },
+  );
+  addBrandInput(
+    "wizard-cta-label",
+    "Hero CTA Button Label",
+    publishState.ctaLabel || "",
+    "Book a Consult",
+    "text",
+    (val) => {
+      publishState.ctaLabel = val;
+    },
+  );
+  addBrandInput(
+    "wizard-cta-url",
+    "Hero CTA Link / Email URL",
+    publishState.ctaUrl || "",
+    "mailto:hello@example.com or ./contact.html",
+    "text",
+    (val) => {
+      publishState.ctaUrl = val;
+    },
+  );
+  addBrandInput(
+    "wizard-contact-email",
+    "Footer Contact Email",
+    publishState.contactEmail || "",
+    "hello@clientstudio.com",
+    "email",
+    (val) => {
+      publishState.contactEmail = val;
+    },
+  );
+  addBrandInput(
+    "wizard-custom-domain",
+    "Export Custom Domain (CNAME only)",
+    publishState.customDomain || "",
+    "www.clientdomain.com",
+    "text",
+    (val) => {
+      publishState.customDomain = val;
+    },
+  );
+  brandDetails.append(brandSummary, brandGrid);
+  form.append(brandDetails);
 
   const isExisting = publishState.sites.some(
     (s) => s.slug === publishState.slug.trim().toLowerCase(),
@@ -494,11 +671,33 @@ export async function publishSiteAction(ctx) {
       publishState.statusOk = false;
       return { ok: false, status: 400, error: publishState.statusText };
     }
+    const presOpts = resolvePresentationOptions(
+      publishState,
+      app?.getScene?.() || {},
+      app?.getBlueprint?.() || {},
+      stateJson,
+    );
     const nextStateJson = { ...stateJson };
     if (trimmedSponsor) {
       nextStateJson.sponsorUrl = trimmedSponsor;
     } else {
       delete nextStateJson.sponsorUrl;
+    }
+    for (const key of [
+      "sitePresentation",
+      "themePreset",
+      "brandAccent",
+      "contactEmail",
+      "ctaLabel",
+      "ctaUrl",
+      "copyrightName",
+      "customDomain",
+    ]) {
+      if (presOpts[key]) {
+        nextStateJson[key] = presOpts[key];
+      } else {
+        delete nextStateJson[key];
+      }
     }
 
     const sitePayload = {
@@ -742,6 +941,22 @@ export async function loadPublishedSiteAction(ctx, slug) {
   publishState.published = Boolean(site.published);
   publishState.sponsorUrl =
     typeof site.state?.sponsorUrl === "string" ? site.state.sponsorUrl : "";
+  publishState.sitePresentation =
+    typeof site.state?.sitePresentation === "string" ? site.state.sitePresentation : "";
+  publishState.themePreset =
+    typeof site.state?.themePreset === "string" ? site.state.themePreset : "clean-business";
+  publishState.brandAccent =
+    typeof site.state?.brandAccent === "string" ? site.state.brandAccent : "#1456b8";
+  publishState.contactEmail =
+    typeof site.state?.contactEmail === "string" ? site.state.contactEmail : "";
+  publishState.ctaLabel =
+    typeof site.state?.ctaLabel === "string" ? site.state.ctaLabel : "";
+  publishState.ctaUrl =
+    typeof site.state?.ctaUrl === "string" ? site.state.ctaUrl : "";
+  publishState.copyrightName =
+    typeof site.state?.copyrightName === "string" ? site.state.copyrightName : "";
+  publishState.customDomain =
+    typeof site.state?.customDomain === "string" ? site.state.customDomain : "";
   publishState.publishedUrl = site.published
     ? buildPublicSiteRelativeUrl(activeHandle || getSessionState().user?.handle, site.slug)
     : "";

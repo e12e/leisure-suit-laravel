@@ -1165,7 +1165,7 @@ async function main() {
     method: "POST",
     body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_worlds", arguments: {} } },
   });
-  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 7);
+  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 8);
 
   const mcpAnonWrite = await callJson(env, ORIGIN, "/api/mcp", {
     method: "POST",

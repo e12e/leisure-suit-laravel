@@ -106,7 +106,7 @@ export function renderWizardView(ctx) {
     btn.textContent = w.title || w.id;
     if (isServer && w.id !== worldId) {
       btn.disabled = true;
-      btn.title = "World switching is only available in Local ES6 + IndexedDB mode.";
+      btn.title = "Switch starter templates from a local session.";
     }
     btn.addEventListener("click", () => {
       if (typeof onWorldSwitch === "function") {
@@ -156,7 +156,7 @@ export function renderWizardView(ctx) {
   const authStatus = doc.createElement("span");
   authStatus.className = "status-badge";
   authStatus.dataset.auth = String(authenticated);
-  authStatus.textContent = `Auth Guard: ${authenticated ? "authenticated (200)" : "unauthenticated (401 on protected routes)"}`;
+  authStatus.textContent = `Edit Access: ${authenticated ? "unlocked" : "pass required"}`;
   authRow.append(authStatus);
 
   const authCtrlState = app?.getAuthController?.()?.getState?.();
@@ -165,7 +165,7 @@ export function renderWizardView(ctx) {
     storageNotice.id = "wizard-storage-notice";
     storageNotice.className = "hint-text storage-notice";
     storageNotice.textContent =
-      "Storage: edits stay in local browser IndexedDB until you export JSON, build a Static HTML ZIP, or publish/self-host on a backend.";
+      "Edits stay in this browser until you export JSON, download a Website ZIP, or publish to an account.";
     topPanel.append(storageNotice);
   }
 

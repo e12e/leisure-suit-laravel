@@ -137,7 +137,7 @@
 
 (test-case "leftys-crud-bar lowered 5-phase rules"
   (define rules (world-spec-rules world-spec))
-  (check-equal? (length rules) 23)
+  (check-equal? (length rules) 38)
 
   (define r-before-order
     (find-rule rules 'before 'order '(kind drink) '(flag-not authenticated)))

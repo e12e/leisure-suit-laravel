@@ -1010,12 +1010,12 @@ export function registerTests(suite) {
     id: "LAUNCH-T3-12",
     features: [10, 6],
     tier: 3,
-    title: "Auth/CRUD/Publishing DSL Wave 2 x bundled chirper.lsl (401 guest, 403 non-owner, 7 worlds)",
+    title: "Auth/CRUD/Publishing DSL Wave 2 x bundled chirper.lsl (401 guest, 403 non-owner, 8 worlds)",
     tags: ["launch", "pairwise", "chirper", "dsl-auth"],
     fn: async ({ cli }) => {
       const entry = await cli.loadJsEntry();
       const worlds = await cli.listWorldsJs();
-      assert.equal(worlds.length, 7, `Expected 7 bundled worlds, got ${worlds.length}`);
+      assert.equal(worlds.length, 8, `Expected 8 bundled worlds, got ${worlds.length}`);
       assert.ok(worlds.some((w) => w.id === "chirper"), "chirper must be in listWorlds()");
 
       const st0 = await cli.initWorldJs("chirper");

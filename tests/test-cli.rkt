@@ -77,7 +77,7 @@
         void
         (lambda ()
           (check-equal? (query-value conn1 "SELECT COUNT(*) FROM lsl_meta") 4)
-          (check-equal? (query-value conn1 "SELECT COUNT(*) FROM drinks") 11)
+          (check-equal? (query-value conn1 "SELECT COUNT(*) FROM drinks") 12)
           (check-equal? (query-value conn1 "SELECT COUNT(*) FROM guests") 1)
           (define st0 (load-world-state conn1 world-spec))
           (check-equal? (world-state-current-room st0) 'back-alley)

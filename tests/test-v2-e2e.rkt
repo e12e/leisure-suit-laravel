@@ -158,7 +158,7 @@
          (define j-map0 (response-json r-map0))
          (check-equal? (hash-ref j-map0 'currentRoom) "back-alley")
          (check-true (hash-ref (find-room-node j-map0 "vip-lounge") 'locked))
-         (check-equal? (hash-ref (find-room-node j-map0 "back-alley") 'entityCount) 5)
+         (check-equal? (hash-ref (find-room-node j-map0 "back-alley") 'entityCount) 6)
 
          ;; Synonyms: grab bar map -> inventory (roomId null in JSON search hit)
          (define r-grab (handler (make-test-request "POST" "/api/action" (hasheq 'command "grab the bar map"))))
@@ -251,7 +251,7 @@
          (check-equal? (hash-ref (hash-ref (hash-ref j-reset 'scene) 'room) 'id) "back-alley")
          (check-false (hash-ref (hash-ref (hash-ref j-reset 'scene) 'flags) 'authenticated))
          (define r-map-reset (handler (make-test-request "GET" "/api/sitemap")))
-         (check-equal? (hash-ref (find-room-node (response-json r-map-reset) "back-alley") 'entityCount) 5))
+         (check-equal? (hash-ref (find-room-node (response-json r-map-reset) "back-alley") 'entityCount) 6))
        (lambda ()
          (disconnect conn))))))
 
