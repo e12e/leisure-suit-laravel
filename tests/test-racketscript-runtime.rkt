@@ -700,8 +700,16 @@ EOS
                      (format "racks failed for entry.rkt:\nstdout:\n~a\nstderr:\n~a"
                              (get-output-string out-port)
                              (get-output-string err-port)))
-         (define compiled-entry (build-path tmp-dir "modules" "adapters" "browser" "entry.rkt.js"))
-         (check-true (file-exists? compiled-entry))
+         (define modules-dir (build-path tmp-dir "modules"))
+         (define compiled-entry
+           (and (directory-exists? modules-dir)
+                (for/first ([p (in-directory modules-dir)]
+                            #:when (and (file-exists? p)
+                                        (let ([fn (file-name-from-path p)])
+                                          (and fn (equal? (path->string fn) "entry.rkt.js")))))
+                  p)))
+         (check-not-false compiled-entry
+                          (format "Could not locate entry.rkt.js under ~a" modules-dir))
          (run-node-suite! node-exe compiled-entry))
        (lambda ()
          (when (directory-exists? tmp-dir)
