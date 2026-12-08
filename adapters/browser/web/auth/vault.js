@@ -341,6 +341,7 @@ export function createVaultController(options = {}) {
   let initialized = false;
   let statusText = "";
   let statusOk = true;
+  let pendingFocusProvider = "";
 
   function setStatus(msg, ok = true) {
     statusText = msg ? String(msg) : "";
@@ -417,6 +418,7 @@ export function createVaultController(options = {}) {
       const card = doc.createElement("form");
       card.className = "vault-provider-card";
       card.dataset.provider = prov.id;
+      card.dataset.vaultProvider = prov.id;
 
       const head = doc.createElement("div");
       head.className = "vault-provider-head";
@@ -444,6 +446,7 @@ export function createVaultController(options = {}) {
       keyInput.autocomplete = "off";
       keyInput.spellcheck = false;
       keyInput.placeholder = prov.placeholder;
+      keyInput.dataset.vaultKeyInput = prov.id;
       keyWrap.append(keyLabel, keyInput);
 
       const metaInputs = [];
@@ -585,12 +588,28 @@ export function createVaultController(options = {}) {
     });
   }
 
-  async function openDialog() {
+  function focusPendingProvider() {
+    if (!pendingFocusProvider || !bodyEl) return;
+    const providerKey = pendingFocusProvider;
+    pendingFocusProvider = "";
+    const cards = Array.from(bodyEl.querySelectorAll?.("[data-vault-provider]") || []);
+    const targetCard = cards.find(
+      (el) => String(el?.dataset?.vaultProvider || "").toLowerCase() === providerKey,
+    );
+    if (!targetCard) return;
+    targetCard.scrollIntoView?.({ block: "nearest" });
+    const input = targetCard.querySelector?.("[data-vault-key-input]");
+    input?.focus?.();
+  }
+
+  async function openDialog(opts = {}) {
     wireEvents();
+    pendingFocusProvider = String(opts?.provider || "").trim().toLowerCase();
     setStatus("", true);
     render();
     dialogEl?.showModal?.();
     await refreshKeys();
+    focusPendingProvider();
   }
 
   return {

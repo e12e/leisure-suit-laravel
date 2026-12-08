@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v13";
-const PAGES_CACHE = "lsl-pages-v13";
+const SHELL_CACHE = "lsl-shell-v14";
+const PAGES_CACHE = "lsl-pages-v14";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_REL_PATHS = [
@@ -75,6 +75,10 @@ const PRECACHE_REL_PATHS = [
   "./assets/posters/powerbuilder-sign-back.webp",
   "./assets/posters/os2-warp-ad.webp",
   "./assets/posters/os2-neon-billboard.webp",
+  "./assets/posters/flopperus-sign.webp",
+  "./assets/flopperus-plate.webp",
+  "./assets/flopperus-noir-plate.webp",
+  "./assets/flopperus.svg",
 ];
 
 function resolveRelativeUrl(relPath) {

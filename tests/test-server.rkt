@@ -405,14 +405,15 @@
       (check-equal? (hash-ref j-blank-q 'hits) '())
 
       ;; 3. Ranked search hit + kind filtering + infix/route parity.
-      ;; "ale" hits House Ale via FTS5 first, plus Dumpster ("stale") via core/search infix merge.
+      ;; "ale" hits House Ale via FTS5 first, plus Dumpster ("stale"), Flopperus Sign ("wholesale"),
+      ;; and Floppy Duplicator Tower ("wholesale") via core/search infix merge.
       (define r-ale (handler (make-test-request "GET" "/api/search?q=ale")))
       (check-equal? (response-code r-ale) 200)
       (check-equal? (find-header-val r-ale #"Access-Control-Allow-Origin") "*")
       (define j-ale (response-json r-ale))
       (check-true (hash-ref j-ale 'ok))
       (check-equal? (hash-ref j-ale 'query) "ale")
-      (check-equal? (hash-ref j-ale 'count) 2)
+      (check-equal? (hash-ref j-ale 'count) 4)
       (define ale-hit (car (hash-ref j-ale 'hits)))
       (check-equal? (hash-ref ale-hit 'id) "house-ale")
       (check-equal? (hash-ref ale-hit 'kind) "drink")
@@ -661,7 +662,7 @@
                                                             'arguments (hasheq 'query "ale"))))))
       (check-equal? (response-code r-search-ale) 200)
       (define j-search-ale (hash-ref (hash-ref (response-json r-search-ale) 'result) 'structuredContent))
-      (check-equal? (hash-ref j-search-ale 'count) 2)
+      (check-equal? (hash-ref j-search-ale 'count) 4)
 
       (define r-search-locked
         (handler (make-test-request "POST" "/api/mcp"

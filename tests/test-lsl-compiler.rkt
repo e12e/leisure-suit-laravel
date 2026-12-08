@@ -1020,4 +1020,33 @@
   (check-equal? (hash-ref scene "companionPrompt") "Help visitors browse articles.")
   (check-true (hash? (hash-ref scene "designInfo")))
   (define bad-design (compile-lsl-source "Title is \"Bad\".\nDesign is \"neon-slop\".\nRoom is a room.\n"))
-  (check-false (lsl-compile-result-ok? bad-design)))
+  (check-false (lsl-compile-result-ok? bad-design))
+
+  (define multi-screen-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Admin Screen Targets Test\".\n"
+     "Office is a room.\n"
+     "Vault Safe is a scenery in Office.\n"
+     "Publish Desk is a scenery in Office.\n"
+     "Admin Console is a scenery in Office.\n"
+     "Voice Deck is a scenery in Office.\n"
+     "The player starts in Office.\n"
+     "Instead of using Vault Safe: open screen \"vault\" with mode \"cloudflare_pages\" and say \"Vault open.\".\n"
+     "Instead of using Publish Desk: open screen \"publish\" with mode \"cloudflare-pages\" and say \"Publish open.\".\n"
+     "Instead of using Admin Console: open screen \"admin\" and say \"Admin open.\".\n"
+     "Instead of using Voice Deck: open screen \"media\" and say \"Recorder open.\".\n"))
+  (define mres (compile-lsl-source multi-screen-src))
+  (check-true (lsl-compile-result-ok? mres) (format "Multi-screen compile errors: ~a" (lsl-compile-result-errors mres)))
+  (define mst0 (make-initial-state (lsl-compile-result-spec mres)))
+  (for ([pair (in-list '((vault-safe "vault" "cloudflare_pages")
+                         (publish-desk "publish" "cloudflare-pages")
+                         (admin-console "admin" "")
+                         (voice-deck "media" "")))])
+    (define res-x (execute-action mst0 (action 'use (car pair) #f (hasheq))))
+    (check-true (action-result-ok? res-x))
+    (check-true (ormap (lambda (d)
+                         (and (equal? (hash-ref d "type" #f) "open-screen")
+                              (equal? (hash-ref d "tab" #f) (cadr pair))
+                              (equal? (hash-ref d "mode" #f) (caddr pair))))
+                       (action-result-diffs res-x)))))

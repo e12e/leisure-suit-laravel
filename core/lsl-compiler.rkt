@@ -2941,11 +2941,11 @@
        (and (if (peek-word-ci? 0 "screen")
                 (consume!)
                 (fail-at (peek) "Expected 'screen' after 'open'."))
-            (let ([ttok (expect! 'STRING "Expected quoted screen tab name (form, datasheet, modern, vintage) after 'open screen'.")])
+            (let ([ttok (expect! 'STRING "Expected quoted screen tab name (form, datasheet, modern, vintage, vault, publish, self-host, admin, media) after 'open screen'.")])
               (and ttok
                    (let ([tab (str-downcase (str-trim (tok-val ttok)))])
-                     (and (or (member tab '("form" "datasheet" "modern" "vintage"))
-                              (fail-at ttok "open screen tab must be one of: form, datasheet, modern, vintage."))
+                     (and (or (member tab '("form" "datasheet" "modern" "vintage" "vault" "publish" "self-host" "admin" "media"))
+                              (fail-at ttok "open screen tab must be one of: form, datasheet, modern, vintage, vault, publish, self-host, admin, media."))
                           (let* ([mode-str
                                   (if (and (peek-is? 'WITH) (peek-word-ci? 1 "mode"))
                                       (begin

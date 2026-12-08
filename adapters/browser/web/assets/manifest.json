@@ -200,6 +200,7 @@
     "alley.svg": "back-alley",
     "bar.svg": "leftys-bar",
     "vip.svg": "vip-lounge",
+    "flopperus.svg": "flopperus-loft",
     "blog.svg": "blog",
     "site.svg": "site",
     "wiki.svg": "wiki",
@@ -210,6 +211,8 @@
     "cv.svg": "cv"
   },
   "roomAliases": {
+    "office": "flopperus-loft",
+    "flopperus": "flopperus-loft",
     "editorial-desk": "site",
     "wiki-archive": "wiki",
     "drafts-archive": "drafts",
@@ -318,6 +321,26 @@
       "spawn": { "x": 50, "y": 84 },
       "palette": { "ambient": "#190c18", "accent": "#ffd578", "floorShadow": "#260812" }
     },
+    "flopperus-loft": {
+      "id": "flopperus-loft",
+      "label": "Flopperus Loft (Larry's Office)",
+      "stem": "flopperus",
+      "plate": { "webp": "./assets/flopperus-plate.webp", "png": "./assets/flopperus-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/flopperus.svg",
+      "foreground": null,
+      "effect": "paper-motes",
+      "styles": {
+        "noir": {
+          "plate": { "webp": "./assets/flopperus-noir-plate.webp", "png": "./assets/flopperus-plate.png", "width": 1280, "height": 720 },
+          "foreground": null,
+          "effect": "noir-editorial"
+        }
+      },
+      "walkPolygon": [[14, 74], [86, 74], [90, 92], [10, 92]],
+      "walkBounds": { "yMin": 74, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 84 },
+      "palette": { "ambient": "#181412", "accent": "#f59e0b", "floorShadow": "#0c0908" }
+    },
     "vip-lounge": {
       "id": "vip-lounge",
       "label": "The VIP Lounge",
@@ -337,6 +360,26 @@
       "walkBounds": { "yMin": 74, "yMax": 92, "scaleMin": 0.74, "scaleMax": 1.05 },
       "spawn": { "x": 50, "y": 84 },
       "palette": { "ambient": "#190c18", "accent": "#ffd578", "floorShadow": "#260812" }
+    },
+    "flopperus-loft": {
+      "id": "flopperus-loft",
+      "label": "Flopperus Loft (Larry's Office)",
+      "stem": "flopperus",
+      "plate": { "webp": "./assets/flopperus-plate.webp", "png": "./assets/flopperus-plate.png", "width": 1280, "height": 720 },
+      "svgFallback": "./assets/flopperus.svg",
+      "foreground": null,
+      "effect": "paper-motes",
+      "styles": {
+        "noir": {
+          "plate": { "webp": "./assets/flopperus-noir-plate.webp", "png": "./assets/flopperus-plate.png", "width": 1280, "height": 720 },
+          "foreground": null,
+          "effect": "noir-editorial"
+        }
+      },
+      "walkPolygon": [[14, 74], [86, 74], [90, 92], [10, 92]],
+      "walkBounds": { "yMin": 74, "yMax": 92, "scaleMin": 0.72, "scaleMax": 1.05 },
+      "spawn": { "x": 50, "y": 84 },
+      "palette": { "ambient": "#181412", "accent": "#f59e0b", "floorShadow": "#0c0908" }
     },
     "blog": {
       "id": "blog",

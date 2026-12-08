@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="Flopperus Loft, Larry's second-floor attic office with Flopperus wholesale signboard, floppy duplicator tower, self-hosting desk, Cloudflare vault safe, and admin telemetry console">
+  <defs>
+    <linearGradient id="attic-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#17120e"/>
+      <stop offset="65%" stop-color="#282018"/>
+      <stop offset="100%" stop-color="#14100c"/>
+    </linearGradient>
+    <linearGradient id="attic-floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3a2718"/>
+      <stop offset="100%" stop-color="#1b120b"/>
+    </linearGradient>
+    <radialGradient id="lamp-warm" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Sloped Attic Walls & Timber Rafters -->
+  <rect x="0" y="0" width="800" height="328" fill="url(#attic-wall)"/>
+  <polygon points="0,0 130,0 0,150" fill="#120d09"/>
+  <polygon points="800,0 670,0 800,150" fill="#120d09"/>
+  <line x1="0" y1="150" x2="130" y2="0" stroke="#57391e" stroke-width="10"/>
+  <line x1="800" y1="150" x2="670" y2="0" stroke="#57391e" stroke-width="10"/>
+  <rect x="130" y="0" width="540" height="16" fill="#462d17"/>
+
+  <!-- Timber Plank Floor (y: 328..450) -->
+  <rect x="0" y="328" width="800" height="122" fill="url(#attic-floor)"/>
+  <line x1="0" y1="328" x2="800" y2="328" stroke="#784f2a" stroke-width="3"/>
+  <line x1="0" y1="362" x2="800" y2="362" stroke="#24170e" stroke-width="1.5"/>
+  <line x1="0" y1="402" x2="800" y2="402" stroke="#24170e" stroke-width="1.5"/>
+
+  <!-- Arched Attic Window Looking Over Rainy Neon Alley -->
+  <path d="M 332 140 A 56 56 0 0 1 444 140 L 444 206 L 332 206 Z" fill="#0b172a" stroke="#57391e" stroke-width="6"/>
+  <ellipse cx="388" cy="176" rx="34" ry="18" fill="#38bdf8" opacity="0.22"/>
+  <line x1="388" y1="84" x2="388" y2="206" stroke="#462d17" stroke-width="4"/>
+  <line x1="332" y1="146" x2="444" y2="146" stroke="#462d17" stroke-width="4"/>
+
+  <!-- Upper-Left Flopperus Wholesale Signboard (x:10..34%, y:8..30%) -->
+  <g>
+    <rect x="82" y="38" width="188" height="94" rx="6" fill="#151923" stroke="#d97706" stroke-width="4"/>
+    <text x="176" y="74" text-anchor="middle" font-family="Impact, sans-serif" font-size="28" fill="#fbbf24" letter-spacing="2">FLOPPERUS</text>
+    <text x="176" y="96" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="10.5" fill="#f8fafc">"We will distribute it for you wholesale."</text>
+    <rect x="158" y="106" width="36" height="18" rx="2" fill="#2563eb" stroke="#93c5fd" stroke-width="1"/>
+  </g>
+
+  <!-- Top-Center Voiceover Cassette Deck (x:54..70%, y:12..34%) -->
+  <g>
+    <rect x="434" y="102" width="124" height="16" fill="#4f331b"/>
+    <rect x="444" y="64" width="104" height="38" rx="4" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="454" y="74" width="38" height="18" fill="#0f172a" stroke="#64748b"/>
+    <circle cx="465" cy="83" r="4" fill="#fbbf24"/>
+    <circle cx="481" cy="83" r="4" fill="#fbbf24"/>
+    <rect x="504" y="74" width="34" height="10" fill="#0f172a"/>
+    <rect x="507" y="77" width="18" height="4" fill="#34d399"/>
+  </g>
+
+  <!-- Top-Right 7-Bay Floppy Duplicator Tower & Diskette Crates (x:80..95%, y:12..34%) -->
+  <g>
+    <rect x="642" y="54" width="114" height="96" rx="4" fill="#1e293b" stroke="#64748b" stroke-width="2.5"/>
+    <rect x="652" y="64" width="54" height="10" fill="#0f172a" stroke="#475569"/>
+    <rect x="652" y="80" width="54" height="10" fill="#0f172a" stroke="#475569"/>
+    <rect x="652" y="96" width="54" height="10" fill="#0f172a" stroke="#475569"/>
+    <rect x="652" y="112" width="54" height="10" fill="#0f172a" stroke="#475569"/>
+    <circle cx="722" cy="70" r="3" fill="#22c55e"/>
+    <circle cx="734" cy="70" r="3" fill="#f59e0b"/>
+    <rect x="714" y="96" width="34" height="44" fill="#92400e" stroke="#451a03"/>
+  </g>
+
+  <!-- Left-Center Self-Hosting Desk (x:24..40%, y:52..74%) -->
+  <g>
+    <ellipse cx="256" cy="240" rx="68" ry="44" fill="url(#lamp-warm)"/>
+    <rect x="192" y="248" width="128" height="78" fill="#5c351b" stroke="#2c160a" stroke-width="3"/>
+    <rect x="184" y="238" width="144" height="14" rx="2" fill="#7c4724"/>
+    <rect x="218" y="196" width="66" height="42" rx="4" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="224" y="202" width="54" height="30" fill="#0f172a"/>
+    <text x="251" y="220" text-anchor="middle" font-family="monospace" font-size="8.5" fill="#7dd3fc">SELF-HOST</text>
+  </g>
+
+  <!-- Center Cloudflare Secret Key Vault Safe (x:48..64%, y:48..72%) -->
+  <g>
+    <rect x="388" y="222" width="120" height="104" rx="6" fill="#334155" stroke="#94a3b8" stroke-width="3"/>
+    <rect x="400" y="234" width="96" height="80" rx="4" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+    <circle cx="448" cy="272" r="18" fill="#475569" stroke="#f59e0b" stroke-width="2.5"/>
+    <circle cx="484" cy="246" r="4" fill="#fbbf24"/>
+    <text x="448" y="304" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="bold" fill="#fbbf24">CF VAULT</text>
+  </g>
+
+  <!-- Right Admin Telemetry Console (x:72..88%, y:48..72%) -->
+  <g>
+    <rect x="576" y="246" width="128" height="80" fill="#1e293b" stroke="#475569" stroke-width="3"/>
+    <rect x="568" y="236" width="144" height="12" fill="#334155"/>
+    <rect x="582" y="192" width="58" height="44" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+    <rect x="646" y="192" width="58" height="44" rx="3" fill="#0f172a" stroke="#f59e0b" stroke-width="2"/>
+    <text x="611" y="218" text-anchor="middle" font-family="monospace" font-size="8" fill="#38bdf8">METRICS</text>
+    <text x="675" y="218" text-anchor="middle" font-family="monospace" font-size="8" fill="#fbbf24">ADMIN</text>
+  </g>
+
+  <!-- Lower-Left Wooden Stairwell Down to Back Alley (x:4..17%, y:68..90%) -->
+  <g>
+    <rect x="30" y="306" width="106" height="100" fill="#140d08" stroke="#784f2a" stroke-width="3"/>
+    <line x1="34" y1="330" x2="132" y2="330" stroke="#5c3a1e" stroke-width="4"/>
+    <line x1="34" y1="354" x2="132" y2="354" stroke="#5c3a1e" stroke-width="4"/>
+    <line x1="34" y1="378" x2="132" y2="378" stroke="#5c3a1e" stroke-width="4"/>
+    <text x="83" y="398" text-anchor="middle" font-family="monospace" font-size="10" font-weight="bold" fill="#fbbf24">DOWN TO ALLEY</text>
+  </g>
+</svg>

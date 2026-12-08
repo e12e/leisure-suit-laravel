@@ -48,7 +48,7 @@
 
 (test-case "leftys-crud-bar preserves v1 backdrops/rules and adds The Bar Map"
   (check-true (world-spec? bar:world-spec))
-  (check-equal? (length (world-spec-rules bar:world-spec)) 61)
+  (check-equal? (length (world-spec-rules bar:world-spec)) 68)
 
   (define alley (world-room bar:world-spec 'back-alley))
   (define bar (world-room bar:world-spec 'leftys-bar))

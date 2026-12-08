@@ -20,9 +20,9 @@ MAX_PLATE_BYTES = 307_200  # 300 KB
 STAGE_WIDTH = 1280
 STAGE_HEIGHT = 720
 
-REQUIRED_STEMS = ("alley", "bar", "vip", "blog", "linkedin")
+REQUIRED_STEMS = ("alley", "bar", "vip", "flopperus", "blog", "linkedin")
 REQUIRED_FG = ("bar-fg.png", "vip-fg.png")
-REQUIRED_SVGS = ("alley.svg", "bar.svg", "vip.svg")
+REQUIRED_SVGS = ("alley.svg", "bar.svg", "vip.svg", "flopperus.svg")
 REQUIRED_EFFECTS = ("rain", "neon-bar", "vip-shimmer", "paper-motes", "network-pulse")
 REQUIRED_NOIR_EFFECTS = (
     "noir-rain",
@@ -39,6 +39,7 @@ REQUIRED_ROOMS = (
     "leftys-bar",
     "vip",
     "vip-lounge",
+    "flopperus-loft",
     "blog",
     "site",
     "wiki",
@@ -52,6 +53,7 @@ REQUIRED_BACKDROP_ALIASES = (
     "alley.svg",
     "bar.svg",
     "vip.svg",
+    "flopperus.svg",
     "blog.svg",
     "site.svg",
     "wiki.svg",

@@ -8652,4 +8652,80 @@ _Tools invoked: `edit_file`, `run_command` x2_
 
 _Tools invoked: `update_focus`, `run_command`_
 
-_Tools invoked: `run_command` x6, `read_file` x5, `edit_file` x3_
+#### Assistant (2026-12-08 22:44 UTC)
+
+Committed and pushed `cb7239b` (`feat: add in-app human voiceover recording and photo/webcam capture`) to `main`. Waiting 10 seconds for GitHub Actions to register the triggered workflow runs before watching them.
+
+_Tools invoked: `run_command` x12, `read_file` x5, `edit_file` x3, `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `schedule`_
+
+#### Assistant (2026-12-08 22:45 UTC)
+
+Watching the three GitHub Actions workflows on `cb7239b`: `CI` (`48179617808`), `Deploy Cloudflare Edge Worker` (`48179617690`), and `Deploy GitHub Pages Demo` (`48179617802`).
+
+_Tools invoked: `run_command` x4, `update_focus`_
+
+#### Assistant (2026-12-08 22:46 UTC)
+
+`Deploy GitHub Pages Demo` (`48179617802`) succeeded (`build` `1m15s`, `deploy` `11s`). Waiting on `Deploy Cloudflare Edge Worker` (`48179617690`) and `CI` (`48179617808`).
+
+#### Assistant (2026-12-08 22:46 UTC)
+
+`Deploy Cloudflare Edge Worker` (`48179617690`) succeeded (`1m35s`), and `https://lsl.updraft.work/` is serving the updated `Permissions-Policy` and CSP headers (`HTTP/2 200`). Waiting on `CI` (`48179617808`) to finish.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-08 22:49 UTC)
+
+All three GitHub Actions workflows on `cb7239b` (`CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages Demo`) completed with `success`. Synthesizing the audio summary before uploading to Google Drive.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command`_
+
+#### Assistant (2026-12-08 22:50 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1gguxHpQ0I9PJ_fFUYBgeyKaGZgMm0upR/view?usp=drivesdk (`mp3`, `24000 Hz`, mono, `69.74s`, `418,464` bytes, `48000 bps`, `en-GB-SoniaNeural`).
+
+In-app human voiceover recording and photo/webcam capture are implemented and live on `main` commit `cb7239b`.
+
+### Human Voiceovers (Tier 0 Override)
+- [media-capture.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js): records audio on demand via `MediaRecorder` (`audio/ogg;codecs=opus`, `audio/webm;codecs=opus`, `audio/webm`, or `audio/mp4`, plus exported `encodePcmFloatToWav` 16-bit PCM RIFF/WAVE encoder), previews, downloads, and saves clips into IndexedDB (`USER_MEDIA_STORE` in [storage.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/storage.js)) keyed by both `(speaker, normalizedText)` and `textHash`, syncing to Edge R2 when signed in with a site slug.
+- [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js): `resolveAndPlaySpeechAudio` now checks Tier 0 human voiceovers (or entity `voiceoverUrl`) before Tier 1 AI voice packs, falling back cleanly when deleted.
+- UI entry points: `Record Voiceover` buttons in `#header-audio-popover` ([audio-quick.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/audio-quick.js)), record creation/inline edit ([helpers.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/helpers.js), [compose-modal.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/compose-modal.js), [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js)), and Site Builder ([publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js)).
+
+### Photo Upload & On-Demand Camera Headshots
+- [media-capture.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js): supports PNG/JPEG/WebP file upload and explicit-click `getUserMedia` camera capture with front/rear camera toggle, optional `1:1` headshot crop, canvas re-encoding (stripping EXIF into `image/webp` or `image/jpeg`), local `user_media` caching, and Edge upload when publishing.
+- [tiny-linkedin.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/tiny-linkedin.lsl): added an optional `photo` field on `Contact`; [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js) and [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js) render photo/headshot thumbnails and `Upload` / `Take Photo (Camera)` controls.
+- [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js): extracts `data:image/(png|webp|jpeg);base64,...` hero and contact images into `./assets/media/<hash>.<ext>` inside exported static ZIP bundles.
+- Modern Web Guidance shaped the native `<dialog>` handling, backdrop scroll containment, and on-demand mic/camera privacy guards (`MediaStreamTrack.stop()` immediately on capture, stop, error, or close, with `Permissions-Policy: camera=(self), microphone=(self)` in [_headers](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/_headers) and [security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js)).
+
+### Edge Storage & Caching
+- [schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql), [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js), [assets.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/assets.js), [site-delete.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/site-delete.js), [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js): added `POST /api/sites/:slug/assets` (PNG/WebP/JPEG magic-byte validated), additive D1 table `site_voiceovers` + `POST/GET/DELETE /api/sites/:slug/voiceovers` (Ogg/WebM/MP3/MP4/WAV magic-byte validated) and `GET /u/:handle/:slug/voiceovers/:id`, plus R2 cleanup on site deletion.
+- [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py) and [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js): included `media-capture.js` and bumped Service Worker caches to `v13`.
+
+### Verification
+- `raco test -j 4 tests/`: `210` tests passed (updated [test-examples-v2.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-examples-v2.rkt) for `photo` on `Contact`).
+- `scripts/build_browser.py`: succeeded cleanly.
+- `scripts/run_ci_parallel.py --node-only --skip-e2e`: all `7` stages passed (`5.45s`), including new unit tests in [media-capture.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/media-capture.test.mjs) (`5/5`), Edge asset/voiceover upload checks in [test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs), and `DB_VERSION = 3` in [smoke_v2_worlds.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_v2_worlds.mjs).
+- `mise run check-hygiene`: passed (`0` secrets, `0` forbidden artifacts, `0` host paths).
+- GitHub Actions on `cb7239b`: `CI` (`48179617808`), `Deploy Cloudflare Edge Worker` (`48179617690`), and `Deploy GitHub Pages Demo` (`48179617802`) all concluded `success`; `curl -sI https://lsl.updraft.work/` returned `HTTP/2 200` with `permissions-policy: camera=(self), microphone=(self), geolocation=(), payment=(), usb=()`.
+
+Whenever you are ready, please also let me know your choice from the previous message on replacing the OS/2 Warp poster artwork (Paul Rand's genuine 1994 PD box art vs. an archival magazine ad scan vs. a specific image you provide) and any specific details or radio broadcast wording you want for the 1984 *Elite* radio bulletin (otherwise I will remove the OS/2 and Windows for Workgroups references and stick strictly to the verified 1984–1985 BBC Micro / Hal Bertram facts).
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 144 — User (2026-12-08 22:25 UTC)
+
+and maybe leaning into the game features that we already have, maybe across the alley on the second-floor attic in a disused space that used to be that used to be creating distribution for floppy software, like software that needs to be distributed on floppies. Maybe a sign like Flopperus, with the subtitle: "We will distribute it for you wholesale." That could be Larry's office and in the office could be all of the admin features and stuff, like "I want to self-host" and "Insert your secret key in order to set up your own self-hosting on Cloudflare," etc. I think that would be good.
+
+#### Assistant (2026-12-08 22:57 UTC)
+
+I have extended `open screen`, wired the runtime handlers in `vault.js` and `app.js`, generated the Flopperus stage plates and poster assets, added `Flopperus Loft` to `examples/leftys-crud-bar.lsl`, and updated the test suites. Waiting for the Racket test suite and browser bundle build background tasks to complete.
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x7, `read_file` x46, `run_command` x26, `exit_plan_mode`, `update_steps` x6, `invoke_subagent` x2, `edit_file` x22, `write_file` x5, `manage_subagents`, `manage_task`_
+
+#### Assistant (2026-12-08 22:59 UTC)
+
+The updated test files are in place, `scripts/check_assets.py` passed, and all 7 Node CI test stages passed (`5.33s`). Waiting for `raco test -j 4 tests/` (`task-13095`) to finish.
+
+_Tools invoked: `manage_task` x3, `run_command` x4, `read_file` x5, `enter_plan_mode`, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `edit_file` x5_
+
+_Tools invoked: `update_focus`, `run_command` x2_

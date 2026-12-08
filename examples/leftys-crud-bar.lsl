@@ -34,11 +34,20 @@ The exit east of Leftys Bar is at 86, 38 size 12 by 36.
 
 The Back Alley is a room at "/alley".
 The Back Alley is east of Leftys Bar.
-The description of The Back Alley is "A damp brick alley behind Lefty's Bar. Rain glistens beside a dented dumpster and the glowing bar door to the west.".
+The description of The Back Alley is "A damp brick alley behind Lefty's Bar. Rain glistens beside a dented dumpster and the glowing bar door to the west, while an iron fire escape across the alley leads up to Larry's second-floor attic office.".
 The backdrop of The Back Alley is "alley.svg".
 The soundtrack of The Back Alley is "alley-vice".
 The visual prompt of The Back Alley is "Rain-slick brick alley behind a neon tavern at midnight with dumpster and glowing doorway, pixel art adventure scene.".
 The exit west of The Back Alley is at 3, 32 size 11 by 46.
+The exit up of The Back Alley is at 84, 4 size 13 by 22.
+
+Flopperus Loft is a room at "/office".
+Flopperus Loft is up of The Back Alley.
+The description of Flopperus Loft is "Larry's second-floor attic office across the alley, carved out of a disused floppy-software distribution loft. A faded signboard reads 'Flopperus — We will distribute it for you wholesale.' above crates of 3.5-inch diskettes and Larry's self-hosting, Cloudflare vault, admin telemetry, and voiceover desks.".
+The backdrop of Flopperus Loft is "flopperus.svg".
+The soundtrack of Flopperus Loft is "leftys-lounge".
+The visual prompt of Flopperus Loft is "Dusty 1990s second-floor attic office over a neon alley with Flopperus floppy distribution signboard, duplicator tower, and glowing self-hosting and Cloudflare admin terminals, pixel art adventure scene.".
+The exit down of Flopperus Loft is at 4, 68 size 13 by 22.
 
 The VIP Lounge is a room at "/vip".
 The VIP Lounge is north of Leftys Bar.
@@ -58,7 +67,7 @@ The description of The Dumpster is "A rusted steel dumpster smelling faintly of 
 The hotspot of The Dumpster is at 16, 48 size 26 by 34.
 
 The Bar Map is a map in The Back Alley.
-The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Web App Workshop](lsl://world/webapp-tutorial/blog), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), and [Client Homepage](lsl://world/client-homepage/studio).".
+The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /office (Flopperus Loft — Larry's Office, up across the alley), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Web App Workshop](lsl://world/webapp-tutorial/blog), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), and [Client Homepage](lsl://world/client-homepage/studio).".
 The hotspot of The Bar Map is at 78, 38 size 12 by 16.
 
 OS2 Warp Ad is a scenery in The Back Alley with poster "./assets/posters/os2-warp-ad.webp".
@@ -166,6 +175,30 @@ OS2 Neon Billboard is a scenery in The VIP Lounge with poster "./assets/posters/
 The description of OS2 Neon Billboard is "A buzzing cobalt-blue neon sign above the mezzanine advertising IBM OS/2 Warp Connect and Lotus SmartSuite for networked workgroups (AI-generated tribute art, asset: ./assets/posters/os2-neon-billboard.webp).".
 The hotspot of OS2 Neon Billboard is at 68, 24 size 16 by 14.
 
+Flopperus Sign is a scenery in Flopperus Loft with poster "./assets/posters/flopperus-sign.webp".
+The description of Flopperus Sign is "A faded wooden signboard from this attic's former life as a bulk floppy-diskette duplication house: 'Flopperus — We will distribute it for you wholesale.'.".
+The hotspot of Flopperus Sign is at 10, 8 size 24 by 22.
+
+Self Host Desk is a scenery in Flopperus Loft.
+The description of Self Host Desk is "Larry's self-hosting desk labeled 'I want to self-host.' Use it to open the Publish & Self-Hosting workbench (Cloudflare Pages, GitHub Pages, Neocities, or downloadable static ZIP).".
+The hotspot of Self Host Desk is at 24, 52 size 16 by 24.
+
+Cloudflare Vault Safe is a scenery in Flopperus Loft.
+The description of Cloudflare Vault Safe is "A passkey-bound desktop key vault stenciled: 'Insert your secret key in order to set up your own self-hosting on Cloudflare.' Use it to store your Cloudflare Pages API token, Account ID, and Project Name.".
+The hotspot of Cloudflare Vault Safe is at 48, 48 size 16 by 24.
+
+Admin Telemetry Console is a scenery in Flopperus Loft.
+The description of Admin Telemetry Console is "Larry's admin terminal wired to account passkeys, MCP API tokens, and edge observability metrics and request logs.".
+The hotspot of Admin Telemetry Console is at 72, 48 size 16 by 24.
+
+Voiceover Tape Deck is a scenery in Flopperus Loft.
+The description of Voiceover Tape Deck is "A studio cassette and browser audio deck wired to a desk mic so you can record and save your own voiceovers directly inside the app.".
+The hotspot of Voiceover Tape Deck is at 54, 12 size 16 by 22.
+
+Floppy Duplicator Tower is a scenery in Flopperus Loft.
+The description of Floppy Duplicator Tower is "A disused seven-bay 3.5-inch floppy diskette duplicator tower beside shrink-wrap rolls and teal mailer crates from Flopperus's wholesale software distribution era.".
+The hotspot of Floppy Duplicator Tower is at 80, 12 size 15 by 22.
+
 # Player Initial State
 The player starts in The Back Alley.
 The player starts not authenticated.
@@ -218,6 +251,37 @@ Understand "listen to radio" as using Elite Status Radio.
 Understand "listen radio" as using Elite Status Radio.
 Understand "tune radio" as using Elite Status Radio.
 Understand "tune Elite Status Radio" as using Elite Status Radio.
+Understand "Flopperus" as Flopperus Sign.
+Understand "Flopperus poster" as Flopperus Sign.
+Understand "wholesale sign" as Flopperus Sign.
+Understand "self-host" as Self Host Desk.
+Understand "self host" as Self Host Desk.
+Understand "self-hosting" as Self Host Desk.
+Understand "publish desk" as Self Host Desk.
+Understand "deploy desk" as Self Host Desk.
+Understand "I want to self-host" as using Self Host Desk.
+Understand "Cloudflare" as Cloudflare Vault Safe.
+Understand "Cloudflare key" as Cloudflare Vault Safe.
+Understand "secret key" as Cloudflare Vault Safe.
+Understand "key vault" as Cloudflare Vault Safe.
+Understand "vault" as Cloudflare Vault Safe.
+Understand "safe" as Cloudflare Vault Safe.
+Understand "insert secret key" as using Cloudflare Vault Safe.
+Understand "setup cloudflare" as using Cloudflare Vault Safe.
+Understand "admin" as Admin Telemetry Console.
+Understand "admin console" as Admin Telemetry Console.
+Understand "telemetry" as Admin Telemetry Console.
+Understand "metrics" as Admin Telemetry Console.
+Understand "logs" as Admin Telemetry Console.
+Understand "account" as Admin Telemetry Console.
+Understand "tape deck" as Voiceover Tape Deck.
+Understand "voiceover" as Voiceover Tape Deck.
+Understand "recorder" as Voiceover Tape Deck.
+Understand "microphone" as Voiceover Tape Deck.
+Understand "duplicator" as Floppy Duplicator Tower.
+Understand "floppy duplicator" as Floppy Duplicator Tower.
+Understand "floppies" as Floppy Duplicator Tower.
+Understand "diskettes" as Floppy Duplicator Tower.
 
 # Rulebooks (Before / Check / Instead / Carry out / Report)
 Before ordering a Drink when the player is not authenticated: refuse 401 with "Show some ID.".
@@ -225,7 +289,14 @@ Before deleting a Drink when the player is not authenticated: refuse 401 with "S
 Check entering The VIP Lounge when the player is not authenticated: refuse 401 with "VIPs only. Flash your ID card first.".
 Instead of using The ID Card when the player is not authenticated: set authenticated to true and say "You flash your laminated ID card. Lefty nods from behind the bar and the VIP rope drops.".
 Instead of using The ID Card when the player is authenticated: say "Your laminated ID card is already active. Lefty nods from behind the bar and the VIP rope stays open.".
-Instead of using The Bar Map: say "Portal floorplan: /alley (Back Alley), /bar (Leftys Bar), /vip (VIP Lounge), plus Narnia drinks for Oregon Trail, Larry (Paris, Prague, Oslo), Blog & Wiki, Tiny LinkedIn, Chirper, RSS Reader, and Client Homepage (via Client Cold Brew in the VIP Lounge).".
+Instead of using The Bar Map: say "Portal floorplan: /alley (Back Alley), /office (Flopperus Loft — Larry's Office, up across the alley), /bar (Leftys Bar), /vip (VIP Lounge), plus Narnia drinks for Oregon Trail, Larry (Paris, Prague, Oslo), Blog & Wiki, Tiny LinkedIn, Chirper, RSS Reader, and Client Homepage (via Client Cold Brew in the VIP Lounge).".
+Instead of using Flopperus Sign: say "Flopperus — We will distribute it for you wholesale. Printed in flaking gold leaf beneath a stack of blank 3.5-inch HD mailer sleeves.".
+Report examining Flopperus Sign: say "An attic relic reading: 'Flopperus — We will distribute it for you wholesale.' Check the Self Host Desk and Cloudflare Vault Safe below for Larry's modern static and edge distribution tools.".
+Instead of using Self Host Desk: open screen "publish" with mode "cloudflare-pages" and say "Opening the Self-Host & Publish workbench (Cloudflare Pages, GitHub Pages, Neocities, and static ZIP export).".
+Instead of using Cloudflare Vault Safe: open screen "vault" with mode "cloudflare_pages" and say "Opening the encrypted BYOK Vault for Cloudflare Pages. Insert your secret key in order to set up your own self-hosting on Cloudflare.".
+Instead of using Admin Telemetry Console: open screen "admin" and say "Opening the Account & Admin Telemetry Console (passkeys, API tokens, and observability logs).".
+Instead of using Voiceover Tape Deck: open screen "media" and say "Opening the in-app Human Voiceover Recorder.".
+Instead of using Floppy Duplicator Tower: say "The seven-bay 3.5-inch duplicator whirs briefly on an empty spindle labeled SELF-HOST.ZIP before falling quiet; Cloudflare Pages is faster anyway.".
 Instead of using OS2 Warp Ad: say "You peel back a corner of the OS/2 Warp 3 poster; behind it is a faded IBM red-book coupon promising seamless DOS and Windows 3.1 compatibility.".
 Report examining OS2 Warp Ad: say "A glossy 1994 OS/2 Warp 3 sticker beneath the poster boasts: 'Information Superhighway Ready — includes WebExplorer!'.".
 Instead of using Thinking Machines Ad: say "AI-generated Connection Machine CM-1 tribute poster (./assets/posters/thinking-machines-1.webp) — archival Thinking Machines brochure: https://www.computerhistory.org/brochures/doc-437295724ba41/.".

@@ -1213,11 +1213,42 @@ async function handleResponseSideEffects(res, opts = {}) {
   const diffs = Array.isArray(res?.diffs) ? res.diffs : [];
   const openScreenDiff = diffs.find((d) => d?.type === "open-screen");
   if (openScreenDiff) {
-    appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
-      tab: openScreenDiff.tab || "form",
-      mode: openScreenDiff.mode || "browse",
-      kind: openScreenDiff.kind || "",
-    });
+    const tab = String(openScreenDiff.tab || "form").trim().toLowerCase();
+    const mode = String(openScreenDiff.mode || "").trim().toLowerCase();
+    if (tab === "vault") {
+      void appState.vaultController?.openDialog?.({ provider: mode });
+    } else if (tab === "publish" || tab === "self-host") {
+      await appState.modesController?.setMode?.("wizard", { instant: true });
+      appState.authController?.refreshWizardPublish?.();
+      const targetSelect = document.getElementById("wizard-deploy-target");
+      if (
+        targetSelect &&
+        ["cloudflare-pages", "github-pages", "neocities"].includes(mode)
+      ) {
+        targetSelect.value = mode;
+        targetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      const focusTarget =
+        document.getElementById("wizard-deploy-target") ||
+        document.getElementById("wizard-publish-btn") ||
+        document.getElementById("wizard-publish-signin-btn");
+      const scrollTarget =
+        document.getElementById("wizard-publish-slot") || focusTarget;
+      scrollTarget?.scrollIntoView?.({ block: "nearest" });
+      focusTarget?.focus?.();
+    } else if (tab === "admin") {
+      appState.authController?.openDialog?.();
+    } else if (tab === "media") {
+      appState.mediaCapture?.openVoiceoverRecorder?.({
+        scene: res?.scene || appState.scene,
+      });
+    } else {
+      appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
+        tab,
+        mode: mode || "browse",
+        kind: openScreenDiff.kind || "",
+      });
+    }
   }
   const teleportDiff = diffs.find((d) => d?.type === "teleport" && d?.worldId);
   if (teleportDiff) {
@@ -2500,7 +2531,7 @@ window.lslApp = {
   getAuthSlot: () => dom.authSlot,
   getAuthController: () => appState.authController,
   getVaultController: () => appState.vaultController,
-  openVault: () => appState.vaultController?.openDialog?.(),
+  openVault: (opts = {}) => appState.vaultController?.openDialog?.(opts),
   getSpeechController: () => appState.speechController,
   getTrackerController: () => appState.trackerController,
   getSyncController: () => appState.syncController,

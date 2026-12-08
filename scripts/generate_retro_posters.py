@@ -158,11 +158,66 @@ OS2_NEON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760"
 </svg>
 """
 
+FLOPPERUS_SIGN_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1200" width="960" height="1200">
+  <defs>
+    <linearGradient id="fp-board" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e2430"/>
+      <stop offset="55%" stop-color="#151923"/>
+      <stop offset="100%" stop-color="#0d1017"/>
+    </linearGradient>
+    <linearGradient id="fp-wood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6b4423"/>
+      <stop offset="100%" stop-color="#3f2612"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="1200" fill="#0f0c09"/>
+  <!-- Weathered timber backing frame -->
+  <rect x="34" y="34" width="892" height="1132" rx="14" fill="url(#fp-wood)" stroke="#241509" stroke-width="6"/>
+  <rect x="58" y="58" width="844" height="1084" rx="8" fill="url(#fp-board)" stroke="#d97706" stroke-width="5"/>
+  <!-- Corner bolts -->
+  <circle cx="88" cy="88" r="10" fill="#94a3b8" stroke="#334155" stroke-width="3"/>
+  <circle cx="872" cy="88" r="10" fill="#94a3b8" stroke="#334155" stroke-width="3"/>
+  <circle cx="88" cy="1112" r="10" fill="#94a3b8" stroke="#334155" stroke-width="3"/>
+  <circle cx="872" cy="1112" r="10" fill="#94a3b8" stroke="#334155" stroke-width="3"/>
+  <!-- Vintage header badge -->
+  <rect x="220" y="96" width="520" height="44" rx="22" fill="#92400e" stroke="#fbbf24" stroke-width="2"/>
+  <text x="480" y="126" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="22" fill="#fef3c7" letter-spacing="2">ESTABLISHED 1991 • BULK DISKETTE DUPLICATION</text>
+  <!-- Main Signboard Title -->
+  <text x="480" y="274" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="136" fill="#fbbf24" letter-spacing="6">FLOPPERUS</text>
+  <line x1="120" y1="312" x2="840" y2="312" stroke="#f59e0b" stroke-width="5"/>
+  <!-- Subtitle requested by user -->
+  <text x="480" y="388" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-weight="bold" font-size="40" fill="#f8fafc">"We will distribute it for you wholesale."</text>
+  <!-- Stylized 3.5-inch HD Floppy Diskette emblem -->
+  <g transform="translate(330, 440)">
+    <rect x="0" y="0" width="300" height="316" rx="14" fill="#1d4ed8" stroke="#93c5fd" stroke-width="5"/>
+    <polygon points="0,0 264,0 300,36 300,316 0,316" fill="#1d4ed8" stroke="#93c5fd" stroke-width="5"/>
+    <!-- Sliding metal shutter -->
+    <rect x="74" y="2" width="144" height="104" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="3"/>
+    <rect x="158" y="16" width="38" height="76" fill="#1e293b"/>
+    <!-- Paper wholesale label -->
+    <rect x="34" y="146" width="232" height="148" rx="6" fill="#fefce8" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="34" y="146" width="232" height="34" rx="4" fill="#dc2626"/>
+    <text x="150" y="170" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="18" fill="#ffffff">1.44 MB DS/HD • WHOLESALE</text>
+    <text x="150" y="216" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="22" fill="#0f172a">DISK 1 OF 24</text>
+    <text x="150" y="250" text-anchor="middle" font-family="monospace" font-size="17" fill="#334155">FLOPPERUS DIST. CO.</text>
+    <text x="150" y="278" text-anchor="middle" font-family="monospace" font-size="15" fill="#475569">SECOND-FLOOR ATTIC LOFT</text>
+  </g>
+  <!-- Disused wholesale price list -->
+  <rect x="116" y="802" width="728" height="176" rx="10" fill="#0f172a" stroke="#475569" stroke-width="3"/>
+  <text x="480" y="848" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="24" fill="#38bdf8">10,000x 3.5" FLOPPIES • SHRINK-WRAP • POLY MAILERS</text>
+  <text x="480" y="896" text-anchor="middle" font-family="monospace" font-size="21" fill="#e2e8f0">Now repurposed as Larry's attic control room:</text>
+  <text x="480" y="936" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="21" fill="#fbbf24">Self-Hosting Workbench • Cloudflare Key Vault • Admin Logs</text>
+  <!-- Bottom plate -->
+  <text x="480" y="1064" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="22" fill="#94a3b8">2ND FLOOR ACROSS THE ALLEY — ROOM /OFFICE</text>
+</svg>
+"""
+
 SPECS = [
     ("powerbuilder-sign.webp", POWERBUILDER_SVG),
     ("powerbuilder-sign-back.webp", POWERBUILDER_BACK_SVG),
     ("os2-warp-ad.webp", OS2_WARP_SVG),
     ("os2-neon-billboard.webp", OS2_NEON_SVG),
+    ("flopperus-sign.webp", FLOPPERUS_SIGN_SVG),
 ]
 
 

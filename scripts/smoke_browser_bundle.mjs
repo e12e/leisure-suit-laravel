@@ -207,8 +207,8 @@ assert.deepEqual(
 const sitemap = getSitemap(restored);
 assertPlainJsValue(sitemap, "sitemap");
 assert.equal(sitemap.currentRoom, "vip-lounge");
-assert.equal(sitemap.rooms.length, 3);
-assert.ok(sitemap.edges.length >= 4);
+assert.equal(sitemap.rooms.length, 4);
+assert.ok(sitemap.edges.length >= 6);
 
 const velvetHits = searchWorld(restored, "Velvet");
 assertPlainJsValue(velvetHits, "velvetHits");
@@ -225,7 +225,7 @@ const bp = getBlueprint();
 assertPlainJsValue(bp, "bp");
 assert.equal(bp.worldId, "leftys-bar");
 assert.ok(bp.lslSource.startsWith("#lang lsl"));
-assert.equal(bp.routes.length, 3);
+assert.equal(bp.routes.length, 4);
 assert.ok(bp.models.some((m) => m.name === "drink"));
 assert.ok(bp.relations.some((r) => r.name === "tab"));
 assert.ok(bp.rules.length >= 8);

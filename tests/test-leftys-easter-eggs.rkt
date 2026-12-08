@@ -354,4 +354,87 @@
    'leftys-bar
    '(("thing:lefty" "thing:house-ale")
      ("thing:house-ale" "thing:velvet-martini")))
-  (check-room-separation bar:world-spec 'vip-lounge))
+  (check-room-separation bar:world-spec 'vip-lounge)
+  (check-room-separation bar:world-spec 'flopperus-loft))
+
+(define (has-open-screen-diff? res tab [mode #f])
+  (for/or ([d (in-list (action-result-diffs res))])
+    (and (equal? (hash-ref d "type" #f) "open-screen")
+         (equal? (hash-ref d "tab" #f) tab)
+         (or (not mode) (equal? (hash-ref d "mode" #f) mode)))))
+
+(test-case "Flopperus Loft (Larry's Office) above The Back Alley opens self-host, Cloudflare vault, admin, and voiceover screens"
+  (define s0 (bar:make-world-state))
+  (define r-up (run-cmd s0 "up"))
+  (check-true (action-result-ok? r-up))
+  (define s-office (action-result-state r-up))
+  (check-equal? (world-state-current-room s-office) 'flopperus-loft)
+
+  (define office-room (world-room bar:world-spec 'flopperus-loft))
+  (check-equal? (room-def-route office-room) "/office")
+
+  (define flop-sign (world-get-thing s-office 'flopperus-sign))
+  (check-not-false flop-sign)
+  (check-equal? (thing-inst-room-id flop-sign) 'flopperus-loft)
+  (check-equal? (hash-ref (thing-inst-properties flop-sign) 'poster #f)
+                "./assets/posters/flopperus-sign.webp")
+
+  (define r-ex-sign (run-cmd s-office "examine Flopperus Sign"))
+  (check-true (action-result-ok? r-ex-sign))
+  (check-true (string-contains? (string-join (action-result-messages r-ex-sign) " ")
+                                "We will distribute it for you wholesale."))
+
+  (define r-use-self-host (run-cmd s-office "use Self Host Desk"))
+  (check-true (action-result-ok? r-use-self-host))
+  (check-true (has-open-screen-diff? r-use-self-host "publish" "cloudflare-pages"))
+
+  (define r-want-self-host (run-cmd s-office "I want to self-host"))
+  (check-true (action-result-ok? r-want-self-host))
+  (check-true (has-open-screen-diff? r-want-self-host "publish" "cloudflare-pages"))
+
+  (define r-vault (run-cmd s-office "use Cloudflare Vault Safe"))
+  (check-true (action-result-ok? r-vault))
+  (check-true (has-open-screen-diff? r-vault "vault" "cloudflare_pages"))
+
+  (define r-vault-phrase (run-cmd s-office "insert secret key"))
+  (check-true (action-result-ok? r-vault-phrase))
+  (check-true (has-open-screen-diff? r-vault-phrase "vault" "cloudflare_pages"))
+
+  (define r-admin (run-cmd s-office "use Admin Telemetry Console"))
+  (check-true (action-result-ok? r-admin))
+  (check-true (has-open-screen-diff? r-admin "admin"))
+
+  (define r-media (run-cmd s-office "use Voiceover Tape Deck"))
+  (check-true (action-result-ok? r-media))
+  (check-true (has-open-screen-diff? r-media "media"))
+
+  (define r-dup (run-cmd s-office "use Floppy Duplicator Tower"))
+  (check-true (action-result-ok? r-dup))
+  (check-true (string-contains? (car (action-result-messages r-dup)) "SELF-HOST.ZIP"))
+
+  (define r-down (run-cmd s-office "down"))
+  (check-true (action-result-ok? r-down))
+  (check-equal? (world-state-current-room (action-result-state r-down)) 'back-alley)
+
+  ;; Legacy save migration restores all 6 Flopperus Loft fixtures
+  (define pruned-things
+    (for/fold ([acc (world-state-things s0)])
+              ([tid (in-list '(flopperus-sign
+                               self-host-desk
+                               cloudflare-vault-safe
+                               admin-telemetry-console
+                               voiceover-tape-deck
+                               floppy-duplicator-tower))])
+      (hash-remove acc tid)))
+  (define legacy-state
+    (struct-copy world-state s0 [things pruned-things]))
+  (define reconciled (reconcile-state-fixtures legacy-state))
+  (for ([tid (in-list '(flopperus-sign
+                        self-host-desk
+                        cloudflare-vault-safe
+                        admin-telemetry-console
+                        voiceover-tape-deck
+                        floppy-duplicator-tower))])
+    (define inst (world-get-thing reconciled tid))
+    (check-not-false inst (format "Missing reconciled fixture ~a" tid))
+    (check-equal? (thing-inst-room-id inst) 'flopperus-loft)))
