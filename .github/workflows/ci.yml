@@ -59,6 +59,9 @@ jobs:
       - name: Link local lsl package
         run: raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
 
+      - name: Verify portable Racket launcher
+        run: python3 scripts/run_racket.py racket --version
+
       - name: Run rackunit tests in parallel
         run: raco test -j 4 tests/
 
@@ -101,4 +104,6 @@ jobs:
         run: npm ci
 
       - name: Run Node 24 smoke, unit, Gherkin, and Edge tests in parallel
+        env:
+          LSL_CI_NODE_ONLY: "1"
         run: python3 scripts/run_ci_parallel.py --node-only --skip-e2e

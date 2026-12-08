@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -144,10 +145,26 @@ test("Self-hosting artifacts, FUNDING.yml, wrangler.example.toml, and portable R
   assert.ok(dockerfile.includes("adapters/server/main.rkt"));
   assert.ok(dockerfile.includes("--listen-ip"));
 
-  const versionOut = execFileSync(
-    "python3",
-    [path.join(repoRoot, "scripts/run_racket.py"), "racket", "--version"],
-    { encoding: "utf8" },
-  );
-  assert.ok(versionOut.includes("Racket"));
+  if (process.env.LSL_CI_NODE_ONLY === "1") {
+    const tmpBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "lsl-racket-stub-"));
+    try {
+      const stubPath = path.join(tmpBinDir, "racket");
+      fs.writeFileSync(stubPath, "#!/bin/sh\necho 'Welcome to Racket stub.'\n", { mode: 0o755 });
+      const versionOut = execFileSync(
+        "python3",
+        [path.join(repoRoot, "scripts/run_racket.py"), "racket", "--version"],
+        { encoding: "utf8", env: { ...process.env, RACKET_BIN_DIR: tmpBinDir } },
+      );
+      assert.ok(versionOut.includes("Racket"));
+    } finally {
+      fs.rmSync(tmpBinDir, { recursive: true, force: true });
+    }
+  } else {
+    const versionOut = execFileSync(
+      "python3",
+      [path.join(repoRoot, "scripts/run_racket.py"), "racket", "--version"],
+      { encoding: "utf8" },
+    );
+    assert.ok(versionOut.includes("Racket"));
+  }
 });
