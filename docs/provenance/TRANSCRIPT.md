@@ -8271,4 +8271,97 @@ Racket tests (`11` passed), Node unit tests (`203/203`), Edge Worker tests, and 
 
 _Tools invoked: `run_command` x5_
 
-_Tools invoked: `update_focus`, `run_command`_
+#### Assistant (2026-12-08 21:13 UTC)
+
+Provenance transcript refreshed (`8274` lines). Waiting for repository hygiene check (`task-11986`) before committing and pushing.
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-08 21:14 UTC)
+
+Pushed commit `7429a7d` to `main`. Watching GitHub Actions workflows `48162905719` (`Deploy Cloudflare Edge Worker`), `48162905847` (`CI`), and `48162905940` (`Deploy GitHub Pages Demo`).
+
+_Tools invoked: `run_command` x7, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-08 21:17 UTC)
+
+Verified Cloudflare R2 headers (`HTTP/2 200` for `f2b1b3...ogg` and `f2b1b3...mp3`) and Chromium live radio playback (`use radio`, `listen to radio`, `talk radio`, `examine radio`). Waiting for Safari-emulated browser check (`task-12011`) and `CI` / `Deploy GitHub Pages Demo` workflows (`48162905847`, `48162905940`) to finish.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-08 21:17 UTC)
+
+Live browser radio verification passed on `https://lsl.updraft.work/?world=leftys-bar&mode=adventure` (`Chromium Opus` and `Safari MP3 Fallback`, `0` `speechSynthesis` calls). Synthesizing the audio summary (`task-12017`) while `CI` and `Deploy GitHub Pages Demo` finish.
+
+_Tools invoked: `update_focus`, `run_command` x2_
+
+#### Assistant (2026-12-08 21:18 UTC)
+
+Uploaded the Drive audio summary (`1fSMMsf9pHCI8-3PQl6bJ1plRvwYP6Fed`). Waiting for `CI` (`48162905847`) and `Deploy GitHub Pages Demo` (`48162905940`) to conclude before delivering the final summary.
+
+_Tools invoked: `run_command` x5, `manage_task` x2_
+
+#### Assistant (2026-12-08 21:19 UTC)
+
+`CI` (`48162905847`) and `Deploy Cloudflare Edge Worker` (`48162905719`) completed with `success`; waiting for `Deploy GitHub Pages Demo` (`48162905940`) to conclude.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-08 21:20 UTC)
+
+Waiting for `Deploy GitHub Pages Demo` (`48162905940` / `task-12003`) to finish before posting the final summary.
+
+_Tools invoked: `run_command` x2, `manage_task`, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-08 21:20 UTC)
+
+Audio summary: [elite-radio-winner-2026-12-08.mp3](https://drive.google.com/file/d/1fSMMsf9pHCI8-3PQl6bJ1plRvwYP6Fed/view?usp=drivesdk) (`codec_name=mp3`, `sample_rate=24000`, `channels=1`, `duration=67.944000`, `size=407664`, `bit_rate=48000`).
+
+Updated `Elite Status Radio` in Lefty's Bar to broadcast the 1984 UK Acornsoft *Elite* (BBC Micro) Order of Elite competition winner, **Hal Bertram** (verified Saturday, 3 November 1984 at 11:39 GMT via sepia postcard competition code for the Order of Elite badge, £100 in Acornsoft software, and a seat at the 1985 London National Elite Finals), with the `"Right on, Commander"` salute.
+
+### Changes (`7429a7d` on `main`)
+
+- [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl):
+  - Changed `Elite Status Radio` from `thing` to `scenery` at hotspot `4, 6 size 10 by 12` and mentioned the 1984 UK Acornsoft Order of Elite winner bulletin in the `Leftys Bar` description.
+  - Added `Understand` synonyms: `radio`, `shortwave`, `elite radio`, `listen to radio`, `listen radio`, `tune radio`, and `tune Elite Status Radio`.
+  - Updated `use`, `talk`, and `Report examining` rulebooks on `Elite Status Radio` to announce Hal Bertram, the 3 November 1984 verification timestamp, Acornsoft's sepia card/Order of Elite prize details, `"Right on, Commander"`, and the existing `Lave` / `Cobra Mk III` / `Mostly Harmless` / `OS/2` / `Windows for Workgroups` references.
+- [scripts/generate_voice_pack.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_voice_pack.py):
+  - Added `"radio"` voice profile (`en-GB-ThomasNeural`, `Fenrir`) and placed `radio` pattern matching before `reporter` in `ROLE_PATTERNS`.
+  - Extended rule-header target extraction to include `examining`, added `classify_role(rule_target)` fallback in `detect_speaker_from_line` for non-person targets such as `scenery`, and pruned stale manifest keys when regenerating `--world all`.
+- [tests/test-world-hub.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-world-hub.rkt): Added assertions for `use Elite Status Radio`, `listen to radio`, `tune radio`, `examine radio`, and `talk radio`.
+- [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md): Refreshed provenance transcript (`8274` lines, `34` PRs, `0` verification findings).
+
+### Verification
+
+- **Voice pack & R2 upload:** Regenerated `418` total clips (`415` cached, `3` synthesized as `radio/en-GB-ThomasNeural`, zero stale narrator entries for those lines) and uploaded `12` clip files (`.ogg` + companion `.mp3`) plus `voice-manifest.json` to `r2://lsl-site-assets/voice/`.
+- **Local checks on `7429a7d`:** `build_browser.py` (`exit 0`), `raco test tests/test-world-hub.rkt tests/test-leftys-easter-eggs.rkt` (`11 tests passed`), `test-unit` (`203/203`), `test-edge` (`[ok]`), `smoke_browser_bundle.mjs` (`passed`), `test-mobile-shell.mjs` (`PASS`), and `check-hygiene` (`0 secret patterns`, `0 forbidden artifacts`, `0 host-specific user paths`).
+- **GitHub Actions for `7429a7d`:** `Deploy Cloudflare Edge Worker` (`48162905719`), `CI` (`48162905847`), and `Deploy GitHub Pages Demo` (`48162905940`) all concluded `success`.
+- **Live headers & browser check (`https://lsl.updraft.work/?world=leftys-bar&mode=adventure`):**
+  - R2 headers returned `HTTP/2 200` for `f2b1b3fdac87bf300a615ec2a986cd3fa0069583ac0914d290d76c6ccbee471b.ogg` (`audio/ogg`, `89531` bytes) and `.mp3` (`audio/mpeg`, `132717` bytes).
+  - Live CDP verification passed across `go west`, `examine radio`, `use radio`, `listen to radio`, and `talk radio` in both Chromium (`.ogg`) and Safari emulation (`canPlayType` returning `""` for `ogg`/`opus`, `.mp3`) with `0` `speechSynthesis` calls and `0` playback errors.
+
+_Tools invoked: `update_steps`, `update_focus`_
+
+### Turn 138 — User (2026-12-08 21:07 UTC)
+
+Still no update to interact with man in alley, examine posters, or update to the cardboard sign?
+
+#### Assistant (2026-12-08 21:25 UTC)
+
+Running the Racket world/semantic test suites (`task-12133`) and building the browser ES6 bundle (`task-12134`).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x18, `read_file` x19, `exit_plan_mode`, `update_steps` x3, `update_focus` x3, `edit_file` x8_
+
+#### Assistant (2026-12-08 21:28 UTC)
+
+Building browser ES6 bundle (`task-12184`) and running Racket test suites (`task-12185`).
+
+_Tools invoked: `manage_task`, `run_command` x8, `read_file` x10, `enter_plan_mode`, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `edit_file` x8_
+
+#### Assistant (2026-12-08 21:28 UTC)
+
+Browser ES6 bundle built, Edge Worker tests passed, and Node unit tests (`203/203`) passed. Waiting for the Racket test suite (`task-12185`) and mobile shell check (`task-12196`).
+
+_Tools invoked: `manage_task`, `run_command` x5_
+
+_Tools invoked: `manage_task`, `run_command`_

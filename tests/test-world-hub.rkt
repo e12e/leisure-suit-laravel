@@ -384,3 +384,97 @@
                              (cons "chirper" chirper:world-spec)
                              (cons "rss-reader" rss:world-spec)))])
     (check-no-room-hotspot-overlap (cdr pair))))
+
+(test-case "data->world-state reconciles newly added fixtures and poster props on legacy leftys-bar snapshots"
+  (define s0 (bar:make-world-state))
+  ;; Take ID Card so player state is mutated (in inventory + authenticated), then strip newly added fixtures
+  (define r-take (run-cmd s0 "take ID Card"))
+  (check-true (action-result-ok? r-take))
+  (define r-flash (run-cmd (action-result-state r-take) "use ID Card"))
+  (check-true (action-result-ok? r-flash))
+  (define s-auth (action-result-state r-flash))
+  (define snap (world-state->data s-auth))
+  (define removed-ids
+    '("powerbuilder-hawker"
+      "os2-warp-ad"
+      "thinking-machines-ad"
+      "lotus-notes-ad"
+      "os2-neon-billboard"
+      "hot-soup"
+      "powerbuilder-license"
+      "lotus-license"
+      "house-ale"))
+  (define legacy-things
+    (for/list ([td (in-list (hash-ref snap "things" '()))]
+               #:unless (member (hash-ref td "id" "") removed-ids))
+      (define tid (hash-ref td "id" ""))
+      (cond
+        [(string=? tid "powerbuilder-sign")
+         (hash-set (hash-set td "description" "Old cardboard sign.")
+                   "properties"
+                   (hash))]
+        [(string=? tid "elite-status-radio")
+         (hash-set (hash-set (hash-set td "kind" "thing")
+                             "portable" #t)
+                   "description" "Old radio.")]
+        [else td])))
+  (define legacy-data (hash-set snap "things" legacy-things))
+  (define restored (reconcile-state-fixtures (data->world-state bar:world-spec legacy-data)))
+
+  ;; Preserves player state and keeps deleted mutable Drink absent
+  (check-true (world-flag restored 'authenticated))
+  (check-equal? (thing-inst-owner-id (world-get-thing restored 'id-card)) 'player)
+  (check-false (world-get-thing restored 'house-ale))
+
+  ;; Reconciles newly added PowerBuilder Hawker and talk interaction
+  (define hawker (world-get-thing restored 'powerbuilder-hawker))
+  (check-not-false hawker)
+  (check-equal? (thing-inst-room-id hawker) 'back-alley)
+  (define r-hawker (run-cmd restored "talk PowerBuilder Hawker"))
+  (check-true (action-result-ok? r-hawker))
+  (check-true (string-contains? (string-join (action-result-messages r-hawker) " ") "Hot Soup"))
+
+  ;; Reconciles PowerBuilder Sign 3-line cardboard text and poster prop
+  (define pb-sign (world-get-thing restored 'powerbuilder-sign))
+  (check-not-false pb-sign)
+  (check-equal? (hash-ref (thing-inst-properties pb-sign) 'poster #f)
+                "./assets/posters/powerbuilder-sign.webp")
+  (check-true (string-contains? (thing-inst-description pb-sign)
+                                "WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL"))
+  (check-true (string-contains? (thing-inst-description pb-sign)
+                                "(No DataWindows were harmed in the making of this sign)"))
+  (check-true (string-contains? (thing-inst-description pb-sign)
+                                "Please help: My legacy client-server app didn't survive Y2K, and SAP won't return my calls."))
+
+  ;; Reconciles alley/bar/VIP posters & gallery
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing restored 'os2-warp-ad)) 'poster #f)
+                "./assets/posters/os2-warp-ad.webp")
+  (define tm-ad (world-get-thing restored 'thinking-machines-ad))
+  (check-equal? (hash-ref (thing-inst-properties tm-ad) 'poster #f)
+                "./assets/posters/thinking-machines-1.webp")
+  (check-equal? (hash-ref (thing-inst-properties tm-ad) 'poster-gallery #f)
+                "./assets/posters/thinking-machines-1.webp,./assets/posters/thinking-machines-2.webp,./assets/posters/thinking-machines-3.webp")
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing restored 'lotus-notes-ad)) 'poster #f)
+                "./assets/posters/lotus-notes-ad.webp")
+  (check-equal? (hash-ref (thing-inst-properties (world-get-thing restored 'os2-neon-billboard)) 'poster #f)
+                "./assets/posters/os2-neon-billboard.webp")
+
+  ;; Upgrades Elite Status Radio to scenery and preserves Hal Bertram winner rulebook
+  (define radio (world-get-thing restored 'elite-status-radio))
+  (check-equal? (thing-inst-kind radio) 'scenery)
+  (check-false (thing-inst-portable? radio))
+
+  ;; Reconciles off-stage quest items so buying Hot Soup and trading for PowerBuilder License succeeds end-to-end
+  (check-not-false (world-get-thing restored 'hot-soup))
+  (check-not-false (world-get-thing restored 'powerbuilder-license))
+  (check-not-false (world-get-thing restored 'lotus-license))
+  (define r-west (run-cmd restored "go west"))
+  (check-true (action-result-ok? r-west))
+  (define r-soup (run-cmd (action-result-state r-west) "order Hot Soup"))
+  (check-true (action-result-ok? r-soup))
+  (define r-back (run-cmd (action-result-state r-soup) "go east"))
+  (check-true (action-result-ok? r-back))
+  (define r-trade (run-cmd (action-result-state r-back) "talk PowerBuilder Hawker"))
+  (check-true (action-result-ok? r-trade))
+  (check-equal? (thing-inst-owner-id (world-get-thing (action-result-state r-trade) 'powerbuilder-license))
+                'player))

@@ -60,7 +60,8 @@
 
  ;; Serialization
  world-state->data
- data->world-state)
+ data->world-state
+ reconcile-state-fixtures)
 
 ;; ---------------------------------------------------------------------------
 ;; Core IR & State Structs
@@ -781,6 +782,132 @@
         "revisions" revs-data
         "nextId" (world-state-next-id state)
         "log" (world-state-log state)))
+
+(define (static-fixture-kind? spec kind-sym)
+  (or (eq? kind-sym 'scenery)
+      (eq? kind-sym 'person)
+      (eq? kind-sym 'map)
+      (world-kind-is-a? spec kind-sym 'scenery)
+      (world-kind-is-a? spec kind-sym 'person)
+      (world-kind-is-a? spec kind-sym 'map)))
+
+(define asset-prop-keys '(poster poster-gallery disclaimer))
+
+(define (reconcile-thing-props init-t saved-t is-fixture?)
+  (define init-props (thing-inst-properties init-t))
+  (define saved-props (thing-inst-properties saved-t))
+  (cond
+    [is-fixture?
+     (define acc init-props)
+     (define sp (hasheq->alist saved-props))
+     (run-iterative
+      (lambda () (pair? sp))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 16) (pair? sp))
+            (define pair (car sp))
+            (define pk (car pair))
+            (unless (and (memq pk asset-prop-keys)
+                         (hash-has-key? init-props pk))
+              (set! acc (hash-set acc pk (cdr pair))))
+            (set! sp (cdr sp))
+            (inner (+ k 1))))))
+     acc]
+    [else
+     (define acc saved-props)
+     (define keys asset-prop-keys)
+     (run-iterative
+      (lambda () (pair? keys))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 8) (pair? keys))
+            (define pk (car keys))
+            (when (and (hash-has-key? init-props pk)
+                       (not (hash-has-key? acc pk)))
+              (set! acc (hash-set acc pk (hash-ref init-props pk))))
+            (set! keys (cdr keys))
+            (inner (+ k 1))))))
+     acc]))
+
+(define (reconcile-initial-things spec things-hash)
+  (define acc things-hash)
+  (define ts (world-spec-initial-things spec))
+  (run-iterative
+   (lambda () (pair? ts))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (pair? ts))
+         (define init-t (car ts))
+         (define init-id (thing-inst-id init-t))
+         (define init-kind (thing-inst-kind init-t))
+         (define fixture? (static-fixture-kind? spec init-kind))
+         (define saved-t (hash-ref acc init-id #f))
+         (cond
+           [saved-t
+            (cond
+              [fixture?
+               (define saved-vp (thing-inst-visual-prompt saved-t))
+               (define next-vp
+                 (if (or (not saved-vp) (and (string? saved-vp) (string=? saved-vp "")))
+                     (thing-inst-visual-prompt init-t)
+                     saved-vp))
+               (define scenery-unplaced?
+                 (and (or (eq? init-kind 'scenery)
+                          (world-kind-is-a? spec init-kind 'scenery))
+                      (not (thing-inst-room-id saved-t))
+                      (thing-inst-room-id init-t)))
+               (define next-room
+                 (if scenery-unplaced?
+                     (thing-inst-room-id init-t)
+                     (thing-inst-room-id saved-t)))
+               (define next-owner
+                 (if scenery-unplaced?
+                     #f
+                     (thing-inst-owner-id saved-t)))
+               (set! acc
+                     (hash-set acc
+                               init-id
+                               (make-thing-inst init-id
+                                                init-kind
+                                                (thing-inst-name saved-t)
+                                                next-room
+                                                next-owner
+                                                (reconcile-thing-props init-t saved-t #t)
+                                                (thing-inst-description init-t)
+                                                (thing-inst-portable? init-t)
+                                                next-vp)))]
+              [else
+               (define next-props (reconcile-thing-props init-t saved-t #f))
+               (set! acc
+                     (hash-set acc
+                               init-id
+                               (make-thing-inst init-id
+                                                (thing-inst-kind saved-t)
+                                                (thing-inst-name saved-t)
+                                                (thing-inst-room-id saved-t)
+                                                (thing-inst-owner-id saved-t)
+                                                next-props
+                                                (thing-inst-description saved-t)
+                                                (thing-inst-portable? saved-t)
+                                                (thing-inst-visual-prompt saved-t))))])]
+           [(or fixture?
+                (and (eq? init-kind 'thing)
+                     (not (thing-inst-room-id init-t))
+                     (not (thing-inst-owner-id init-t))))
+            (set! acc (hash-set acc init-id init-t))])
+         (set! ts (cdr ts))
+         (inner (+ k 1))))))
+  acc)
+
+(define (reconcile-state-fixtures state)
+  (world-state (world-state-spec state)
+               (world-state-current-room state)
+               (reconcile-initial-things (world-state-spec state)
+                                         (world-state-things state))
+               (world-state-relations state)
+               (world-state-flags state)
+               (world-state-next-id state)
+               (world-state-log state)))
 
 (define (data->world-state spec data)
   (define current-room

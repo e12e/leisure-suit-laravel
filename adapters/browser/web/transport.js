@@ -941,7 +941,10 @@ export class LocalRacketScriptTransport {
           typeof candidateScene.room.route === "string" &&
           candidateScene.room.route.length > 0
         ) {
-          this.state = candidate;
+          this.state =
+            typeof mod.reconcileStateFixtures === "function"
+              ? mod.reconcileStateFixtures(candidate)
+              : candidate;
           restored = true;
         }
       }
@@ -954,6 +957,8 @@ export class LocalRacketScriptTransport {
         this.worldId = firstWorldId;
       }
       this.state = mod.initWorld(this.worldId === DEFAULT_WORLD_ID ? null : this.worldId);
+      await this.persistCurrentState();
+    } else if (restored) {
       await this.persistCurrentState();
     }
 

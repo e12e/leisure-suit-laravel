@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v10";
-const PAGES_CACHE = "lsl-pages-v10";
+const SHELL_CACHE = "lsl-shell-v11";
+const PAGES_CACHE = "lsl-pages-v11";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_REL_PATHS = [
@@ -171,13 +171,16 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.includes("/api/")) {
     return;
   }
-  const lastSegment = url.pathname.split("/").pop();
+  const lastSegment = url.pathname.split("/").pop() || "";
+  const isCodeOrManifest =
+    lastSegment.endsWith(".js") ||
+    lastSegment.endsWith(".mjs") ||
+    lastSegment.endsWith(".css") ||
+    lastSegment.endsWith(".json");
   if (
     request.mode === "navigate" ||
     url.pathname.includes("/u/") ||
-    lastSegment === "voice-manifest.json" ||
-    lastSegment === "speech.js" ||
-    lastSegment === "pub-audio.js"
+    isCodeOrManifest
   ) {
     const isIndexFallback = request.mode === "navigate" && !url.pathname.includes("/u/");
     event.respondWith(handleNetworkFirst(request, isIndexFallback ? "./index.html" : ""));

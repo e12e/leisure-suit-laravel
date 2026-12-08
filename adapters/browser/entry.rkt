@@ -41,6 +41,7 @@
  soundtrackForRoom
  exportState
  importState
+ reconcileStateFixtures
  setSessionContext
  markdownExcerpt
  markdownToc)
@@ -784,6 +785,10 @@
                                  room-id
                                  (world-entry-id entry)))))))
      (wrapped-state (world-entry-id entry) ws #f)]))
+
+(define (reconcileStateFixtures state)
+  (define-values (wid ws lsl-src) (unwrap-world-session state))
+  (wrapped-state wid (reconcile-state-fixtures ws) lsl-src))
 
 (define (setSessionContext state [user-id #f] [handle #f] [authenticated #f] [role #f] [auth-enforced #f])
   (define-values (wid ws lsl-src) (unwrap-world-session state))

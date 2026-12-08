@@ -35,6 +35,7 @@ REQUIRED_EXPORTS = (
     "soundtrackForRoom",
     "exportState",
     "importState",
+    "reconcileStateFixtures",
     "setSessionContext",
     "markdownExcerpt",
     "markdownToc",

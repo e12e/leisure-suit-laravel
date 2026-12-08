@@ -1650,7 +1650,11 @@ async function handleThingClick(thing, opts = {}) {
   }
 
   if (verb === "go") {
-    return executeStructuredAction("examine", thing.id, null, {}, `EXAMINE ${thing.name}`);
+    const res = await executeStructuredAction("examine", thing.id, null, {}, `EXAMINE ${thing.name}`);
+    if (res?.ok && (thing.properties?.poster || thing.props?.poster)) {
+      openPosterModal(thing);
+    }
+    return res;
   }
 
   const res = await executeStructuredAction(
