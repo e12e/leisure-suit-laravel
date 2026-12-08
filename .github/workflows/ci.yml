@@ -71,7 +71,7 @@ jobs:
 
       - name: Verify RacketScript core portability and tutorial snippets
         run: |
-          racket scripts/check_racks.rkt core/tracker.rkt core/lsl-compiler.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl
+          racket scripts/check_racks.rkt core/tracker.rkt core/lsl-compiler.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl examples/client-homepage.lsl
           python3 scripts/check_tutorial_snippets.py
 
       - name: Build browser ES6 bundle

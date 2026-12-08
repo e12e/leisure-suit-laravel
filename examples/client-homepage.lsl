@@ -18,7 +18,7 @@ A Service is a kind of thing.
 A Service has a required text called title and a unique slug called slug and a text called summary and a text called price-note and a url called link and a boolean called published.
 
 # Rooms & Routes
-Home is a room at "/home".
+Home is a room at "/studio".
 The description of Home is "Main landing section introducing Northwind Studio, featured capabilities, and navigation across site pages.".
 The backdrop of Home is "motif:studio".
 The visual prompt of Home is "Sunlit independent design studio desk with clean typography specimens, grid notebook, and brass lamp, minimalist editorial illustration.".

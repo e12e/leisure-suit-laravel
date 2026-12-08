@@ -124,7 +124,7 @@
                 '(title slug summary price-note link published))
 
   ;; Routes & motifs
-  (define home-room (world-find-room-by-route client:world-spec "/home"))
+  (define home-room (world-find-room-by-route client:world-spec "/studio"))
   (define services-room (world-find-room-by-route client:world-spec "/services"))
   (define about-room (world-find-room-by-route client:world-spec "/about"))
   (check-not-false home-room)
@@ -137,7 +137,7 @@
 (test-case "client-homepage hotspot and exit geometry passes (14%, 24%) desktop & mobile separation in every room"
   (check-no-room-hotspot-overlap client:world-spec))
 
-(test-case "client-homepage allows public browsing across /home, /services, /about and enforces 401/403/422 guards and search"
+(test-case "client-homepage allows public browsing across /studio, /services, /about and enforces 401/403/422 guards and search"
   (define s0 (client:make-world-state))
   (check-equal? (world-state-current-room s0) 'home)
   (check-false (world-flag s0 'authenticated #f))
@@ -161,7 +161,7 @@
   (define denied-page-post
     (dispatch-http-intent s0
                           "POST"
-                          "/home/pages"
+                          "/studio/pages"
                           (hasheq 'title "FAQ"
                                   'slug "faq"
                                   'nav-label "FAQ"
@@ -187,12 +187,12 @@
   (check-equal? (action-result-status denied-service-post) 401)
 
   (define denied-page-put
-    (dispatch-http-intent s0 "PUT" "/home/pages/home-page" (hasheq 'title "Changed")))
+    (dispatch-http-intent s0 "PUT" "/studio/pages/home-page" (hasheq 'title "Changed")))
   (check-false (action-result-ok? denied-page-put))
   (check-equal? (action-result-status denied-page-put) 401)
 
   (define denied-service-del
-    (dispatch-http-intent s0 "DELETE" "/home/services/website-design"))
+    (dispatch-http-intent s0 "DELETE" "/studio/services/website-design"))
   (check-false (action-result-ok? denied-service-del))
   (check-equal? (action-result-status denied-service-del) 401)
 
@@ -207,7 +207,7 @@
   (define r-missing-title
     (dispatch-http-intent s-local
                           "POST"
-                          "/home/pages"
+                          "/studio/pages"
                           (hasheq 'slug "no-title" 'body "Missing title.")))
   (check-false (action-result-ok? r-missing-title))
   (check-equal? (action-result-status r-missing-title) 422)
@@ -215,7 +215,7 @@
   (define r-dup-page-slug
     (dispatch-http-intent s-local
                           "POST"
-                          "/home/pages"
+                          "/studio/pages"
                           (hasheq 'title "Duplicate Home"
                                   'slug "home"
                                   'nav-label "Dup"
@@ -250,7 +250,7 @@
   (define r-alice-page
     (dispatch-http-intent s-alice
                           "POST"
-                          "/home/pages"
+                          "/studio/pages"
                           (hasheq 'id "case-studies"
                                   'title "Case Studies"
                                   'slug "case-studies"
@@ -281,12 +281,12 @@
 
   (define s-bob (world-set-flag s-created 'session-user-id "bob"))
   (define r-bob-page-put
-    (dispatch-http-intent s-bob "PUT" "/home/pages/case-studies" (hasheq 'title "Hijacked")))
+    (dispatch-http-intent s-bob "PUT" "/studio/pages/case-studies" (hasheq 'title "Hijacked")))
   (check-false (action-result-ok? r-bob-page-put))
   (check-equal? (action-result-status r-bob-page-put) 403)
 
   (define r-bob-page-del
-    (dispatch-http-intent s-bob "DELETE" "/home/pages/case-studies"))
+    (dispatch-http-intent s-bob "DELETE" "/studio/pages/case-studies"))
   (check-false (action-result-ok? r-bob-page-del))
   (check-equal? (action-result-status r-bob-page-del) 403)
 
@@ -302,7 +302,7 @@
 
   ;; Owner alice can update and delete
   (define r-alice-upd
-    (dispatch-http-intent s-created "PUT" "/home/pages/case-studies" (hasheq 'title "Selected Work")))
+    (dispatch-http-intent s-created "PUT" "/studio/pages/case-studies" (hasheq 'title "Selected Work")))
   (check-true (action-result-ok? r-alice-upd))
   (check-equal? (action-result-status r-alice-upd) 200)
 
@@ -313,6 +313,6 @@
 
   ;; search-world across Pages and Services
   (define page-hits (search-world s-created "Studio" 'page))
-  (check-equal? (length page-hits) 3)
+  (check-equal? (length page-hits) 4)
   (define service-hits (search-world s-created "Core Web Vitals" 'service))
   (check-equal? (length service-hits) 1))

@@ -7178,4 +7178,22 @@ _Tools invoked: `update_focus` x5, `run_command` x5_
 
 _Tools invoked: `update_focus`, `run_command`_
 
-_Tools invoked: `update_steps`, `update_focus`, `run_command`_
+#### Assistant (2026-12-08 03:48 UTC)
+
+Changed the starting room route of `client-homepage` from `/home` to `/studio` (with room ID `home` preserved) and launched `scripts/build_browser.py --force`. Waiting for the build to complete.
+
+_Tools invoked: `update_steps` x4, `update_focus` x7, `run_command` x16, `write_file`, `read_file` x12, `manage_task` x2, `enter_plan_mode`, `exit_plan_mode`, `edit_file` x11_
+
+#### Assistant (2026-12-08 03:49 UTC)
+
+Browser bundle rebuilt cleanly. Waiting for `/opt/homebrew/bin/mise run test` to finish.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-08 03:50 UTC)
+
+Updated `tests/test-client-homepage.rkt` to expect 4 hits when searching `"Studio"` (because `Case Studies` is in room route `/studio`) and re-ran `/opt/homebrew/bin/mise run test`. Waiting for it to finish.
+
+_Tools invoked: `read_file` x2, `edit_file`, `run_command`_
+
+_Tools invoked: `update_focus`, `run_command` x4_

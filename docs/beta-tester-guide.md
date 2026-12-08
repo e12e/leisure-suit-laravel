@@ -42,4 +42,4 @@ This guide walks through account setup, following real blogs in the RSS Reader, 
 
 - **The Back Alley (`/alley`):** Inspect the **PowerBuilder Hawker** (`PowerBuilder Sign` transfers `PowerBuilder 6.5 License`) and **OS/2 Warp Ad** poster.
 - **Lefty's Bar (`/bar`):** Flash **The ID Card** (`take` -> `use`), talk to **Lotus Seller** (`Lotus 1-2-3 OS/2 License`), or tap any themed drink (**Drink / Travel**) to jump directly across worlds.
-- **The VIP Lounge (`/vip`):** Requires authentication; contains **OS/2 Neon Billboard** and **Client Cold Brew** (`lsl://world/client-homepage/home`).
+- **The VIP Lounge (`/vip`):** Requires authentication; contains **OS/2 Neon Billboard** and **Client Cold Brew** (`lsl://world/client-homepage/studio`).

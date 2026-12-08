@@ -55,7 +55,7 @@ The description of The Dumpster is "A rusted steel dumpster smelling faintly of 
 The hotspot of The Dumpster is at 16, 48 size 26 by 34.
 
 The Bar Map is a map in The Back Alley.
-The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), and [Client Homepage](lsl://world/client-homepage/home).".
+The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), and [Client Homepage](lsl://world/client-homepage/studio).".
 The hotspot of The Bar Map is at 78, 38 size 12 by 16.
 
 OS2 Warp Ad is a scenery in The Back Alley.
@@ -141,7 +141,7 @@ The description of Reserve Bourbon is "Small-batch barrel-proof bourbon poured o
 The hotspot of Reserve Bourbon is at 32, 50 size 10 by 14.
 
 Client Cold Brew is a Drink in The VIP Lounge with name "Client Cold Brew" and price 12.
-The description of Client Cold Brew is "Velvet-smooth nitro cold brew served beside Northwind Studio client briefs. Portal: [Client Homepage](lsl://world/client-homepage/home).".
+The description of Client Cold Brew is "Velvet-smooth nitro cold brew served beside Northwind Studio client briefs. Portal: [Client Homepage](lsl://world/client-homepage/studio).".
 The hotspot of Client Cold Brew is at 16, 24 size 10 by 12.
 
 OS2 Neon Billboard is a scenery in The VIP Lounge.
@@ -206,6 +206,6 @@ Instead of using Editorial Espresso: teleport to world "blog-wiki" at "/site" an
 Instead of using Rolodex Spritzer: teleport to world "tiny-linkedin" at "/lobby" and say "You sip the Rolodex Spritzer and step into the neon Tiny LinkedIn atrium.".
 Instead of using Chirp Fizz: teleport to world "chirper" at "/chirps" and say "You drink the Chirp Fizz and pop straight into the live Chirper timeline.".
 Instead of using Syndication Stout: teleport to world "rss-reader" at "/inbox" and say "You finish the Syndication Stout and arrive at the LSL Wire Reader inbox desk.".
-Instead of using Client Cold Brew: teleport to world "client-homepage" at "/home" and say "You sip the Client Cold Brew and step into the clean Northwind Studio client homepage.".
+Instead of using Client Cold Brew: teleport to world "client-homepage" at "/studio" and say "You sip the Client Cold Brew and step into the clean Northwind Studio client homepage.".
 Carry out ordering a Drink: create a Drink on Tab and say "Lefty slides a fresh pour across the bar and chalks it onto the Tab.".
 Report examining a Drink: say "The bar ledger confirms this drink belongs to the active schema.".

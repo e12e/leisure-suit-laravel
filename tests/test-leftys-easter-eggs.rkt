@@ -203,16 +203,16 @@
 
   (define r-drink-cb (run-cmd s-vip "drink Client Cold Brew"))
   (check-true (action-result-ok? r-drink-cb))
-  (check-true (has-teleport-diff? r-drink-cb "client-homepage" "/home"))
+  (check-true (has-teleport-diff? r-drink-cb "client-homepage" "/studio"))
   (check-true (string-contains? (car (action-result-messages r-drink-cb)) "Northwind Studio"))
 
   (define r-sip-cb (run-cmd s-vip "sip Cold Brew"))
   (check-true (action-result-ok? r-sip-cb))
-  (check-true (has-teleport-diff? r-sip-cb "client-homepage" "/home"))
+  (check-true (has-teleport-diff? r-sip-cb "client-homepage" "/studio"))
 
   ;; Bar Map & worldLinks include client-homepage
   (define bar-map-desc (thing-inst-description (world-get-thing s0 'bar-map)))
-  (check-true (string-contains? bar-map-desc "[Client Homepage](lsl://world/client-homepage/home)"))
+  (check-true (string-contains? bar-map-desc "[Client Homepage](lsl://world/client-homepage/studio)"))
   (define r-map (run-cmd s0 "use The Bar Map"))
   (check-true (action-result-ok? r-map))
   (check-true (string-contains? (car (action-result-messages r-map)) "Client Homepage"))
@@ -222,7 +222,7 @@
   (check-true (for/or ([wl (in-list wlinks)])
                 (and (equal? (hash-ref wl "thingId" #f) "client-cold-brew")
                      (equal? (hash-ref wl "worldId" #f) "client-homepage")
-                     (equal? (hash-ref wl "roomRoute" #f) "/home")))))
+                     (equal? (hash-ref wl "roomRoute" #f) "/studio")))))
 
 (test-case "Hotspot and exit (14%, 24%) center separation in Back Alley, Leftys Bar, and VIP Lounge"
   (check-room-separation bar:world-spec 'back-alley)
