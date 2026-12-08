@@ -1,8 +1,11 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as assertions from "./lib/assertions.mjs";
 import * as cli from "./lib/cli-lsl.mjs";
+import { closePooledBrowserSessions, setBrowserPoolEnabled } from "./lib/browser-harness.mjs";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SUITES_DIR = path.join(THIS_DIR, "suites");
@@ -44,6 +47,7 @@ function parseCliArgs(argv) {
     list: false,
     json: false,
     strictCoverage: false,
+    jobs: null,
     help: false,
   };
 
@@ -57,6 +61,13 @@ function parseCliArgs(argv) {
       opts.json = true;
     } else if (arg === "--strict-coverage") {
       opts.strictCoverage = true;
+    } else if (arg === "--jobs" || arg === "-j" || arg.startsWith("--jobs=")) {
+      const val = arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : argv[++i];
+      const n = Number(val);
+      if (!val || !Number.isInteger(n) || n < 1) {
+        throw new Error(`Invalid --jobs value: ${val} (expected positive integer)`);
+      }
+      opts.jobs = n;
     } else if (arg === "--tier" || arg.startsWith("--tier=")) {
       const val = arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : argv[++i];
       if (!val) throw new Error("--tier requires a value");
@@ -305,8 +316,14 @@ async function runSelfCheck(opts) {
     errors,
   };
 
+  const reportFile = process.env.LSL_E2E_REPORT_FILE;
+  if (reportFile) {
+    fs.writeFileSync(reportFile, JSON.stringify(report, null, 2), "utf8");
+  }
   if (opts.json) {
-    await writeStream(process.stdout, JSON.stringify(report, null, 2));
+    if (!reportFile) {
+      await writeStream(process.stdout, JSON.stringify(report, null, 2));
+    }
   } else {
     const lines = [
       `Self-check: ${ok ? "PASS" : "FAIL"} (${summary.total} tests across ${loadedAreas.length} suite(s), ${loadedFeatures.length} feature(s))`,
@@ -361,6 +378,65 @@ async function runList(opts) {
   process.exitCode = 0;
 }
 
+async function runAreaWorker(area, opts, staged = null) {
+  const repDir = fs.mkdtempSync(path.join(os.tmpdir(), "lsl-e2e-rep-"));
+  const repPath = path.join(repDir, `${area}.json`);
+  const args = [path.join(THIS_DIR, "runner.mjs"), "--jobs", "1", "--json", "--area", area];
+  if (opts.tiers.length > 0) {
+    args.push("--tier", opts.tiers.join(","));
+  }
+  if (opts.features.length > 0) {
+    args.push("--feature", opts.features.join(","));
+  }
+  const childEnv = {
+    ...process.env,
+    LSL_E2E_POOL: "1",
+    LSL_E2E_REPORT_FILE: repPath,
+    ...(staged
+      ? {
+          LSL_E2E_STAGED_DIR: staged.stageDir,
+          LSL_E2E_ADDON_DIR: staged.addonDir,
+        }
+      : {}),
+  };
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: childEnv,
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    child.stdout.on("data", (c) => stdoutChunks.push(c));
+    child.stderr.on("data", (c) => stderrChunks.push(c));
+    child.on("close", (code, signal) => {
+      const stdoutText = Buffer.concat(stdoutChunks).toString("utf8").trim();
+      const stderrText = Buffer.concat(stderrChunks).toString("utf8").trim();
+      let parsed = null;
+      if (fs.existsSync(repPath)) {
+        try {
+          parsed = JSON.parse(fs.readFileSync(repPath, "utf8"));
+        } catch {
+          parsed = null;
+        }
+      }
+      if (!parsed && stdoutText) {
+        const jsonStart = stdoutText.indexOf("{");
+        if (jsonStart >= 0) {
+          try {
+            parsed = JSON.parse(stdoutText.slice(jsonStart));
+          } catch {
+            parsed = null;
+          }
+        }
+      }
+      try {
+        fs.rmSync(repDir, { recursive: true, force: true });
+      } catch {}
+      resolve({ area, code, signal, parsed, stderrText });
+    });
+  });
+}
+
 async function runTests(opts) {
   const startAll = Date.now();
   const { loadedAreas, allTests } = await loadAllSuites();
@@ -386,58 +462,159 @@ async function runTests(opts) {
     return;
   }
 
+  const matchedAreas = [...new Set(selected.map((t) => t.area))];
+  const cpuCount = typeof os.availableParallelism === "function" ? os.availableParallelism() : 4;
+  const maxJobs =
+    opts.jobs !== null
+      ? Math.min(opts.jobs, matchedAreas.length)
+      : Math.min(matchedAreas.length, 6, Math.max(1, cpuCount - 1));
+
   const results = [];
   const failures = [];
 
-  for (const t of selected) {
-    const started = Date.now();
+  if (maxJobs <= 1 || matchedAreas.length <= 1) {
+    setBrowserPoolEnabled(true);
     try {
-      await t.fn({
-        area: t.area,
-        tier: t.tier,
-        feature: t.feature,
-        features: t.features,
-        assert: assertions,
-        cli,
+      for (const t of selected) {
+        const started = Date.now();
+        try {
+          await t.fn({
+            area: t.area,
+            tier: t.tier,
+            feature: t.feature,
+            features: t.features,
+            assert: assertions,
+            cli,
+          });
+          results.push({
+            id: t.id,
+            area: t.area,
+            tier: t.tier,
+            feature: t.feature,
+            features: t.features,
+            title: t.title,
+            status: "pass",
+            durationMs: Date.now() - started,
+          });
+        } catch (err) {
+          const errMsg = err && err.message ? String(err.message) : String(err);
+          const stackLines =
+            err && typeof err.stack === "string"
+              ? err.stack.split(/\r?\n/).slice(0, 5).join("\n")
+              : "";
+          const failureRecord = {
+            id: t.id,
+            area: t.area,
+            tier: t.tier,
+            feature: t.feature,
+            features: t.features,
+            title: t.title,
+            status: "fail",
+            durationMs: Date.now() - started,
+            error: errMsg,
+            stack: stackLines,
+          };
+          results.push(failureRecord);
+          failures.push({
+            id: t.id,
+            feature: t.feature,
+            features: t.features,
+            tier: t.tier,
+            area: t.area,
+            title: t.title,
+            error: errMsg,
+          });
+        }
+      }
+    } finally {
+      await closePooledBrowserSessions();
+    }
+  } else {
+    const heavyPriority = new Set(["lsl-ir-bundle", "tier3-pairwise", "tier4-workloads"]);
+    const countByArea = new Map();
+    for (const t of selected) {
+      countByArea.set(t.area, (countByArea.get(t.area) || 0) + 1);
+    }
+    const queue = [...matchedAreas].sort((a, b) => {
+      const aHeavy = heavyPriority.has(a) ? 1 : 0;
+      const bHeavy = heavyPriority.has(b) ? 1 : 0;
+      if (aHeavy !== bHeavy) return bHeavy - aHeavy;
+      return (countByArea.get(b) || 0) - (countByArea.get(a) || 0);
+    });
+    const workerOutputs = new Map();
+    const staged = await cli.getStagedRacketEnv();
+    try {
+      const workers = Array.from({ length: maxJobs }, async () => {
+        while (queue.length > 0) {
+          const area = queue.shift();
+          if (!area) break;
+          const out = await runAreaWorker(area, opts, staged);
+          workerOutputs.set(area, out);
+        }
       });
-      results.push({
-        id: t.id,
-        area: t.area,
-        tier: t.tier,
-        feature: t.feature,
-        features: t.features,
-        title: t.title,
-        status: "pass",
-        durationMs: Date.now() - started,
-      });
-    } catch (err) {
-      const errMsg = err && err.message ? String(err.message) : String(err);
-      const stackLines =
-        err && typeof err.stack === "string"
-          ? err.stack.split(/\r?\n/).slice(0, 5).join("\n")
-          : "";
-      const failureRecord = {
-        id: t.id,
-        area: t.area,
-        tier: t.tier,
-        feature: t.feature,
-        features: t.features,
-        title: t.title,
-        status: "fail",
-        durationMs: Date.now() - started,
-        error: errMsg,
-        stack: stackLines,
-      };
-      results.push(failureRecord);
-      failures.push({
-        id: t.id,
-        feature: t.feature,
-        features: t.features,
-        tier: t.tier,
-        area: t.area,
-        title: t.title,
-        error: errMsg,
-      });
+      await Promise.all(workers);
+    } finally {
+      cli.cleanupStagedRacket();
+    }
+
+    const resultsById = new Map();
+    for (const area of matchedAreas) {
+      const out = workerOutputs.get(area);
+      if (out?.parsed && Array.isArray(out.parsed.results)) {
+        for (const r of out.parsed.results) {
+          resultsById.set(r.id, r);
+        }
+      } else {
+        failures.push({
+          id: `WORKER_${area}`,
+          feature: 0,
+          features: [],
+          tier: 0,
+          area,
+          title: `Worker for area '${area}' exited abnormally (code=${out?.code}, signal=${out?.signal})`,
+          error: out?.stderrText || "Worker produced no valid JSON report",
+        });
+      }
+    }
+
+    for (const t of selected) {
+      const r = resultsById.get(t.id);
+      if (r) {
+        results.push(r);
+        if (r.status !== "pass") {
+          failures.push({
+            id: r.id,
+            feature: r.feature,
+            features: r.features,
+            tier: r.tier,
+            area: r.area,
+            title: r.title,
+            error: r.error || "Test failed",
+          });
+        }
+      } else if (!failures.some((f) => f.area === t.area && f.id.startsWith("WORKER_"))) {
+        const missingFail = {
+          id: t.id,
+          area: t.area,
+          tier: t.tier,
+          feature: t.feature,
+          features: t.features,
+          title: t.title,
+          status: "fail",
+          durationMs: 0,
+          error: "Missing test result from parallel area worker",
+        };
+        results.push(missingFail);
+        failures.push({
+          id: t.id,
+          feature: t.feature,
+          features: t.features,
+          tier: t.tier,
+          area: t.area,
+          title: t.title,
+          error: missingFail.error,
+        });
+      }
     }
   }
 
@@ -462,8 +639,14 @@ async function runTests(opts) {
     failures,
   };
 
+  const reportFile = process.env.LSL_E2E_REPORT_FILE;
+  if (reportFile) {
+    fs.writeFileSync(reportFile, JSON.stringify(report, null, 2), "utf8");
+  }
   if (opts.json) {
-    await writeStream(process.stdout, JSON.stringify(report, null, 2));
+    if (!reportFile) {
+      await writeStream(process.stdout, JSON.stringify(report, null, 2));
+    }
   } else {
     await writeStream(
       process.stdout,
@@ -492,6 +675,7 @@ async function main() {
         "  --tier <1|2|3|4>        Filter by tier (repeatable or comma-separated)",
         "  --area <name>           Filter by suite area name (repeatable or comma-separated)",
         "  --feature <1..25>       Filter by feature number (repeatable or comma-separated)",
+        "  --jobs, -j <N>          Parallel suite workers (1 disables multi-process sharding)",
         "  --list                  List registered tests without running them",
         "  --self-check            Validate suite registration, coverage, hygiene, and harness smoke",
         "  --strict-coverage       Enforce full 25-feature / >=288-test threshold in --self-check",

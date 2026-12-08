@@ -5231,4 +5231,1588 @@ Deploying the updated Worker and browser assets to `https://lsl.updraft.work/` (
 
 _Tools invoked: `update_focus` x7, `run_command` x10, `read_file` x4, `edit_file` x2_
 
-_Tools invoked: `update_focus` x4, `run_command` x7, `enter_plan_mode`, `exit_plan_mode`, `read_file`, `write_file`_
+#### Assistant (2026-12-06 23:59 UTC)
+
+Committed and pushed all changes and refreshed provenance transcript to `origin/main`. Waiting for Sonia audio synthesis (`edge-tts`) to finish.
+
+_Tools invoked: `update_focus` x4, `run_command` x12, `enter_plan_mode`, `exit_plan_mode`, `read_file`, `write_file`, `manage_task`_
+
+#### Assistant (2026-12-07 00:02 UTC)
+
+Private audio summary (Ogg Opus, 48 kHz mono, 134.2s, 1.16 MiB): https://drive.google.com/file/d/1kzK2rg8X4nhD7TXAVkms6AMyGoHDx6Kw/view?usp=drivesdk
+
+Implemented mandatory email verification, zero-plaintext salted email storage, email recovery, pluggable outbound mail, and pre-registered `super_admin` controls, then deployed to `https://lsl.updraft.work/` and pushed to `origin/main`.
+
+### Changes Implemented
+
+- **Zero-Plaintext Email Storage & Outbound Mailer** ([email.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/email.js), [security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js), [schema.sql](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/schema.sql)):
+  - Never stores plaintext emails in D1 or returns them in API payloads. Stores `email_lookup` (keyed HMAC-SHA256 digest), random per-record `email_salt`, salted `email_hash`, and `email_verified_at` on `users`, plus single-use `email_tokens` (15-minute TTL, 5-attempt lockout cap, scheduled hourly prune in [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)).
+  - Supports Resend (`RESEND_API_KEY`, primary for `lsl.updraft.work`), Postmark, Mailgun, Brevo, generic HTTPS/localhost webhook, and opt-in dev `console` mode (`EMAIL_PROVIDER = "console"` with `ALLOW_CONSOLE_EMAIL = "true"` or `localhost`).
+- **Verified Registration, Recovery & Super-Admin Role Enforcement** ([auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js), [mcp-tokens.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/mcp-tokens.js)):
+  - Requires a handle-bound `ev1.*` `emailVerificationToken` from `POST /api/auth/email/register/start` -> `POST /api/auth/email/register/verify` before `POST /api/auth/register/options` when `EMAIL_VERIFICATION_REQUIRED = "true"`; adding backup passkeys for an already signed-in account skips email re-verification.
+  - Added anti-enumeration `POST /api/auth/recovery/email/start` and `POST /api/auth/recovery/email/verify` supporting either `{ email }` alone or `{ handle, email }` with a 6-digit code or clickable magic link, revoking prior `sessions`, `step_up_grants`, and `mcp_tokens` on completion while keeping 12-character offline backup codes intact.
+  - Extended `users.role` and `resolveEffectiveRoleWithEmail()` to elevate pre-registered `SUPER_ADMIN_EMAILS`, `SUPER_ADMIN_EMAIL_HASHES`, and `SUPER_ADMIN_HANDLES` (`"e12e"` set in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml)).
+- **Global Admin API, Browser UI & Native Server** ([admin.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/admin.js), [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css), [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt), [main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt)):
+  - Added `/api/admin/overview`, `/api/admin/users`, `PATCH /api/admin/users/:id/role`, `/api/admin/sites`, `PATCH /api/admin/sites/:id`, and `DELETE /api/admin/sites/:id` (requiring `super_admin` role plus `account_security` step-up on mutations, and deleting R2 assets on site deletion).
+  - Updated `#auth-dialog` for 6-digit code entry, magic-link parameter auto-verification with `history.replaceState` URL scrubbing, email recovery, and the `Global Super-Admin` panel.
+  - Added `--super-admin-emails` / `LSL_SUPER_ADMIN_EMAILS` / `LSL_SUPER_ADMIN_EMAIL_HASHES` support to the local Racket HTTP server.
+- **Tooling, Documentation & Tests** ([hash_admin_email.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/hash_admin_email.mjs), [0019-zero-plaintext-email-verification-and-super-admin.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0019-zero-plaintext-email-verification-and-super-admin.md), [SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md), [email-auth-admin.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/email-auth-admin.test.mjs), [test-server.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-server.rkt)):
+  - Documented provider setup, zero-plaintext hashing, and `hash_admin_email.mjs` usage; refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification & Deployment
+
+- `/opt/homebrew/bin/mise run build-browser`: passed (`dist/` built).
+- `/opt/homebrew/bin/mise run test`: 149 Racket tests passed.
+- `/opt/homebrew/bin/mise run test-unit`: 117 Node unit tests passed (0 failed).
+- `/opt/homebrew/bin/mise run test-edge`: passed.
+- `/opt/homebrew/bin/mise run smoke-browser`: passed.
+- `/opt/homebrew/bin/mise run test-gherkin`: 8 Gherkin scenarios passed.
+- `/opt/homebrew/bin/mise run check-hygiene`: 0 secret patterns, 0 forbidden artifacts, 0 host-specific paths across 264 tracked files.
+- Deployed Worker Version ID `[REDACTED_UUID]` to `https://lsl.updraft.work/`; `GET https://lsl.updraft.work/api/auth/me` returned `{"ok":true,"status":200,"authenticated":false,"emailVerificationRequired":true,"emailProviderConfigured":false,"user":null}` and remote D1 `lsl-edge-db` migrated `users`, `email_tokens`, and `auth_challenges`.
+- Pushed commits `a855f45` and `94d0cfb` to `origin/main`.
+
+### Next Action to Enable Live Mail & Pre-Registered Super-Admin Email
+
+Run these two commands locally so neither your email address nor API key enters git:
+
+```bash
+./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put RESEND_API_KEY --cwd adapters/edge/cloudflare
+./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put SUPER_ADMIN_EMAILS --cwd adapters/edge/cloudflare
+```
+
+_Tools invoked: `update_focus`, `run_command` x4, `update_steps`_
+
+### Turn 89 — User (2026-12-07 00:56 UTC)
+
+wrangler prompts for a secret value?
+
+#### Assistant (2026-12-07 00:56 UTC)
+
+Yes. Each `wrangler secret put <NAME>` command prompts `Enter a secret value:` with hidden terminal input (not echoed or saved in shell history) and uploads the encrypted value directly to the `leisure-suit-laravel-edge` Worker:
+
+- For `RESEND_API_KEY`: paste your Resend API key (`re_...`) and press Enter.
+- For `SUPER_ADMIN_EMAILS`: enter your email address (or a comma-separated list of addresses) and press Enter.
+
+No redeploy is needed after setting the secrets; `https://lsl.updraft.work/api/auth/me` will immediately report `"emailProviderConfigured": true`. Because [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml#L31-L32) sets `EMAIL_FROM = "Leisure Suit Laravel <[REDACTED_EMAIL]>"`, verify `lsl.updraft.work` (or `updraft.work`) in Resend so outbound mail from that sender is accepted.
+
+### Turn 90 — User (2026-12-07 00:57 UTC)
+
+where do i get these api keys?
+
+#### Assistant (2026-12-07 00:57 UTC)
+
+Only `RESEND_API_KEY` is an external API key; `SUPER_ADMIN_EMAILS` is simply your own email address (or a comma-separated list of operator email addresses).
+
+### Getting `RESEND_API_KEY` (Resend)
+
+1. Sign up or sign in at https://resend.com/ (free tier includes 3,000 emails/month and 100/day).
+2. In the Resend dashboard, open **Domains -> Add Domain** and add `lsl.updraft.work` (or `updraft.work`).
+3. Add the DKIM/SPF DNS records Resend provides to your Cloudflare DNS zone for `updraft.work` (Resend also supports automatic Cloudflare DNS setup) and wait until the domain shows **Verified**.
+4. Open **API Keys -> Create API Key**:
+   - Name: e.g. `lsl-updraft-work`
+   - Permission: **Sending access** (scoped to the verified domain if desired)
+   - Copy the generated `re_...` key (shown once) and paste it into `wrangler secret put RESEND_API_KEY --cwd adapters/edge/cloudflare`.
+
+### Alternatives if you already use another provider
+
+If you already have an account with Postmark, Mailgun, Brevo, or your own mail webhook, you can set `POSTMARK_SERVER_TOKEN`, `MAILGUN_API_KEY` (+ `MAILGUN_DOMAIN`), `BREVO_API_KEY`, or `EMAIL_WEBHOOK_URL` instead of Resend. See [SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md) for the exact variable names.
+
+### Turn 91 — User (2026-12-07 00:59 UTC)
+
+you have some pending browser tasks to run - I can grant access now.
+
+#### Assistant (2026-12-07 01:00 UTC)
+
+Launched the first live browser evaluation (`Blog & Wiki` at `https://lsl.updraft.work/?world=blog-wiki`). Waiting for it to complete before running the remaining three sequentially.
+
+_Tools invoked: `manage_subagents`, `run_command` x9, `exit_plan_mode`, `update_steps`, `update_focus`, `invoke_subagent`_
+
+#### Assistant (2026-12-07 01:05 UTC)
+
+Launched browser playtest 2 (`Where in the World Is Larry?` at `https://lsl.updraft.work/?world=where-is-larry`). Waiting for completion.
+
+_Tools invoked: `update_steps`, `update_focus`, `invoke_subagent`_
+
+#### Assistant (2026-12-07 01:09 UTC)
+
+Launched browser playtest 3 (`The Oregon Trail (1848)` at `https://lsl.updraft.work/?world=oregon-trail`). Waiting for completion.
+
+_Tools invoked: `update_steps`, `update_focus`, `invoke_subagent`_
+
+#### Assistant (2026-12-07 01:13 UTC)
+
+Launched browser test 4 (`Tiny LinkedIn` at `https://lsl.updraft.work/?world=tiny-linkedin`). Waiting for completion.
+
+_Tools invoked: `update_steps`, `update_focus`, `invoke_subagent`_
+
+#### Assistant (2026-12-07 01:16 UTC)
+
+All four live browser tests completed on `https://lsl.updraft.work/`. Synthesizing the audio summary before uploading it to Drive.
+
+_Tools invoked: `update_steps`, `update_focus`, `write_file`, `run_command`_
+
+#### Assistant (2026-12-07 01:18 UTC)
+
+Private audio summary (Ogg Opus, 48 kHz mono, 136.2s, 1.16 MiB): https://drive.google.com/file/d/1mSbP4f1zUnyVZrGIfY9hcihVw9c3RgAY/view?usp=drivesdk
+
+Ran all four pending live browser evaluations sequentially against `https://lsl.updraft.work/` (strictly non-destructive, using local IndexedDB state only; host-verified origin `https://lsl.updraft.work`, zero blocked origins).
+
+### Summary Scores
+
+| World | Mode Focus | Experience / Usability | Fun or Data Presentation | Edit & Replay Loop |
+| --- | --- | --- | --- | --- |
+| Blog & Wiki (`?world=blog-wiki`) | Wiki / Browse | 3.5 / 5 (Usability) | 4.0 / 5 (Browse) | 4.0 / 5 |
+| Where in the World Is Larry? (`?world=where-is-larry`) | Adventure | 2.0 / 5 (Fun & Pacing) | 3.0 / 5 (Educational) | 4.0 / 5 |
+| The Oregon Trail (1848) (`?world=oregon-trail`) | Adventure | 2.0 / 5 (Fun & Pacing) | 3.0 / 5 (Educational) | 3.0 / 5 |
+| Tiny LinkedIn (`?world=tiny-linkedin`) | Directory / Browse | 3.0 / 5 (Usability) | 3.0 / 5 (Presentation) | 4.0 / 5 |
+
+---
+
+### Key Findings by World
+
+1. **Blog & Wiki (`?world=blog-wiki`)**
+   - Warm-paper light theme, markdown rendering, `On This Page` TOC, `[[wikilinks]]`, redlink-to-Compose prefill, backlinks, revision history, `Author Badge` 1-tap unlock, and Live `#lang lsl` Studio syntax highlighting all worked cleanly.
+   - **Friction & bugs found:**
+     - Both `<input type="email">` fields in `#auth-dialog` render at 29 px flat gray instead of matching the 44 px dark `<input type="text">` styling (CSS targets `input[type="text"]` without `input[type="email"]`).
+     - Clicking `/site`, `/wiki`, or `/drafts` in the sidebar updates `You are here` but keeps the `All (5)` filter active; unpublished `/drafts` records remain listed under `All` while guest.
+     - `Room Fixtures & Guards (3)` and game kinds (`person`, `scenery`, `thing`, `map`) appear in Wiki mode alongside raw schema field labels (`title (text)`, `published (boolean)`), `"1 items"` pluralization is uninflected, `Edit Inline` waits until `Save Revision` to show the `401` unlock button, and `Compile & Run Live` switches `#world=blog-wiki` to `#world=custom` while discarding runtime IndexedDB edits.
+
+2. **Where in the World Is Larry? (`?world=where-is-larry`)**
+   - All four stops (`/hq -> /paris -> /tokyo -> /cairo -> /oslo`), witness conversations, clue examination, Interpol Warrant gating, `World Atlas` fast travel, and live `#lang lsl` editing worked end-to-end.
+   - **Friction & bugs found:**
+     - Gameplay is strictly linear (`use` single room item -> exit), `World Atlas` exposes all locked stops upfront, the declared `Status` bar (`Clue` and `Sighting`) does not render in Adventure mode, `Seine Sighting` mixes `1991` with `Euros`, and Cairo's `Go north` hotspot slightly overlaps the room banner.
+     - `/oslo` has no win state or arrest transition: `Arrest Memo` is already `closed: true`, `use leisure suit larry` outputs `"You use Leisure Suit Larry."`, and the detective shares Larry's white-suit sprite.
+
+3. **The Oregon Trail (1848) (`?world=oregon-trail`)**
+   - All six stops (`/independence` to `/willamette-valley`) and Live Studio edits work, with accurate historical mileages and medical/geography text.
+   - **Friction & bugs found:**
+     - `Trail Map` cards overlap horizontally so middle stops are obscured (and clicking Independence navigated to `/kansas-river`), while `Go west` / `Go east` hotspots overlap objects (`Trail Map`, `Flour Sacks`, `River Gauge`, `Salted Pork`, `Winter Coats`).
+     - Action effects leak raw JSON flags (`{"key":"supplied","type":"flag","value":true}`) into the player Turn Transcript, `CREATE Supply` creates `supply-1` with duplicate transcript rows, `Soundtrack` is set to `"space-editorial"`, and cash/food/health/miles counters neither display in a HUD nor deplete across stops.
+     - Calling Playwright/DevTools `fill()` on `#lsl-spec-editor` cleared the buffer (`inputValue()` returned empty) due to overlay sync behavior.
+
+4. **Tiny LinkedIn (`?world=tiny-linkedin`)**
+   - Custom cards for `Contact`, `Experience`, and `WebPage`, live filtering, FTS5 search, `+ New` creation, Quick Search editing, and `Build` edits persisted in IndexedDB cleanly.
+   - **Friction & bugs found:**
+     - Clicking `/lobby`, `/rolodex`, or `/cv` in `Yellow Pages` does not auto-filter `All Content Records`.
+     - FTS5 `Search Results` returns internal entity names/slugs (`Database Maintainer`, `Compiler Lead`, `experience-2`) rather than display titles (`Core Storage Engineer`, `Staff Compiler Engineer`, `WASM Systems Engineer`), duplicates the filtered list below, and omits summaries on `WebPage` hits.
+     - `Contact` and `Experience` cards in Browse mode have no `Read` or `Edit` buttons (`Edit` via Quick Search did not increment `Revision History`), `+ New Contact` defaults to `/lobby` with no `Description` field, and the top-right `⋯` button opened no visible menu.
+
+Let me know if you want me to implement these quick fixes across the CSS, Wiki/Directory route auto-filtering, Trail Map / Oslo arrest states, and `lsl-spec-editor` input sync.
+
+_Tools invoked: `update_focus`, `run_command` x4, `update_steps`_
+
+### Turn 92 — User (2026-12-07 01:22 UTC)
+
+Make note to revert style change on wiki - keep with overall theme. Althogh we might want a globbal light/dark/auto and a light mode in addition to current dark mode.
+
+#### Assistant (2026-12-07 01:22 UTC)
+
+Noted in [session-preferences.md](<local-artifact>):
+
+- Revert the standalone warm-paper light style override on Wiki/Browse mode so it matches the overall app theme.
+- Implement a global `Light / Dark / Auto` theme mode (using `color-scheme`, `light-dark()`, and `prefers-color-scheme`) in addition to the current dark mode so light styling applies uniformly across the whole application.
+
+_Tools invoked: `read_file`, `exit_plan_mode`, `edit_file`_
+
+### Turn 93 — User (2026-12-07 01:24 UTC)
+
+/plan I addes some plans via side-chat - take them, current feedback and design note - and make a comprehensive plan for upcomming work - changes to the system, and configuration of DNS for email setup to work (and testing that email work). /grill-me if there are open questions or descisions pending.
+
+_Tools invoked: `update_focus` x3, `run_command` x11, `read_file` x8, `ask_question`_
+
+### Turn 94 — User (2026-12-07 01:26 UTC)
+
+One more thing - we need to improve voice output - it's terrible now. Can we improve?
+
+#### Assistant (2026-12-07 01:30 UTC)
+
+Below is the unified implementation plan incorporating your three side-chat plans ([resend-dns-and-email-verification.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/resend-dns-and-email-verification.md), [mode-rename-web-game-build.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/mode-rename-web-game-build.md), [inform7-input-auth-dsl-editor.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/inform7-input-auth-dsl-editor.md)), all four live browser playtest reports, your Wiki/theme note ([session-preferences.md](https://github.com/e12e/leisure-suit-laravel/blob/main/session-preferences.md)), the voice output overhaul, and your five `/grill-me` decisions.
+
+No repository files have been modified yet. Reply to approve (and share the Resend DNS values or confirm once you click Resend's automatic Cloudflare DNS setup for Phase 0) to begin execution.
+
+---
+
+### Resolved Scope & Decisions
+
+| Area | Approved Direction |
+| --- | --- |
+| **Email DNS (`lsl.updraft.work`)** | Verify subdomain `lsl.updraft.work` (matching `EMAIL_FROM` in [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml)) on Cloudflare DNS (grey-cloud DNS-only) and verify live registration, recovery, and `super_admin` access. |
+| **Theme & Wiki Styling** | Revert the standalone warm-paper `#browse-view` override in [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L856-L960); add global `Auto (System) / Light / Dark` theme defaulting to `Auto (System)` in Settings, theming **every surface including the `#lang lsl` code editor** to Light in Light mode. |
+| **Voice Output** | Tier 1 (Browser Web Speech overhaul: neural/enhanced voice auto-ranking, persisted voice selector, spoken-prose sanitizer, sentence chunking) + Tier 2 (optional BYOK Gemini neural TTS via `POST /api/ai/tts` + pluggable local server neural TTS via `edge-tts` / `piper` / macOS `say`). |
+| **Gameplay Depth** | Full multi-destination geography deduction + Oslo arrest win state in [where-in-the-world-is-larry.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/where-in-the-world-is-larry.lsl) and full cash/food/health/hazard simulation in [oregon-trail.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/oregon-trail.lsl). |
+| **Execution Order** | Single phased roadmap: **Phase 0 -> Phase 1 -> Phase 2 -> Phase 3**, with full test, hygiene, transcript, and Cloudflare deploy gates after each phase. |
+
+```mermaid
+flowchart TD
+  P0["Phase 0: Resend DNS on lsl.updraft.work & Live Email Test"]
+  P1["Phase 1: Web/Game/Build + Global Theme + Voice Overhaul + Playtest Fixes"]
+  P2["Phase 2: Mobile Game Layout + Inform 7 Input + Larry & Oregon Gameplay"]
+  P3["Phase 3: Auth/CRUD DSL + Semantic Highlighting (Light/Dark) + Autoformatter"]
+
+  P0 --> P1
+  P1 --> P2
+  P2 --> P3
+```
+
+---
+
+### Phase 0 — Cloudflare DNS for Resend (`lsl.updraft.work`) & Live Email Verification
+
+**Observed live state:** `BYOK_MASTER_KEY`, `RESEND_API_KEY`, and `SUPER_ADMIN_EMAILS` are all set on `leisure-suit-laravel-edge`, and `GET https://lsl.updraft.work/api/auth/me` returns `emailVerificationRequired: true` and `emailProviderConfigured: true`. No DKIM/SPF/MX/DMARC records exist yet on `lsl.updraft.work`.
+
+1. **Publish DNS records on `updraft.work` zone (all grey-cloud / DNS-only):**
+   - `TXT` `resend._domainkey.lsl` -> Resend DKIM key (`p=...`)
+   - `TXT` `send.lsl` -> `v=spf1 include:amazonses.com ~all`
+   - `MX` `send.lsl` -> `feedback-smtp.<region>.amazonses.com` (priority `10`)
+   - `TXT` `_dmarc.lsl` -> `v=DMARC1; p=none;`
+   *(Either via Resend's one-click **Configure DNS via Cloudflare** button or Cloudflare Dashboard/API.)*
+2. **Verify DNS propagation & Resend verification:**
+   - Run individual `dig +short` checks on `TXT resend._domainkey.lsl.updraft.work`, `TXT send.lsl.updraft.work`, `MX send.lsl.updraft.work`, and `TXT _dmarc.lsl.updraft.work`.
+   - Confirm `lsl.updraft.work` reaches **Verified** in Resend.
+3. **End-to-end live auth & recovery check on `https://lsl.updraft.work/`:**
+   - Register handle `e12e` with your pre-registered email address; verify email arrival from `Leisure Suit Laravel <[REDACTED_EMAIL]>` with both 6-digit code and magic link.
+   - Verify email, enroll a passkey, save the 8 recovery codes, confirm account summary shows `super_admin` + `email verified`, and click **Refresh Global Panel** (`/api/admin/overview`, `/api/admin/users`, `/api/admin/sites`).
+   - Optionally verify **Lost your passkey? -> Send Email Recovery Link** using email alone.
+
+---
+
+### Phase 1 — Mode Unification, Global Light/Dark/Auto Theme, Voice Overhaul & Playtest Fixes
+
+#### 1A. Unify Mode Labels to `Web`, `Game`, and `Build`
+Keep internal `data-mode` (`browse`, `adventure`, `wizard`), URL hashes (`#mode=...`), and DOM IDs unchanged.
+- Update [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js), [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js), [search-modal.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/search-modal.js), and [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js) to standardize `Web`, `Game`, `Build`, `Open in Web`, `Open in Game`, `Return to Game`, and `Play in Game`.
+- Update label assertions in [compose-and-search-modals.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/compose-and-search-modals.test.mjs), [test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs), and `tests/e2e/suites/edge-byok-deploy.e2e.mjs`.
+
+#### 1B. Revert Standalone Wiki Override & Global `Light / Dark / Auto` Theme
+Following **Modern Web Guidance** for dark mode and theme toggles:
+- Remove the standalone `#browse-view` warm-paper light override in [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L856-L960).
+- Add `<meta name="color-scheme" content="light dark">` and a tiny external synchronous `adapters/browser/web/theme-init.js` (keeping strict `script-src 'self'` CSP intact with zero inline scripts and zero FOUC; register in `sw.js` and `scripts/build_browser.py`).
+- Refactor [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css), [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css), and [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css) around `:root { color-scheme: light dark; }` mapped to `<meta name="color-scheme">` via `:has(> head > meta[name="color-scheme"][content="light"|"dark"])`, paired light/dark design tokens with `@media (prefers-color-scheme: dark)` fallbacks and `@supports (color: light-dark(white, black))`.
+- Theme **every surface including `#lsl-editor-shell` and `.lsl-tok-*` syntax colors** for both Light and Dark modes (WCAG AA >= 4.5:1 contrast plus Forced Colors Mode).
+- Add an **Appearance** selector (`Auto (System)`, `Light`, `Dark`, displaying current OS resolution when in `Auto`) inside `#utility-dialog`, persisted in `localStorage` (`color-scheme`) and synced across tabs via `window` `storage` events.
+- Add `input[type="email"]`, `input[type="password"]`, and `input[type="url"]` to the 44 px form-input rule in [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css#L357-L371) to fix the 29 px flat-gray email inputs in `#auth-dialog`.
+
+#### 1C. Voice Output Overhaul (Tier 1 + Tier 2)
+- **Tier 1 — Browser Web Speech Overhaul (`adapters/browser/web/tts-utils.js`, [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js), [pub-audio.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pub-audio.js)):**
+  - Subscribe to `voiceschanged`, rank available voices preferring `Natural`, `Neural`, `Online`, `Enhanced`, `Premium`, `Siri`, and `Google` voices over legacy robotic defaults, and expose a persisted **Voice** `<select>` (`lsl_speech_voice`) plus **TTS Engine** selector in `#utility-dialog`.
+  - Add `sanitizeSpokenText()` to strip Markdown formatting, wikilink brackets, raw URLs, HTTP status codes, and JSON artifacts before speaking.
+  - Split long responses/articles into sentence-boundary chunks (`<= 200` chars) with an epoch cancellation guard so Chrome's 15-second cutoff never truncates speech and `Stop` / `Escape` halts immediately.
+- **Tier 2A — Edge BYOK Neural TTS (`POST /api/ai/tts` in [ai.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js) & [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):**
+  - Authenticated, rate-limited endpoint (2,000-char max) using the user's own vaulted `gemini` key (`gemini-2.5-flash-preview-tts`, selectable prebuilt voices `Kore` / `Puck` / `Aoede` / `Zephyr` / `Charon`), wrapping 24 kHz PCM into `audio/wav` (`Cache-Control: private, no-store`, zero R2 writes). Browser caches up to 25 recent clips in memory and falls back cleanly to ranked Web Speech. Keeps `POST /api/ai/generate-audio` returning `404` per existing tests.
+- **Tier 2B — Local Server Neural TTS ([tts.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/ai/tts.rkt), [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt)):**
+  - Pluggable `LSL_TTS_BACKEND` (`auto` | `edge-tts` | `piper` | `say`) preferring `edge-tts` (`en-GB-SoniaNeural` -> Ogg Opus via `ffmpeg`) or offline `piper`, exposed on `POST /api/tts` (respecting `--admin-token`, capped at 2,000 chars).
+
+#### 1D. Browser Playtest Fixes (All 4 Worlds)
+- **Web / Directory (`modes/browse.js`, `search-modal.js`):**
+  - Auto-filter list to `Current route` when clicking a route in the sidebar TOC / `Yellow Pages` or clicking `Go to Route`.
+  - Hide unpublished drafts in `401`-guarded routes from `All Content Records` while `AUTH: guest`; trigger 1-tap `Unlock` immediately when a guest clicks `Edit Inline`.
+  - Fix `"1 items"` -> `"1 item"` pluralization and `/site` badge wrapping; collapse `Room Fixtures & Guards` into a closed `<details>` in Web mode; filter the `Kind` dropdown to kinds present in the world; humanize raw schema labels (`Title`, `Slug`, `Published`).
+  - Show display titles (`role`/`title`) instead of internal IDs (`experience-2`, `Compiler Lead`) in FTS5 search hits; show `WebPage` summaries & external `Open Page` links in `Read Article`; deduplicate stacked search results; add direct `View` & `Edit` actions on `Contact`/`Experience` cards with structured metadata fields; rename `+ New Contact` -> `+ New Record`, default to active route, and include a `Description` field.
+- **Game & Utility (`app.js`, `stage.css`, `modes.css`):**
+  - Verify and fix `#header-overflow-btn` (`⋯`) dialog opening in `tiny-linkedin` and all worlds.
+  - Replace raw `JSON.stringify(diff)` at [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L417) with concise human-readable diff badges; fix `CREATE` item naming (`supply-1` bug) and duplicate `CREATE` transcript rows.
+  - Render declared `Status shows ...` HUD in Game mode; clear stale SCUMM target on room transition; debounce clicks during walk animations.
+  - Lay out `Trail Map` / `World Atlas` modal cards in a responsive CSS Grid so cards never overlap, and obscure locked future routes behind `???` / `Locked destination`.
+- **Live Studio (`modes/lsl-editor.js`, `modes/wizard.js`):**
+  - Keep `<textarea id="lsl-spec-editor">` synced cleanly with programmatic `.value` / `fill()` / `inputValue()`.
+  - Add a **Preserve state / Stay in current route** toggle on `Compile & Run Live` (warning before discarding runtime IndexedDB edits) and avoid duplicate world names under `#world=custom`.
+
+---
+
+### Phase 2 — Compact Mobile Game Layout, Inform 7 Freeform Input & Deep Gameplay Upgrades
+
+#### 2A. Compact Mobile Game Viewport & Inform 7 Parser
+- **Mobile Game layout ([index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css), [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js)):**
+  - Place a 2–4 line **Latest Response** strip and the `>` prompt (`#parser-form`) directly beneath `#stage-frame` so stage + reply + input fit on one mobile screen.
+  - Move full turn history into a collapsible **Transcript History** `<details>` drawer and SCUMM buttons/sentence preview into an optional **SCUMM Verbs** drawer (collapsed `< 768px`, remembered in UI state), keeping clickable object/inventory/exit chips and `valid-vocabulary` tab/suggestion autocomplete.
+- **Richer Inform 7–style parser ([parser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/parser.rkt), [actions.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt), [lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt)):**
+  - Add IF abbreviations (`x`, `l`, `i`, `n/s/e/w`, `take`, `drop`, `open`), two-noun prepositional forms (`unlock X with Y`, `give X to Y`, `ask X about Y`, `use X on Y`), and declarative `Understand "<phrase>" as <action>.` rules.
+
+#### 2B. Deep Gameplay Upgrades (`Where in the World Is Larry?` & `The Oregon Trail (1848)`)
+- **[where-in-the-world-is-larry.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/where-in-the-world-is-larry.lsl) & stage renderer:**
+  - Natural clue activation on `examine`/`read`/`inspect` (`Carry out examining Bistro Receipt` / `Shinkansen Stub` / `Nile Postcard`, keeping `use` compatible).
+  - Multi-destination geography deduction: 2–3 candidate destinations per leg (including red-herring cities with local witnesses confirming a cold trail) so currency, river, and landmark clues drive route selection.
+  - Fix `1991` Euro anachronism (`2004` dates or `French Francs`), clear Cairo's `Go north` hotspot from the title banner, render a distinct detective trenchcoat/fedora sprite, start `Arrest Memo` with `closed: false`, and add an Oslo arrest rule (`use Interpol Warrant` / `use Leisure Suit Larry` / `arrest larry`) closing the case with a clear victory banner.
+- **[oregon-trail.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/oregon-trail.lsl):**
+  - Fix overlapping `Go west` / `Go east` hotspots across all 6 stops, switch `Soundtrack` from `"space-editorial"` to a frontier/folk preset, and mark `Oregon Charter` non-portable.
+  - Add playable trail simulation: wagon `cash` (starting \$150), `food` rations, `health`, `miles`, and `day` tracked in the Game HUD; buying supplies deducts cash (`409` if short); each westward leg consumes rations and advances date/miles; Kansas River branches between paying Ferryman Boone (\$15 safe crossing) vs caulking/fording (free, risks partial flour loss); South Pass checks `Winter Coats` / `Spare Axle` across the 7,550 ft Continental Divide.
+
+---
+
+### Phase 3 — `#lang lsl` Auth/CRUD/Publishing DSL, Semantic Highlighting & Autoformatter
+
+#### 3A. Stdlib Policies, Traits & Parameterized Phrases
+- Expand `stdlib-include-fragments` in [lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt) with `"auth"`, `"crud"`, and `"publishing"` binding `anyone`, `users`, `owners`, `editors`, `admins`, `super-admins` and verb bundles `read`, `write`, `manage` to `session-role` / `session-owner` ([rulebooks.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/rulebooks.rkt), [world.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt)).
+- Desugar declarative `Allow <roles> to <verbs-or-actions> <targets>.` into standard `Before`/`Check` rules (`401` guest / `403` unauthorized).
+- Support kind traits (`A Post is publishable and versioned.`) and parameterized helpers (`To <name> (<param>): <effects>.`), demonstrated cleanly in [blog-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/blog-wiki.lsl).
+
+#### 3B. Semantic Syntax Highlighting & Deterministic Autoformatter
+- Upgrade `tokenize-lsl-source` ([lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt)) with a lightweight two-pass symbol collector emitting `directive`, `comment`, `control`, `verb`, `subject`, `type`, `slot`, `direction`, `string`, `number`, `boolean`, `punctuation`, `identifier`, and `error` with 100% lossless reconstruction, styled for both Light and Dark themes in [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css) and [lsl-editor.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/lsl-editor.js).
+- Implement idempotent, comment-preserving `format-lsl-source` ([lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt) / [format.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/format.rkt)), export `formatLsl` via [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt), wire a **Format** button + `Cmd/Ctrl+Shift+F` shortcut in [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js), and add `artisan format <file>`.
+- Record architectural decisions in `docs/adr/0020-global-theme-voice-overhaul-and-inform7-dsl.md`.
+
+---
+
+### Verification & Rollout Gates (Per Phase)
+
+Run sequentially without shell chaining before each commit and deploy:
+1. `/opt/homebrew/bin/mise run build-browser`
+2. `/opt/homebrew/bin/mise run test` (expanded `test-parser.rkt`, `test-oregon-and-larry.rkt`, `test-lsl-compiler.rkt`, `test-rulebooks.rkt`, `test-security-injection.rkt`, `test-server.rkt`, `test-ai-pipeline.rkt`)
+3. `/opt/homebrew/bin/mise run test-unit` (including new `tests/unit/tts-voice.test.mjs`, updated `mobile-shell.test.mjs`, `lsl-editor.test.mjs`, `browse.test.mjs`, `compose-and-search-modals.test.mjs`)
+4. `/opt/homebrew/bin/mise run test-edge`
+5. `/opt/homebrew/bin/mise run smoke-browser`
+6. `/opt/homebrew/bin/mise run test-gherkin`
+7. `/opt/homebrew/bin/mise run check-hygiene`
+8. Deploy to `https://lsl.updraft.work/` (`./adapters/edge/cloudflare/node_modules/.bin/wrangler deploy --cwd adapters/edge/cloudflare`), refresh [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md), re-check hygiene, and push to `origin/main`.
+
+Ready to begin with Phase 0 (Resend DNS on `lsl.updraft.work`) and Phase 1 once you approve.
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `read_file` x6, `ask_question`, `write_file`_
+
+### Turn 95 — User (2026-12-07 01:38 UTC)
+
+/plan a couple of additions. Check github ci. We had some errors earlier. Make sure we also add helpers for game logic, not just 12-factor web app logic - so game examples are fun to read and modify. Try to add a few more stages to where in the world, and lean into Lesuire Suite Larry/Saul Godman/Breaking Bad and misc 80s/90s references.
+
+Maybe we should allow teleport between game worlds (simple hyperlink in browse mode) and let the CRUD bar be an index of worlds a la Narina world with wells pointing to other wolds?
+
+/teamwork use as many subagents of whichever model as seems useful - try and get current plans implemnted and published. When done - do another thorough review - especially with an eye to making this public.
+
+#### Assistant (2026-12-07 01:39 UTC)
+
+Handed the combined plans, CI audit, DNS/email verification, theme/voice overhaul, game-logic helpers, Narnia-style CRUD Bar world index & world teleportation, expanded Larry/80s-90s stages, and final public-launch review to the `teamwork` agent team (`[REDACTED_UUID]`). Waiting for their initial questions, plan, or progress updates.
+
+_Tools invoked: `exit_plan_mode`, `update_focus`, `invoke_subagent`_
+
+#### Assistant (2026-12-07 01:39 UTC)
+
+The `teamwork` run is being prepared:
+
+> Before execution begins, we are putting together a short task interview to confirm the requirement details with you—the run will start once you review and approve the task prompt. Tip: Whenever you already have a ready-to-run prompt, you can start your request with `[skip-interview]` (right after the slash command, if using one) to jump straight to execution.
+
+Waiting for the team's interview questions or draft task prompt.
+
+#### Assistant (2026-12-07 01:45 UTC)
+
+Sent your answers to the `teamwork` interviewer (`[REDACTED_UUID]`). Waiting for the final task prompt draft or launch confirmation.
+
+_Tools invoked: `ask_question`, `send_message`_
+
+#### Assistant (2026-12-07 01:46 UTC)
+
+Please review the task prompt draft in [teamwork_prompt_2a925528-171a-43e8-9096-caceca6bc920.md](<local-artifact>).
+
+Expecting this to run as a full multi-phase project across the existing repository rather than one contained change; say so if you want it scoped differently.
+
+Reply directly with approval or any changes you want before the team starts.
+
+_Tools invoked: `write_file`, `run_command`_
+
+### Turn 96 — User (2026-12-07 01:47 UTC)
+
+/plan Some minor tweaks: Should have a character in the bar trying to sell lotus licenses. And someone sitting by the container hawking powerbuilder licenses with cardboard sign: WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL
+(No DataWindows were harmed in the making of this sign)
+Please help: My legacy client-server app didn't survive Y2K, and SAP won't return my calls.
+
+Maybe sprinkle OS2 Windows for workgroups, other refernces throughout. Maybe  a radio announcing someone's Elite status (see Elite game).
+
+#### Assistant (2026-12-07 01:47 UTC)
+
+Sent your requested tweaks (Lotus license vendor in the bar, the Sybase PowerBuilder 6.5 cardboard sign NPC by the container, OS/2 & Windows for Workgroups references, and the Elite status radio broadcast) to the `teamwork` interviewer (`[REDACTED_UUID]`). Waiting for the updated draft.
+
+_Tools invoked: `exit_plan_mode`, `send_message`_
+
+#### Assistant (2026-12-07 01:48 UTC)
+
+Updated task prompt draft is in [teamwork_prompt_2a925528-171a-43e8-9096-caceca6bc920.md](<local-artifact>).
+
+Expecting this to run as a full multi-phase project across the existing repository rather than one contained change; say so if you want it scoped differently.
+
+Reply directly to approve this prompt draft or request further changes.
+
+_Tools invoked: `write_file`, `run_command`_
+
+### Turn 97 — User (2026-12-07 01:49 UTC)
+
+/learn make sure plans like these also come with audio. Give me opus conversion of latest teamwork prompt in gdrive
+
+#### Assistant (2026-12-07 01:51 UTC)
+
+Updated Aleph and `gdrive-audio-reply` skill rules so plans and teamwork prompt drafts include Google Drive audio. Synthesizing the Opus audio version of the latest teamwork prompt draft (`teamwork-prompt-2026-12-07.mp3`).
+
+_Tools invoked: `update_focus` x3, `run_command` x3, `read_file` x2, `exit_plan_mode`, `update_steps` x2, `edit_file` x3, `write_file`_
+
+#### Assistant (2026-12-07 01:57 UTC)
+
+Private audio reading of the updated teamwork prompt (Ogg Opus, 48 kHz mono, 460.4s / 7m40s, 3.95 MiB): https://drive.google.com/file/d/1deuhCP12UDpY_GjOyA7swBkOvu_yRLXx/view?usp=drivesdk
+
+Applied `/learn` rule updates so plans, `/plan` outputs, and `/teamwork` prompt drafts presented for review or approval are always accompanied by private Google Drive Ogg Opus audio:
+
+- Updated Section 10 of [AGENTS.md](<local-artifact>).
+- Updated [SKILL.md](<local-artifact>).
+- Updated [session-preferences.md](<local-artifact>).
+
+The updated prompt draft in [teamwork_prompt_2a925528-171a-43e8-9096-caceca6bc920.md](<local-artifact>) remains paused for your reply—let me know when to start the team or if you want any edits after listening.
+
+_Tools invoked: `update_focus`, `run_command` x4, `update_steps` x2_
+
+### Turn 98 — User (2026-12-07 01:56 UTC)
+
+Why mp3 then opus - why not directly opus
+
+#### Assistant (2026-12-07 01:58 UTC)
+
+`edge-tts` hardcodes `"outputFormat":"audio-24khz-48kbitrate-mono-mp3"` in `edge_tts/communicate.py:438` and provides no CLI flag to request Opus or PCM directly from Microsoft's endpoint.
+
+The `ffmpeg` transcode to 48 kHz mono Ogg Opus (`64k` VBR) exists because the shared Aleph voice pipeline was originally built for Discord voice messages (`discord-bridge`), which strictly require Ogg Opus 48 kHz mono, and [SKILL.md](<local-artifact>) reused that format for Google Drive.
+
+For Google Drive specifically, re-encoding a 48 kbps MP3 into 64 kbps VBR Opus adds a lossy generation step and makes the file larger (`2.6 MB` MP3 became `3.95 MiB` Opus). If you prefer, we can update `gdrive-audio-reply` to upload the native `edge-tts` MP3 directly (or keep Opus only when the source is lossless PCM/WAV such as Piper or Gemini TTS).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x3_
+
+### Turn 99 — User (2026-12-07 02:07 UTC)
+
+Keep mp3 when original - keep opus when source is lossless
+
+#### Assistant (2026-12-07 02:08 UTC)
+
+Updated the Google Drive audio rule to preserve native MP3 output when the synthesizer produces MP3 (`edge-tts`) and encode Ogg Opus only when the source is lossless PCM, WAV, or AIFF (`piper`, Gemini TTS, or macOS `say`):
+
+- [AGENTS.md](<local-artifact>) (Section 10)
+- [SKILL.md](<local-artifact>) (`gdrive-audio-reply`)
+- [session-preferences.md](<local-artifact>)
+
+Future `edge-tts` uploads will upload the native `.mp3` directly (`--mime-type "audio/mpeg"`) with no lossy MP3-to-Opus re-encode. The updated teamwork draft remains paused for your confirmation to start.
+
+_Tools invoked: `exit_plan_mode`, `read_file` x2, `edit_file` x4_
+
+### Turn 100 — User (2026-12-07 02:16 UTC)
+
+Almost there I think. One more thing for the plan: let's have the teleport function be drinks. In the pub world have drinks that will transport you to other worlds because they're so crazy: absinthe for France maybe or maybe champagne for France and absinthe for Prague and schnapps for Oslo, etc. Have maybe lighter fluid be the shot to get back to the Laris, the crud bar.
+
+#### Assistant (2026-12-07 02:17 UTC)
+
+Forwarded the drink-based teleportation addition (Champagne for France, Absinthe for Prague, Schnapps for Oslo, themed drinks for the other worlds, and Lighter Fluid shots to return to Lefty's CRUD Bar) to the `teamwork` interviewer (`[REDACTED_UUID]`). Waiting for the updated prompt draft.
+
+_Tools invoked: `exit_plan_mode`, `send_message`_
+
+#### Assistant (2026-12-07 02:18 UTC)
+
+Copied the updated prompt draft and synthesizing the native MP3 audio reading (`teamwork-prompt-v2-2026-12-07.mp3`). Waiting for `edge-tts` to complete before uploading to Google Drive.
+
+_Tools invoked: `update_focus`, `write_file` x2, `run_command` x2_
+
+#### Assistant (2026-12-07 02:22 UTC)
+
+Hit a Google Drive per-minute quota limit (`403 RATE_LIMIT_EXCEEDED`); scheduled a 25-second backoff before retrying the native MP3 upload.
+
+_Tools invoked: `update_focus`, `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-07 02:23 UTC)
+
+Private audio reading of the updated prompt draft (native MP3, 24 kHz mono, 466.0s / 7m46s, 2.67 MiB): https://drive.google.com/file/d/15xV3YVW7s0FgRJOmK0BO-OUqFIifGw7W/view?usp=drivesdk
+
+Updated task prompt draft is in [teamwork_prompt_2a925528-171a-43e8-9096-caceca6bc920.md](<local-artifact>).
+
+Expecting this to run as a full multi-phase project across the existing repository rather than one contained change; say so if you want it scoped differently.
+
+Reply directly to approve and launch the team, or send any further edits.
+
+_Tools invoked: `run_command` x2_
+
+### Turn 101 — User (2026-12-07 02:19 UTC)
+
+/teamwork go
+
+#### Assistant (2026-12-07 02:24 UTC)
+
+Approved prompt sent. The `teamwork` run (`[REDACTED_UUID]`) is starting now. Waiting for progress updates or any Phase 0 DNS questions.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `send_message`_
+
+#### Assistant (2026-12-07 02:25 UTC)
+
+Your Teamwork run (`[REDACTED_UUID]`) has started—execution is now under way. You can ask for a status update at any time.
+
+#### Assistant (2026-12-07 02:29 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- Project Orchestrator initialized and launched two survey subagents (`teamwork_explorer_survey_1` inspecting codebase, CI, DNS/deploy, and bug sites; `teamwork_spec_miner_survey_2` assembling the specification inventory).
+- No implementation edits have started yet; next step is synthesizing the project brief and starting Phase 0 (CI inspection and Cloudflare/Resend DNS setup).
+
+#### Assistant (2026-12-07 02:37 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- Step 0 Survey completed and decomposed into 25 features across 6 milestones (`M1`–`M5` plus `E2E-Track`).
+- Active in parallel:
+  - `M1` (`ci-tts-infra`): GitHub CI fixes, Phase 0 DNS/Resend check, Tier 2/3 TTS, and search fixes.
+  - `M2` (`core-lang-dsl`): core bugfixes, teleport IR, Inform 7 parser, and Wave 2/3 `#lang lsl` DSL + formatter.
+  - `E2E-Track`: end-to-end test preparation.
+- Queued next after `M2`: `M3` (browser UI, global Light/Dark/Auto theme, voice overhaul, Web/Game/Build rename, playtest fixes) and `M4` (Lefty's Narnia drink hub, Larry & Oregon Trail expansions), followed by `M5` (public-launch review, deploy, and push). No tracked source files have been modified yet.
+
+#### Assistant (2026-12-07 02:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M1` (`ci-tts-infra`):** In verification after updates to `.github/workflows/ci.yml`, `adapters/ai/tts.rkt`, `adapters/edge/cloudflare/src/edge/ai.js`, `worker.js`, `adapters/server/{db,http,main}.rkt`, `scripts/check_racks.rkt`, and `tests/unit/edge-tts.test.mjs`. Notes that Phase 0 Resend DNS setup will require either Resend DNS record values from you (or clicking **Configure DNS via Cloudflare** in Resend for `lsl.updraft.work`).
+- **`M2` (`core-lang-dsl`):** Updated `core/{actions,effects,format,lsl-compiler,parser,rulebooks,search,world}.rkt`, `lang/reader.rkt`, `adapters/browser/entry.rkt`, and Racket test suites.
+- **`E2E-Track`:** Auditor passed clean on the new Playwright launch suites (`launch-tier1..4*.e2e.mjs`), awaiting Reviewer and Challenger sign-off. `M3` (UI/theme/voice) and `M4` (worlds/drinks/gameplay) remain queued on `M2`.
+
+#### Assistant (2026-12-07 03:05 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M1` (`ci-tts-infra`):** Completed and passed its verification gate (CI fixes, Tier 2/3 TTS on `adapters/ai/tts.rkt`, `adapters/server/http.rkt`, and `adapters/edge/cloudflare/src/edge/ai.js`, plus db search updates). External Phase 0 Resend/Cloudflare DNS verification is queued for `M5`.
+- **`M2` (`core-lang-dsl`):** Ongoing updates across `core/`, `lang/reader.rkt`, and `adapters/browser/entry.rkt`.
+- **`E2E-Track`:** Verifying Playwright launch suites (`tests/e2e/suites/launch-tier{1,2,3,4}*.e2e.mjs`).
+- **`M3` (`browser-ui-voice-theme`) and `M4` (`worlds-content`):** Remain queued on `M2` completion.
+
+#### Assistant (2026-12-07 03:21 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M1` is complete; Project Orchestrator is waiting on `M2` (`core-lang-dsl`) and `E2E-Track` completion before launching `M3` and `M4`.
+
+#### Assistant (2026-12-07 03:31 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M1` (`ci-tts-infra`):** Complete (`.github/workflows/ci.yml`, `check_racks.rkt`, `POST /api/ai/tts`, `POST /api/tts` + `adapters/ai/tts.rkt`, `adapters/server/db.rkt` FTS5 parity).
+- **`M2` (`core-lang-dsl`):** Implementing core fixes, `chirper.lsl` bundle wiring, teleport IR, Inform 7 parser + game helpers (including a RacketScript `modulo` fix), auth/crud/publishing DSL, and semantic tokenizer/formatter.
+- **`E2E-Track`:** Finalizing the 4 launch Playwright suites (`tests/e2e/suites/launch-tier{1,2,3,4}*.e2e.mjs`).
+- **`M3` (`browser-ui-voice-theme`) & `M4` (`worlds-content`):** Queued to start in parallel once `M2` finishes.
+
+**Phase 0 DNS / Resend heads-up (not blocking `M2`–`M4`, needed before `M5` live email verification):**
+- `dig +short` records for `lsl.updraft.work` are still empty, and the active `CLOUDFLARE_API_TOKEN` returned `403` on `/dns_records` (`Zone:DNS:Read/Edit` permission missing).
+- Before `M5` live email testing, either:
+  - Click **Configure DNS via Cloudflare** inside your Resend dashboard for `lsl.updraft.work` (or add the DKIM TXT `resend._domainkey.lsl`, SPF TXT `send.lsl`, Bounce MX `send.lsl`, and DMARC TXT `_dmarc.lsl` records as DNS-only grey cloud in Cloudflare), or
+  - Share those Resend DNS record values (plus a `Zone:DNS:Edit` Cloudflare token if you want the team to create them via API).
+
+#### Assistant (2026-12-07 03:37 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`E2E-Track`:** Passed verification and published `TEST_READY.md` covering 540 launch E2E tests across Tiers 1–4.
+- **`M2` (`core-lang-dsl`):**
+  - `M2.1` passed 166 native Racket tests plus the RacketScript JS runtime checks (`tests/test-racketscript-runtime.rkt`).
+  - `M2.2` is currently running (with `M2.3` queued next), spanning `core/{effects,lsl-compiler,parser,tracker}.rkt` and core test suites.
+- **`M3` (`browser-ui-voice-theme`) & `M4` (`worlds-content`):** Will start once `M2` finishes.
+
+#### Assistant (2026-12-07 03:53 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M1` and `E2E-Track` are complete; Project Orchestrator is waiting on `M2.2` (`core-lang-dsl`) before continuing `M2.3`, `M3`, and `M4`.
+
+#### Assistant (2026-12-07 04:05 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M1` and `E2E-Track` are complete; Project Orchestrator is waiting on `M2.2`/`M2.3` (`core-lang-dsl`) before starting `M3` and `M4`.
+
+#### Assistant (2026-12-07 04:11 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M1` & `E2E-Track`:** Complete.
+- **`M2` (`core-lang-dsl`):** Currently verifying `M2.2` (auth/crud/publishing DSL across `core/{lsl-compiler,effects,rulebooks,actions}.rkt` and `adapters/browser/entry.rkt`), with `M2.3` (semantic highlighter, deterministic formatter, and `artisan format`) queued next.
+- **`M3` (`browser-ui-voice-theme`) & `M4` (`worlds-content`):** Queued in parallel immediately after `M2.3`.
+
+#### Assistant (2026-12-07 04:21 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M1` and `E2E-Track` remain complete; Project Orchestrator is waiting on `M2.2` (`core-lang-dsl`) verification before `M2.3`, `M3`, and `M4`.
+
+#### Assistant (2026-12-07 04:31 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M2.2` (`core-lang-dsl`, auth/crud/publishing DSL):** Resolving Reviewer/Challenger edge cases (`To` param parsing, `Allow ... everything`, `Allow ... read` on `search`, and `player-is-owner?`) with updated tests in `tests/test-rulebooks.rkt` and `tests/test-lsl-compiler.rkt`.
+- **`M2.3` (semantic highlighter + deterministic formatter + `artisan format`):** Runs next, followed by `M3` (`browser-ui-voice-theme`) and `M4` (`worlds-content`) in parallel.
+- **`M1` & `E2E-Track`:** Complete.
+
+#### Assistant (2026-12-07 04:37 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M2.2` PASSED:** 170 Racket tests plus RacketScript JS runtime checks passing (auth/crud/publishing DSL, `Allow ...`, kind traits, `To` phrases).
+- **`M2.3` started:** Two-pass semantic highlighter, deterministic `format-lsl-source`, and `artisan format` CLI (final sub-wave of `M2`).
+- **`M3` (`browser-ui-voice-theme`) & `M4` (`worlds-content`):** Will start in parallel as soon as `M2.3` finishes.
+- **`M1` & `E2E-Track`:** Complete.
+
+#### Assistant (2026-12-07 04:53 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M1`, `E2E-Track`, `M2.1`, and `M2.2` are complete; Project Orchestrator is waiting on `M2.3` (`core-lang-dsl`: semantic highlighter, deterministic formatter, `artisan format`) before starting `M3` and `M4`.
+
+#### Assistant (2026-12-07 05:05 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): unchanged—waiting on `M2.3` (`core-lang-dsl`: semantic highlighter, formatter, `artisan format`) before launching `M3` and `M4`. `M1`, `E2E-Track`, `M2.1`, and `M2.2` are complete.
+
+#### Assistant (2026-12-07 05:10 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M2.3` (`core-lang-dsl`):** Implementing and testing the two-pass semantic highlighter, deterministic `format-lsl-source`, `formatLsl` JS export, and `artisan format` CLI across `core/{lsl-compiler,format}.rkt`, `adapters/cli/artisan.rkt`, `adapters/browser/entry.rkt`, `tests/test-format.rkt`, and `tests/test-lsl-compiler.rkt`.
+- **`M3` (`browser-ui-voice-theme`) & `M4` (`worlds-content`):** Queued to start in parallel once `M2.3` passes its gate.
+- **`M1`, `E2E-Track`, `M2.1`, & `M2.2`:** Complete.
+
+#### Assistant (2026-12-07 05:21 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): unchanged—waiting on `M2.3` (`core-lang-dsl`: semantic highlighter, formatter, `artisan format`) before starting `M3` and `M4`. `M1`, `E2E-Track`, `M2.1`, and `M2.2` remain complete.
+
+#### Assistant (2026-12-07 05:30 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M2.3` (`core-lang-dsl`):** Resolving Challenger formatter edge cases across `core/lsl-compiler.rkt`, `tests/test-format.rkt`, `tests/test-lsl-compiler.rkt`, and `tests/test-racketscript-runtime.rkt`.
+- **`M3` (`browser-ui-voice-theme`) & `M4` (`worlds-content`):** Will launch in parallel once `M2.3` finishes.
+- **`M1`, `E2E-Track`, `M2.1`, & `M2.2`:** Complete.
+
+#### Assistant (2026-12-07 05:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M2` (`core-lang-dsl`) PASSED:** All 178 native Racket tests plus RacketScript JS parity passed, including `tokenizeLsl` and `formatLsl` exports in `scripts/build_browser.py` and `tests/test-cli.rkt`.
+- **Wave 2 started in parallel:**
+  - `M3` (`browser-ui-voice-theme`): `Web`/`Game`/`Build` rename, global `Auto`/`Light`/`Dark` theme, Tier 1+2 voice UI, playtest fixes, compact mobile Game viewport, semantic editor & Format button.
+  - `M4` (`worlds-content`): Default Narnia-style Lefty's CRUD Bar drink hub, teleport hyperlinks & Lighter Fluid return shots, Lotus/PowerBuilder 6.5/Elite/OS/2/Windows for Workgroups references, expanded Larry stages & deduction, and full Oregon Trail resource simulation.
+- **`M1` & `E2E-Track`:** Complete. `M5` (final review, DNS/live email test, deploy, push) starts once `M3` and `M4` complete.
+
+#### Assistant (2026-12-07 06:01 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M1`, `M2`, and `E2E-Track` are complete; waiting on Wave 2 (`M3` browser UI/voice/theme and `M4` worlds/content).
+
+#### Assistant (2026-12-07 06:11 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M3` (`browser-ui-voice-theme`):** Implementing `Web`/`Game`/`Build` rename, global `Auto`/`Light`/`Dark` theme, Tier 1 Voice overhaul, mobile Game viewport (`< 768px`), playtest fixes, teleport hyperlinks, and sprite updates across `adapters/browser/web/`.
+- **`M4` (`worlds-content`):** Implementing Lefty's Narnia drink hub, `Lighter Fluid` return shots, Oregon Trail cash/food/health/hazard simulation, and expanded Larry stages (including Prague and the Oslo finale) across `examples/*.lsl`.
+- **`M1`, `M2`, & `E2E-Track`:** Complete. `M5` awaits `M3` and `M4`.
+
+#### Assistant (2026-12-07 06:21 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): unchanged—waiting on Wave 2 (`M3` browser UI/voice/theme and `M4` worlds/content). `M1`, `M2`, and `E2E-Track` remain complete.
+
+#### Assistant (2026-12-07 06:31 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M3` (`browser-ui-voice-theme`):** Finished production browser edits (`theme-init.js`, `modes/browse.js`, `modes/wizard.js`, `app.js`, playtest/UI/voice fixes) and finalizing verification tests.
+- **`M4` (`worlds-content`):** Finished updates across `examples/*.lsl` (`leftys-crud-bar.lsl`, `where-in-the-world-is-larry.lsl`, `oregon-trail.lsl`, etc.) and Racket tests, entering its verification wave.
+- **`M1`, `M2`, & `E2E-Track`:** Complete. `M5` starts once `M3` and `M4` pass verification.
+
+#### Assistant (2026-12-07 06:45 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): unchanged—waiting on Wave 2 verification waves for `M3` (`browser-ui-voice-theme`) and `M4` (`worlds-content`). `M1`, `M2`, and `E2E-Track` remain complete.
+
+#### Assistant (2026-12-07 06:51 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M3` (`browser-ui-voice-theme`):** Updating `adapters/browser/web/styles/{tokens,modes,stage}.css` (including `light-dark()` theming) and frontend modules in Iteration 2.
+- **`M4` (`worlds-content`):** In Iteration 2 verification after passing `test` (`185/185`), `test-unit` (`122/122`), `test-gherkin` (`8/8`), `smoke-browser`, `check_racks.rkt`, and `check-hygiene` on `examples/*.lsl`.
+- **`M5` (`final-milestone-release`):** Awaits `M3` and `M4` gate sign-off.
+
+#### Assistant (2026-12-07 06:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M4` (`worlds-content`) PASSED:** `185` Racket tests, `128` Node unit tests, `8` Gherkin scenarios, `smoke-browser`, and `check_racks.rkt` (`7/7`).
+- **`M3` (`browser-ui-voice-theme`):** Updating `adapters/browser/web/map.js` vertical band reflow and running its final verification gate.
+- **`M1`, `M2`, `E2E-Track`, & `M4`:** Complete. `M5` (`final-milestone-release`) starts once `M3` finishes.
+
+#### Assistant (2026-12-07 07:05 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): unchanged—waiting on `M3` (`browser-ui-voice-theme`, Iteration 4 `map.js` reflow and final gate). `M1`, `M2`, `E2E-Track`, and `M4` remain complete.
+
+#### Assistant (2026-12-07 07:14 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M3` (`browser-ui-voice-theme`) PASSED:** All `130` Node unit tests, `test-edge`, `smoke-browser`, `mobile-shell`, `stage-smoke`, and `check_assets` passed (completing Wave 2 alongside `M1`, `M2`, `M4`, and `E2E-Track`).
+- **Final Milestone (`M5`) Phase 1 started:** Running `build-browser` and the 540-test E2E Tiers 1–4 suite.
+- **Queued next:** `M5` Phase 2 (Tier 5 adversarial hardening) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`).
+
+Waiting for the next `M5` update or DNS/email prompt.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-07 07:29 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M1`–`M4` and `E2E-Track` are complete; waiting on `M5` Phase 1 (`540`-test E2E Tiers 1–4 pass).
+
+#### Assistant (2026-12-07 07:38 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 (E2E Baseline):** `486/540` E2E tests passed on the initial run after rebuilding `dist/js-entry.js`.
+- **Active:** Explorers are triaging the `54` remaining E2E failures for targeted fixes before advancing to `M5` Phase 2 (Tier 5 adversarial hardening).
+- **`M1`–`M4` & `E2E-Track`:** Complete.
+
+#### Assistant (2026-12-07 07:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1:** Resolved the initial E2E failure wave; `build-browser`, `test`, `test-unit`, `smoke`, and `edge-byok-deploy` (`60/60`) passed, with fixes across `adapters/browser/web/{app.js,modes/browse.js}`, rebuilt `dist/`, and `tests/e2e/suites/launch-tier1-features.e2e.mjs`.
+- **Active:** Finishing the Tier 1 E2E re-run ahead of verification.
+- **Queued next:** `M5` Phase 2 (Tier 5 adversarial hardening) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, Wrangler deploy, git push).
+
+Waiting for the next `M5` update.
+
+#### Assistant (2026-12-07 08:05 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): waiting on `M5` Phase 1 to finish the Tier 1 E2E re-run (following `60/60` pass on `edge-byok-deploy`).
+
+#### Assistant (2026-12-07 08:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1:** `M5.1-T1` reached `100/100` on `launch-tier1-features` plus baseline E2E suites (including `teleportArrive` export in `dist/js-entry.js`) and entered its verification wave.
+- **Next:** Tiers `T2`–`T4` E2E suites inside `M5` Phase 1, followed by `M5` Phase 2 (Tier 5 adversarial hardening) and `M5` Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, Wrangler deploy, git push).
+
+#### Assistant (2026-12-07 08:29 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): waiting on `M5` Phase 1 (`M5.1-T1` 100/100 verification wave; `T2`–`T4` queued).
+
+#### Assistant (2026-12-07 08:38 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1:** `M5.1-T1` PASSED (`407/407` E2E tests across baseline + `launch-tier1-features`).
+- **Active:** `M5.1-T2` analyzing `tests/e2e/suites/launch-tier2-boundaries.e2e.mjs` (updates in `adapters/browser/web/modes/browse.js` + `launch-tier2-boundaries.e2e.mjs`), with `T3`–`T4` queued next.
+- **Queued after Phase 1:** `M5` Phase 2 (Tier 5 adversarial hardening) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, Wrangler deploy, git push).
+
+#### Assistant (2026-12-07 08:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1:** `M5.1-T1` complete (`407/407` E2E tests). `M5.1-T2` (`launch-tier2-boundaries`) passed `build-browser` after edits in `adapters/server/http.rkt`, `core/effects.rkt`, `adapters/browser/web/{modes/browse.js,transport.js}`, and `launch-tier2-boundaries.e2e.mjs`, and is running T2/T1/unit/Racket verification tests. `T3` and `T4` remain queued.
+- **Queued after Phase 1:** `M5` Phase 2 (`tier5-adversarial-hardening`) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+#### Assistant (2026-12-07 09:05 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): unchanged—`M5` Phase 1 is still running `M5.1-T2` E2E/unit/Racket verification tests (`T3` and `T4` queued).
+
+#### Assistant (2026-12-07 09:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1:** `M5.1-T1` (`407/407`), `M5.1-T2` (`100/100` `launch-tier2-boundaries` and `100/100` `launch-tier1-features`), and `M5.1-T3` (`launch-tier3-pairwise` `26/26`) passed; `worker_t3_1` is aligning `handle-api-mcp` `search_world` auth and `(session-state)` parity across `adapters/server/http.rkt`, `tests/test-server.rkt`, and browser search/browse modules before `M5.1-T4`.
+- **Next:** `M5.1-T4`, then `M5` Phase 2 (`tier5-adversarial-hardening`), then Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+#### Assistant (2026-12-07 09:29 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1:** `M5.1-T3` worker completed `handle-api-mcp` `search_world` auth and `(session-state)` parity fixes across `adapters/server/http.rkt`, `tests/test-server.rkt`, `adapters/browser/web/{transport.js,search-modal.js}`, and `core/effects.rkt`.
+- **Active:** `M5.1-T3` parallel verification wave (Reviewer, Challenger, Auditor) before `M5.1-T4` (Tier 4 + full 540 E2E + all `mise` gates).
+- **Queued next:** `M5` Phase 2 (`tier5-adversarial-hardening`) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for the next update.
+
+#### Assistant (2026-12-07 09:37 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1:** `M5.1-T3` passed (`26/26` `launch-tier3-pairwise` + MCP `search_world` auth fix).
+- **Active:** `M5.1-T4` fixing Tier 4 workload and security findings (recent edits in `examples/{leftys-crud-bar,where-in-the-world-is-larry,oregon-trail}.lsl`, `launch-tier4-workloads.e2e.mjs`, and `edge-harness.mjs`) before running the full 540-test E2E suite and all `mise` gates.
+- **Queued next:** `M5` Phase 2 (`tier5-adversarial-hardening`) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, deploy, push).
+
+#### Assistant (2026-12-07 09:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 (`M5.1-T4`):** Worker finished fixes (`examples/{chirper,rss-reader}.lsl`, `tier3-pairwise.e2e.mjs`, `lsl-ir-bundle.e2e.mjs`, `adapters/server/http.rkt`) and passed Gate 1/8 (`/opt/homebrew/bin/mise run build-browser`).
+- **Active:** Running Gate 2/8 (the full `540`-test E2E runner `tests/e2e/runner.mjs`), followed by the remaining `mise` gates and T4 verification wave.
+- **Queued next:** `M5` Phase 2 (`tier5-adversarial-hardening`) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verification, `TRANSCRIPT.md`, deploy, push).
+
+#### Assistant (2026-12-07 10:02 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M5` Phase 1 (`M5.1-T4`) completed post-edit updates, passed `build-browser`, and restarted Gate 2/8 (the full `540`-test E2E runner `tests/e2e/runner.mjs`) ahead of Gates 3–8 and T4 verification. `M5` Phases 2 and 3 remain queued behind Phase 1.
+
+#### Assistant (2026-12-07 10:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 (`M5.1-T4`):** Passed Gate 1/8 (`mise run build-browser`) and Gate 2/8 (`540/540` E2E tests passed, `0` failed).
+- **Active:** Running Gate 3/8 (`/opt/homebrew/bin/mise run test`) before Gates 4–8 and T4 Reviewer/Challenger/Auditor verification.
+- **Queued next:** `M5` Phase 2 (`tier5-adversarial-hardening`) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, deploy, push).
+
+#### Assistant (2026-12-07 10:21 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 (`M5.1-T4`):** Updated Racket test expectations (`tests/test-lang.rkt`, `tests/test-examples-v2.rkt`), re-ran Gate 1/8 (`mise run build-browser`, passed), and restarted Gate 2/8 (`tests/e2e/runner.mjs --json`) to re-verify all 540 E2E tests and remaining `mise` gates after final edits.
+- **Queued next:** `M5` Phase 2 (`tier5-adversarial-hardening`) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for the next update.
+
+#### Assistant (2026-12-07 10:37 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 (`M5.1-T4`) PASSED all 8 post-edit gates:**
+  - `build-browser`: exit 0
+  - Full E2E runner: `540/540` passed, `0` failed
+  - `test`: `185` Racket tests passed
+  - `test-unit`: `130/130` Node unit tests passed
+  - `test-edge`, `smoke-browser`, `test-gherkin` (`8/8`), and `check-hygiene`: all passed
+- **Active:** Running the `M5.1-T4` Reviewer/Challenger/Auditor verification wave before handing off to `M5` Phase 2 (`tier5-adversarial-hardening`).
+- **Queued after Phase 2:** `M5` Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, deploy, push).
+
+#### Assistant (2026-12-07 10:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 verification wave:** `auditor_t4_1` returned `CLEAN` and `challenger_t4_1` returned `CONFIRMED` (`probe1`–`probe5`).
+- **Active:** `reviewer_t4_1` passed `build-browser` and is running the independent `540`-test E2E check before closing out `M5` Phase 1.
+- **Queued next:** `M5` Phase 2 (`tier5-adversarial-hardening`) and Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+#### Assistant (2026-12-07 10:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 reviewer (`reviewer_t4_1`):** Independently passed `build-browser` and `540/540` E2E (`0` failed); currently finishing the remaining `mise` gates (`test` onward) alongside `challenger_t4_1` (`CONFIRMED`) and `auditor_t4_1` (`CLEAN`).
+- **Next:** `M5` Phase 2 (`tier5-adversarial-hardening`), then Phase 3 (public-launch review, ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for `M5` Phase 2 handoff.
+
+#### Assistant (2026-12-07 11:02 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 1 PASSED:** Independent Reviewer (`APPROVE`, `540/540` E2E + all 8 `mise` gates), Challenger (`CONFIRMED`), and Auditor (`CLEAN`) all cleared Phase 1.
+- **`M5` Phase 2 started:** White-box adversarial hardening (`challenger_t5_r1`) running Iteration 1 gap discovery.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/docs, Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Phase 2 progress or Phase 0 DNS handoff.
+
+#### Assistant (2026-12-07 11:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Iteration 1 adversarial probing surfaced 5 gaps (`GAP-01`–`GAP-05`, 4 HIGH, 1 LOW); `worker_t5_r1` is implementing fixes and regression tests ahead of Reviewer, Forensic Auditor, and Challenger re-verification.
+- **Queued next (`M5` Phase 3):** Public-launch review, README/ADRs, Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Phase 2 verification results.
+
+#### Assistant (2026-12-07 11:22 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Worker completed fixes and regression tests for all 5 gaps (`GAP-01`–`GAP-05`) across 21 files (Edge Worker, MCP tools, browser UI, core actions) and started sequential verification gates 1–8.
+- **Next inside Phase 2:** Independent Reviewer, Whole-Project Forensic Auditor, and Challenger confirmation, followed by `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+#### Assistant (2026-12-07 11:29 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Worker passed verification gates 1–7 and the E2E self-check after fixing `GAP-01`–`GAP-05`, and is running the full E2E runner (`tests/e2e/runner.mjs --json`).
+- **Next:** Phase 2 Reviewer + Whole-Project Forensic Auditor + fresh Challenger check, followed by `M5` Phase 3 (public-launch review, README/ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for the full E2E and Phase 2 audit results.
+
+#### Assistant (2026-12-07 11:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Worker caught and fixed a `T3-PW-28` regression (published-post visibility inside the locked Drafts Archive) across `adapters/browser/entry.rkt`, `core/effects.rkt`, `adapters/edge/cloudflare/src/edge/{render,sites}.js`, and `adapters/server/http.rkt`, and is re-running sequential gates 1–8.
+- **Next:** Phase 2 Reviewer + Whole-Project Forensic Auditor + fresh Challenger confirmation, followed by `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+#### Assistant (2026-12-07 11:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Worker passed all core post-edit gates (`test`, `test-unit`, `test-edge`, `smoke-browser`, `test-gherkin`, `check-hygiene`, and E2E self-check) and is running the full 540-test E2E suite.
+- **Next:** Phase 2 Reviewer + Whole-Project Forensic Auditor + fresh Challenger confirmation, followed by `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for E2E and Phase 2 audit completion.
+
+#### Assistant (2026-12-07 12:05 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): unchanged—`M5` Phase 2 worker (`worker_t5_r1`) is continuing the 540-test E2E suite run after passing all core gates.
+
+#### Assistant (2026-12-07 12:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Worker fixed all 5 Challenger gaps (`GAP-01` Chirper ownership, `GAP-02` Edge email token fallback secret, `GAP-03` Edge MCP `user.role`, `GAP-04` draft/locked-room leakage, `GAP-05` Oregon Trail \$0 Ferry Ticket) plus `T3-PW-28`, and passed every suite (`186/186` Racket, `134/134` Node unit, `test-edge`, `smoke-browser`, `8/8` Gherkin, `check-hygiene`, `540/540` E2E).
+- **Active:** `reviewer_t5_r1` and Whole-Project Forensic Auditor `auditor_t5_r1` are running the Iteration 1 verification gate (followed by fresh Challenger confirmation).
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Phase 2 audit verdict.
+
+#### Assistant (2026-12-07 12:21 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Forensic Auditor (`auditor_t5_r1`) returned `CLEAN` (`186` Racket, `134/134` Node unit, `test-edge`, `check-hygiene`, `540`-test E2E self-check).
+- **Active:** Independent Reviewer (`reviewer_t5_r1`) passed `build-browser`, `smoke-browser`, `test-gherkin` (`8/8`), and E2E self-check, and is running the full `540`-test E2E suite before Iteration 2 fresh Challenger confirmation.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, Wrangler deploy, and git push.
+
+#### Assistant (2026-12-07 12:29 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`reviewer_t5_r1`):** Independently passed the full `540/540` E2E suite (plus `build-browser`, `smoke-browser`, `test-gherkin` `8/8`, and E2E self-check) and is finishing `test`, `test-unit`, `test-edge`, and `check-hygiene` (with `auditor_t5_r1` already `CLEAN`).
+- **Next:** Iteration 2 fresh Challenger confirmation of zero remaining gaps, then `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, Wrangler deploy, git push).
+
+Waiting for Phase 2 closeout.
+
+#### Assistant (2026-12-07 12:38 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):**
+  - Iteration 1 Reviewer (`reviewer_t5_r1`) verified all gates (`540/540` E2E, `186` Racket, `134/134` unit, `test-edge`, `check-hygiene`) and requested changes on one uncovered defect in `LAUNCH-T2-F22-04` (missing `required` on `Contact.name` in `examples/tiny-linkedin.lsl` plus a `100ms` timing race).
+  - Iteration 2 (`worker_t5_r2`) added `required` to `Contact.name`, updated `compose-modal.js` and `LAUNCH-T2-F22-04`, verified `artisan format --check`, and started the 10-step sequential verification suite ahead of Reviewer/Auditor and Iteration 3 Challenger confirmation.
+- **Queued next (`M5` Phase 3):** Public-launch review, README/ADRs, Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Iteration 2/3 completion.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-07 12:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Iteration 2 worker passed gates 1–9 (including `100/100` `launch-tier2-boundaries`) and started Gate 10 (the full `540`-test E2E suite).
+- **Next:** Iteration 2 Reviewer + Forensic Auditor + Iteration 3 fresh Challenger confirmation, then `M5` Phase 3 (public-launch review, README/ADRs, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`).
+
+Waiting for Gate 10 completion.
+
+#### Assistant (2026-12-07 12:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Iteration 2 worker passed all 10 sequential verification gates plus `artisan format --check` (`186` Racket, `134/134` Node unit, `test-edge`, `smoke-browser`, `8/8` Gherkin, `check-hygiene`, `100/100` `launch-tier2-boundaries`, `540/540` E2E).
+- **Active:** `reviewer_t5_r2` and `auditor_t5_r2` verification gate (followed by Iteration 3 fresh Challenger confirmation).
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+#### Assistant (2026-12-07 13:01 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 (`tier5-adversarial-hardening`):** Iteration 2 Forensic Auditor (`auditor_t5_r2`) passed all checks (`186` Racket, `134/134` Node unit, `test-edge`, `check-hygiene`, `540`-test E2E self-check).
+- **Active:** `reviewer_t5_r2` passed `artisan format --check`, `build-browser`, `smoke-browser`, `test-gherkin` (`8/8`), and E2E self-check, and is running the full `540`-test E2E suite before Iteration 3 fresh Challenger confirmation.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for `reviewer_t5_r2` completion.
+
+#### Assistant (2026-12-07 13:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 2 PASSED:** Independent Reviewer (`reviewer_t5_r2`) returned `APPROVE` (`540/540` E2E + format/build/smoke/Gherkin) and Forensic Auditor (`auditor_t5_r2`) returned `CLEAN` (`186/186` Racket, `134/134` Node unit, `test-edge`, `check-hygiene`).
+- **Active:** Iteration 3 fresh Challenger (`challenger_t5_r2`) probing the updated codebase to verify zero remaining adversarial gaps.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Challenger verdict and Phase 3 start.
+
+#### Assistant (2026-12-07 13:30 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 3:** Fresh Challenger (`challenger_t5_r2`) surfaced 7 additional adversarial gaps (`GAP-06`–`GAP-12`: 3 HIGH, 3 MEDIUM, 1 LOW).
+- **Active:** `worker_t5_r3` implementing fixes and regression tests across `adapters/server/http.rkt`, `core/{effects,actions}.rkt`, `adapters/browser/web/{reader-modal,modes/browse}.js`, `adapters/edge/cloudflare/src/edge/`, and `examples/`.
+- **Next:** `reviewer_t5_r3` + `auditor_t5_r3` verification, then Iteration 4 Challenger re-probe, before `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for Iteration 3 worker completion.
+
+#### Assistant (2026-12-07 13:37 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 3:** Worker finished fixes and regression tests for `GAP-06`–`GAP-12` (updating `browse`, `reader-modal`, `email-auth-admin`, `vault-ai-stepup`, and `static-bundle` unit tests) and is running the 10 sequential verification commands before `reviewer_t5_r3`, `auditor_t5_r3`, and Iteration 4 `challenger_t5_r3`.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for verification results.
+
+#### Assistant (2026-12-07 13:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 3:** Worker finished final adjustments to `tests/unit/reader-modal.test.mjs` and `tests/unit/browse.test.mjs` and started the final 10-command sequential verification run before `reviewer_t5_r3`, `auditor_t5_r3`, and Iteration 4 `challenger_t5_r3`.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for verification results.
+
+#### Assistant (2026-12-07 13:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 3:** Worker passed verification Gates 1–9 and is running Gate 10 (the full `540`-test E2E suite) ahead of `reviewer_t5_r3`, `auditor_t5_r3`, and Iteration 4 `challenger_t5_r3`.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+#### Assistant (2026-12-07 14:01 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 3 PASSED worker verification:** Fixed `GAP-06`–`GAP-12` and passed all 10 sequential verification gates including `540/540` E2E PASS.
+- **Active:** `reviewer_t5_r3` and `auditor_t5_r3` running the Iteration 3 verification gate, followed by fresh Challenger (`challenger_t5_r3`) confirmation in Iteration 4.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Iteration 3 Reviewer/Auditor results.
+
+#### Assistant (2026-12-07 14:05 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 3 Auditor (`auditor_t5_r3`):** Verdict `CLEAN` (`187` Racket tests, `139/139` Node unit tests, `test-edge`, `check-hygiene`, and `540/540` E2E strict-coverage self-check).
+- **Active:** `reviewer_t5_r3` passed `artisan format --check`, `build-browser`, `smoke-browser`, `test-gherkin`, and E2E self-check, and is running the full `540`-test Playwright E2E suite ahead of Iteration 4 fresh Challenger (`challenger_t5_r3`) confirmation.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push.
+
+#### Assistant (2026-12-07 14:13 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `auditor_t5_r3` is `CLEAN` (`187` Racket, `139` unit, `test-edge`, `check-hygiene`); `reviewer_t5_r3` is finishing the full `540`-test E2E suite before Iteration 4 fresh Challenger confirmation and `M5` Phase 3.
+
+Waiting for Reviewer completion.
+
+#### Assistant (2026-12-07 14:21 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 3 PASSED:** Independent Reviewer (`reviewer_t5_r3`) returned `APPROVE` (`540/540` E2E passed + `build-browser`, `smoke-browser`, `test-gherkin`, `artisan format --check`) and Auditor (`auditor_t5_r3`) returned `CLEAN` (`187/187` Racket + `139/139` unit).
+- **Active (`M5` Phase 2 Iteration 4):** Fresh Challenger (`challenger_t5_r3`) probing the updated codebase for any remaining gaps before advancing to `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+- **Note:** As a reminder for Phase 0 DNS verification in `M5` Phase 3, if you have added the Resend DNS records on `lsl.updraft.work` (or have the DKIM/SPF/MX values ready), feel free to drop them whenever convenient; otherwise the team will pause for them right after the launch review.
+
+Waiting for Challenger verdict.
+
+#### Assistant (2026-12-07 14:30 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 4:** Fresh Challenger (`challenger_t5_r3`) confirmed `GAP-01`–`GAP-12` resolved (`0` HIGH remaining) and surfaced `5` remaining medium/low items (`GAP-13`–`GAP-17`: 3 MEDIUM, 2 LOW).
+- **Active:** `worker_t5_r4` implementing fixes across `adapters/edge/cloudflare/src/edge/{auth,email,render,sites}.js`, `adapters/browser/web/{compose-modal,search-modal,modes/browse}.js`, and `adapters/server/http.rkt`, ahead of Iteration 4 Reviewer/Auditor and Iteration 5 Challenger re-check.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push.
+
+#### Assistant (2026-12-07 14:37 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 4 (`worker_t5_r4`):** Completed fixes and regression tests for `GAP-13`–`GAP-17` (across unit tests and `tests/test-server.rkt`), passed Gate 1 (`build-browser`), and started Gate 2 (`mise run test`).
+- **Next:** Remaining sequential verification gates, Iteration 4 Reviewer + Forensic Auditor, Iteration 5 fresh Challenger confirmation, then `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for verification progress.
+
+#### Assistant (2026-12-07 14:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 4 (`worker_t5_r4`):** Passed Gates 1–8 (`build-browser`, `test` `187`, `test-unit` `144/144`, `test-edge`, `smoke-browser`, `test-gherkin` `8/8`, `check-hygiene`, and E2E self-check `540`) and started Gate 9 (the full `540`-test Playwright E2E suite).
+- **Next:** Iteration 4 `reviewer_t5_r4` + `auditor_t5_r4`, Iteration 5 fresh Challenger confirmation, then `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for Gate 9 and Reviewer/Auditor results.
+
+#### Assistant (2026-12-07 14:53 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 4 (`worker_t5_r4`) PASSED:** Passed all 9 sequential verification gates (`build-browser`, `test` `187`, `test-unit` `144`, `test-edge`, `smoke-browser`, `test-gherkin` `8/8`, `check-hygiene`, E2E self-check `540`, and full E2E `540/540`).
+- **Active:** `auditor_t5_r4` finished static forensics and is running independent suites; `reviewer_t5_r4` passed `build-browser` and is running `smoke-browser` ahead of the independent `540`-test E2E suite (followed by Iteration 5 fresh Challenger confirmation).
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push.
+
+#### Assistant (2026-12-07 15:01 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 4 Auditor (`auditor_t5_r4`):** Verdict `CLEAN` (`187` Racket, `144/144` Node unit, `test-edge`, `check-hygiene`, E2E self-check `540`, `smoke-browser`, `check_assets.py`).
+- **Active:** `reviewer_t5_r4` completed code/invariant review, `build-browser`, `smoke-browser`, `test-gherkin` (`8/8`), and E2E self-check, and is finishing the independent `540`-test Playwright E2E suite before Iteration 5 fresh Challenger (`challenger_t5_r4`) confirmation.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push.
+
+Waiting for Reviewer and Challenger results.
+
+#### Assistant (2026-12-07 15:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 4 PASSED:** Independent Reviewer (`reviewer_t5_r4`) returned `APPROVE` (`540/540` E2E + `build-browser`, `smoke-browser`, `test-gherkin` `8/8`, and E2E self-check) and Auditor (`auditor_t5_r4`) returned `CLEAN` (`187/187` Racket + `144/144` Node unit).
+- **Active (`M5` Phase 2 Iteration 5):** Fresh Challenger (`challenger_t5_r4`) probing for any remaining gaps before handing off to `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for Iteration 5 Challenger verdict.
+
+#### Assistant (2026-12-07 15:21 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 5:** Fresh Challenger (`challenger_t5_r4`) found `3` minor gaps (`GAP-18`–`GAP-20`: 1 MEDIUM, 2 LOW, 0 HIGH).
+- **Active (`worker_t5_r5`):** Finished fixes and regression tests across `adapters/edge/cloudflare/src/mcp/site-tools.js`, `adapters/edge/cloudflare/src/edge/email.js`, `adapters/server/http.rkt`, `tests/test-server.rkt`, and `tests/unit/{email-auth-admin,vault-ai-stepup}.test.mjs`, and started sequential verification gates.
+- **Queued next:** Iteration 5 Reviewer + Forensic Auditor, fresh Challenger confirmation, then `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+#### Assistant (2026-12-07 15:29 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 5 (`worker_t5_r5`):** Passed Gates 1–8 (`build-browser`, `test` `188`, `test-unit` `146/146`, `test-edge`, `smoke-browser`, `test-gherkin` `8/8`, `check-hygiene`, E2E self-check `540`) and started Gate 9 (the full `540`-test Playwright E2E suite).
+- **Next:** Iteration 5 Reviewer + Forensic Auditor, Iteration 6 fresh Challenger confirmation, then `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for Gate 9 completion.
+
+#### Assistant (2026-12-07 15:37 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M5` Phase 2 Iteration 5 worker (`GAP-18`–`GAP-20` fixed, `188` Racket + `146/146` unit passing) is continuing Gate 9 (full `540`-test Playwright E2E suite) ahead of `reviewer_t5_r5`, `auditor_t5_r5`, and Iteration 6 fresh Challenger confirmation.
+
+Waiting for Gate 9 completion.
+
+#### Assistant (2026-12-07 15:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 5 (`worker_t5_r5`) PASSED:** All 9 sequential gates passed (`540/540` E2E, `188` Racket, `146/146` unit, `test-edge`, `smoke-browser`, `test-gherkin` `8/8`, `check-hygiene`).
+- **Active:** `auditor_t5_r5` passed `test` (`188`), `test-unit` (`146/146`), `test-edge`, and `check-hygiene`, finishing E2E self-check; `reviewer_t5_r5` passed `build-browser`, `smoke-browser`, `test-gherkin`, targeted tests, and E2E self-check (`540`), and is running the independent `540`-test Playwright E2E suite before Iteration 6 fresh Challenger confirmation.
+- **Queued next (`M5` Phase 3):** Public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push.
+
+Waiting for Reviewer/Auditor results.
+
+#### Assistant (2026-12-07 15:53 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `auditor_t5_r5` completed all 5 independent gates with verdict `CLEAN` (`188` Racket, `146/146` unit, `test-edge`, `check-hygiene`, E2E self-check `540/25`); `reviewer_t5_r5` is finishing the full `540`-test Playwright E2E suite before Iteration 6 fresh Challenger confirmation and `M5` Phase 3.
+
+Waiting for Reviewer completion.
+
+#### Assistant (2026-12-07 16:01 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 Iteration 5 PASSED:** Independent Reviewer (`reviewer_t5_r5`) returned `APPROVE` (`540/540` E2E + `build-browser`, `smoke-browser`, `test-gherkin` `8/8`) and Auditor (`auditor_t5_r5`) returned `CLEAN` (`188/188` Racket + `146/146` unit).
+- **Active (`M5` Phase 2 Iteration 6):** Fresh Challenger (`challenger_t5_r5`) performing whole-codebase adversarial verification of `GAP-01`–`GAP-20` before `M5` Phase 3 (public-launch review, ADRs/README, Phase 0 DNS/email verify, `TRANSCRIPT.md`, deploy, push).
+
+Waiting for Challenger confirmation.
+
+#### Assistant (2026-12-07 16:13 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 2 PASSED (`ZERO_REMAINING_GAPS`):** Fresh Challenger (`challenger_t5_r5`) confirmed `GAP-01`–`GAP-20` closed (`540/540` E2E, `188` Racket, `146/146` unit, `test-edge`, `smoke-browser`, `test-gherkin` `8/8`, `check-hygiene`, Auditor `CLEAN`).
+- **`M5` Phase 3 started (`sub_orch_m5_launch_review`):** Launched 2 parallel public-launch audit explorers covering code quality/security/hygiene and ADRs/README/licensing/DNS readiness, ahead of Phase 0 Resend DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Phase 3 audit findings and DNS/deploy handoff.
+
+#### Assistant (2026-12-07 16:22 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 3 (Public-Launch Review):** Both launch audit explorers completed; `worker_launch_1` formatted `leftys-crud-bar.lsl`, `blog-wiki.lsl`, and `where-in-the-world-is-larry.lsl`, updated `scripts/build_browser.py`, added ADRs `0020`–`0022` (plus `docs/adr/README.md`), and updated `docs/security/PRE_LAUNCH_SECURITY_REVIEW.md` and `README.md`.
+- **Active:** `worker_launch_1` passed `build-browser` and `artisan format --check` across all 7 `examples/*.lsl` files and is running `check_racks.rkt` plus sequential gates ahead of the Phase 3 verification wave.
+
+Waiting for Phase 3 audit and Phase 0 DNS/deploy handoff.
+
+#### Assistant (2026-12-07 16:29 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 3 (`worker_launch_1`):** Passed Gates 1–12 (`build-browser`, `artisan format --check` on all 7 `examples/*.lsl`, `check_racks.rkt`, `check_assets.py`, `check_tutorial_snippets.py` `19` snippets, `test` `188`, `test-unit` `146`, `test-edge`, `smoke-browser`, `test-gherkin` `8/8`, `check-hygiene`, and E2E self-check `540`) and started Gate 13 (full `540`-test Playwright E2E suite).
+- **Next:** Parallel Phase 3 verification wave (`Reviewer`, `Challenger`, Whole-Project Forensic `Auditor`), followed by Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+#### Assistant (2026-12-07 16:37 UTC)
+
+Teamwork status (`[REDACTED_UUID]`): `M5` Phase 3 (`worker_launch_1`) is finishing Gate 13 (the full `540`-test Playwright E2E suite, after passing Gates 1–12) ahead of the parallel Reviewer, Challenger, and Forensic Auditor verification wave.
+
+#### Assistant (2026-12-07 16:45 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 3 (`worker_launch_1`) PASSED all 14 sequential gates:** `build-browser`, `artisan format --check` (7/7), `check_racks.rkt`, `check_assets.py`, `check_tutorial_snippets.py`, `test` (`188`), `test-unit` (`146`), `test-edge`, `smoke-browser`, `test-gherkin` (`8/8`), `check-hygiene`, E2E self-check (`540`), full E2E (`540/540`), and `LICENSE`/`NOTICE` preservation check.
+- **Active:** Final parallel Phase 3 verification wave (`reviewer_launch_1`, `challenger_launch_1`, `auditor_launch_1`).
+- **Next:** Phase 0 DNS/email verify, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for the Phase 3 verification wave verdict.
+
+#### Assistant (2026-12-07 16:54 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 3 Verification Wave:**
+  - `auditor_launch_1`: Verdict `CLEAN` (`188` Racket tests, `146` unit tests, `test-edge`, `smoke-browser`, `test-gherkin` `8/8`, `check-hygiene`, `check_racks.rkt`, `check_assets.py`, `check_tutorial_snippets.py` `19/19`, `artisan format --check` `7/7`, E2E self-check `540`).
+  - `challenger_launch_1`: Verdict `CONFIRMED` across adversarial probes.
+  - `reviewer_launch_1`: Passed Gates 1–12 and is finishing the independent `540`-test Playwright E2E suite ahead of Phase 0 DNS/email verification, `TRANSCRIPT.md` refresh, Wrangler deploy to `https://lsl.updraft.work/`, and `git push`.
+
+Waiting for Reviewer closeout.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-07 17:05 UTC)
+
+Teamwork update (`[REDACTED_UUID]`):
+
+- **`M5` Phase 3 PASSED:** `reviewer_launch_1` returned `APPROVE` (`540/540` E2E + all 14 gates exit 0), `challenger_launch_1` returned `CONFIRMED`, and `auditor_launch_1` returned `CLEAN`.
+- **Release Prep started:** `teamwork_worker_deploy_check` is deploying `leisure-suit-laravel-edge` (`wrangler deploy --cwd adapters/edge/cloudflare`) to `https://lsl.updraft.work/`, running live smoke checks, and checking DNS and `git status`.
+- **Next:** Phase 0 Resend DNS/email verification (pausing if dashboard DNS records are still missing), `TRANSCRIPT.md` refresh, and `git push origin main`.
+
+Waiting for deploy and DNS check results.
+
+#### Assistant (2026-12-07 17:08 UTC)
+
+Teamwork completed all implementation, hardening, and public-launch review gates and deployed Version `[REDACTED_UUID]` to `https://lsl.updraft.work/`, and is paused awaiting your Phase 0 DNS/email setup and confirmation. Synthesizing the audio summary before presenting the exact steps.
+
+_Tools invoked: `update_focus`, `write_file`, `run_command`_
+
+#### Assistant (2026-12-07 17:10 UTC)
+
+Private audio summary (native MP3, 24 kHz mono, 110.3s, 646.2 KiB): https://drive.google.com/file/d/1X2Sp12R2EJcVlwnnMs01OfOghEwhz-MW/view?usp=drivesdk
+
+The `teamwork` run (`[REDACTED_UUID]`) has completed all implementation milestones (`M1`–`M4`), Tier 5 adversarial hardening (`GAP-01`–`GAP-20` closed, `ZERO_REMAINING_GAPS`), and the Public-Launch Review (`APPROVE`, `CONFIRMED`, Forensic Audit `CLEAN`), deployed `leisure-suit-laravel-edge` (Version `[REDACTED_UUID]`) to `https://lsl.updraft.work/`, and is now paused awaiting your input on 3 items before refreshing [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) and pushing to `origin/main`.
+
+### Verification Summary Reported by Teamwork
+
+- **Local Sequential Gates (all passed):** `540/540` E2E tests, `188/188` Racket tests, `146/146` Node unit tests, `test-edge`, `smoke-browser`, `test-gherkin`, `artisan format --check` (`7/7`), `check_racks.rkt` (`9/9`), `check_assets.py`, `check_tutorial_snippets.py`, and `check-hygiene`.
+- **Live Edge Smoke Checks on `https://lsl.updraft.work/`:**
+  - `GET /`: HTTP 200 with `Web`/`Game`/`Build` tabs, `theme-init.js`, and CSP `script-src 'self'`.
+  - `GET /api/auth/me`: HTTP 200.
+  - `POST /api/mcp` (`list_worlds`): HTTP 200 returning 7 worlds starting in `leftys-bar`.
+  - `POST /api/ai/generate-audio`: HTTP 404 (preserved per contract).
+
+### Inputs Needed to Complete Phase 0 and Push to `origin/main`
+
+1. **Cloudflare DNS & Resend Verification for `lsl.updraft.work`** (currently all 4 `dig +short` lookups return empty, `.env` lacks `RESEND_API_KEY`, and `CLOUDFLARE_API_TOKEN` returns HTTP `403` on `/dns_records` because it lacks `Zone:DNS:Read`/`Edit`):
+   - **Option A (agent-automated DNS):** Grant `Zone:DNS:Read` and `Zone:DNS:Edit` on zone `updraft.work` to `CLOUDFLARE_API_TOKEN`, and provide either the 3 Resend values from **Resend Dashboard -> Domains -> `lsl.updraft.work`** (`resend._domainkey.lsl` TXT `p=...`, `send.lsl` SPF TXT `v=spf1 include:amazonses.com ~all`, `send.lsl` MX priority `10` host) or a temporary `RESEND_API_KEY`.
+   - **Option B (manual dashboard):** Add those 3 Resend records plus `_dmarc.lsl` TXT `v=DMARC1; p=none;` as **DNS only (grey cloud)** in Cloudflare DNS for `updraft.work`, and click **Verify DNS Records** in Resend until `lsl.updraft.work` shows **Verified**.
+2. **Live `super_admin` Registration & Email Recovery Test on `https://lsl.updraft.work/`:**
+   - Once Resend shows **Verified**, open `https://lsl.updraft.work/`, use **Passkey Sign In -> Register Passkey** with handle `e12e` and your pre-registered `SUPER_ADMIN_EMAILS` address, confirm email delivery from `[REDACTED_EMAIL]`, enroll a passkey, confirm `super_admin` + `email verified` + backup codes + **Refresh Global Panel**, and optionally test **Lost your passkey? -> Send Email Recovery Link**.
+3. **Untracked Plan File:**
+   - [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md) appeared untracked in the workspace outside the team's edits. Confirm whether to leave it untracked or commit/push it alongside the release.
+
+Reply with your DNS setup status, live test result, and preference on item 3 to resume the team.
+
+_Tools invoked: `run_command` x3_
+
+#### Assistant (2026-12-07 17:21 UTC)
+
+Teamwork (`[REDACTED_UUID]`) remains paused awaiting your Phase 0 DNS setup, live `e12e` verification result, and decision on [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md).
+
+#### Assistant (2026-12-07 17:37 UTC)
+
+Teamwork (`[REDACTED_UUID]`) remains paused awaiting your Phase 0 Resend DNS, live `e12e` verification, and commit decision on [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md).
+
+#### Assistant (2026-12-07 18:05 UTC)
+
+Teamwork (`[REDACTED_UUID]`) remains paused awaiting your Phase 0 Resend DNS, live `e12e` verification, and decision on [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md).
+
+#### Assistant (2026-12-07 19:05 UTC)
+
+Teamwork (`[REDACTED_UUID]`) remains paused awaiting your Phase 0 Resend DNS, live `e12e` verification, and decision on [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md).
+
+#### Assistant (2026-12-07 20:05 UTC)
+
+Teamwork (`[REDACTED_UUID]`) remains paused waiting for your reply on Phase 0 Resend DNS (`lsl.updraft.work`), live `e12e` passkey/email verification, and [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md) before refreshing [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) and pushing to `origin/main`.
+
+### Turn 102 — User (2026-12-07 20:21 UTC)
+
+Stop
+
+#### Assistant (2026-12-07 20:22 UTC)
+
+Stopped the teamwork run (`[REDACTED_UUID]`, `Public Launch and Feature Team`) and its descendants, ending its periodic status updates.
+
+The local working-tree changes implemented during the run (uncommitted, not yet pushed to `origin/main`) and the live Cloudflare Worker deployment (`[REDACTED_UUID]` at https://lsl.updraft.work/) remain intact.
+
+_Tools invoked: `exit_plan_mode`, `manage_subagents`_
+
+### Turn 103 — User (2026-12-07 20:27 UTC)
+
+What must I do
+
+#### Assistant (2026-12-07 20:28 UTC)
+
+Running `edge-tts` to synthesize the audio summary. Waiting for it to complete.
+
+_Tools invoked: `run_command` x8, `read_file` x6, `exit_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-07 20:30 UTC)
+
+Audio summary (private Google Drive MP3, `108.984 s`, `653904` bytes, `24000 Hz`, mono, `48000 bps`): https://drive.google.com/file/d/1EOSlLxox4AoEDIu1JDSeLTQqdbUpZTW8/view?usp=drivesdk
+
+The Worker is deployed at https://lsl.updraft.work/ (with `BYOK_MASTER_KEY`, `RESEND_API_KEY`, `SUPER_ADMIN_EMAILS` secrets and [wrangler.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/wrangler.toml) already configured for `[REDACTED_EMAIL]` and handle `e12e`), and the Teamwork changes are in your local working tree on `main` (last commit `94d0cfb`). Three steps remain on your side:
+
+1. **Configure Resend DNS for `lsl.updraft.work`** (full procedure in [resend-dns-and-email-verification.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/resend-dns-and-email-verification.md)):
+   - Live `dig` lookups confirm `TXT resend._domainkey.lsl.updraft.work`, `TXT send.lsl.updraft.work`, `MX send.lsl.updraft.work`, and `TXT _dmarc.lsl.updraft.work` are currently empty.
+   - Either add `lsl.updraft.work` in the Resend dashboard, publish the DKIM (`TXT resend._domainkey.lsl`), SPF (`TXT send.lsl`), Bounce MX (`MX send.lsl`, priority `10`), and optional DMARC (`TXT _dmarc.lsl`) records in the `updraft.work` Cloudflare DNS zone as **DNS only (grey cloud)** (or use Resend's Cloudflare auto-configuration and verify no duplicates), and click **Verify DNS Records** in Resend until status reads **Verified**.
+   - Or grant `Zone:DNS:Edit` on `updraft.work` to your Cloudflare API token and share the Resend record values so we can add and verify them for you.
+
+2. **Verify live email sign-in and `super_admin` enrollment on https://lsl.updraft.work/** (once Resend shows **Verified**):
+   - Open **Passkey Sign In**, enter handle `e12e` and your pre-registered email address, and click **Register Passkey**.
+   - Confirm inbox delivery from `Leisure Suit Laravel <[REDACTED_EMAIL]>` (6-digit code and magic link), complete verification, and enroll a passkey.
+   - Confirm the account summary shows `super_admin` and `email verified`, save your 8 backup recovery codes, and click **Refresh Global Panel** in **Global Super-Admin**.
+   - Optionally test **Lost your passkey? -> Send Email Recovery Link** using email alone.
+
+3. **Provide two confirmations so we can finish the Git release**:
+   - Whether to include or exclude the untracked file [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md) in the commit.
+   - Whether to refresh [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md), run `mise run check-hygiene`, commit all local changes, push to `origin/main`, and verify GitHub Actions CI now or wait until after steps 1 and 2.
+
+Once pushed with CI green and live email verified, switching the GitHub repository visibility to public in GitHub Settings is the final manual step if the repository is still private.
+
+_Tools invoked: `run_command` x3_
+
+### Turn 104 — User (2026-12-07 20:37 UTC)
+
+Which should be added
+
+#### Assistant (2026-12-07 20:37 UTC)
+
+None of those — you are currently inside **Edit Account policy**, which only shows account-level DNS features (`DNS Firewall`, `DNS Settings`, `DNS Views`).
+
+1. Close **Edit Account policy** (`X` at its top right) without selecting anything there.
+2. Tap the **pencil icon** on the **Zone policy** card right above it (`Include updraft.work`, currently showing `Zone WAF Write, Zone Read`).
+3. Inside **Zone policy**, search `DNS`, check **DNS -> Edit** (and **Read** if listed as a separate checkbox), then save the token.
+
+### Turn 105 — User (2026-12-07 20:39 UTC)
+
+Token updated
+
+#### Assistant (2026-12-07 20:40 UTC)
+
+Verified `CLOUDFLARE_API_TOKEN` against Cloudflare:
+- `GET /zones?name=updraft.work`: HTTP `200` (`zone_id=[REDACTED_HEX_ID]`, `status=active`).
+- `GET /zones/[REDACTED_HEX_ID]/dns_records`: HTTP `200`, `1` existing record (`AAAA lsl.updraft.work`, `proxied=True`, `content=100::`). No `resend`, `send`, or `_dmarc` records exist yet.
+
+`RESEND_API_KEY` is only stored as a write-only Cloudflare Worker secret (not in `.env`), so I cannot fetch the domain records from Resend directly. Paste or screenshot the DNS records shown in **Resend -> Domains -> `lsl.updraft.work`** (the DKIM `TXT` record, SPF `TXT` record, and Bounce `MX` hostname/priority), and I will add them along with `_dmarc.lsl.updraft.work` via the Cloudflare API and verify propagation with `dig`.
+
+_Tools invoked: `run_command` x6, `read_file`, `exit_plan_mode`, `write_file`_
+
+### Turn 106 — User (2026-12-07 20:45 UTC)
+
+Allowed resend to configure DNS - should be ok now
+
+#### Assistant (2026-12-07 20:46 UTC)
+
+All DNS records for `lsl.updraft.work` are now configured (`proxied=False`) and verified via `dig`:
+
+- `TXT resend._domainkey.lsl.updraft.work` -> Resend DKIM public key (`p=MIGfMA0...IDAQAB`)
+- `CNAME send.lsl.updraft.work` -> `send.forge.rmta.net.` (resolves `TXT` SPF `"v=spf1 ip4:52.3.252.119 ip4:44.222.39.36 ip4:199.249.231.0/24 ~all"` and `MX` `10 feedback.forge.rmta.net.`)
+- `CNAME rsend.lsl.updraft.work` -> `rsend-euw1.forge.rmta.net`
+- `TXT _dmarc.lsl.updraft.work` (added via Cloudflare API, record ID `[REDACTED_HEX_ID]`) -> `"v=DMARC1; p=none;"`
+
+`GET https://lsl.updraft.work/api/auth/me` returns HTTP `200` with `emailVerificationRequired: true` and `emailProviderConfigured: true`.
+
+Next steps on your side:
+1. Confirm **Verified** status for `lsl.updraft.work` in the Resend dashboard (**Domains -> `lsl.updraft.work`**; click **Verify DNS Records** if needed).
+2. On https://lsl.updraft.work/, open **Passkey Sign In**, register handle `e12e` with your pre-registered email, verify the email from `Leisure Suit Laravel <[REDACTED_EMAIL]>`, enroll a passkey, confirm `super_admin` + `email verified` status, save your 8 backup codes, and click **Refresh Global Panel** in **Global Super-Admin**.
+3. Confirm whether to include [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md) and when you want us to refresh the provenance transcript, run `mise run check-hygiene`, commit, and push to `origin/main`.
+
+_Tools invoked: `run_command` x8, `exit_plan_mode`, `write_file`_
+
+### Turn 107 — User (2026-12-07 20:56 UTC)
+
+e12e handle rejected?
+
+#### Assistant (2026-12-07 20:57 UTC)
+
+No — `e12e` is valid against `HANDLE_RE` (`/^[a-z0-9][a-z0-9_-]{1,31}$/` in [webauthn.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/webauthn.js#L6) and [security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js#L9)), and both client and server trim and lowercase it before checking.
+
+What you are seeing is a stale error caused by two things in the screenshot:
+1. The **Email address** field currently contains `e12e` (looks like browser autofill) instead of an email address.
+2. In [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L409-L446), `<form id="auth-form">` lacks `novalidate` and `#auth-email` has `type="email"`. If **Register Passkey** was tapped once while **Account handle** was empty, `#auth-dialog-status` displayed the handle error and never clears on input; tapping **Register Passkey** again with `e12e` in **Email address** gets blocked by native `type="email"` validation before the `submit` handler runs, leaving the old handle error visible.
+
+**To proceed now:** replace `e12e` in **Email address** with your full pre-registered email address and tap **Register Passkey** (if the handle error still appears after that, clear and retype `e12e` in **Account handle** in case of a non-ASCII character).
+
+If you want, I can also fix this UI bug (add `novalidate` to `#auth-form` and clear `#auth-dialog-status` on input) and redeploy.
+
+_Tools invoked: `read_file` x9, `run_command` x6_
+
+### Turn 108 — User (2026-12-07 21:08 UTC)
+
+Ad fix UI bug to plan. I asked for passkey reset mail. No mail so far.
+
+#### Assistant (2026-12-07 21:10 UTC)
+
+Synthesizing audio summary with `edge-tts`; waiting for it to finish.
+
+_Tools invoked: `read_file` x7, `run_command` x5, `exit_plan_mode`, `edit_file`, `write_file`_
+
+#### Assistant (2026-12-07 21:11 UTC)
+
+Audio summary (private Google Drive MP3, `31.536 s`, `189216` bytes, `24000 Hz`, mono, `48000 bps`): https://drive.google.com/file/d/1GMKc_Nz8P1h95W7vb0qqNtt293Qny5GD/view?usp=drivesdk
+
+Added the Passkey Account dialog UI bug fix (`novalidate`, clearing `#auth-dialog-status` on input, autofill separation, and unit tests) to [resend-dns-and-email-verification.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/resend-dns-and-email-verification.md).
+
+Why no recovery email arrived:
+- Remote D1 (`lsl-edge-db`) currently contains a single legacy `users` row created `2026-12-06 23:13:01` (`handle = "e12e"`, `role = "admin"`), with `email_lookup = NULL`, `email_hash = NULL`, `email_verified_at = NULL`, `0` passkeys, `0` sites, `0` recovery codes, and `0` rows in `email_tokens`.
+- `POST /api/auth/email/recovery/start` ([auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js#L2675-L2693)) queries `users` by `email_lookup`, finds no matching email hash, and returns `200` silently for anti-enumeration without calling Resend.
+- Fresh registration on handle `e12e` (`POST /api/auth/email/register/start`, lines `2339-2344`) would also return HTTP `409 Handle is already registered.` while that orphaned row remains.
+
+Confirm two things so I can unblock you:
+1. Run `python3` [reset_edge_passkeys.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/reset_edge_passkeys.py) `--mode full-reset --remote --confirm` to delete that empty legacy `e12e` row (`0` passkeys and `0` sites exist) so you can register `e12e` fresh with your email and receive the verification email.
+2. Implement and deploy the Passkey Account dialog UI fix (`novalidate` + status clear on input) at the same time.
+
+_Tools invoked: `run_command` x3_
+
+### Turn 109 — User (2026-12-07 21:18 UTC)
+
+Do it
+
+#### Assistant (2026-12-07 21:20 UTC)
+
+Rebuilding the browser bundle via `scripts/build_browser.py`; waiting for it to finish.
+
+_Tools invoked: `read_file` x10, `run_command` x3, `exit_plan_mode`, `edit_file` x6_
+
+#### Assistant (2026-12-07 21:21 UTC)
+
+Deploying the updated Cloudflare Worker; waiting for completion.
+
+_Tools invoked: `run_command` x4_
+
+#### Assistant (2026-12-07 21:21 UTC)
+
+Synthesizing audio summary with `edge-tts`; waiting for it to complete.
+
+_Tools invoked: `run_command` x3, `write_file`_
+
+#### Assistant (2026-12-07 21:22 UTC)
+
+Audio summary (private Google Drive MP3, `36.048 s`, `216288` bytes, `24000 Hz`, mono, `48000 bps`): https://drive.google.com/file/d/172MlnwxEXiI9wgJ2uLZgkaXLCyrYvQ7k/view?usp=drivesdk
+
+Completed the remote D1 reset, UI fix, verification, and deployment:
+
+- **Remote D1 reset:** Ran [reset_edge_passkeys.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/reset_edge_passkeys.py) `--mode full-reset --remote --confirm`; verified `users = 0`, `creds = 0`, `sessions = 0`, `challenges = 0`.
+- **UI & Service Worker fix:**
+  - [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L409-L449): added `novalidate` to `<form id="auth-form">` and `autocapitalize="none"`, `autocorrect="off"`, `spellcheck="false"` on `#auth-email`.
+  - [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js#L1896-L1920): passes `email` explicitly on form submit and clears `#auth-dialog-status` on `input` across auth and recovery input fields.
+  - [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L7-L8): bumped `SHELL_CACHE` and `PAGES_CACHE` to `lsl-shell-v5` / `lsl-pages-v5`.
+  - [email-auth-admin.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/email-auth-admin.test.mjs#L749-L840) & [resend-dns-and-email-verification.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/resend-dns-and-email-verification.md#L41-L45): added unit test coverage and marked Section 5 implemented.
+- **Checks & deploy:**
+  - `scripts/build_browser.py`, `node --test tests/unit/email-auth-admin.test.mjs` (`10/10` passed), `scripts/test_edge_worker.mjs`, and `scripts/smoke_browser_bundle.mjs` all passed.
+  - Deployed `leisure-suit-laravel-edge` Version `[REDACTED_UUID]` to https://lsl.updraft.work/; live HTML serves `<form id="auth-form" class="auth-form" novalidate>` and `GET /api/auth/me` returns `emailVerificationRequired: true`, `emailProviderConfigured: true`.
+
+Reload https://lsl.updraft.work/, open **Passkey Account**, enter handle `e12e` and your pre-registered email address, and tap **Register Passkey** to receive the verification email and enroll your passkey.
+
+_Tools invoked: `run_command` x3_
+
+### Turn 110 — User (2026-12-07 21:27 UTC)
+
+Did you implement e2e test?
+
+#### Assistant (2026-12-07 21:31 UTC)
+
+Waiting for `tests/unit/workerd-runtime.test.mjs` error output.
+
+_Tools invoked: `run_command` x8, `read_file` x14, `exit_plan_mode`, `edit_file` x12, `write_file`_
+
+### Turn 111 — User (2026-12-07 23:32 UTC)
+
+Any pending manual checks? Looks like script is stuck?
+
+#### Assistant (2026-12-07 23:34 UTC)
+
+Deploying the updated Cloudflare Worker; waiting for it to finish.
+
+_Tools invoked: `manage_task` x3, `read_file` x10, `run_command` x8, `exit_plan_mode`, `write_file`, `edit_file` x2_
+
+#### Assistant (2026-12-07 23:35 UTC)
+
+Synthesizing audio summary with `edge-tts`; waiting for it to finish.
+
+_Tools invoked: `run_command` x2, `write_file`_
+
+#### Assistant (2026-12-07 23:36 UTC)
+
+Audio summary (private Google Drive MP3, `33.240 s`, `199440` bytes, `24000 Hz`, mono, `48000 bps`): https://drive.google.com/file/d/1q6F1uWHn07JaTpqHrUIRSIIPEh3s1fxT/view?usp=drivesdk
+
+Nothing is stuck now. No manual check was holding up a script: the earlier test run hung because the new Miniflare test left its local HTTP stub socket open when Miniflare v5 rejected flat v4 constructor options. Both hung tasks (`task-8141` and `task-8147`) were cancelled and the test cleanup was fixed.
+
+**Why the `redirect: "error"` bug missed existing E2E checks:**
+- Yes, the `540`-test E2E suite and edge tests exist, but `tests/e2e/lib/edge-harness.mjs` runs `worker.js` under Node 24 with `EMAIL_PROVIDER: "console"` and mocked `fetch` instead of Cloudflare `workerd`. Node permits `redirect: "error"`, whereas `workerd` (`compatibility_date = "2025-04-01"`) throws unless `fetch_redirect_error` is enabled.
+
+**Fixes, verification, and deployment completed:**
+- Replaced all 14 `redirect: "error"` calls with `redirect: "manual"` and explicit `3xx` rejection (`status >= 300 && status < 400`) across [email.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/email.js), [ai.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js), and [deploy.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/deploy.js).
+- Updated [edge-tts.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/edge-tts.test.mjs#L383), added source-scan + `302` rejection assertions in [email-auth-admin.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/email-auth-admin.test.mjs#L841-L899), and added a real-`workerd` Miniflare E2E test in [workerd-runtime.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/workerd-runtime.test.mjs) covering outbound HTTP `fetch`, D1 registration, code verification, and `302` rejection.
+- Re-ran `node --test tests/unit/*.test.mjs` (`149/149` passed), `node scripts/test_edge_worker.mjs`, and `node scripts/smoke_browser_bundle.mjs`; all exited `0`.
+- Deployed `leisure-suit-laravel-edge` Version `[REDACTED_UUID]` to https://lsl.updraft.work/; `GET /api/auth/me` returns HTTP `200`.
+
+**Pending manual steps on your side:**
+1. Tap **Register Passkey** on https://lsl.updraft.work/ (handle `e12e` + your pre-registered email), verify the email code or magic link, enroll your passkey, confirm `super_admin` and `email verified`, save your backup codes, and click **Refresh Global Panel** in **Global Super-Admin**.
+2. Confirm whether to include [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md) and when to refresh [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md), run `mise run check-hygiene`, commit, and push to `origin/main` (then flip repo visibility to public in GitHub Settings if still private).
+
+_Tools invoked: `run_command` x3_
+
+### Turn 112 — User (2026-12-07 23:55 UTC)
+
+Where is global admin?
+
+#### Assistant (2026-12-07 23:55 UTC)
+
+Remote D1 confirms `@e12e` is registered with `role = "super_admin"`, `email_verified_at = "2026-12-07T23:52:18.458Z"`, and `1` passkey.
+
+To open **Global Super-Admin**:
+1. Tap the **`...`** menu at the top right (or look in the header on desktop) and tap **Account** next to `@e12e`.
+2. Inside the **Passkey Account** dialog ([index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L551-L559)), scroll down past the passkey list and action buttons (**Add Backup Passkey**, **Regenerate Recovery Codes**, **Sign Out All Devices**).
+3. The **Global Super-Admin** section is at the bottom of that dialog, with the **Refresh Global Panel** button.
+
+_Tools invoked: `read_file` x3, `run_command`_
+
+### Turn 113 — User (2026-12-07 23:55 UTC)
+
+Passkey registration and email validation works.
+
+#### Assistant (2026-12-07 23:55 UTC)
+
+Phase 0 is complete: Resend DNS, live email verification, passkey enrollment, and `super_admin` promotion for `@e12e` are verified on https://lsl.updraft.work/.
+
+Ready to finish the Git release when you confirm:
+1. Include or exclude untracked [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md)?
+2. Proceed with refreshing [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md), running `mise run check-hygiene`, committing all local changes, pushing to `origin/main`, and verifying GitHub Actions CI?
+
+### Turn 114 — User (2026-12-08 00:06 UTC)
+
+/teamwork add, commit and execute 1. The procced with 2.
+
+### Turn 115 — User (2026-12-08 00:06 UTC)
+
+Fetch and read the gist located at https://gist.github.com/birep/[REDACTED_HEX_ID]#file-llm_ui_smells-md and use it to go through current design. Are there any lessons we should apply?
+
+#### Assistant (2026-12-08 00:12 UTC)
+
+`--self-check --strict-coverage` passed (`540` tests across `9` suites, `25` features). Waiting for `build_browser.py --force` to finish.
+
+_Tools invoked: `run_command` x16, `read_file` x23, `exit_plan_mode`, `write_file` x3, `edit_file` x13_
+
+#### Assistant (2026-12-08 00:12 UTC)
+
+Running Tier 1 E2E (`--jobs 1`) with pooled Chromium; waiting for it to finish.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-08 00:14 UTC)
+
+Still running `--jobs 1 --tier 1` serially; waiting for completion.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-08 00:14 UTC)
+
+Running full `540`-test E2E suite in parallel (run 1 of 2); waiting for it to finish.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-08 00:19 UTC)
+
+Waiting for `tests/e2e/runner.mjs` (run 1 of 2) to finish across remaining suites.
+
+_Tools invoked: `manage_task` x2, `run_command` x2, `read_file`_
+
+#### Assistant (2026-12-08 00:22 UTC)
+
+Inspecting `--area launch-tier3-pairwise --json` worker output; waiting for it to finish.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-08 00:23 UTC)
+
+Running full `540`-test E2E suite in parallel (`4` workers with temp report files); waiting for it to finish.
+
+_Tools invoked: `read_file` x3, `edit_file` x2, `run_command`_
+
+#### Assistant (2026-12-08 00:30 UTC)
+
+Running full `540`-test parallel E2E suite (Run 1) with precompiled Racket `.zo` staging; waiting for completion.
+
+_Tools invoked: `run_command` x10, `enter_plan_mode` x2, `manage_task` x2, `read_file` x5, `exit_plan_mode` x2, `edit_file` x7_
+
+#### Assistant (2026-12-08 00:35 UTC)
+
+Run 1 passed `540/540` in `235192ms`. Running `540`-test E2E suite (Run 2); waiting for completion.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-08 00:40 UTC)
+
+Run 2 passed `540/540` in `313959ms`. Running full parallel local CI (`mise run ci-fast`); waiting for completion.
+
+_Tools invoked: `run_command`_
+
+_Tools invoked: `run_command`_

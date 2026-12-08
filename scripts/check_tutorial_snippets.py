@@ -12,6 +12,7 @@ so verification works cleanly in CI and git worktrees.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import os
 import re
 import shutil
@@ -300,6 +301,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="Tutorial markdown directory (defaults to docs/tutorial).",
     )
+    parser.add_argument(
+        "--jobs",
+        "-j",
+        type=int,
+        default=min(8, os.cpu_count() or 4),
+        help="Maximum parallel snippet verification workers (default: min(8, cpu_count)).",
+    )
     return parser.parse_args(argv)
 
 
@@ -351,16 +359,45 @@ def main(argv: list[str] | None = None) -> int:
         stage_sources(repo_root, stage_root)
         staged_env = build_staged_env(racket_exe, stage_root, addon_tmp)
 
-        for idx, snippet in enumerate(snippets, start=1):
-            ok, msg = verify_snippet(
-                snippet,
-                idx,
-                racket_exe,
-                racks_cmd,
-                stage_root,
-                js_root,
-                staged_env,
-            )
+        workers = max(1, min(args.jobs, len(snippets)))
+        if workers == 1:
+            ordered_results = [
+                (
+                    idx,
+                    *verify_snippet(
+                        snippet,
+                        idx,
+                        racket_exe,
+                        racks_cmd,
+                        stage_root,
+                        js_root,
+                        staged_env,
+                    ),
+                )
+                for idx, snippet in enumerate(snippets, start=1)
+            ]
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                future_to_idx = {
+                    pool.submit(
+                        verify_snippet,
+                        snippet,
+                        idx,
+                        racket_exe,
+                        racks_cmd,
+                        stage_root,
+                        js_root,
+                        staged_env,
+                    ): idx
+                    for idx, snippet in enumerate(snippets, start=1)
+                }
+                by_idx: dict[int, tuple[bool, str]] = {}
+                for fut in concurrent.futures.as_completed(future_to_idx):
+                    idx = future_to_idx[fut]
+                    by_idx[idx] = fut.result()
+                ordered_results = [(idx, *by_idx[idx]) for idx in range(1, len(snippets) + 1)]
+
+        for _idx, ok, msg in ordered_results:
             if ok:
                 print(msg)
             else:

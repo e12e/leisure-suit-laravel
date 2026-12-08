@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -232,43 +235,105 @@ def check_no_root_absolute_assets(dist_dir: Path) -> None:
             raise AssertionError(f"Root-absolute asset path(s) found in dist/{rel}: {js_bad}")
 
 
-def main() -> int:
+def compute_racketscript_digest(repo_root: Path) -> str:
+    """Compute a deterministic digest of all RacketScript compilation inputs."""
+    hasher = hashlib.sha256()
+    hasher.update(json.dumps(REQUIRED_EXPORTS).encode("utf-8"))
+    source_files: list[Path] = []
+    for rel_dir in ("core", "lang", "examples"):
+        base = repo_root / rel_dir
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*")):
+            if not p.is_file():
+                continue
+            if "compiled" in p.parts:
+                continue
+            if p.suffix in (".rkt", ".lsl"):
+                source_files.append(p)
+    for rel_file in ("adapters/browser/entry.rkt", "info.rkt", "scripts/check_racks.rkt"):
+        p = repo_root / rel_file
+        if p.is_file():
+            source_files.append(p)
+    for path in sorted(set(source_files)):
+        rel = path.relative_to(repo_root).as_posix()
+        hasher.update(rel.encode("utf-8"))
+        hasher.update(b"\x00")
+        hasher.update(path.read_bytes())
+        hasher.update(b"\x00")
+    return hasher.hexdigest()
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Build the RacketScript ES6 browser bundle into dist/."
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Bypass the RacketScript build cache and force a clean recompilation.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
     racket_exe = find_racket_exe()
     js_build_dir = repo_root / "js-build"
     dist_dir = repo_root / "dist"
     web_dir = repo_root / "adapters" / "browser" / "web"
+    hash_file = js_build_dir / ".lsl-build-hash"
+    expected_digest = compute_racketscript_digest(repo_root)
 
-    if js_build_dir.exists():
-        shutil.rmtree(js_build_dir)
+    cache_hit = (
+        not args.force
+        and js_build_dir.is_dir()
+        and hash_file.is_file()
+        and hash_file.read_text(encoding="utf-8").strip() == expected_digest
+        and (js_build_dir / "modules").is_dir()
+        and any((js_build_dir / "modules").rglob("entry.rkt.js"))
+    )
 
-    with tempfile.TemporaryDirectory() as td:
-        td_path = Path(td)
-        stage_root = td_path / "src"
-        addon_tmp = td_path / "addon"
-        stage_root.mkdir(parents=True, exist_ok=True)
-        addon_tmp.mkdir(parents=True, exist_ok=True)
+    if cache_hit:
+        print("Reused cached RacketScript build (unchanged sources).")
+    else:
+        if js_build_dir.exists():
+            shutil.rmtree(js_build_dir)
 
-        stage_sources(repo_root, stage_root)
-        env = build_staged_env(racket_exe, stage_root, addon_tmp)
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            stage_root = td_path / "src"
+            addon_tmp = td_path / "addon"
+            stage_root.mkdir(parents=True, exist_ok=True)
+            addon_tmp.mkdir(parents=True, exist_ok=True)
 
-        subprocess.run(
-            [racket_exe, "scripts/check_racks.rkt", "bundle-root.rkt"],
-            cwd=stage_root,
-            env=env,
-            check=True,
-        )
+            stage_sources(repo_root, stage_root)
+            env = build_staged_env(racket_exe, stage_root, addon_tmp)
 
-        staged_js_build = stage_root / "js-build"
-        if not staged_js_build.is_dir():
-            raise FileNotFoundError(f"Expected RacketScript output directory: {staged_js_build}")
-        shutil.copytree(staged_js_build, js_build_dir, symlinks=False)
+            subprocess.run(
+                [racket_exe, "scripts/check_racks.rkt", "bundle-root.rkt"],
+                cwd=stage_root,
+                env=env,
+                check=True,
+            )
+
+            staged_js_build = stage_root / "js-build"
+            if not staged_js_build.is_dir():
+                raise FileNotFoundError(f"Expected RacketScript output directory: {staged_js_build}")
+            shutil.copytree(staged_js_build, js_build_dir, symlinks=False)
+        hash_file.write_text(f"{expected_digest}\n", encoding="utf-8")
 
     if dist_dir.exists():
         shutil.rmtree(dist_dir)
     dist_dir.mkdir(parents=True, exist_ok=True)
 
-    shutil.copytree(js_build_dir, dist_dir / "js", symlinks=False)
+    shutil.copytree(
+        js_build_dir,
+        dist_dir / "js",
+        ignore=shutil.ignore_patterns(".lsl-build-hash"),
+        symlinks=False,
+    )
 
     modules_dir = dist_dir / "js" / "modules"
     entry_matches = sorted(modules_dir.rglob("entry.rkt.js"))

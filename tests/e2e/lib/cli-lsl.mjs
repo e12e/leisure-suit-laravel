@@ -124,6 +124,15 @@ export function cleanupStagedRacket() {
 }
 
 export async function getStagedRacketEnv(racketExe = findRacketExe()) {
+  const sharedStage = process.env.LSL_E2E_STAGED_DIR;
+  const sharedAddon = process.env.LSL_E2E_ADDON_DIR;
+  if (sharedStage && sharedAddon && fs.existsSync(sharedStage) && fs.existsSync(sharedAddon)) {
+    return {
+      env: { ...process.env, PLTADDONDIR: sharedAddon },
+      stageDir: sharedStage,
+      addonDir: sharedAddon,
+    };
+  }
   if (stagedRacketPromise) {
     return stagedRacketPromise;
   }
@@ -140,6 +149,7 @@ export async function getStagedRacketEnv(racketExe = findRacketExe()) {
     copyTreeFiltered(path.join(REPO_ROOT, "lang"), path.join(stageDir, "lang"));
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "cli"), path.join(stageDir, "adapters", "cli"));
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "server"), path.join(stageDir, "adapters", "server"));
+    copyTreeFiltered(path.join(REPO_ROOT, "adapters", "ai"), path.join(stageDir, "adapters", "ai"));
     copyTreeFiltered(path.join(REPO_ROOT, "examples"), path.join(stageDir, "examples"));
     const infoSrc = path.join(REPO_ROOT, "info.rkt");
     if (fs.existsSync(infoSrc)) {
@@ -184,8 +194,33 @@ export async function getStagedRacketEnv(racketExe = findRacketExe()) {
     ].join(" ");
     await execFileAsync(racketExe, ["-e", rewriteExpr, "--", realLinks, tempLinks, stageDir]);
 
+    const stagedEnv = { ...process.env, PLTADDONDIR: addonDir };
+    const compileTargets = [
+      "core/world.rkt",
+      "core/actions.rkt",
+      "core/lsl-compiler.rkt",
+      "core/format.rkt",
+      "core/parser.rkt",
+      "core/rulebooks.rkt",
+      "core/search.rkt",
+      "core/tracker.rkt",
+      "lang/reader.rkt",
+      "adapters/cli/artisan.rkt",
+      "adapters/server/main.rkt",
+    ].filter((rel) => fs.existsSync(path.join(stageDir, rel)));
+
+    if (compileTargets.length > 0) {
+      const siblingRaco = path.join(path.dirname(racketExe), "raco");
+      const racoExe = isExecutableFile(siblingRaco) ? siblingRaco : "raco";
+      await execFileAsync(racoExe, ["make", ...compileTargets], {
+        cwd: stageDir,
+        env: stagedEnv,
+        maxBuffer: 10 * 1024 * 1024,
+      });
+    }
+
     return {
-      env: { ...process.env, PLTADDONDIR: addonDir },
+      env: stagedEnv,
       stageDir,
       addonDir,
     };

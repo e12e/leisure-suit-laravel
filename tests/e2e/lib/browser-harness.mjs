@@ -1254,6 +1254,9 @@ export async function launchCdpBrowser(opts = {}) {
   return {
     binaryPath,
     wsUrl,
+    isAlive() {
+      return !closed && proc.exitCode === null && !proc.killed;
+    },
     async openPage(pageOpts = {}) {
       const { browserContextId } = await cdp.send("Target.createBrowserContext", {});
       const { targetId } = await cdp.send("Target.createTarget", {
@@ -1312,25 +1315,88 @@ export async function openBrowserSession(opts = {}) {
   };
 }
 
+const pooledSessions = new Map();
+let poolEnabled = process.env.LSL_E2E_POOL === "1";
+
+export function setBrowserPoolEnabled(enabled = true) {
+  poolEnabled = Boolean(enabled);
+}
+
+export async function closePooledBrowserSessions() {
+  const entries = [...pooledSessions.entries()];
+  pooledSessions.clear();
+  for (const [, session] of entries) {
+    try {
+      await session.close();
+    } catch {}
+  }
+}
+
+async function getOrCreatePooledSession(rootMode) {
+  const key = rootMode || "overlay";
+  const existing = pooledSessions.get(key);
+  if (existing && existing.browser?.isAlive?.()) {
+    return existing;
+  }
+  if (existing) {
+    pooledSessions.delete(key);
+    try {
+      await existing.close();
+    } catch {}
+  }
+  const created = await openBrowserSession({ rootMode: key });
+  pooledSessions.set(key, created);
+  return created;
+}
+
 export async function withBrowserPage(optsOrFn, maybeFn) {
   const opts = typeof optsOrFn === "function" ? {} : optsOrFn || {};
   const fn = typeof optsOrFn === "function" ? optsOrFn : maybeFn;
   if (typeof fn !== "function") {
     throw new Error("withBrowserPage requires a callback function");
   }
-  const session = await openBrowserSession(opts);
+  const canPool = poolEnabled && typeof opts.extraRoutes !== "function" && opts.noPool !== true;
+  if (!canPool) {
+    const session = await openBrowserSession(opts);
+    let page = null;
+    try {
+      page = await session.openPage(opts);
+      if (opts.urlPath) {
+        await page.goto(opts.urlPath, opts);
+      }
+      return await fn(page, session);
+    } finally {
+      try {
+        if (page) await page.close();
+      } finally {
+        await session.close();
+      }
+    }
+  }
+
+  const rootMode = opts.rootMode || "overlay";
+  let session = await getOrCreatePooledSession(rootMode);
   let page = null;
   try {
-    page = await session.openPage(opts);
+    try {
+      page = await session.openPage(opts);
+    } catch {
+      pooledSessions.delete(rootMode);
+      try {
+        await session.close();
+      } catch {}
+      session = await getOrCreatePooledSession(rootMode);
+      page = await session.openPage(opts);
+    }
     if (opts.urlPath) {
       await page.goto(opts.urlPath, opts);
     }
     return await fn(page, session);
   } finally {
-    try {
-      if (page) await page.close();
-    } finally {
-      await session.close();
+    if (page) {
+      try {
+        await page.close();
+      } catch {}
     }
   }
 }

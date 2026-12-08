@@ -16,7 +16,7 @@ run = 'python3 scripts/run_racket.py raco pkg install --link --auto --batch --na
 
 [tasks.test]
 description = "Run all rackunit tests"
-run = 'python3 scripts/run_racket.py raco test tests/'
+run = 'python3 scripts/run_racket.py raco test -j 4 tests/'
 
 [tasks.serve]
 description = "Start the native Racket HTTP + SQLite server for Leftys CRUD Bar"
@@ -73,3 +73,11 @@ run = 'node tests/gherkin/runner.mjs'
 [tasks.test-unit]
 description = "Run Node 24 unit tests under tests/unit/"
 run = 'node --test tests/unit/*.test.mjs'
+
+[tasks.test-e2e]
+description = "Run the pooled parallel E2E suite across all 540 tests"
+run = 'node tests/e2e/runner.mjs'
+
+[tasks.ci-fast]
+description = "Run full local CI in parallel (hygiene, Racket/RacketScript, Node tests, and E2E)"
+run = 'python3 scripts/run_ci_parallel.py'
