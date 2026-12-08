@@ -57,7 +57,11 @@ jobs:
           fi
 
       - name: Link local lsl package
-        run: raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
+        run: |
+          if raco pkg show --user | grep -q 'leisure-suit-laravel'; then
+            raco pkg remove --no-setup --batch leisure-suit-laravel
+          fi
+          raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
 
       - name: Verify portable Racket launcher
         run: python3 scripts/run_racket.py racket --version
