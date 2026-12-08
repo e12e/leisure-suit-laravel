@@ -8502,4 +8502,154 @@ _Tools invoked: `update_steps`, `update_focus`_
 
 Fix or remove GitHub CI - runs keep failing
 
-_Tools invoked: `enter_plan_mode`, `run_command` x14, `read_file` x9, `update_focus` x3, `exit_plan_mode`, `update_steps` x3, `edit_file` x4_
+#### Assistant (2026-12-08 21:51 UTC)
+
+Running the repository hygiene gate before committing and pushing the workflow updates.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x16, `read_file` x9, `update_focus` x3, `exit_plan_mode`, `update_steps` x3, `edit_file` x4_
+
+#### Assistant (2026-12-08 21:51 UTC)
+
+Committed and pushed `72de7f2` to `main`. Waiting 10 seconds for GitHub Actions to register the triggered workflow runs before watching them to completion.
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-08 21:51 UTC)
+
+Watching the three GitHub Actions workflows on commit `72de7f2`: `CI` (`48169861534`), `Deploy Cloudflare Edge Worker` (`48169860427`), and `Deploy GitHub Pages Demo` (`48169860705`).
+
+_Tools invoked: `run_command` x7, `update_focus`_
+
+#### Assistant (2026-12-08 21:52 UTC)
+
+`Deploy Cloudflare Edge Worker` (`48169860427`) succeeded in `1m27s`. Waiting on `CI` (`48169861534`) and `Deploy GitHub Pages Demo` (`48169860705`) to finish.
+
+#### Assistant (2026-12-08 21:53 UTC)
+
+`Deploy GitHub Pages Demo` (`48169860705`) succeeded (`build` `1m25s`, `deploy` `10s`). Waiting on `CI` (`48169861534`) to complete.
+
+#### Assistant (2026-12-08 21:56 UTC)
+
+All three GitHub Actions workflows on `72de7f2` (`CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages Demo`) completed with `success`. Synthesizing the audio summary before uploading to Google Drive.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command`_
+
+#### Assistant (2026-12-08 21:57 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1hM0xEvXr20348SiPGcdmxNAr4zTITGaF/view?usp=drivesdk (`mp3`, `24000 Hz`, mono, `49.56s`, `297,360` bytes, `48000 bps`, `en-GB-SoniaNeural`).
+
+All three GitHub Actions workflows have been hardened and verified passing on `main` commit `72de7f2`.
+
+### Earlier Failure Causes
+- The prior six pushes before this change (`9ce17f4` through `2ba3b05`) had already passed.
+- Earlier 2026-12-08 failure emails came from four distinct issues:
+  - Run `48139819941` (`CI`): `node-independent-tests` ran a hardcoded list of 15 `tests/unit/*.test.mjs` files before `dist/` existed, duplicating tests already executed with `dist/` by `node-tests-and-smoke`.
+  - Run `47981370910` (`CI`): host-path hygiene check flagged a sample path in `examples/client-homepage.lsl` (already resolved in `bb434a6`).
+  - Run `47959138081` (`CI`): cached `~/.local/share/racket` caused unguarded `raco pkg install --link ...` to fail with `package is already installed` (previously guarded only in `ci.yml`).
+  - Run `47956931436` (`Deploy GitHub Pages Demo`): duplicate serial `raco test tests/` inside the Pages workflow repeated `CI` work and timed/failed separately (`tests/test-racketscript-runtime.rkt:704`).
+
+### Workflow Changes
+- [ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml): added `concurrency` (`ci-${{ github.ref }}`, `cancel-in-progress: true`), removed the hardcoded pre-`dist` `node-independent-tests` unit-test job, and kept `node --check` syntax validation inside `node-tests-and-smoke` alongside `scripts/run_ci_parallel.py --node-only --skip-e2e`.
+- [deploy-edge.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/deploy-edge.yml): added `concurrency` (`deploy-edge`, `cancel-in-progress: false`), added `~/.local/share/racket` caching (`actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830`) with guarded `raco pkg show --user` checks, and enabled `npm` cache for `adapters/edge/cloudflare/package-lock.json`.
+- [pages.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/pages.yml): added `~/.local/share/racket` caching and guarded `raco pkg` steps, removed the redundant serial `raco test tests/` step, and preserved all existing 40-character action SHAs required by [static-bundle.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/static-bundle.test.mjs).
+- [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md): refreshed via `mise run export-transcript`.
+
+### Verification
+- Local checks (exit `0`):
+  - `/opt/homebrew/bin/mise run check-hygiene` (`0` secret patterns, `0` forbidden artifacts, all `3` workflow files SHA-pinned with explicit permissions, `0` host paths).
+  - `/opt/homebrew/bin/mise x -- node --test tests/unit/static-bundle.test.mjs` (`13/13` passing).
+  - `/opt/homebrew/bin/mise x -- node --check` on `site-delete.js`, `render-feed.js`, and `beta-polish-features.e2e.mjs`.
+- GitHub Actions on commit `72de7f2`:
+  - `CI` (`48169861534`): `success` (`hygiene-and-assets` `21s`, `racket-build-and-test` `4m31s`, `node-tests-and-smoke` `36s`).
+  - `Deploy Cloudflare Edge Worker` (`48169860427`): `success` (`deploy-edge` `1m27s`).
+  - `Deploy GitHub Pages Demo` (`48169860705`): `success` (`build` `1m25s`, `deploy` `10s`).
+
+If you prefer removing [ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml) entirely so only the two deployment workflows run on pushes to `main`, let me know and I will delete it.
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 141 — User (2026-12-08 22:08 UTC)
+
+Working updated ci is fine
+
+#### Assistant (2026-12-08 22:08 UTC)
+
+Understood. Keeping the three updated workflows in place on `main`.
+
+### Turn 142 — User (2026-12-08 22:21 UTC)
+
+Much better but I think we could do with some research. Could you maybe find some genuine OS/2 Warp posters and use that rather than the completely artificial one?
+
+Also for the radio broadcast of Elite status, I think you made a little bit of a mess at the end there with the Windows for Workgroups and OS/2 references. I don't think anyone was given Elite status on those OSes because they didn't exist at the time.
+
+Do some more research and ask for help if you can't find anything more about Elite.
+
+#### Assistant (2026-12-08 22:26 UTC)
+
+Finished researching OS/2 Warp archival artwork and the 1984–1985 UK Acornsoft *Elite* competition. Synthesizing the audio summary before presenting findings and asking for your direction.
+
+_Tools invoked: `update_focus` x2, `run_command` x10, `search_web` x32, `read_file` x7_
+
+#### Assistant (2026-12-08 22:28 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1-QgNx_VqU5JpkFzqy4OLAQwRj47TSS2s/view?usp=drivesdk (`mp3`, `24000 Hz`, mono, `115.22s`, `691,344` bytes, `48000 bps`, `en-GB-SoniaNeural`).
+
+I researched both items before editing [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl) and [os2-warp-ad.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/os2-warp-ad.webp).
+
+### 1. Genuine OS/2 Warp Artwork & Posters
+- **Current asset:** [os2-warp-ad.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/os2-warp-ad.webp) is an SVG generated by [generate_retro_posters.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_retro_posters.py) with an artificial planet-rings graphic and top disclaimer banner.
+- **Genuine public-domain IBM artwork found on Wikimedia Commons (`PD-textlogo` / `PD-shape`, trademarked by IBM):**
+  - `File:OS-2 Warp Version 3 box art.svg` (https://commons.wikimedia.org/wiki/File:OS-2_Warp_Version_3_box_art.svg) — vectorization of **Paul Rand's** genuine 1994 IBM OS/2 Warp 3 box/CD inlay art (exact IBM Pantone palette and 37° counterclockwise tilted geometric mark, traced from the 1994 retail box scan on Internet Archive).
+  - `File:OS-2 Warp Version 3 logo.svg` (https://commons.wikimedia.org/wiki/File:OS-2_Warp_Version_3_logo.svg) and `File:OS-2 Available and Ready! logo.svg` (https://commons.wikimedia.org/wiki/File:OS-2_Available_and_Ready!_logo.svg, 1994 IBM OS/2 Technical Update).
+  - `File:OS-2 Warp 4 wordmark.svg` (https://commons.wikimedia.org/wiki/File:OS-2_Warp_4_wordmark.svg, 1996, extracted from IBM marketing PDF `G221-4213-01`).
+- **Original 1994–1995 magazine print ads:** Full-page IBM print ads (using the real 1994–1995 slogans *"It's a Warped World"* and *"The totally cool way to run your computer"*) exist in Internet Archive magazine scans such as *OS/2 Magazine* (https://archive.org/details/OS2Mag) and *IBM OS/2 Developer Magazine* (https://archive.org/details/IBMOS2DeveloperMagazine). Unlike Paul Rand's geometric box-art/logo vector (marked Public Domain on Wikimedia Commons), full photographic/illustrated 1994–1995 magazine ads remain under IBM copyright.
+
+**Question 1 (OS/2 Warp poster):** Which source should replace [os2-warp-ad.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/os2-warp-ad.webp)?
+1. **Paul Rand's genuine 1994 OS/2 Warp 3 box art** from Wikimedia Commons (`PD-shape`, zero copyright issue), optionally as a 2-slide gallery with the 1994 *OS/2 Available and Ready!* graphic, plus an attribution note in [NOTICE](https://github.com/e12e/leisure-suit-laravel/blob/main/NOTICE) and link to *OS/2 Magazine* on Internet Archive. (Recommended for an Apache-2.0 public repo.)
+2. **A scanned 1994–1995 IBM OS/2 Warp magazine ad** pulled from Internet Archive (noting it carries original IBM copyright).
+3. **Specific OS/2 Warp poster image(s) you provide or link to.**
+
+---
+
+### 2. 1984 UK *Elite* Status Radio Broadcast
+- **Confirmed error in current code:** [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L110) and [L264–L266](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L264-L266) erroneously mention OS/2 Warp (1994) and Windows for Workgroups TCP/IP-32 (1992/1993) on the 1984 radio. Both will be removed completely from `Elite Status Radio` (other bar objects already satisfy existing OS/2 and Windows for Workgroups checks).
+- **Verified 1984–1985 historical facts:**
+  - Released **20 September 1984** by **Acornsoft** for the **BBC Micro** and **Acorn Electron** (followed in 1985–1986 by Firebird ports for Commodore 64, ZX Spectrum, Amstrad CPC, and Apple II, plus Acornsoft's 1985 **6502 Second Processor** edition).
+  - Physical boxes included a forgery-proof sepia **competition entry postcard** (`Competent` rank or higher + credit balance + on-screen cryptographic competition code). Monthly contests ran **September 1984 – March 1985**, awarding **£100 in Acornsoft software** and an enameled **Order of Elite** badge.
+  - **Hal Bertram** is documented as the first player verified to reach the top **Elite** combat rank (6,400 kills), on **Saturday, 3 November 1984 at 11:39 AM** (reported in *Your Computer*, December 1984, and Jimmy Maher's *The Digital Antiquarian*).
+  - The first live national championship ran **May 11–12, 1985** at the **Electron & BBC Micro User Show** in Westminster on the 6502 Second Processor version (£1,000 prize pool).
+- **What public archives did not turn up (asking for your help):**
+  - No surviving transcript or specific record of a **UK radio broadcast** reading out *Order of Elite* winners (BBC Radio 4's *The Chip Shop* hosted by Barry Norman aired from 1984 and broadcast BASICODE programs over radio, and BBC TV's *Micro Live* / Channel 4 News covered *Elite*, while winners were primarily published in *Your Computer*, *Acorn User*, and *The Micro User*).
+  - No public archival record naming the individual overall winner of the **May 1985 Westminster** live final.
+
+**Question 2 (Elite radio broadcast):**
+- Do you recall a specific 1980s UK radio programme, presenter, winner name, or phrasing you want referenced in the broadcast?
+- If not, should I rewrite `Elite Status Radio` (and regenerate its UK announcer voice clips in R2) strictly around the verified 1984–1985 BBC Micro / Acornsoft facts (**Hal Bertram**, 3 November 1984, 6,400 kills, Acornsoft *Order of Elite* badge, and the May 1985 Westminster 6502 Second Processor championship) with zero OS/2 or Windows for Workgroups references?
+
+_Tools invoked: `run_command` x3_
+
+### Turn 143 — User (2026-12-08 22:23 UTC)
+
+We're also leaning a little too much on AI in this project so far. Obviously it's been built with AI and it's voice-coded but I think we should have the option to allow people to read in their own voiceovers, preferably right in the app. We encode it to audio and save it so that we can get some better voiceover descriptions and things like that if people want to do that.
+
+Same way people should be able to upload media in terms of pictures and webcam pictures and so on. Probably should ask for both microphone and camera permission, at least camera permission if someone asks to have the system take a picture of them (for example, if they're writing a homepage or they want a headshot for LinkedIn or something like that).
+
+#### Assistant (2026-12-08 22:38 UTC)
+
+Running Racket tests (`raco test -j 4 tests/`). Noticed `tests/test-examples-v2.rkt:356` expects the older 5-property list on `Contact` without `photo`; waiting for the full Racket test pass to complete before updating that expectation and running the browser build.
+
+_Tools invoked: `update_focus` x7, `read_file` x70, `run_command` x19, `exit_plan_mode` x2, `update_steps` x5, `edit_file` x51, `write_file` x2, `enter_plan_mode`_
+
+#### Assistant (2026-12-08 22:40 UTC)
+
+Recompiled stale bytecode for `tests/test-v2-e2e.rkt` and updated `tests/test-examples-v2.rkt` to expect the added `photo` property on `Contact`. Running `raco test -j 4 tests/` now before rebuilding `dist/` and running the Node test suite.
+
+_Tools invoked: `edit_file`, `run_command` x2_
+
+#### Assistant (2026-12-08 22:42 UTC)
+
+`raco test -j 4 tests/` passed all `210` tests. Building the browser bundle (`scripts/build_browser.py`) before running the full Node test suite.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+_Tools invoked: `run_command` x6, `read_file` x5, `edit_file` x3_

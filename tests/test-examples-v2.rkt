@@ -353,7 +353,7 @@
   (check-true (world-kind-is-a? linkedin:world-spec 'webpage 'thing))
   (check-true (world-kind-is-a? linkedin:world-spec 'experience 'thing))
   (check-equal? (map prop-def-name (world-kind-properties linkedin:world-spec 'contact))
-                '(name headline company website email))
+                '(name headline company website email photo))
   (check-true (prop-type-required?
                (prop-def-type
                 (find-prop-def (world-kind-properties linkedin:world-spec 'contact) 'name))))

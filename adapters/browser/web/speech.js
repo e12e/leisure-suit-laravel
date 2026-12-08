@@ -9,6 +9,8 @@
  *   Alt+V (Voice Input), Alt+C (Audio Cues), Escape (Stop Speaking)
  */
 
+import { loadUserMedia } from "./storage.js";
+
 const LOCAL_AI_INTENT_URL = "http://127.0.0.1:8080/api/intent";
 const LOCAL_AI_VOICE_URL = "http://127.0.0.1:8080/api/voice";
 const SPEECH_RATE_KEY = "lsl_speech_rate";
@@ -1353,6 +1355,75 @@ export async function resolveAndPlaySpeechAudio(text, options = {}) {
       setBgmDucking: options.setBgmDucking,
     });
   };
+
+  // Tier 0: Human-recorded voiceover stored locally or attached to entity
+  const lookupHumanVoiceover = async () => {
+    if (typeof options.readHumanVoiceover === "function") {
+      return await options.readHumanVoiceover(cleanText, speaker, options);
+    }
+    if (options.disableHumanVoiceover) {
+      return null;
+    }
+    const exactRec = await loadUserMedia(`voiceover:clip:${hash}`).catch(() => null);
+    if (exactRec && (exactRec.blob || exactRec.bytes || exactRec.remoteUrl)) {
+      return exactRec;
+    }
+    const th = await computeTextOnlyHash(cleanText);
+    const alias = await loadUserMedia(`voiceover:text:${th}`).catch(() => null);
+    if (alias?.clipId) {
+      const byTextRec = await loadUserMedia(alias.clipId).catch(() => null);
+      if (byTextRec && (byTextRec.blob || byTextRec.bytes || byTextRec.remoteUrl)) {
+        return byTextRec;
+      }
+    }
+    const entityVoUrl = String(
+      options.entity?.properties?.voiceoverUrl || options.entity?.properties?.voiceover || "",
+    ).trim();
+    if (entityVoUrl && (/^https?:\/\//i.test(entityVoUrl) || entityVoUrl.startsWith("./") || entityVoUrl.startsWith("u/"))) {
+      return {
+        remoteUrl: entityVoUrl,
+        mimeType: inferAudioMimeFromUrl(entityVoUrl),
+        source: "human-voiceover",
+      };
+    }
+    return null;
+  };
+
+  const humanClip = await lookupHumanVoiceover();
+  if (humanClip) {
+    if (options.isCancelled?.()) {
+      return { ok: false, tier: 0, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
+    }
+    const humanMime = humanClip.mimeType || "audio/webm";
+    let humanSrc = humanClip.blob || null;
+    if (!humanSrc && humanClip.bytes && typeof Blob !== "undefined") {
+      humanSrc = new Blob([humanClip.bytes], { type: humanMime });
+    }
+    if (!humanSrc && humanClip.remoteUrl) {
+      humanSrc = humanClip.remoteUrl;
+    }
+    if (humanSrc) {
+      onStatus?.("Human voiceover");
+      const played = await playSource(humanSrc, {
+        tier: 0,
+        hash,
+        mimeType: humanMime,
+        source: "human-voiceover",
+      });
+      if (played) {
+        return {
+          ok: true,
+          tier: 0,
+          source: "human-voiceover",
+          hash,
+          speaker,
+          profile: profile.profile,
+          text: cleanText,
+          mimeType: humanMime,
+        };
+      }
+    }
+  }
 
   // Tier 1: Static pre-generated voice pack manifest (Opus with Safari/iOS MP3 fallback)
   const manifest = await loadVoiceManifest({ ...options, fetchImpl, windowObj });

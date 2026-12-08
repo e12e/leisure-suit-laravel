@@ -397,6 +397,59 @@ export function renderWizardPublishSlotView(ctx) {
       publishState.heroImageUrl = val;
     },
   );
+  const heroCaptureGroup = doc.createElement("div");
+  heroCaptureGroup.className = "field-group";
+  const heroCaptureRow = doc.createElement("div");
+  heroCaptureRow.className = "media-action-row";
+  const uploadHeroBtn = doc.createElement("button");
+  uploadHeroBtn.type = "button";
+  uploadHeroBtn.id = "wizard-upload-hero-btn";
+  uploadHeroBtn.className = "action-btn";
+  uploadHeroBtn.textContent = "Upload Hero Photo";
+  uploadHeroBtn.addEventListener("click", () => {
+    app?.openPhotoCapture?.({
+      title: "Upload or Capture Hero Photo",
+      defaultSquare: false,
+      initialUrl: publishState.heroImageUrl || "",
+      assetKind: "plate",
+      onSelected: (url) => {
+        publishState.heroImageUrl = url;
+        const customHeroEl = doc.getElementById("wizard-hero-image-url");
+        if (customHeroEl) customHeroEl.value = url;
+        renderWizardPublishSlot();
+      },
+    });
+  });
+  const cameraHeroBtn = doc.createElement("button");
+  cameraHeroBtn.type = "button";
+  cameraHeroBtn.id = "wizard-camera-hero-btn";
+  cameraHeroBtn.className = "action-btn";
+  cameraHeroBtn.textContent = "Take Photo (Camera)";
+  cameraHeroBtn.addEventListener("click", () => {
+    app?.openPhotoCapture?.({
+      title: "Take Camera Photo for Homepage",
+      defaultSquare: false,
+      initialUrl: publishState.heroImageUrl || "",
+      assetKind: "plate",
+      onSelected: (url) => {
+        publishState.heroImageUrl = url;
+        const customHeroEl = doc.getElementById("wizard-hero-image-url");
+        if (customHeroEl) customHeroEl.value = url;
+        renderWizardPublishSlot();
+      },
+    });
+  });
+  heroCaptureRow.append(uploadHeroBtn, cameraHeroBtn);
+  heroCaptureGroup.append(heroCaptureRow);
+  if (publishState.heroImageUrl) {
+    const heroThumb = doc.createElement("img");
+    heroThumb.id = "wizard-hero-thumb";
+    heroThumb.className = "media-thumb-preview";
+    heroThumb.src = publishState.heroImageUrl;
+    heroThumb.alt = "Selected hero photo preview";
+    heroCaptureGroup.append(heroThumb);
+  }
+  brandGrid.append(heroCaptureGroup);
   addBrandInput(
     "wizard-brand-accent",
     "Brand Accent Color",
@@ -530,7 +583,28 @@ export function renderWizardPublishSlotView(ctx) {
     }
   });
 
-  previewToolbar.append(previewToggleBtn, desktopBtn, mobileBtn, voiceRegenBtn);
+  const recordVoiceBtn = doc.createElement("button");
+  recordVoiceBtn.type = "button";
+  recordVoiceBtn.id = "wizard-record-voice-btn";
+  recordVoiceBtn.className = "action-btn";
+  recordVoiceBtn.textContent = "Record Human Voiceover";
+  recordVoiceBtn.addEventListener("click", () => {
+    const curScene = currentWizardCtx?.scene || app?.getScene?.() || {};
+    const curBp = currentWizardCtx?.blueprint || app?.getBlueprint?.() || {};
+    const narration = curScene.intro || curScene.room?.description || curScene.title || curBp.title || "";
+    app?.openVoiceoverRecorder?.({
+      text: narration,
+      speaker: "narrator",
+      label: `${curScene.title || curBp.title || "Site"} Intro`,
+      onSaved: () => {
+        publishState.statusOk = true;
+        publishState.statusText = "Saved human voiceover override for this site.";
+        renderWizardPublishSlot();
+      },
+    });
+  });
+
+  previewToolbar.append(previewToggleBtn, desktopBtn, mobileBtn, recordVoiceBtn, voiceRegenBtn);
 
   const previewContainer = doc.createElement("div");
   previewContainer.className = "wizard-live-preview-panel";

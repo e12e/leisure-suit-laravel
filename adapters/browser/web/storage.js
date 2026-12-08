@@ -4,10 +4,11 @@
  */
 
 export const DB_NAME = "lsl-leftys-db";
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 export const STORE_NAME = "saves";
 export const OUTBOX_STORE = "outbox";
 export const SITE_META_STORE = "site_meta";
+export const USER_MEDIA_STORE = "user_media";
 export const RECORD_KEY = "current";
 export const DEFAULT_WORLD_ID = "default";
 
@@ -65,6 +66,9 @@ function openDatabase() {
         }
         if (!db.objectStoreNames.contains(SITE_META_STORE)) {
           db.createObjectStore(SITE_META_STORE);
+        }
+        if (!db.objectStoreNames.contains(USER_MEDIA_STORE)) {
+          db.createObjectStore(USER_MEDIA_STORE, { keyPath: "id" });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -342,5 +346,130 @@ export async function loadSiteSyncMeta(slug) {
     return res ?? readFallbackJson(memKey, lsKey, null);
   } catch {
     return readFallbackJson(memKey, lsKey, null);
+  }
+}
+
+const USER_MEDIA_MEM_PREFIX = `${USER_MEDIA_STORE}:item:`;
+
+function serializeFallbackMedia(entry) {
+  const clone = { ...entry };
+  if (clone.bytes instanceof ArrayBuffer) {
+    clone.bytes = Array.from(new Uint8Array(clone.bytes));
+    clone._bytesType = "array";
+  } else if (clone.bytes instanceof Uint8Array) {
+    clone.bytes = Array.from(clone.bytes);
+    clone._bytesType = "array";
+  }
+  return clone;
+}
+
+function hydrateFallbackMedia(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const out = { ...raw };
+  if (out._bytesType === "array" && Array.isArray(out.bytes)) {
+    out.bytes = new Uint8Array(out.bytes).buffer;
+    delete out._bytesType;
+  }
+  return out;
+}
+
+export async function saveUserMedia(entry) {
+  const id = String(entry?.id || "").trim();
+  if (!id) {
+    throw new Error("User media entry requires an id.");
+  }
+  const record = {
+    ...entry,
+    id,
+    kind: String(entry?.kind || "attachment").trim() || "attachment",
+    updatedAt: entry?.updatedAt || new Date().toISOString(),
+  };
+  const memKey = `${USER_MEDIA_MEM_PREFIX}${id}`;
+  memoryFallback.set(memKey, record);
+
+  if (!hasIndexedDb()) {
+    try {
+      if (hasLocalStorage() && (!record.byteSize || Number(record.byteSize) <= 256 * 1024)) {
+        globalThis.localStorage.setItem(`${DB_NAME}:${memKey}`, JSON.stringify(serializeFallbackMedia(record)));
+      }
+    } catch {
+      // Ignore quota errors in localStorage fallback
+    }
+    return record;
+  }
+  try {
+    await withStore(USER_MEDIA_STORE, "readwrite", (s) => s.put(record));
+  } catch {
+    // Kept in memoryFallback
+  }
+  return record;
+}
+
+export async function loadUserMedia(id) {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) return null;
+  const memKey = `${USER_MEDIA_MEM_PREFIX}${cleanId}`;
+
+  if (hasIndexedDb()) {
+    try {
+      const res = await withStore(USER_MEDIA_STORE, "readonly", (s) => s.get(cleanId));
+      if (res) return res;
+    } catch {
+      // Fall through to memory/localStorage
+    }
+  }
+  if (memoryFallback.has(memKey)) {
+    return memoryFallback.get(memKey);
+  }
+  if (hasLocalStorage()) {
+    try {
+      const raw = globalThis.localStorage.getItem(`${DB_NAME}:${memKey}`);
+      if (raw) return hydrateFallbackMedia(JSON.parse(raw));
+    } catch {
+      // Ignore parse errors
+    }
+  }
+  return null;
+}
+
+export async function listUserMedia(kind = "") {
+  const wantKind = String(kind || "").trim();
+  const matchesKind = (item) => !wantKind || String(item?.kind || "") === wantKind;
+  if (hasIndexedDb()) {
+    try {
+      const items = await withStore(USER_MEDIA_STORE, "readonly", (s) => s.getAll());
+      if (Array.isArray(items)) {
+        return items.filter(matchesKind);
+      }
+    } catch {
+      // Fall through
+    }
+  }
+  const out = [];
+  for (const [key, val] of memoryFallback.entries()) {
+    if (key.startsWith(USER_MEDIA_MEM_PREFIX) && matchesKind(val)) {
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+export async function deleteUserMedia(id) {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) return;
+  const memKey = `${USER_MEDIA_MEM_PREFIX}${cleanId}`;
+  memoryFallback.delete(memKey);
+  if (hasLocalStorage()) {
+    try {
+      globalThis.localStorage.removeItem(`${DB_NAME}:${memKey}`);
+    } catch {
+      // Ignore
+    }
+  }
+  if (!hasIndexedDb()) return;
+  try {
+    await withStore(USER_MEDIA_STORE, "readwrite", (s) => s.delete(cleanId));
+  } catch {
+    // Already removed from fallback
   }
 }

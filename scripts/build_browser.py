@@ -56,6 +56,7 @@ REQUIRED_WEB_FILES = (
     "storage.js",
     "transport.js",
     "speech.js",
+    "media-capture.js",
     "audio-quick.js",
     "rss-client.js",
     "auth.js",

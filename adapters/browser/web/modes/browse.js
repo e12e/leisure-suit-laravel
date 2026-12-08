@@ -23,6 +23,7 @@ import {
   renderMarkdownDom,
 } from "./markdown.js";
 import {
+  attachMediaFieldControls,
   buildPropFieldInput,
   filterGuestSearchHits,
   filterGuestVisibleThings,
@@ -33,6 +34,7 @@ import {
   humanizePropName,
   isSafeHttpUrl,
   isSafeMailto,
+  isSafeMediaImageUrl,
   readPropInputs,
   readWikiSlugFromLocation,
   slugifyText,
@@ -163,6 +165,16 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx) {
 
   const top = doc.createElement("div");
   top.className = "record-card-header";
+
+  const photoUrl = [props.photo, props.avatar, props.image]
+    .find((candidate) => isSafeMediaImageUrl(candidate));
+  if (photoUrl) {
+    const thumb = doc.createElement("img");
+    thumb.className = "record-card-thumb";
+    thumb.src = photoUrl;
+    thumb.alt = `${titleText} headshot`;
+    card.append(thumb);
+  }
 
   const titleEl = doc.createElement("h4");
   titleEl.className = "record-card-title";
@@ -520,7 +532,22 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
 
   moreList.append(advBtn, wizBtn);
   moreMenu.append(moreSummary, moreList);
-  actionGroup.append(inlineEditBtn, moreMenu);
+
+  const recVoiceBtn = doc.createElement("button");
+  recVoiceBtn.type = "button";
+  recVoiceBtn.id = "article-record-voiceover-btn";
+  recVoiceBtn.className = "action-btn";
+  recVoiceBtn.textContent = "Record Voiceover";
+  recVoiceBtn.addEventListener("click", () => {
+    const voText = String(props.body || props.summary || thing.description || titleText);
+    app?.openVoiceoverRecorder?.({
+      text: voText,
+      speaker: "narrator",
+      label: titleText,
+    });
+  });
+
+  actionGroup.append(recVoiceBtn, inlineEditBtn, moreMenu);
   topBar.append(backBtn, actionGroup);
   panel.append(topBar);
 
@@ -530,6 +557,23 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
   h3.tabIndex = -1;
   h3.textContent = titleText;
   panel.append(h3);
+
+  const readerPhotoUrl = [props.photo, props.avatar, props.image]
+    .find((candidate) => isSafeMediaImageUrl(candidate));
+  if (readerPhotoUrl && !browseState.inlineEdit) {
+    const photoWrap = doc.createElement("div");
+    photoWrap.className = "article-headshot-wrap";
+    const img = doc.createElement("img");
+    img.id = "article-headshot-img";
+    img.className =
+      thing.kind === "contact" || thing.kind === "person"
+        ? "article-headshot-img is-portrait"
+        : "article-headshot-img";
+    img.src = readerPhotoUrl;
+    img.alt = `${titleText} photo`;
+    photoWrap.append(img);
+    panel.append(photoWrap);
+  }
 
   const metaLine = doc.createElement("p");
   metaLine.className = "record-meta-line";
@@ -614,6 +658,18 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
       input.addEventListener?.("change", () => {
         browseState.inlineDraftValues[pd.name] =
           input.dataset.propType === "boolean" ? Boolean(input.checked) : String(input.value ?? "");
+      });
+      attachMediaFieldControls({
+        doc,
+        app,
+        propName: pd.name,
+        kindName: thing.kind,
+        inputEl: input,
+        wrapperEl: wrapper,
+        onChange: (val) => {
+          browseState.inlineDraftValues[pd.name] = val;
+        },
+        labelPrefix: titleText,
       });
       propInputs.push(input);
       editForm.append(wrapper);

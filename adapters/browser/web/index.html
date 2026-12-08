@@ -129,6 +129,7 @@
     </div>
     <div class="audio-popover-actions" role="group" aria-label="Speech actions">
       <button type="button" id="popover-read-now-btn" class="action-btn audio-popover-action">Describe Scene</button>
+      <button type="button" id="popover-record-voice-btn" class="action-btn audio-popover-action">Record Voiceover</button>
       <button type="button" id="popover-stop-speech-btn" class="action-btn audio-popover-action">Stop Speech</button>
     </div>
     <button type="button" id="popover-audio-settings-btn" class="action-btn audio-popover-settings-btn">Audio &amp; Music Settings</button>
@@ -795,6 +796,14 @@
       <button type="button" id="companion-close-btn" class="action-btn dialog-close-btn" aria-label="Close AI companion" autofocus>Close</button>
     </div>
     <div id="companion-dialog-body" class="companion-dialog-body"></div>
+  </dialog>
+
+  <dialog id="media-capture-dialog" class="utility-dialog media-capture-dialog" closedby="any" aria-labelledby="media-capture-title">
+    <div class="dialog-header">
+      <h2 id="media-capture-title">Record Voiceover &amp; Capture Media</h2>
+      <button type="button" id="media-capture-close-btn" class="action-btn dialog-close-btn" aria-label="Close media studio" autofocus>Close</button>
+    </div>
+    <div id="media-capture-body" class="media-capture-body"></div>
   </dialog>
 
   <script type="module" src="./app.js"></script>

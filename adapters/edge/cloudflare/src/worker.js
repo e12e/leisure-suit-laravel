@@ -52,7 +52,14 @@ import {
 } from "./edge/admin.js";
 import { handleGenerateDraft, handleGenerateImage, handleGenerateTts } from "./edge/ai.js";
 import { handleAiChatTurn } from "./edge/chat-turn.js";
-import { handleGetSiteAsset } from "./edge/assets.js";
+import {
+  handleDeleteSiteVoiceover,
+  handleGetSiteAsset,
+  handleGetSiteVoiceover,
+  handleListSiteVoiceovers,
+  handleUploadSiteAsset,
+  handleUploadSiteVoiceover,
+} from "./edge/assets.js";
 import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
 import { handleRssFetch, handleSiteRssSync, syncScheduledRssSites } from "./edge/rss.js";
 import { handleDeleteOwnedSite, handleDeleteSiteAsset } from "./edge/site-delete.js";
@@ -321,9 +328,32 @@ async function routeEdgeRequest(request, env, ctx = null) {
       return handleListDeployments(request, env, decodedSlug);
     }
 
+    const siteAssetsUploadMatch = pathname.match(/^\/api\/sites\/([^/]+)\/assets$/);
+    if (siteAssetsUploadMatch && method === "POST") {
+      return handleUploadSiteAsset(request, env, siteAssetsUploadMatch[1]);
+    }
+
     const siteAssetDeleteMatch = pathname.match(/^\/api\/sites\/([^/]+)\/assets\/([^/]+)$/);
     if (siteAssetDeleteMatch && method === "DELETE") {
       return handleDeleteSiteAsset(request, env, siteAssetDeleteMatch[1], siteAssetDeleteMatch[2]);
+    }
+
+    const siteVoiceoversMatch = pathname.match(/^\/api\/sites\/([^/]+)\/voiceovers$/);
+    if (siteVoiceoversMatch && method === "GET") {
+      return handleListSiteVoiceovers(request, env, siteVoiceoversMatch[1]);
+    }
+    if (siteVoiceoversMatch && method === "POST") {
+      return handleUploadSiteVoiceover(request, env, siteVoiceoversMatch[1]);
+    }
+
+    const siteVoiceoverItemMatch = pathname.match(/^\/api\/sites\/([^/]+)\/voiceovers\/([^/]+)$/);
+    if (siteVoiceoverItemMatch && method === "DELETE") {
+      return handleDeleteSiteVoiceover(
+        request,
+        env,
+        siteVoiceoverItemMatch[1],
+        siteVoiceoverItemMatch[2],
+      );
     }
 
     const siteMatch = pathname.match(/^\/api\/sites\/([^/]+)$/);
@@ -336,6 +366,18 @@ async function routeEdgeRequest(request, env, ctx = null) {
     }
     if (siteMatch && method === "DELETE") {
       return handleDeleteOwnedSite(request, env, siteMatch[1]);
+    }
+
+    const publicVoiceoverMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/voiceovers\/([^/]+)$/);
+    if (publicVoiceoverMatch && method === "GET") {
+      return handleGetSiteVoiceover(
+        request,
+        env,
+        publicVoiceoverMatch[1],
+        publicVoiceoverMatch[2],
+        publicVoiceoverMatch[3],
+        ctx,
+      );
     }
 
     const publicAssetMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/assets\/([^/]+)$/);

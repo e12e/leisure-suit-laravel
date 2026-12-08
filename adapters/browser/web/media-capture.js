@@ -1,0 +1,1094 @@
+/**
+ * Human Voiceover Recorder & Photo/Webcam Capture (Zero AI Required).
+ *
+ * - Requests microphone or camera ONLY on explicit user click after inline privacy context.
+ * - Immediately stops every MediaStreamTrack on stop, capture, cancel, error, or dialog close.
+ * - Saves human voiceovers locally in IndexedDB (USER_MEDIA_STORE) and optionally syncs to Edge R2.
+ * - Resizes and strips EXIF from uploaded photos or webcam captures onto an offscreen <canvas>.
+ */
+
+import { computeTextOnlyHash, computeVoiceClipHash, normalizeSpeechText, normalizeSpeakerId } from "./speech.js";
+import { installDialogLightDismiss } from "./modes/helpers.js";
+import { deleteUserMedia, listUserMedia, loadUserMedia, saveUserMedia } from "./storage.js";
+
+const VOICEOVER_CLIP_PREFIX = "voiceover:clip:";
+const VOICEOVER_TEXT_PREFIX = "voiceover:text:";
+const VOICEOVER_MAX_SECONDS = 90;
+
+const AUDIO_MIME_PREFERENCE = [
+  { mimeType: "audio/ogg;codecs=opus", baseMime: "audio/ogg", ext: "ogg" },
+  { mimeType: "audio/webm;codecs=opus", baseMime: "audio/webm", ext: "webm" },
+  { mimeType: "audio/webm", baseMime: "audio/webm", ext: "webm" },
+  { mimeType: "audio/mp4", baseMime: "audio/mp4", ext: "m4a" },
+];
+
+export function pickBestAudioRecorderMime(MediaRecorderCtor = globalThis.MediaRecorder) {
+  if (!MediaRecorderCtor || typeof MediaRecorderCtor.isTypeSupported !== "function") {
+    return { mimeType: "", baseMime: "audio/webm", ext: "webm" };
+  }
+  for (const candidate of AUDIO_MIME_PREFERENCE) {
+    try {
+      if (MediaRecorderCtor.isTypeSupported(candidate.mimeType)) {
+        return { ...candidate };
+      }
+    } catch {
+      // Ignore probe error on unsupported MIME string
+    }
+  }
+  return { mimeType: "", baseMime: "audio/webm", ext: "webm" };
+}
+
+export function normalizeAudioMime(rawMime) {
+  const clean = String(rawMime || "").split(";")[0].trim().toLowerCase();
+  if (clean === "audio/ogg" || clean === "application/ogg") return "audio/ogg";
+  if (clean === "audio/webm" || clean === "video/webm") return "audio/webm";
+  if (clean === "audio/mp4" || clean === "audio/m4a" || clean === "audio/aac") return "audio/mp4";
+  if (clean === "audio/mpeg" || clean === "audio/mp3") return "audio/mpeg";
+  if (clean === "audio/wav" || clean === "audio/wave" || clean === "audio/x-wav") return "audio/wav";
+  return "audio/webm";
+}
+
+export function audioExtForMime(rawMime) {
+  const norm = normalizeAudioMime(rawMime);
+  if (norm === "audio/ogg") return "ogg";
+  if (norm === "audio/mpeg") return "mp3";
+  if (norm === "audio/mp4") return "m4a";
+  if (norm === "audio/wav") return "wav";
+  return "webm";
+}
+
+/**
+ * Encode mono Float32 PCM samples [-1, 1] into a 16-bit little-endian RIFF/WAVE buffer.
+ */
+export function encodePcmFloatToWav(floatSamples, sampleRate = 24000) {
+  const samples = floatSamples instanceof Float32Array ? floatSamples : Float32Array.from(floatSamples || []);
+  const rate = Math.max(8000, Math.min(96000, Math.floor(Number(sampleRate) || 24000)));
+  const dataBytes = samples.length * 2;
+  const out = new Uint8Array(44 + dataBytes);
+  const view = new DataView(out.buffer);
+
+  const writeAscii = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      out[offset + i] = str.charCodeAt(i);
+    }
+  };
+
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true); // byteRate
+  view.setUint16(32, 2, true); // blockAlign
+  view.setUint16(34, 16, true); // bitsPerSample
+  writeAscii(36, "data");
+  view.setUint32(40, dataBytes, true);
+
+  let pos = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, Number(samples[i]) || 0));
+    view.setInt16(pos, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    pos += 2;
+  }
+  return out;
+}
+
+async function toArrayBufferAndBytes(blobOrBytes) {
+  if (!blobOrBytes) return { buffer: new ArrayBuffer(0), byteSize: 0 };
+  if (blobOrBytes instanceof Uint8Array) {
+    const copy = blobOrBytes.slice();
+    return { buffer: copy.buffer, byteSize: copy.byteLength };
+  }
+  if (blobOrBytes instanceof ArrayBuffer) {
+    return { buffer: blobOrBytes.slice(0), byteSize: blobOrBytes.byteLength };
+  }
+  if (typeof blobOrBytes.arrayBuffer === "function") {
+    const buf = await blobOrBytes.arrayBuffer();
+    return { buffer: buf, byteSize: buf.byteLength };
+  }
+  return { buffer: new ArrayBuffer(0), byteSize: 0 };
+}
+
+function hydrateVoiceoverRecord(rec) {
+  if (!rec || typeof rec !== "object") return null;
+  const mimeType = normalizeAudioMime(rec.mimeType);
+  let blob = rec.blob || null;
+  if (!blob && rec.bytes && typeof Blob !== "undefined") {
+    blob = new Blob([rec.bytes], { type: mimeType });
+  }
+  if (!blob && !rec.bytes && !rec.remoteUrl) {
+    return null;
+  }
+  return {
+    ...rec,
+    mimeType,
+    blob,
+    source: "human-voiceover",
+  };
+}
+
+export async function saveHumanVoiceover(
+  {
+    text,
+    speaker = "narrator",
+    blob = null,
+    bytes = null,
+    mimeType = "audio/webm",
+    targetLabel = "",
+    remoteUrl = "",
+  } = {},
+  options = {},
+) {
+  const normText = normalizeSpeechText(text);
+  if (!normText) {
+    throw new Error("Voiceover text cannot be empty.");
+  }
+  const normSpeaker = normalizeSpeakerId(speaker);
+  const clipHash = await computeVoiceClipHash(normText, normSpeaker);
+  const textHash = await computeTextOnlyHash(normText);
+  const safeMime = normalizeAudioMime(mimeType || blob?.type || "audio/webm");
+  const payload = await toArrayBufferAndBytes(bytes || blob);
+  if (payload.byteSize === 0 && !remoteUrl) {
+    throw new Error("Voiceover audio payload is empty.");
+  }
+
+  const saver = typeof options.saveMedia === "function" ? options.saveMedia : saveUserMedia;
+  const clipRecord = {
+    id: `${VOICEOVER_CLIP_PREFIX}${clipHash}`,
+    kind: "voiceover",
+    clipHash,
+    textHash,
+    speaker: normSpeaker,
+    text: normText,
+    targetLabel: String(targetLabel || "").trim().slice(0, 160),
+    mimeType: safeMime,
+    bytes: payload.buffer,
+    byteSize: payload.byteSize,
+    remoteUrl: String(remoteUrl || "").trim(),
+    updatedAt: new Date().toISOString(),
+  };
+  await saver(clipRecord);
+
+  await saver({
+    id: `${VOICEOVER_TEXT_PREFIX}${textHash}`,
+    kind: "voiceover-alias",
+    clipHash,
+    textHash,
+    clipId: clipRecord.id,
+    speaker: normSpeaker,
+    updatedAt: clipRecord.updatedAt,
+  });
+
+  return hydrateVoiceoverRecord(clipRecord);
+}
+
+export async function readHumanVoiceover(text, speaker = "narrator", options = {}) {
+  const normText = normalizeSpeechText(text);
+  if (!normText) return null;
+  const normSpeaker = normalizeSpeakerId(speaker);
+  const loader = typeof options.loadMedia === "function" ? options.loadMedia : loadUserMedia;
+
+  const clipHash = await computeVoiceClipHash(normText, normSpeaker);
+  const exact = hydrateVoiceoverRecord(await loader(`${VOICEOVER_CLIP_PREFIX}${clipHash}`));
+  if (exact) return exact;
+
+  const textHash = await computeTextOnlyHash(normText);
+  const alias = await loader(`${VOICEOVER_TEXT_PREFIX}${textHash}`);
+  if (alias?.clipId) {
+    const byText = hydrateVoiceoverRecord(await loader(alias.clipId));
+    if (byText) return byText;
+  }
+  return null;
+}
+
+export async function listHumanVoiceovers(options = {}) {
+  const lister = typeof options.listMedia === "function" ? options.listMedia : listUserMedia;
+  const rows = await lister("voiceover");
+  return (Array.isArray(rows) ? rows : []).map(hydrateVoiceoverRecord).filter(Boolean);
+}
+
+export async function deleteHumanVoiceover(text, speaker = "narrator", options = {}) {
+  const normText = normalizeSpeechText(text);
+  if (!normText) return false;
+  const normSpeaker = normalizeSpeakerId(speaker);
+  const remover = typeof options.deleteMedia === "function" ? options.deleteMedia : deleteUserMedia;
+  const clipHash = await computeVoiceClipHash(normText, normSpeaker);
+  const textHash = await computeTextOnlyHash(normText);
+  await remover(`${VOICEOVER_CLIP_PREFIX}${clipHash}`);
+  await remover(`${VOICEOVER_TEXT_PREFIX}${textHash}`);
+  return true;
+}
+
+export function stopMediaStream(stream) {
+  if (!stream || typeof stream.getTracks !== "function") return;
+  try {
+    for (const track of stream.getTracks()) {
+      try {
+        track.stop?.();
+      } catch {
+        // Ignore track cleanup error
+      }
+    }
+  } catch {
+    // Ignore stream cleanup error
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const Reader = globalThis.FileReader;
+    if (typeof Reader !== "function") {
+      reject(new Error("FileReader unavailable"));
+      return;
+    }
+    const reader = new Reader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error || new Error("Failed to read Blob as Data URL"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadImageElementFromBlob(blob, doc) {
+  return new Promise((resolve, reject) => {
+    const urlApi = globalThis.URL;
+    if (!urlApi || typeof urlApi.createObjectURL !== "function") {
+      reject(new Error("URL.createObjectURL unavailable"));
+      return;
+    }
+    const objUrl = urlApi.createObjectURL(blob);
+    const ImgCtor = doc?.defaultView?.Image || globalThis.Image;
+    const img = typeof ImgCtor === "function" ? new ImgCtor() : doc.createElement("img");
+    img.onload = () => {
+      urlApi.revokeObjectURL?.(objUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      urlApi.revokeObjectURL?.(objUrl);
+      reject(new Error("Could not decode image"));
+    };
+    img.src = objUrl;
+  });
+}
+
+/**
+ * Resize and re-encode an image source onto a fresh <canvas>, stripping EXIF metadata.
+ * When `squareCrop` is true, center-crops to 1:1 (suitable for profile headshots).
+ */
+export async function processImageBlobToDataUrl(
+  source,
+  { maxDim = 1280, squareCrop = false, quality = 0.86, doc = globalThis.document } = {},
+) {
+  if (!source) {
+    throw new Error("No image source supplied.");
+  }
+  const effectiveMax = Math.max(64, Math.min(2048, Number(maxDim) || 1280));
+  let drawable = source;
+  let srcW = Number(source.videoWidth || source.naturalWidth || source.width || 0);
+  let srcH = Number(source.videoHeight || source.naturalHeight || source.height || 0);
+  let createdBitmap = false;
+
+  if (!srcW || !srcH) {
+    if (typeof globalThis.createImageBitmap === "function" && source instanceof Blob) {
+      drawable = await globalThis.createImageBitmap(source);
+      srcW = drawable.width;
+      srcH = drawable.height;
+      createdBitmap = true;
+    } else if (source instanceof Blob && doc) {
+      drawable = await loadImageElementFromBlob(source, doc);
+      srcW = drawable.naturalWidth || drawable.width;
+      srcH = drawable.naturalHeight || drawable.height;
+    }
+  }
+
+  if (!srcW || !srcH || !doc || typeof doc.createElement !== "function") {
+    if (source instanceof Blob) {
+      const dataUrl = await blobToDataUrl(source);
+      return {
+        blob: source,
+        dataUrl,
+        mimeType: source.type || "image/png",
+        width: srcW || 0,
+        height: srcH || 0,
+      };
+    }
+    throw new Error("Canvas image processing requires a browser document.");
+  }
+
+  let sx = 0;
+  let sy = 0;
+  let sw = srcW;
+  let sh = srcH;
+  if (squareCrop) {
+    const side = Math.min(srcW, srcH);
+    sx = Math.floor((srcW - side) / 2);
+    sy = Math.floor((srcH - side) / 2);
+    sw = side;
+    sh = side;
+  }
+
+  const scale = Math.min(1, effectiveMax / Math.max(sw, sh));
+  const outW = Math.max(1, Math.round(sw * scale));
+  const outH = Math.max(1, Math.round(sh * scale));
+
+  const canvas = doc.createElement("canvas");
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    if (createdBitmap && typeof drawable.close === "function") drawable.close();
+    throw new Error("2D canvas context unavailable.");
+  }
+  ctx.drawImage(drawable, sx, sy, sw, sh, 0, 0, outW, outH);
+  if (createdBitmap && typeof drawable.close === "function") {
+    drawable.close();
+  }
+
+  const encodeCanvas = (mime) =>
+    new Promise((resolve) => {
+      if (typeof canvas.toBlob === "function") {
+        canvas.toBlob((b) => resolve(b), mime, quality);
+      } else {
+        resolve(null);
+      }
+    });
+
+  let outBlob = await encodeCanvas("image/webp");
+  let outMime = "image/webp";
+  if (!outBlob || outBlob.type !== "image/webp") {
+    outBlob = await encodeCanvas("image/jpeg");
+    outMime = "image/jpeg";
+  }
+  const dataUrl = outBlob
+    ? await blobToDataUrl(outBlob)
+    : canvas.toDataURL(outMime, quality);
+
+  return {
+    blob: outBlob,
+    dataUrl,
+    mimeType: outMime,
+    width: outW,
+    height: outH,
+  };
+}
+
+function resolveRelativeEdgeUploadUrl(apiBase, siteSlug, resourcePath) {
+  const cleanSlug = encodeURIComponent(String(siteSlug || "").trim().toLowerCase());
+  const rel = `api/sites/${cleanSlug}/${resourcePath}`;
+  if (apiBase && /^https?:\/\//i.test(String(apiBase))) {
+    const baseStr = String(apiBase).endsWith("/") ? String(apiBase) : `${apiBase}/`;
+    return new URL(rel, baseStr).toString();
+  }
+  const origin = globalThis.window?.location?.href || "http://localhost/";
+  const prefix = apiBase ? String(apiBase) : "./";
+  const resolvedBase = new URL(prefix, origin).toString();
+  return new URL(rel, resolvedBase.endsWith("/") ? resolvedBase : `${resolvedBase}/`).toString();
+}
+
+export async function uploadMediaToEdge({
+  apiBase = "./",
+  siteSlug = "",
+  kind = "asset",
+  blob,
+  mimeType = "",
+  extraFields = {},
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const cleanSlug = String(siteSlug || "").trim().toLowerCase();
+  if (!cleanSlug || !blob || typeof fetchImpl !== "function") {
+    return { ok: false, skipped: true, reason: "offline-or-no-site" };
+  }
+
+  const isVoiceover = kind === "voiceover";
+  const endpointUrl = resolveRelativeEdgeUploadUrl(
+    apiBase,
+    cleanSlug,
+    isVoiceover ? "voiceovers" : "assets",
+  );
+  const FormDataCtor = globalThis.FormData;
+  if (typeof FormDataCtor !== "function") {
+    return { ok: false, skipped: true, reason: "no-formdata" };
+  }
+
+  const fd = new FormDataCtor();
+  const safeMime = mimeType || blob.type || (isVoiceover ? "audio/webm" : "image/webp");
+  const ext = isVoiceover
+    ? audioExtForMime(safeMime)
+    : safeMime === "image/png"
+      ? "png"
+      : safeMime === "image/jpeg"
+        ? "jpg"
+        : "webp";
+  fd.append("file", blob, `upload.${ext}`);
+  for (const [k, v] of Object.entries(extraFields || {})) {
+    if (v !== undefined && v !== null && String(v).trim() !== "") {
+      fd.append(k, String(v).trim());
+    }
+  }
+
+  const res = await fetchImpl(endpointUrl, {
+    method: "POST",
+    credentials: "include",
+    body: fd,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      error: data?.error || `Upload failed (${res.status}).`,
+    };
+  }
+  return {
+    ok: true,
+    media: isVoiceover ? data.voiceover : data.asset,
+  };
+}
+
+export function createMediaCaptureController({
+  dialogEl = null,
+  titleEl = null,
+  bodyEl = null,
+  closeBtnEl = null,
+  getContext = null,
+  onAnnounce = null,
+} = {}) {
+  let activeStream = null;
+  let activeRecorder = null;
+  let activeTimerId = null;
+  let previewAudioEl = null;
+  let previewObjectUrl = "";
+
+  function announce(msg) {
+    if (typeof onAnnounce === "function" && msg) {
+      onAnnounce(msg);
+    }
+  }
+
+  function cleanupAudioPreview() {
+    if (previewAudioEl) {
+      try {
+        previewAudioEl.pause?.();
+      } catch {
+        // Ignore pause error
+      }
+      previewAudioEl = null;
+    }
+    if (previewObjectUrl) {
+      try {
+        globalThis.URL?.revokeObjectURL?.(previewObjectUrl);
+      } catch {
+        // Ignore revoke error
+      }
+      previewObjectUrl = "";
+    }
+  }
+
+  function stopActiveStreams() {
+    if (activeTimerId) {
+      globalThis.clearInterval?.(activeTimerId);
+      activeTimerId = null;
+    }
+    if (activeRecorder && activeRecorder.state && activeRecorder.state !== "inactive") {
+      try {
+        activeRecorder.stop();
+      } catch {
+        // Ignore stop error
+      }
+    }
+    activeRecorder = null;
+    if (activeStream) {
+      stopMediaStream(activeStream);
+      activeStream = null;
+    }
+    cleanupAudioPreview();
+  }
+
+  function openDialog() {
+    if (!dialogEl) return;
+    if (typeof dialogEl.showModal === "function" && !dialogEl.open) {
+      dialogEl.showModal();
+    } else {
+      dialogEl.open = true;
+    }
+  }
+
+  function closeDialog(reason = "close") {
+    stopActiveStreams();
+    if (!dialogEl) return;
+    if (typeof dialogEl.close === "function" && dialogEl.open) {
+      dialogEl.close(reason);
+    } else {
+      dialogEl.open = false;
+    }
+  }
+
+  if (closeBtnEl) {
+    closeBtnEl.addEventListener("click", () => closeDialog("close"));
+  }
+  if (dialogEl) {
+    installDialogLightDismiss(dialogEl);
+    dialogEl.addEventListener("close", () => {
+      stopActiveStreams();
+      if ("returnValue" in dialogEl) {
+        dialogEl.returnValue = "";
+      }
+    });
+    dialogEl.addEventListener("cancel", () => {
+      stopActiveStreams();
+    });
+  }
+
+  function resolveCtx() {
+    return typeof getContext === "function" ? getContext() || {} : {};
+  }
+
+  async function openVoiceoverRecorder({
+    text = "",
+    speaker = "narrator",
+    label = "",
+    onSaved = null,
+  } = {}) {
+    if (!dialogEl || !titleEl || !bodyEl) return;
+    const doc = bodyEl.ownerDocument || dialogEl.ownerDocument || globalThis.document;
+    stopActiveStreams();
+
+    const normSpeaker = normalizeSpeakerId(speaker || "narrator");
+    let draftText = normalizeSpeechText(text || "");
+    let recordedBlob = null;
+    let recordedMime = "";
+    let existingVoiceover = draftText ? await readHumanVoiceover(draftText, normSpeaker) : null;
+    let elapsedSec = 0;
+    let statusText = existingVoiceover
+      ? "A saved human voiceover already overrides AI speech for this text."
+      : "Press Start Recording when ready to record your own voiceover.";
+    let statusOk = true;
+    let isRecording = false;
+    let chunks = [];
+
+    titleEl.textContent = label ? `Record Voiceover — ${label}` : "Record Voiceover";
+
+    function renderRecorder() {
+      const wrap = doc.createElement("div");
+      wrap.className = "media-capture-stack";
+
+      const privacyNote = doc.createElement("p");
+      privacyNote.className = "hint-text media-privacy-note";
+      privacyNote.textContent =
+        "Microphone access runs only after you click Start Recording. Audio saves locally in your browser (and only uploads to your hosted site if you publish/upload while signed in).";
+
+      const textGroup = doc.createElement("div");
+      textGroup.className = "field-group";
+      const textLbl = doc.createElement("label");
+      textLbl.htmlFor = "media-voice-prompt-text";
+      textLbl.textContent = "Line or Description to Read Aloud";
+      const textArea = doc.createElement("textarea");
+      textArea.id = "media-voice-prompt-text";
+      textArea.rows = 3;
+      textArea.value = draftText;
+      textArea.addEventListener("input", () => {
+        draftText = textArea.value;
+      });
+      textGroup.append(textLbl, textArea);
+
+      const meterRow = doc.createElement("div");
+      meterRow.className = "voice-recorder-meter";
+      const timerSpan = doc.createElement("span");
+      timerSpan.id = "media-voice-timer";
+      timerSpan.className = "route-pill";
+      timerSpan.textContent = isRecording
+        ? `REC ${elapsedSec}s / ${VOICEOVER_MAX_SECONDS}s`
+        : recordedBlob
+          ? `Recorded (${(recordedBlob.size / 1024).toFixed(1)} KB, ${audioExtForMime(recordedMime).toUpperCase()})`
+          : existingVoiceover
+            ? "Human voiceover active"
+            : "Ready";
+      meterRow.append(timerSpan);
+
+      const controls = doc.createElement("div");
+      controls.className = "media-action-row";
+
+      const recordBtn = doc.createElement("button");
+      recordBtn.type = "button";
+      recordBtn.id = "media-voice-record-btn";
+      recordBtn.className = isRecording ? "action-btn danger-btn" : "action-btn primary-btn";
+      recordBtn.textContent = isRecording ? "Stop Recording" : "Start Recording";
+      recordBtn.autofocus = true;
+      recordBtn.addEventListener("click", async () => {
+        if (isRecording) {
+          stopActiveStreams();
+          isRecording = false;
+          renderRecorder();
+          return;
+        }
+        const mediaDevices = globalThis.navigator?.mediaDevices;
+        if (!mediaDevices || typeof mediaDevices.getUserMedia !== "function") {
+          statusOk = false;
+          statusText = "Microphone capture is not available in this browser context (HTTPS or localhost required).";
+          renderRecorder();
+          announce(statusText);
+          return;
+        }
+        try {
+          cleanupAudioPreview();
+          const stream = await mediaDevices.getUserMedia({ audio: true });
+          activeStream = stream;
+          const MediaRec = globalThis.MediaRecorder;
+          if (typeof MediaRec !== "function") {
+            stopMediaStream(stream);
+            activeStream = null;
+            statusOk = false;
+            statusText = "MediaRecorder is unsupported in this browser.";
+            renderRecorder();
+            return;
+          }
+          const picked = pickBestAudioRecorderMime(MediaRec);
+          const recOpts = picked.mimeType ? { mimeType: picked.mimeType } : undefined;
+          const recorder = recOpts ? new MediaRec(stream, recOpts) : new MediaRec(stream);
+          activeRecorder = recorder;
+          chunks = [];
+          recordedBlob = null;
+          elapsedSec = 0;
+          isRecording = true;
+          statusOk = true;
+          statusText = "Recording live from microphone...";
+
+          recorder.ondataavailable = (ev) => {
+            if (ev?.data && ev.data.size > 0) {
+              chunks.push(ev.data);
+            }
+          };
+          recorder.onstop = () => {
+            if (activeTimerId) {
+              globalThis.clearInterval?.(activeTimerId);
+              activeTimerId = null;
+            }
+            stopMediaStream(stream);
+            if (activeStream === stream) activeStream = null;
+            if (activeRecorder === recorder) activeRecorder = null;
+            isRecording = false;
+            const outMime = normalizeAudioMime(recorder.mimeType || picked.baseMime || "audio/webm");
+            recordedMime = outMime;
+            recordedBlob = new Blob(chunks, { type: outMime });
+            statusOk = recordedBlob.size > 0;
+            statusText = recordedBlob.size > 0
+              ? `Captured ${elapsedSec}s voiceover. Preview or Save Voiceover to activate.`
+              : "Recording produced no audio.";
+            renderRecorder();
+            announce(statusText);
+          };
+          recorder.onerror = () => {
+            stopActiveStreams();
+            isRecording = false;
+            statusOk = false;
+            statusText = "Microphone recording encountered an error.";
+            renderRecorder();
+          };
+          recorder.start(250);
+          activeTimerId = globalThis.setInterval?.(() => {
+            elapsedSec += 1;
+            const tEl = doc.getElementById("media-voice-timer");
+            if (tEl) tEl.textContent = `REC ${elapsedSec}s / ${VOICEOVER_MAX_SECONDS}s`;
+            if (elapsedSec >= VOICEOVER_MAX_SECONDS) {
+              stopActiveStreams();
+            }
+          }, 1000);
+          renderRecorder();
+          announce("Microphone recording started.");
+        } catch (err) {
+          stopActiveStreams();
+          isRecording = false;
+          statusOk = false;
+          statusText = err?.name === "NotAllowedError"
+            ? "Microphone permission was denied."
+            : err?.message || "Could not access microphone.";
+          renderRecorder();
+          announce(statusText);
+        }
+      });
+      controls.append(recordBtn);
+
+      const playableBlob = recordedBlob || existingVoiceover?.blob || null;
+      if (playableBlob) {
+        const audioWrap = doc.createElement("div");
+        audioWrap.className = "media-audio-preview-wrap";
+        const audioEl = doc.createElement("audio");
+        audioEl.controls = true;
+        audioEl.id = "media-voice-preview-audio";
+        cleanupAudioPreview();
+        if (typeof globalThis.URL?.createObjectURL === "function") {
+          previewObjectUrl = globalThis.URL.createObjectURL(playableBlob);
+          audioEl.src = previewObjectUrl;
+        }
+        previewAudioEl = audioEl;
+        audioWrap.append(audioEl);
+        meterRow.append(audioWrap);
+      }
+
+      if (recordedBlob && recordedBlob.size > 0) {
+        const saveBtn = doc.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.id = "media-voice-save-btn";
+        saveBtn.className = "action-btn primary-btn";
+        saveBtn.textContent = "Save Voiceover";
+        saveBtn.addEventListener("click", async () => {
+          const cleanPrompt = normalizeSpeechText(draftText);
+          if (!cleanPrompt) {
+            statusOk = false;
+            statusText = "Enter the text line to associate with this voiceover.";
+            renderRecorder();
+            return;
+          }
+          let remoteUrl = "";
+          const runtimeCtx = resolveCtx();
+          if (runtimeCtx.siteSlug && runtimeCtx.signedIn) {
+            const clipHash = await computeVoiceClipHash(cleanPrompt, normSpeaker);
+            const textHash = await computeTextOnlyHash(cleanPrompt);
+            const up = await uploadMediaToEdge({
+              apiBase: runtimeCtx.apiBase || "./",
+              siteSlug: runtimeCtx.siteSlug,
+              kind: "voiceover",
+              blob: recordedBlob,
+              mimeType: recordedMime,
+              extraFields: {
+                clipHash,
+                textHash,
+                targetLabel: label || cleanPrompt.slice(0, 80),
+              },
+            });
+            if (up.ok && up.media?.url) {
+              remoteUrl = up.media.url;
+            }
+          }
+          const saved = await saveHumanVoiceover({
+            text: cleanPrompt,
+            speaker: normSpeaker,
+            blob: recordedBlob,
+            mimeType: recordedMime,
+            targetLabel: label || "",
+            remoteUrl,
+          });
+          existingVoiceover = saved;
+          statusOk = true;
+          statusText = remoteUrl
+            ? "Saved human voiceover locally and synced to hosted site."
+            : "Saved human voiceover locally (overrides AI voiceover).";
+          if (typeof onSaved === "function") {
+            onSaved(saved);
+          }
+          renderRecorder();
+          announce(statusText);
+        });
+        controls.append(saveBtn);
+
+        const dlLink = doc.createElement("a");
+        dlLink.className = "action-btn";
+        dlLink.textContent = "Download Audio";
+        dlLink.download = `voiceover-${Date.now()}.${audioExtForMime(recordedMime)}`;
+        if (previewObjectUrl) {
+          dlLink.href = previewObjectUrl;
+        }
+        controls.append(dlLink);
+      }
+
+      if (existingVoiceover) {
+        const delBtn = doc.createElement("button");
+        delBtn.type = "button";
+        delBtn.id = "media-voice-remove-btn";
+        delBtn.className = "action-btn";
+        delBtn.textContent = "Remove Custom Voiceover";
+        delBtn.addEventListener("click", async () => {
+          await deleteHumanVoiceover(draftText, normSpeaker);
+          existingVoiceover = null;
+          recordedBlob = null;
+          statusOk = true;
+          statusText = "Custom human voiceover removed; default voice restored.";
+          renderRecorder();
+          announce(statusText);
+        });
+        controls.append(delBtn);
+      }
+
+      const statusP = doc.createElement("p");
+      statusP.id = "media-voice-status";
+      statusP.className = statusOk ? "wizard-status-ok" : "dialog-error";
+      statusP.setAttribute("role", "status");
+      statusP.textContent = statusText;
+
+      wrap.append(privacyNote, textGroup, meterRow, controls, statusP);
+      bodyEl.replaceChildren(wrap);
+    }
+
+    renderRecorder();
+    openDialog();
+  }
+
+  async function openPhotoCapture({
+    title = "Add Photo or Headshot",
+    defaultSquare = false,
+    initialUrl = "",
+    assetKind = "attachment",
+    onSelected = null,
+  } = {}) {
+    if (!dialogEl || !titleEl || !bodyEl) return;
+    const doc = bodyEl.ownerDocument || dialogEl.ownerDocument || globalThis.document;
+    stopActiveStreams();
+
+    let squareCrop = Boolean(defaultSquare);
+    let facingMode = "user";
+    let cameraActive = false;
+    let captureSource = "user-upload";
+    let previewResult = initialUrl
+      ? { dataUrl: initialUrl, blob: null, mimeType: "", width: 0, height: 0 }
+      : null;
+    let statusText = "Upload an image file or open the camera on demand (nothing leaves your device unless you upload to a hosted site).";
+    let statusOk = true;
+
+    titleEl.textContent = title;
+
+    function renderPhotoDialog() {
+      const wrap = doc.createElement("div");
+      wrap.className = "media-capture-stack";
+
+      const privacyNote = doc.createElement("p");
+      privacyNote.className = "hint-text media-privacy-note";
+      privacyNote.textContent =
+        "Camera permission is requested only when you click Open Camera. EXIF metadata is stripped automatically before saving.";
+
+      const optionRow = doc.createElement("div");
+      optionRow.className = "media-action-row";
+      const cropLabel = doc.createElement("label");
+      cropLabel.className = "media-checkbox-label";
+      const cropCb = doc.createElement("input");
+      cropCb.type = "checkbox";
+      cropCb.id = "media-photo-square-cb";
+      cropCb.checked = squareCrop;
+      cropCb.addEventListener("change", () => {
+        squareCrop = Boolean(cropCb.checked);
+      });
+      cropLabel.append(cropCb, doc.createTextNode(" Square 1:1 headshot crop (strips EXIF)"));
+      optionRow.append(cropLabel);
+
+      // File Upload Section
+      const uploadRow = doc.createElement("div");
+      uploadRow.className = "field-group";
+      const fileLbl = doc.createElement("label");
+      fileLbl.htmlFor = "media-photo-file-input";
+      fileLbl.textContent = "Upload Picture (PNG, JPEG, or WebP)";
+      const fileInput = doc.createElement("input");
+      fileInput.type = "file";
+      fileInput.id = "media-photo-file-input";
+      fileInput.accept = "image/png,image/jpeg,image/webp";
+      fileInput.autofocus = true;
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        try {
+          stopActiveStreams();
+          cameraActive = false;
+            previewResult = await processImageBlobToDataUrl(file, {
+            maxDim: squareCrop ? 720 : 1280,
+            squareCrop,
+            doc,
+          });
+          captureSource = "user-upload";
+          statusOk = true;
+          statusText = `Prepared ${previewResult.width}x${previewResult.height} ${previewResult.mimeType} (${((previewResult.blob?.size || previewResult.dataUrl.length) / 1024).toFixed(1)} KB).`;
+        } catch (err) {
+          statusOk = false;
+          statusText = err?.message || "Could not process selected image.";
+        }
+        renderPhotoDialog();
+        announce(statusText);
+      });
+      uploadRow.append(fileLbl, fileInput);
+
+      // Camera Section
+      const camControls = doc.createElement("div");
+      camControls.className = "media-action-row";
+
+      const openCamBtn = doc.createElement("button");
+      openCamBtn.type = "button";
+      openCamBtn.id = "media-camera-open-btn";
+      openCamBtn.className = "action-btn";
+      openCamBtn.textContent = cameraActive ? "Close Camera" : "Open Camera";
+      openCamBtn.addEventListener("click", async () => {
+        if (cameraActive) {
+          stopActiveStreams();
+          cameraActive = false;
+          statusOk = true;
+          statusText = "Camera closed.";
+          renderPhotoDialog();
+          return;
+        }
+        const mediaDevices = globalThis.navigator?.mediaDevices;
+        if (!mediaDevices || typeof mediaDevices.getUserMedia !== "function") {
+          statusOk = false;
+          statusText = "Camera capture is not available in this browser context (HTTPS or localhost required).";
+          renderPhotoDialog();
+          announce(statusText);
+          return;
+        }
+        try {
+          const stream = await mediaDevices.getUserMedia({
+            video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          });
+          activeStream = stream;
+          cameraActive = true;
+          statusOk = true;
+          statusText = "Camera active. Frame your shot and press Capture Photo.";
+          renderPhotoDialog();
+        } catch (err) {
+          stopActiveStreams();
+          cameraActive = false;
+          statusOk = false;
+          statusText = err?.name === "NotAllowedError"
+            ? "Camera permission was denied."
+            : err?.message || "Could not open camera.";
+          renderPhotoDialog();
+          announce(statusText);
+        }
+      });
+      camControls.append(openCamBtn);
+
+      let videoEl = null;
+      if (cameraActive && activeStream) {
+        const switchBtn = doc.createElement("button");
+        switchBtn.type = "button";
+        switchBtn.id = "media-camera-switch-btn";
+        switchBtn.className = "action-btn";
+        switchBtn.textContent = facingMode === "user" ? "Use Rear Camera" : "Use Front Camera";
+        switchBtn.addEventListener("click", async () => {
+          facingMode = facingMode === "user" ? "environment" : "user";
+          stopActiveStreams();
+          cameraActive = false;
+          openCamBtn.click();
+        });
+
+        const snapBtn = doc.createElement("button");
+        snapBtn.type = "button";
+        snapBtn.id = "media-camera-capture-btn";
+        snapBtn.className = "action-btn primary-btn";
+        snapBtn.textContent = "Capture Photo";
+        snapBtn.addEventListener("click", async () => {
+          if (!videoEl || !videoEl.videoWidth) {
+            statusOk = false;
+            statusText = "Camera frame is not ready yet.";
+            renderPhotoDialog();
+            return;
+          }
+          try {
+            previewResult = await processImageBlobToDataUrl(videoEl, {
+              maxDim: squareCrop ? 720 : 1280,
+              squareCrop,
+              doc,
+            });
+            captureSource = "webcam";
+            stopActiveStreams();
+            cameraActive = false;
+            statusOk = true;
+            statusText = `Captured ${previewResult.width}x${previewResult.height} photo and stopped camera.`;
+          } catch (err) {
+            statusOk = false;
+            statusText = err?.message || "Capture failed.";
+          }
+          renderPhotoDialog();
+          announce(statusText);
+        });
+        camControls.append(switchBtn, snapBtn);
+
+        videoEl = doc.createElement("video");
+        videoEl.id = "media-camera-video";
+        videoEl.className = "camera-preview-video";
+        videoEl.autoplay = true;
+        videoEl.playsInline = true;
+        videoEl.muted = true;
+        videoEl.srcObject = activeStream;
+      }
+
+      const stageBox = doc.createElement("div");
+      stageBox.className = "media-preview-stage";
+      if (videoEl) {
+        stageBox.append(videoEl);
+      } else if (previewResult?.dataUrl) {
+        const img = doc.createElement("img");
+        img.id = "media-photo-preview-img";
+        img.className = squareCrop ? "media-thumb-preview media-thumb-square" : "media-thumb-preview";
+        img.src = previewResult.dataUrl;
+        img.alt = "Selected photo preview";
+        stageBox.append(img);
+      }
+
+      const confirmRow = doc.createElement("div");
+      confirmRow.className = "media-action-row";
+      if (previewResult?.dataUrl && !cameraActive) {
+        const useBtn = doc.createElement("button");
+        useBtn.type = "button";
+        useBtn.id = "media-photo-use-btn";
+        useBtn.className = "action-btn primary-btn";
+        useBtn.textContent = "Use This Photo";
+        useBtn.addEventListener("click", async () => {
+          let chosenUrl = previewResult.dataUrl;
+          const runtimeCtx = resolveCtx();
+          if (previewResult.blob && runtimeCtx.siteSlug && runtimeCtx.signedIn) {
+            const up = await uploadMediaToEdge({
+              apiBase: runtimeCtx.apiBase || "./",
+              siteSlug: runtimeCtx.siteSlug,
+              kind: "asset",
+              blob: previewResult.blob,
+              mimeType: previewResult.mimeType,
+              extraFields: {
+                assetKind,
+                source: captureSource,
+                targetLabel: title,
+              },
+            });
+            if (up.ok && up.media?.url) {
+              chosenUrl = up.media.url;
+            }
+          }
+          if (previewResult.blob) {
+            const mediaId = `photo:${Date.now()}`;
+            const payload = await toArrayBufferAndBytes(previewResult.blob);
+            await saveUserMedia({
+              id: mediaId,
+              kind: "photo",
+              mimeType: previewResult.mimeType || "image/webp",
+              bytes: payload.buffer,
+              byteSize: payload.byteSize,
+              dataUrl: previewResult.dataUrl,
+              remoteUrl: chosenUrl !== previewResult.dataUrl ? chosenUrl : "",
+            }).catch(() => {});
+          }
+          if (typeof onSelected === "function") {
+            onSelected(chosenUrl, previewResult);
+          }
+          closeDialog("selected");
+          announce("Photo applied.");
+        });
+        confirmRow.append(useBtn);
+      }
+
+      const statusP = doc.createElement("p");
+      statusP.id = "media-photo-status";
+      statusP.className = statusOk ? "wizard-status-ok" : "dialog-error";
+      statusP.setAttribute("role", "status");
+      statusP.textContent = statusText;
+
+      wrap.append(privacyNote, optionRow, uploadRow, camControls, stageBox, confirmRow, statusP);
+      bodyEl.replaceChildren(wrap);
+    }
+
+    renderPhotoDialog();
+    openDialog();
+  }
+
+  return {
+    openVoiceoverRecorder,
+    openPhotoCapture,
+    stopActiveStreams,
+    close: () => closeDialog("close"),
+  };
+}

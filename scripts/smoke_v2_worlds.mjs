@@ -453,7 +453,7 @@ The player starts in Lobby.
 // ===========================================================================
 
 assert.equal(DB_NAME, "lsl-leftys-db");
-assert.equal(DB_VERSION, 2);
+assert.equal(DB_VERSION, 3);
 assert.equal(STORE_NAME, "saves");
 assert.equal(RECORD_KEY, "current");
 assert.equal(DEFAULT_WORLD_ID, "default");

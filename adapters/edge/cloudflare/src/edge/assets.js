@@ -2,15 +2,29 @@
  * R2 SITE_ASSETS Magic-Byte Validation, Persistence, and Public Asset Serving.
  */
 
-import { ensureTrackCSchema, getSessionUser } from "./auth.js";
-import { jsonResponse, safeDecodeURIComponent, validateHandle, validateSlug } from "./security.js";
+import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
+import {
+  checkEdgeRateLimit,
+  jsonResponse,
+  safeDecodeURIComponent,
+  validateHandle,
+  validateSlug,
+} from "./security.js";
 
 export const MAX_ASSET_BYTES = 2 * 1024 * 1024;
+export const MAX_VOICEOVER_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_MAX_GLOBAL_ASSET_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB hard cutoff (< 10 GB R2 free tier)
 export const DEFAULT_MAX_USER_ASSET_BYTES = 25 * 1024 * 1024; // 25 MB per user
 export const DEFAULT_MAX_SITE_ASSET_BYTES = 15 * 1024 * 1024; // 15 MB per site
 export const DEFAULT_MAX_USER_ASSET_COUNT = 50; // 50 assets per user
 export const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/webp", "image/jpeg"]);
+export const ALLOWED_AUDIO_MIMES = new Set([
+  "audio/ogg",
+  "audio/webm",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/wav",
+]);
 
 function positiveQuota(raw, fallback) {
   const n = Number(raw);
@@ -241,6 +255,189 @@ export function detectImageFormat(bytes) {
   return detected;
 }
 
+export function detectAudioFormat(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) return null;
+  let detected = null;
+  // Ogg container ("OggS")
+  if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+    detected = { mimeType: "audio/ogg", ext: "ogg" };
+  } else if (
+    // WebM / EBML ("1A 45 DF A3")
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    detected = { mimeType: "audio/webm", ext: "webm" };
+  } else if (
+    // RIFF WAVE ("RIFF" + "WAVE")
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  ) {
+    detected = { mimeType: "audio/wav", ext: "wav" };
+  } else if (
+    // ISO BMFF MP4/M4A ("ftyp" at offset 4)
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    detected = { mimeType: "audio/mp4", ext: "m4a" };
+  } else if (
+    // MP3 ("ID3" tag or MPEG frame sync 11 bits)
+    (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+    (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+  ) {
+    detected = { mimeType: "audio/mpeg", ext: "mp3" };
+  }
+  if (!detected || hasEmbeddedActiveMarkup(bytes)) {
+    return null;
+  }
+  return detected;
+}
+
+async function computeSha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function checkR2StorageQuota(env, userId, siteSlug, incomingBytes) {
+  const maxGlobalBytes = positiveQuota(env?.MAX_R2_GLOBAL_BYTES, DEFAULT_MAX_GLOBAL_ASSET_BYTES);
+  const maxUserBytes = positiveQuota(env?.MAX_R2_USER_BYTES, DEFAULT_MAX_USER_ASSET_BYTES);
+  const maxSiteBytes = positiveQuota(env?.MAX_R2_SITE_BYTES, DEFAULT_MAX_SITE_ASSET_BYTES);
+  const maxUserAssets = positiveQuota(env?.MAX_R2_USER_ASSETS, DEFAULT_MAX_USER_ASSET_COUNT);
+
+  const assetUsage = await env.DB.prepare(
+    `SELECT
+       COALESCE(SUM(byte_size), 0) AS global_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN byte_size ELSE 0 END), 0) AS user_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? AND site_slug = ? THEN byte_size ELSE 0 END), 0) AS site_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN 1 ELSE 0 END), 0) AS user_count
+     FROM site_assets`,
+  )
+    .bind(userId, userId, siteSlug, userId)
+    .first();
+
+  const voiceUsage = await env.DB.prepare(
+    `SELECT
+       COALESCE(SUM(byte_size), 0) AS global_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN byte_size ELSE 0 END), 0) AS user_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? AND site_slug = ? THEN byte_size ELSE 0 END), 0) AS site_bytes,
+       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN 1 ELSE 0 END), 0) AS user_count
+     FROM site_voiceovers`,
+  )
+    .bind(userId, userId, siteSlug, userId)
+    .first()
+    .catch(() => null);
+
+  const globalBytes = Number(assetUsage?.global_bytes || 0) + Number(voiceUsage?.global_bytes || 0);
+  const userBytes = Number(assetUsage?.user_bytes || 0) + Number(voiceUsage?.user_bytes || 0);
+  const siteBytes = Number(assetUsage?.site_bytes || 0) + Number(voiceUsage?.site_bytes || 0);
+  const userCount = Number(assetUsage?.user_count || 0) + Number(voiceUsage?.user_count || 0);
+
+  return (
+    globalBytes + incomingBytes <= maxGlobalBytes &&
+    userBytes + incomingBytes <= maxUserBytes &&
+    siteBytes + incomingBytes <= maxSiteBytes &&
+    userCount + 1 <= maxUserAssets
+  );
+}
+
+async function resolveOwnedMediaSite(request, env, rawSlug, limitKeyPrefix) {
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return { errorResponse: jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401) };
+  }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) {
+    return { errorResponse: originErr };
+  }
+  const decSlug = safeDecodeURIComponent(rawSlug);
+  const slug = decSlug === null ? null : validateSlug(decSlug);
+  if (!slug) {
+    return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Invalid site slug." }, 400) };
+  }
+  const rate = await checkEdgeRateLimit(env, "RL_SITE", `${limitKeyPrefix}:${user.id}`, 40, 60_000);
+  if (!rate.ok) {
+    return {
+      errorResponse: jsonResponse(
+        { ok: false, status: 429, error: "Media upload rate limit exceeded." },
+        429,
+        { "Retry-After": String(rate.retryAfterSeconds || 60) },
+      ),
+    };
+  }
+
+  await ensureTrackCSchema(env.DB);
+  const siteRow = await env.DB.prepare(
+    "SELECT id, owner_user_id, slug, published FROM sites WHERE owner_user_id = ? AND slug = ?",
+  )
+    .bind(user.id, slug)
+    .first();
+  if (!siteRow) {
+    return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Owned site not found." }, 404) };
+  }
+  return { user, slug, siteRow };
+}
+
+async function parseUploadedMediaPayload(request, maxBytes) {
+  const clHeader = request.headers?.get?.("content-length");
+  if (clHeader !== null && clHeader !== undefined && clHeader !== "") {
+    const cl = Number(clHeader);
+    if (Number.isFinite(cl) && cl > maxBytes + 64 * 1024) {
+      return { errorResponse: jsonResponse({ ok: false, status: 413, error: "Upload payload exceeds size limit." }, 413) };
+    }
+  }
+
+  const ct = String(request.headers?.get?.("content-type") || "").toLowerCase();
+  if (ct.includes("multipart/form-data")) {
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Invalid multipart form body." }, 400) };
+    }
+    const file = form.get("file");
+    if (!file || typeof file.arrayBuffer !== "function") {
+      return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Missing 'file' field in upload." }, 400) };
+    }
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (bytes.byteLength > maxBytes) {
+      return { errorResponse: jsonResponse({ ok: false, status: 413, error: "Uploaded file exceeds size cap." }, 413) };
+    }
+    const meta = {};
+    for (const key of ["assetKind", "roomId", "source", "clipHash", "textHash", "targetLabel"]) {
+      const val = form.get(key);
+      if (typeof val === "string") meta[key] = val.trim();
+    }
+    return { bytes, meta };
+  }
+
+  const buf = await request.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  if (bytes.byteLength > maxBytes) {
+    return { errorResponse: jsonResponse({ ok: false, status: 413, error: "Uploaded payload exceeds size cap." }, 413) };
+  }
+  return {
+    bytes,
+    meta: {
+      assetKind: String(request.headers?.get?.("x-asset-kind") || "").trim(),
+      roomId: String(request.headers?.get?.("x-room-id") || "").trim(),
+      source: String(request.headers?.get?.("x-media-source") || "").trim(),
+      clipHash: String(request.headers?.get?.("x-clip-hash") || "").trim(),
+      textHash: String(request.headers?.get?.("x-text-hash") || "").trim(),
+      targetLabel: String(request.headers?.get?.("x-target-label") || "").trim(),
+    },
+  };
+}
+
 export async function storeVerifiedSiteAsset(
   env,
   {
@@ -267,7 +464,7 @@ export async function storeVerifiedSiteAsset(
       ok: false,
       status: 413,
       code: "ASSET_TOO_LARGE",
-      error: "Generated image exceeds 2 MB size cap.",
+      error: "Image exceeds 2 MB size cap.",
     };
   }
   const fmt = detectImageFormat(bytes);
@@ -289,8 +486,7 @@ export async function storeVerifiedSiteAsset(
   }
 
   await ensureTrackCSchema(env.DB);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const sha256 = await computeSha256Hex(bytes);
 
   // Deduplicate identical uploads for the same user + site before touching R2
   const existingDup = await env.DB.prepare(
@@ -317,26 +513,8 @@ export async function storeVerifiedSiteAsset(
   }
 
   // Enforce global, per-user, and per-site R2 byte/count quotas before R2 PUT
-  const maxGlobalBytes = positiveQuota(env?.MAX_R2_GLOBAL_BYTES, DEFAULT_MAX_GLOBAL_ASSET_BYTES);
-  const maxUserBytes = positiveQuota(env?.MAX_R2_USER_BYTES, DEFAULT_MAX_USER_ASSET_BYTES);
-  const maxSiteBytes = positiveQuota(env?.MAX_R2_SITE_BYTES, DEFAULT_MAX_SITE_ASSET_BYTES);
-  const maxUserAssets = positiveQuota(env?.MAX_R2_USER_ASSETS, DEFAULT_MAX_USER_ASSET_COUNT);
-  const usage = await env.DB.prepare(
-    `SELECT
-       COALESCE(SUM(byte_size), 0) AS global_bytes,
-       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN byte_size ELSE 0 END), 0) AS user_bytes,
-       COALESCE(SUM(CASE WHEN owner_user_id = ? AND site_slug = ? THEN byte_size ELSE 0 END), 0) AS site_bytes,
-       COALESCE(SUM(CASE WHEN owner_user_id = ? THEN 1 ELSE 0 END), 0) AS user_count
-     FROM site_assets`,
-  )
-    .bind(user.id, user.id, siteSlug, user.id)
-    .first();
-  if (
-    Number(usage?.global_bytes || 0) + bytes.byteLength > maxGlobalBytes ||
-    Number(usage?.user_bytes || 0) + bytes.byteLength > maxUserBytes ||
-    Number(usage?.site_bytes || 0) + bytes.byteLength > maxSiteBytes ||
-    Number(usage?.user_count || 0) + 1 > maxUserAssets
-  ) {
+  const withinQuota = await checkR2StorageQuota(env, user.id, siteSlug, bytes.byteLength);
+  if (!withinQuota) {
     return {
       ok: false,
       status: 507,
@@ -405,19 +583,261 @@ export async function storeVerifiedSiteAsset(
   };
 }
 
-export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAssetId, ctx = null) {
+export async function storeVerifiedSiteVoiceover(
+  env,
+  {
+    user,
+    siteSlug,
+    bytes,
+    clipHash = "",
+    textHash = "",
+    targetLabel = "",
+  },
+) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
+    return {
+      ok: false,
+      status: 422,
+      code: "INVALID_AUDIO_BYTES",
+      error: "Audio payload is empty or invalid.",
+    };
+  }
+  if (bytes.byteLength > MAX_VOICEOVER_BYTES) {
+    return {
+      ok: false,
+      status: 413,
+      code: "VOICEOVER_TOO_LARGE",
+      error: "Voiceover exceeds 5 MB size cap.",
+    };
+  }
+  const fmt = detectAudioFormat(bytes);
+  if (!fmt) {
+    return {
+      ok: false,
+      status: 422,
+      code: "INVALID_AUDIO_BYTES",
+      error: "Audio payload failed Ogg/WebM/MP3/MP4/WAV magic-byte inspection.",
+    };
+  }
+  if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.put !== "function") {
+    return {
+      ok: false,
+      status: 503,
+      code: "R2_UNCONFIGURED",
+      error: "R2 SITE_ASSETS bucket is not configured.",
+    };
+  }
+
+  await ensureTrackCSchema(env.DB);
+  const sha256 = await computeSha256Hex(bytes);
+  const cleanClipHash = String(clipHash || "").trim().slice(0, 128);
+  const cleanTextHash = String(textHash || "").trim().slice(0, 128);
+  const cleanLabel = String(targetLabel || "").trim().slice(0, 160);
+
+  const existingDup = await env.DB.prepare(
+    "SELECT id, mime_type, byte_size, sha256, clip_hash, text_hash, target_label FROM site_voiceovers WHERE owner_user_id = ? AND site_slug = ? AND sha256 = ? LIMIT 1",
+  )
+    .bind(user.id, siteSlug, sha256)
+    .first();
+  if (existingDup) {
+    return {
+      ok: true,
+      deduplicated: true,
+      voiceover: {
+        id: existingDup.id,
+        url: `/u/${encodeURIComponent(user.handle)}/${encodeURIComponent(siteSlug)}/voiceovers/${existingDup.id}`,
+        mimeType: existingDup.mime_type,
+        byteSize: Number(existingDup.byte_size || bytes.byteLength),
+        sha256: existingDup.sha256,
+        clipHash: existingDup.clip_hash || cleanClipHash,
+        textHash: existingDup.text_hash || cleanTextHash,
+        targetLabel: existingDup.target_label || cleanLabel,
+      },
+    };
+  }
+
+  const withinQuota = await checkR2StorageQuota(env, user.id, siteSlug, bytes.byteLength);
+  if (!withinQuota) {
+    return {
+      ok: false,
+      status: 507,
+      code: "STORAGE_QUOTA_EXCEEDED",
+      error: "Voiceover storage quota exceeded.",
+    };
+  }
+
+  const voiceoverId = crypto.randomUUID();
+  const r2Key = `sites/${user.id}/${siteSlug}/voiceovers/${voiceoverId}.${fmt.ext}`;
+  await env.SITE_ASSETS.put(r2Key, bytes, {
+    httpMetadata: {
+      contentType: fmt.mimeType,
+      cacheControl: "public, max-age=31536000, immutable",
+    },
+    customMetadata: {
+      voiceoverId,
+      ownerUserId: user.id,
+      siteSlug,
+      sha256,
+    },
+  });
+
+  try {
+    await env.DB.prepare(
+      `INSERT INTO site_voiceovers (
+        id, owner_user_id, site_slug, clip_hash, text_hash, target_label, mime_type, byte_size, sha256, r2_key
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        voiceoverId,
+        user.id,
+        siteSlug,
+        cleanClipHash,
+        cleanTextHash,
+        cleanLabel,
+        fmt.mimeType,
+        bytes.byteLength,
+        sha256,
+        r2Key,
+      )
+      .run();
+  } catch (err) {
+    if (typeof env.SITE_ASSETS.delete === "function") {
+      await env.SITE_ASSETS.delete(r2Key).catch(() => {});
+    }
+    throw err;
+  }
+
+  return {
+    ok: true,
+    voiceover: {
+      id: voiceoverId,
+      url: `/u/${encodeURIComponent(user.handle)}/${encodeURIComponent(siteSlug)}/voiceovers/${voiceoverId}`,
+      mimeType: fmt.mimeType,
+      byteSize: bytes.byteLength,
+      sha256,
+      clipHash: cleanClipHash,
+      textHash: cleanTextHash,
+      targetLabel: cleanLabel,
+    },
+  };
+}
+
+export async function handleUploadSiteAsset(request, env, rawSlug) {
+  const ctx = await resolveOwnedMediaSite(request, env, rawSlug, "upload_asset");
+  if (ctx.errorResponse) return ctx.errorResponse;
+  const parsed = await parseUploadedMediaPayload(request, MAX_ASSET_BYTES);
+  if (parsed.errorResponse) return parsed.errorResponse;
+
+  const rawKind = parsed.meta.assetKind;
+  const assetKind = ["plate", "sprite", "attachment"].includes(rawKind) ? rawKind : "attachment";
+  const provider = parsed.meta.source === "webcam" ? "webcam" : "user-upload";
+  const stored = await storeVerifiedSiteAsset(env, {
+    user: ctx.user,
+    siteSlug: ctx.slug,
+    roomId: parsed.meta.roomId || "",
+    assetKind,
+    bytes: parsed.bytes,
+    promptSummary: parsed.meta.targetLabel || "",
+    provider,
+    model: "human",
+  });
+  if (!stored.ok) {
+    return jsonResponse(
+      { ok: false, status: stored.status || 422, code: stored.code, error: stored.error },
+      stored.status || 422,
+    );
+  }
+  return jsonResponse({ ok: true, status: 201, asset: stored.asset }, 201);
+}
+
+export async function handleUploadSiteVoiceover(request, env, rawSlug) {
+  const ctx = await resolveOwnedMediaSite(request, env, rawSlug, "upload_voiceover");
+  if (ctx.errorResponse) return ctx.errorResponse;
+  const parsed = await parseUploadedMediaPayload(request, MAX_VOICEOVER_BYTES);
+  if (parsed.errorResponse) return parsed.errorResponse;
+
+  const stored = await storeVerifiedSiteVoiceover(env, {
+    user: ctx.user,
+    siteSlug: ctx.slug,
+    bytes: parsed.bytes,
+    clipHash: parsed.meta.clipHash || "",
+    textHash: parsed.meta.textHash || "",
+    targetLabel: parsed.meta.targetLabel || "",
+  });
+  if (!stored.ok) {
+    return jsonResponse(
+      { ok: false, status: stored.status || 422, code: stored.code, error: stored.error },
+      stored.status || 422,
+    );
+  }
+  return jsonResponse({ ok: true, status: 201, voiceover: stored.voiceover }, 201);
+}
+
+export async function handleListSiteVoiceovers(request, env, rawSlug) {
+  const ctx = await resolveOwnedMediaSite(request, env, rawSlug, "list_voiceovers");
+  if (ctx.errorResponse) return ctx.errorResponse;
+  const rows = await env.DB.prepare(
+    `SELECT id, clip_hash, text_hash, target_label, mime_type, byte_size, sha256, created_at
+     FROM site_voiceovers
+     WHERE owner_user_id = ? AND site_slug = ?
+     ORDER BY created_at DESC LIMIT 100`,
+  )
+    .bind(ctx.user.id, ctx.slug)
+    .all();
+  const voiceovers = (rows?.results || []).map((row) => ({
+    id: row.id,
+    url: `/u/${encodeURIComponent(ctx.user.handle)}/${encodeURIComponent(ctx.slug)}/voiceovers/${row.id}`,
+    clipHash: row.clip_hash || "",
+    textHash: row.text_hash || "",
+    targetLabel: row.target_label || "",
+    mimeType: row.mime_type,
+    byteSize: Number(row.byte_size || 0),
+    sha256: row.sha256,
+    createdAt: row.created_at,
+  }));
+  return jsonResponse({ ok: true, status: 200, voiceovers }, 200);
+}
+
+export async function handleDeleteSiteVoiceover(request, env, rawSlug, rawVoiceoverId) {
+  const ctx = await resolveOwnedMediaSite(request, env, rawSlug, "delete_voiceover");
+  if (ctx.errorResponse) return ctx.errorResponse;
+  const decId = safeDecodeURIComponent(rawVoiceoverId);
+  const voiceoverId = decId ? decId.trim() : "";
+  if (!voiceoverId || !ASSET_ID_RE.test(voiceoverId)) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid voiceover ID." }, 400);
+  }
+  const row = await env.DB.prepare(
+    "SELECT id, r2_key FROM site_voiceovers WHERE id = ? AND owner_user_id = ? AND site_slug = ?",
+  )
+    .bind(voiceoverId, ctx.user.id, ctx.slug)
+    .first();
+  if (!row) {
+    return jsonResponse({ ok: false, status: 404, error: "Voiceover not found." }, 404);
+  }
+  if (typeof env.SITE_ASSETS?.delete === "function") {
+    await env.SITE_ASSETS.delete(row.r2_key).catch(() => {});
+  }
+  await env.DB.prepare(
+    "DELETE FROM site_voiceovers WHERE id = ? AND owner_user_id = ? AND site_slug = ?",
+  )
+    .bind(voiceoverId, ctx.user.id, ctx.slug)
+    .run();
+  return jsonResponse({ ok: true, status: 200, deletedVoiceoverId: voiceoverId }, 200);
+}
+
+async function serveStoredR2Media(request, env, rawHandle, rawSlug, rawMediaId, ctx, { table, allowedMimes, notFoundMessage }) {
   const decHandle = safeDecodeURIComponent(rawHandle);
   const decSlug = safeDecodeURIComponent(rawSlug);
-  const decAssetId = safeDecodeURIComponent(rawAssetId);
-  if (decHandle === null || decSlug === null || decAssetId === null) {
+  const decMediaId = safeDecodeURIComponent(rawMediaId);
+  if (decHandle === null || decSlug === null || decMediaId === null) {
     return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding." }, 400);
   }
 
   const handle = validateHandle(decHandle);
   const slug = validateSlug(decSlug);
-  const assetId = decAssetId.trim();
-  if (!handle || !slug || !ASSET_ID_RE.test(assetId)) {
-    return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
+  const mediaId = decMediaId.trim();
+  if (!handle || !slug || !ASSET_ID_RE.test(mediaId)) {
+    return jsonResponse({ ok: false, status: 404, error: notFoundMessage }, 404);
   }
 
   const edgeCache = typeof caches !== "undefined" && caches?.default ? caches.default : null;
@@ -439,27 +859,27 @@ export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAs
   await ensureTrackCSchema(env.DB);
   const row = await env.DB.prepare(
     `SELECT a.id, a.owner_user_id, a.site_slug, a.mime_type, a.byte_size, a.sha256, a.r2_key, s.published
-     FROM site_assets a
+     FROM ${table} a
      JOIN users u ON u.id = a.owner_user_id
      JOIN sites s ON s.owner_user_id = a.owner_user_id AND s.slug = a.site_slug
      WHERE u.handle = ? AND a.site_slug = ? AND a.id = ?`,
   )
-    .bind(handle, slug, assetId)
+    .bind(handle, slug, mediaId)
     .first();
 
   if (!row) {
-    return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
+    return jsonResponse({ ok: false, status: 404, error: notFoundMessage }, 404);
   }
 
   if (!row.published) {
     const sessionUser = await getSessionUser(request, env);
     if (!sessionUser || sessionUser.id !== row.owner_user_id) {
-      return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
+      return jsonResponse({ ok: false, status: 404, error: notFoundMessage }, 404);
     }
   }
 
-  if (!ALLOWED_IMAGE_MIMES.has(row.mime_type)) {
-    return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
+  if (!allowedMimes.has(row.mime_type)) {
+    return jsonResponse({ ok: false, status: 404, error: notFoundMessage }, 404);
   }
 
   const etag = row.sha256 ? `"${row.sha256}"` : null;
@@ -472,7 +892,7 @@ export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAs
 
   const r2Obj = await env?.SITE_ASSETS?.get?.(row.r2_key);
   if (!r2Obj) {
-    return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
+    return jsonResponse({ ok: false, status: 404, error: notFoundMessage }, 404);
   }
 
   const headers = new Headers();
@@ -501,4 +921,20 @@ export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAs
     }
   }
   return response;
+}
+
+export async function handleGetSiteAsset(request, env, rawHandle, rawSlug, rawAssetId, ctx = null) {
+  return serveStoredR2Media(request, env, rawHandle, rawSlug, rawAssetId, ctx, {
+    table: "site_assets",
+    allowedMimes: ALLOWED_IMAGE_MIMES,
+    notFoundMessage: "Asset not found.",
+  });
+}
+
+export async function handleGetSiteVoiceover(request, env, rawHandle, rawSlug, rawVoiceoverId, ctx = null) {
+  return serveStoredR2Media(request, env, rawHandle, rawSlug, rawVoiceoverId, ctx, {
+    table: "site_voiceovers",
+    allowedMimes: ALLOWED_AUDIO_MIMES,
+    notFoundMessage: "Voiceover not found.",
+  });
 }

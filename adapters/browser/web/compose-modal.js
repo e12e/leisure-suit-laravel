@@ -4,6 +4,7 @@
  */
 
 import {
+  attachMediaFieldControls,
   buildPropFieldInput,
   defaultTargetRoomForKind,
   filterGuestVisibleThings,
@@ -250,6 +251,18 @@ export function createComposeModalController({
             : "";
       const { wrapper, input } = buildPropFieldInput(doc, "compose", pd, initVal);
       inputs.push(input);
+      attachMediaFieldControls({
+        doc,
+        app,
+        propName: pd.name,
+        kindName: activeKindDef.kind,
+        inputEl: input,
+        wrapperEl: wrapper,
+        onChange: (val) => {
+          state.draftValues[pd.name] = val;
+        },
+        labelPrefix: kindLabel,
+      });
       form.append(wrapper);
 
       if (pd.name === "title" || pd.name === "name" || pd.name === "item" || pd.name === "role" || pd.name === "milestone") {
@@ -284,6 +297,15 @@ export function createComposeModalController({
         state.draftValues.description = descInput.value;
       });
       descWrapper.append(descLabel, descInput);
+      attachMediaFieldControls({
+        doc,
+        app,
+        propName: "description",
+        kindName: activeKindDef.kind,
+        inputEl: descInput,
+        wrapperEl: descWrapper,
+        labelPrefix: kindLabel,
+      });
       inputs.push(descInput);
       form.append(descWrapper);
     }

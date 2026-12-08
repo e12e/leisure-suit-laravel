@@ -3017,6 +3017,164 @@ async function main() {
     });
     assert.equal(logsOk.status, 200);
     assert.ok(Array.isArray(logsOk.json.logs));
+
+    // Direct user image upload & human voiceover endpoints (Zero AI)
+    const mediaObjects = new Map();
+    const envWithMediaR2 = {
+      ...envWithBetaVault,
+      SITE_ASSETS: {
+        async put(key, value, opts = {}) {
+          const bytes =
+            value instanceof Uint8Array
+              ? new Uint8Array(value)
+              : new Uint8Array(await new Response(value).arrayBuffer());
+          mediaObjects.set(key, { bytes, httpMetadata: opts.httpMetadata || {} });
+          return { key, size: bytes.byteLength };
+        },
+        async get(key) {
+          const entry = mediaObjects.get(key);
+          if (!entry) return null;
+          return {
+            key,
+            size: entry.bytes.byteLength,
+            httpMetadata: entry.httpMetadata,
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(entry.bytes);
+                controller.close();
+              },
+            }),
+          };
+        },
+        async delete(key) {
+          mediaObjects.delete(key);
+        },
+      },
+    };
+
+    const samplePng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const pngForm = new FormData();
+    pngForm.append("file", new Blob([samplePng], { type: "image/png" }), "headshot.png");
+    pngForm.append("assetKind", "attachment");
+    pngForm.append("source", "webcam");
+    const upImgRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/sites/bob-workshop/assets`, {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: bobCookie },
+        body: pngForm,
+      }),
+      envWithMediaR2,
+    );
+    assert.equal(upImgRes.status, 201);
+    const upImgJson = await upImgRes.json();
+    assert.equal(upImgJson.ok, true);
+    assert.equal(upImgJson.asset.provider, "webcam");
+    assert.equal(upImgJson.asset.mimeType, "image/png");
+
+    const servedImgRes = await worker.fetch(
+      new Request(`${ORIGIN}${upImgJson.asset.url}`, { method: "GET" }),
+      envWithMediaR2,
+    );
+    assert.equal(servedImgRes.status, 200);
+    assert.equal(servedImgRes.headers.get("content-type"), "image/png");
+    assert.equal(servedImgRes.headers.get("x-content-type-options"), "nosniff");
+
+    const badSvgForm = new FormData();
+    badSvgForm.append(
+      "file",
+      new Blob([Buffer.from("<svg onload=alert(1)>", "utf8")], { type: "image/png" }),
+      "fake.png",
+    );
+    const badImgRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/sites/bob-workshop/assets`, {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: bobCookie },
+        body: badSvgForm,
+      }),
+      envWithMediaR2,
+    );
+    assert.equal(badImgRes.status, 422);
+
+    // Valid 44-byte RIFF/WAVE human voiceover upload, list, serve, delete
+    const wavHeader = Buffer.alloc(52);
+    wavHeader.write("RIFF", 0, "ascii");
+    wavHeader.writeUInt32LE(44, 4);
+    wavHeader.write("WAVE", 8, "ascii");
+    wavHeader.write("fmt ", 12, "ascii");
+    wavHeader.writeUInt32LE(16, 16);
+    wavHeader.writeUInt16LE(1, 20);
+    wavHeader.writeUInt16LE(1, 22);
+    wavHeader.writeUInt32LE(24000, 24);
+    wavHeader.writeUInt32LE(48000, 28);
+    wavHeader.writeUInt16LE(2, 32);
+    wavHeader.writeUInt16LE(16, 34);
+    wavHeader.write("data", 36, "ascii");
+    wavHeader.writeUInt32LE(8, 40);
+
+    const voForm = new FormData();
+    voForm.append("file", new Blob([wavHeader], { type: "audio/wav" }), "intro.wav");
+    voForm.append("clipHash", "b".repeat(64));
+    voForm.append("textHash", "c".repeat(64));
+    voForm.append("targetLabel", "Site Intro");
+    const upVoRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/sites/bob-workshop/voiceovers`, {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: bobCookie },
+        body: voForm,
+      }),
+      envWithMediaR2,
+    );
+    assert.equal(upVoRes.status, 201);
+    const upVoJson = await upVoRes.json();
+    assert.equal(upVoJson.ok, true);
+    assert.equal(upVoJson.voiceover.mimeType, "audio/wav");
+
+    const badVoForm = new FormData();
+    badVoForm.append(
+      "file",
+      new Blob([Buffer.from("<script>alert(1)</script>", "utf8")], { type: "audio/wav" }),
+      "fake.wav",
+    );
+    const badVoRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/sites/bob-workshop/voiceovers`, {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: bobCookie },
+        body: badVoForm,
+      }),
+      envWithMediaR2,
+    );
+    assert.equal(badVoRes.status, 422);
+
+    const listVoRes = await callJson(envWithMediaR2, ORIGIN, "/api/sites/bob-workshop/voiceovers", {
+      method: "GET",
+      cookie: bobCookie,
+    });
+    assert.equal(listVoRes.status, 200);
+    assert.equal(listVoRes.json.voiceovers.length, 1);
+
+    const serveVoRes = await worker.fetch(
+      new Request(`${ORIGIN}${upVoJson.voiceover.url}`, { method: "GET" }),
+      envWithMediaR2,
+    );
+    assert.equal(serveVoRes.status, 200);
+    assert.equal(serveVoRes.headers.get("content-type"), "audio/wav");
+
+    const delVoRes = await callJson(
+      envWithMediaR2,
+      ORIGIN,
+      `/api/sites/bob-workshop/voiceovers/${upVoJson.voiceover.id}`,
+      {
+        method: "DELETE",
+        cookie: bobCookie,
+        headers: { origin: ORIGIN },
+      },
+    );
+    assert.equal(delVoRes.status, 200);
+    assert.equal(delVoRes.json.deletedVoiceoverId, upVoJson.voiceover.id);
+
     await env.DB.prepare("UPDATE users SET role = 'user' WHERE id = ?")
       .bind(adaId)
       .run();

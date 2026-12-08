@@ -136,6 +136,7 @@ export function initQuickAudioControls(app, options = {}) {
   const popoverTtsBtn = doc.getElementById("popover-tts-toggle-btn");
   const popoverEarconsBtn = doc.getElementById("popover-earcons-toggle-btn");
   const popoverReadNowBtn = doc.getElementById("popover-read-now-btn");
+  const popoverRecordVoiceBtn = doc.getElementById("popover-record-voice-btn");
   const popoverStopSpeechBtn = doc.getElementById("popover-stop-speech-btn");
   const popoverSettingsBtn = doc.getElementById("popover-audio-settings-btn");
 
@@ -275,6 +276,18 @@ export function initQuickAudioControls(app, options = {}) {
       return;
     }
     app?.getSpeechController?.()?.readActiveContent?.();
+  });
+
+  popoverRecordVoiceBtn?.addEventListener("click", () => {
+    closeAudioPopover();
+    const scene = app?.getScene?.() || {};
+    const text = scene?.room?.description || scene?.intro || scene?.title || "";
+    const label = scene?.room?.name || scene?.title || "Scene Narration";
+    app?.openVoiceoverRecorder?.({
+      text,
+      speaker: "narrator",
+      label,
+    });
   });
 
   popoverStopSpeechBtn?.addEventListener("click", () => {

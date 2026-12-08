@@ -12,7 +12,7 @@ Status shows Contact and Experience.
 
 # Domain Models & Properties
 A Contact is a kind of person.
-A Contact has a required text called name and a text called headline and a text called company and a text called website and a text called email.
+A Contact has a required text called name and a text called headline and a text called company and a text called website and a text called email and a text called photo.
 
 A WebPage is a kind of thing.
 A WebPage has a text called title and a text called url and a text called summary.

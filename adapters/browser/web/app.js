@@ -39,6 +39,7 @@ import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
 import { createComputerScreenController } from "./computer-ui.js";
 import { createChatCompanionController } from "./chat-companion.js";
+import { createMediaCaptureController } from "./media-capture.js";
 import { compileStaticBundle } from "./static-bundle.js";
 import {
   findAuthUnlockThing,
@@ -235,6 +236,10 @@ const dom = {
   companionDialogTitle: document.getElementById("companion-dialog-title"),
   companionDialogBody: document.getElementById("companion-dialog-body"),
   companionCloseBtn: document.getElementById("companion-close-btn"),
+  mediaCaptureDialog: document.getElementById("media-capture-dialog"),
+  mediaCaptureTitle: document.getElementById("media-capture-title"),
+  mediaCaptureBody: document.getElementById("media-capture-body"),
+  mediaCaptureCloseBtn: document.getElementById("media-capture-close-btn"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
   headerSponsorLink: document.getElementById("header-sponsor-link"),
   docsSponsorLink: document.getElementById("docs-sponsor-link"),
@@ -2208,6 +2213,23 @@ async function initApp() {
     },
   });
 
+  appState.mediaCapture = createMediaCaptureController({
+    dialogEl: dom.mediaCaptureDialog,
+    titleEl: dom.mediaCaptureTitle,
+    bodyEl: dom.mediaCaptureBody,
+    closeBtnEl: dom.mediaCaptureCloseBtn,
+    onAnnounce: announce,
+    getContext: () => {
+      const auth = appState.authController?.getState?.() || {};
+      return {
+        apiBase: auth.edgeUrl || getConfiguredEdgeUrl() || "./",
+        siteSlug: auth.publish?.slug || "",
+        signedIn: Boolean(auth.authenticated && auth.user),
+        worldId: getActiveWorldIdFallback(),
+      };
+    },
+  });
+
   appState.readerModal = createReaderModalController({
     dialogEl: dom.readerDialog,
     titleEl: dom.readerDialogTitle,
@@ -2445,6 +2467,9 @@ window.lslApp = {
   openReader: (thing, opts) => appState.readerModal?.openThing?.(thing, appState.scene, opts),
   openCompose: (opts) => appState.composeModal?.open?.(opts),
   openSearch: (opts) => appState.searchModal?.open?.(opts),
+  openVoiceoverRecorder: (opts) => appState.mediaCapture?.openVoiceoverRecorder?.(opts),
+  openPhotoCapture: (opts) => appState.mediaCapture?.openPhotoCapture?.(opts),
+  getMediaCaptureController: () => appState.mediaCapture,
   markdownExcerpt: (md, maxLen) =>
     typeof appState.transport?.markdownExcerpt === "function"
       ? appState.transport.markdownExcerpt(md, maxLen)

@@ -149,7 +149,16 @@ export async function handleDeleteOwnedSite(request, env, rawSlug) {
     .bind(siteRow.owner_user_id, siteRow.slug)
     .all()
     .catch(() => ({ results: [] }));
-  const r2Keys = (assetsRes?.results || []).map((row) => row?.r2_key).filter(Boolean);
+  const voiceoversRes = await env.DB.prepare(
+    "SELECT r2_key FROM site_voiceovers WHERE owner_user_id = ? AND site_slug = ?",
+  )
+    .bind(siteRow.owner_user_id, siteRow.slug)
+    .all()
+    .catch(() => ({ results: [] }));
+  const r2Keys = [
+    ...(assetsRes?.results || []).map((row) => row?.r2_key).filter(Boolean),
+    ...(voiceoversRes?.results || []).map((row) => row?.r2_key).filter(Boolean),
+  ];
 
   await deleteR2KeysSafely(env, r2Keys);
 
@@ -160,6 +169,10 @@ export async function handleDeleteOwnedSite(request, env, rawSlug) {
     ["DELETE FROM site_revisions WHERE site_id = ?", [siteRow.id]],
     [
       "DELETE FROM site_assets WHERE owner_user_id = ? AND site_slug = ?",
+      [siteRow.owner_user_id, siteRow.slug],
+    ],
+    [
+      "DELETE FROM site_voiceovers WHERE owner_user_id = ? AND site_slug = ?",
       [siteRow.owner_user_id, siteRow.slug],
     ],
     [

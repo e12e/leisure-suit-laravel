@@ -20,7 +20,7 @@ export const MAX_JSON_BODY_BYTES = 256 * 1024;
 export const MAX_SANITIZE_NODES = 10_000;
 
 export const CSP_HEADER =
-  "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -90,6 +90,7 @@ export function copySafeProperties(target, source) {
 export function withSecurityHeaders(response) {
   const nextHeaders = new Headers(response.headers);
   nextHeaders.set("Content-Security-Policy", CSP_HEADER);
+  nextHeaders.set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()");
   nextHeaders.set("X-Content-Type-Options", "nosniff");
   nextHeaders.set("Referrer-Policy", "no-referrer");
   return new Response(response.body, {

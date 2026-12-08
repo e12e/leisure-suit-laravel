@@ -219,6 +219,20 @@ CREATE TABLE IF NOT EXISTS site_deployments (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS site_voiceovers (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  site_slug TEXT NOT NULL,
+  clip_hash TEXT NOT NULL DEFAULT '',
+  text_hash TEXT NOT NULL DEFAULT '',
+  target_label TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('audio/ogg', 'audio/webm', 'audio/mpeg', 'audio/mp4', 'audio/wav')),
+  byte_size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  r2_key TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_user_secrets_user ON user_secrets(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_recovery_codes_user ON user_recovery_codes(user_id);
 CREATE INDEX IF NOT EXISTS idx_step_up_grants_expires ON step_up_grants(expires_at);
@@ -226,3 +240,5 @@ CREATE INDEX IF NOT EXISTS idx_site_assets_owner_slug ON site_assets(owner_user_
 CREATE INDEX IF NOT EXISTS idx_site_assets_owner_sha ON site_assets(owner_user_id, site_slug, sha256);
 CREATE INDEX IF NOT EXISTS idx_site_revisions_site_ver ON site_revisions(site_id, record_id, version DESC);
 CREATE INDEX IF NOT EXISTS idx_site_deployments_owner_slug ON site_deployments(owner_user_id, site_slug);
+CREATE INDEX IF NOT EXISTS idx_site_voiceovers_owner_slug ON site_voiceovers(owner_user_id, site_slug);
+CREATE INDEX IF NOT EXISTS idx_site_voiceovers_owner_sha ON site_voiceovers(owner_user_id, site_slug, sha256);

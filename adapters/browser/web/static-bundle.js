@@ -274,6 +274,65 @@ function rewriteWikiAnchorsForSubpage(html, slugByTargetKey) {
   return out;
 }
 
+const DATA_IMAGE_URI_RE = /^data:(image\/(?:png|webp|jpeg));base64,([A-Za-z0-9+/=]+)$/i;
+
+function decodeBase64ToBytes(b64) {
+  if (typeof globalThis.Buffer === "function") {
+    return new Uint8Array(globalThis.Buffer.from(b64, "base64"));
+  }
+  const bin = globalThis.atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function fnv1a32Hex(bytes) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i += 1) {
+    hash ^= bytes[i];
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+function extractDataImageToBundleAsset(rawDataUrl, files, mediaCache = null) {
+  const m = String(rawDataUrl || "").trim().match(DATA_IMAGE_URI_RE);
+  if (!m) return "";
+  const mimeType = m[1].toLowerCase();
+  const b64 = m[2];
+  if (mediaCache && mediaCache.has(rawDataUrl)) {
+    return mediaCache.get(rawDataUrl);
+  }
+  let bytes;
+  try {
+    bytes = decodeBase64ToBytes(b64);
+  } catch {
+    return "";
+  }
+  if (!bytes || bytes.byteLength === 0) return "";
+  const ext = mimeType === "image/png" ? "png" : mimeType === "image/jpeg" ? "jpg" : "webp";
+  const digestHex = fnv1a32Hex(bytes);
+  let relPath = `assets/media/${digestHex}.${ext}`;
+  let suffix = 2;
+  while (Object.hasOwn(files, relPath)) {
+    const existing = files[relPath];
+    if (
+      existing instanceof Uint8Array &&
+      existing.byteLength === bytes.byteLength &&
+      existing[0] === bytes[0]
+    ) {
+      break;
+    }
+    relPath = `assets/media/${digestHex}-${suffix}.${ext}`;
+    suffix += 1;
+  }
+  files[relPath] = bytes;
+  if (mediaCache) mediaCache.set(rawDataUrl, relPath);
+  return relPath;
+}
+
 const STANDARD_HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const STANDARD_PRESET_ALIASES = new Map([
   ["swiss-business", "swiss-business"],
@@ -1013,12 +1072,16 @@ function compileStandardWebStaticBundle(opts, {
   const safeCtaUrl = ctaLabel && isSafeStandardRelativeOrHttpUrl(rawCtaUrl) ? rawCtaUrl : "";
 
   let resolvedHeroImg = "";
+  const dataMediaCache = new Map();
   const rawHeroUrl = scrubHostAndSecrets(String(opts.heroImageUrl || "").trim(), knownSecrets);
   if (rawHeroUrl.startsWith("asset:")) {
     const rawAssetId = rawHeroUrl.slice("asset:".length);
     const assetRel =
       assetPathById.get(rawAssetId) || assetPathBySafeId.get(sanitizeAssetSegment(rawAssetId));
     if (assetRel) resolvedHeroImg = `./${assetRel}`;
+  } else if (DATA_IMAGE_URI_RE.test(rawHeroUrl)) {
+    const mediaRel = extractDataImageToBundleAsset(rawHeroUrl, files, dataMediaCache);
+    if (mediaRel) resolvedHeroImg = `./${mediaRel}`;
   } else if (isSafeHttpUrl(rawHeroUrl) || (rawHeroUrl.startsWith("./") && !rawHeroUrl.includes(".."))) {
     resolvedHeroImg = rawHeroUrl;
   }
@@ -1826,6 +1889,13 @@ export function compileStaticBundle(options = {}) {
       rec.properties && typeof rec.properties === "object"
         ? sanitizeSnapshotValue(rec.properties, knownSecrets)
         : {};
+    for (const mediaKey of ["photo", "avatar", "image"]) {
+      const rawVal = safeProps[mediaKey];
+      if (typeof rawVal === "string" && DATA_IMAGE_URI_RE.test(rawVal)) {
+        const mediaRel = extractDataImageToBundleAsset(rawVal, files);
+        if (mediaRel) safeProps[mediaKey] = `./${mediaRel}`;
+      }
+    }
     const safeSlugProp = slug;
     const safeRec = {
       id: safeId,
@@ -1913,6 +1983,24 @@ export function compileStaticBundle(options = {}) {
       ? scrubHostAndSecrets(String(entry.rec.kind), knownSecrets)
       : "";
     const fallbackDesc = scrubHostAndSecrets(String(entry.rec.description || ""), knownSecrets);
+    const matchedSafeRec = safeRecords.find((r) => r.id === entry.safeId);
+    const entryPhotoRel = [
+      matchedSafeRec?.properties?.photo,
+      matchedSafeRec?.properties?.avatar,
+      matchedSafeRec?.properties?.image,
+    ].find(
+      (u) =>
+        typeof u === "string" &&
+        (isSafeHttpUrl(u) || (u.startsWith("./") && !u.includes(".."))),
+    );
+    const entryPhotoSrc = entryPhotoRel
+      ? entryPhotoRel.startsWith("./assets/")
+        ? `.${entryPhotoRel}`
+        : entryPhotoRel
+      : "";
+    const entryPhotoHtml = entryPhotoSrc
+      ? `<p><img class="room-plate" src="${escapeHtml(entryPhotoSrc)}" alt="${escapeHtml(entry.title)}" style="max-inline-size:12rem;border-radius:8px"></p>`
+      : "";
 
     const pageHtml = wikiDesignKey
       ? renderWikiDesignStaticHtml({
@@ -1922,7 +2010,7 @@ export function compileStaticBundle(options = {}) {
           intro,
           pageEntries,
           targetEntry: entry,
-          bodyHtml: bodyHtml || `<p>${escapeHtml(fallbackDesc)}</p>`,
+          bodyHtml: `${entryPhotoHtml}${bodyHtml || `<p>${escapeHtml(fallbackDesc)}</p>`}`,
           tocItems,
           backlinksHtml,
           isHome: false,
@@ -1946,6 +2034,7 @@ export function compileStaticBundle(options = {}) {
       ${scrubbedKind ? `<p class="subtitle">${escapeHtml(scrubbedKind)}</p>` : ""}
     </header>
     ${tocHtml}
+    ${entryPhotoHtml}
     <article class="prose">${bodyHtml || `<p>${escapeHtml(fallbackDesc)}</p>`}</article>
     ${backlinksHtml}${staticFooterHtml}
   </div>

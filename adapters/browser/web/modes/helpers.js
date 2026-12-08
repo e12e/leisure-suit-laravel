@@ -780,3 +780,88 @@ export function filterGuestSearchHits(hits, activeScene, app = null) {
     return true;
   });
 }
+
+export function isSafeMediaImageUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return false;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  if (/^\.\/[a-zA-Z0-9._~!$&'()*+,;=:@%/-]+$/.test(trimmed) && !trimmed.includes("..")) return true;
+  if (/^\/u\/[a-zA-Z0-9._~!$&'()*+,;=:@%/-]+$/.test(trimmed) && !trimmed.includes("..")) return true;
+  if (/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return true;
+  return false;
+}
+
+export function attachMediaFieldControls({
+  doc,
+  app,
+  propName,
+  kindName = "",
+  inputEl,
+  wrapperEl,
+  onChange = null,
+  labelPrefix = "",
+} = {}) {
+  if (!doc || !wrapperEl || !inputEl || typeof app !== "object" || !app) return;
+  const pName = String(propName || "").trim().toLowerCase();
+  const kName = String(kindName || "").trim().toLowerCase();
+
+  if (["photo", "avatar", "image", "poster"].includes(pName)) {
+    const isPortrait = ["contact", "person", "guest", "user"].includes(kName) || pName === "avatar";
+    const row = doc.createElement("div");
+    row.className = "media-action-row";
+
+    const uploadBtn = doc.createElement("button");
+    uploadBtn.type = "button";
+    uploadBtn.className = "action-btn";
+    uploadBtn.textContent = "Upload Photo";
+    uploadBtn.addEventListener("click", () => {
+      app?.openPhotoCapture?.({
+        title: isPortrait ? "Upload or Capture Headshot" : "Upload or Capture Photo",
+        defaultSquare: isPortrait,
+        initialUrl: inputEl.value || "",
+        onSelected: (url) => {
+          inputEl.value = url;
+          onChange?.(url);
+        },
+      });
+    });
+
+    const camBtn = doc.createElement("button");
+    camBtn.type = "button";
+    camBtn.className = "action-btn";
+    camBtn.textContent = isPortrait ? "Take Headshot (Camera)" : "Take Photo (Camera)";
+    camBtn.addEventListener("click", () => {
+      app?.openPhotoCapture?.({
+        title: isPortrait ? "Take Headshot Photo" : "Take Camera Photo",
+        defaultSquare: isPortrait,
+        initialUrl: inputEl.value || "",
+        onSelected: (url) => {
+          inputEl.value = url;
+          onChange?.(url);
+        },
+      });
+    });
+
+    row.append(uploadBtn, camBtn);
+    wrapperEl.append(row);
+    return;
+  }
+
+  if (pName === "description" || pName === "bio") {
+    const row = doc.createElement("div");
+    row.className = "media-action-row";
+    const recBtn = doc.createElement("button");
+    recBtn.type = "button";
+    recBtn.className = "action-btn";
+    recBtn.textContent = "Record Voiceover";
+    recBtn.addEventListener("click", () => {
+      app?.openVoiceoverRecorder?.({
+        text: inputEl.value || "",
+        speaker: "narrator",
+        label: labelPrefix || humanizePropName(pName),
+      });
+    });
+    row.append(recBtn);
+    wrapperEl.append(row);
+  }
+}
