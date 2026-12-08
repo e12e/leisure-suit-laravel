@@ -73,7 +73,7 @@ PowerBuilder Hawker is a person in The Back Alley.
 The description of PowerBuilder Hawker is "A shivering client-server veteran sitting beside the dumpster with boxed Sybase PowerBuilder 6.5 CDs, Windows for Workgroups 3.11 disks, and a hand-lettered sign.".
 The hotspot of PowerBuilder Hawker is at 44, 46 size 12 by 30.
 
-PowerBuilder Sign is a scenery in The Back Alley with poster "./assets/posters/powerbuilder-sign.webp".
+PowerBuilder Sign is a scenery in The Back Alley with poster "./assets/posters/powerbuilder-sign.webp" and poster-gallery "./assets/posters/powerbuilder-sign.webp,./assets/posters/powerbuilder-sign-back.webp".
 The description of PowerBuilder Sign is "WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL\n(No DataWindows were harmed in the making of this sign)\nPlease help: My legacy client-server app didn't survive Y2K, and SAP won't return my calls.".
 The hotspot of PowerBuilder Sign is at 58, 58 size 12 by 14.
 
@@ -206,6 +206,9 @@ Understand "powerbuilder seller" as PowerBuilder Hawker.
 Understand "veteran" as PowerBuilder Hawker.
 Understand "cardboard sign" as PowerBuilder Sign.
 Understand "sign" as PowerBuilder Sign.
+Understand "flip sign" as using PowerBuilder Sign.
+Understand "flip cardboard sign" as using PowerBuilder Sign.
+Understand "flip PowerBuilder Sign" as using PowerBuilder Sign.
 Understand "powerbuilder license" as PowerBuilder License.
 Understand "lotus" as Lotus Seller.
 Understand "radio" as Elite Status Radio.
@@ -247,9 +250,9 @@ Instead of using PowerBuilder Hawker when the player is carrying Hot Soup: remov
 Instead of using PowerBuilder Hawker: say "The hawker rubs his freezing hands: Bring me a $5 bowl of Hot Soup from Lefty inside Leftys Bar and this Sybase PowerBuilder 6.5 license is yours.".
 Instead of using PowerBuilder Sign when the player is carrying PowerBuilder License: say "The cardboard sign rattles in the alley breeze. You already hold the PowerBuilder 6.5 license.".
 Instead of using PowerBuilder Sign when the player is carrying Hot Soup: remove Hot Soup and move PowerBuilder License to player and say "You tap the cardboard sign and hand over the Hot Soup; the hawker gratefully hands over a boxed Sybase PowerBuilder 6.5 license.".
-Instead of using PowerBuilder Sign: say "The handwritten sign pleads for a warm meal — Lefty inside Leftys Bar sells Hot Soup for $5.".
+Instead of using PowerBuilder Sign: say "You flip the corrugated cardboard sign over. Scrawled on the back in thick black Sharpie: WILL DEBUG YOUR UNDOCUMENTED PBL FILES FOR SOUP. (That's where the real ransom money is.) Lefty inside Leftys Bar sells Hot Soup for $5.".
 Report examining PowerBuilder Hawker: say "Talk to or use the PowerBuilder Hawker with $5 Hot Soup from Lefty inside Leftys Bar to trade for a Sybase PowerBuilder 6.5 license.".
-Report examining PowerBuilder Sign: say "Taped across a wooden crate in duct tape, the corrugated cardboard includes 3.5-inch DataWindow runtime floppies for OS/2 Warp and Windows for Workgroups 3.11 — trade $5 Hot Soup from Lefty inside.".
+Report examining PowerBuilder Sign: say "Taped across a wooden crate in duct tape, the corrugated cardboard includes 3.5-inch DataWindow runtime floppies for OS/2 Warp and Windows for Workgroups 3.11 — trade $5 Hot Soup from Lefty inside, or flip the sign over (Next in Poster View) for his backup pitch: WILL DEBUG YOUR UNDOCUMENTED PBL FILES FOR SOUP.".
 Instead of using PowerBuilder License: say "Certificate PB65-DW95-1995-Y2K verified! Sybase PowerBuilder 6.5 boots cleanly on Windows for Workgroups 3.11: No DataWindows were harmed, and Y2K patches remain pending.".
 Instead of talking to Lotus Seller when the player is carrying Lotus License: say "The trench-coated peddler taps his briefcase: Keep that Lotus license safe — OS/2 Warp and Windows for Workgroups users swear by 1-2-3 macros.".
 Instead of talking to Lotus Seller when player's cash is less than 8: refuse 422 with "The trench-coated peddler snaps his briefcase shut: Genuine Lotus 1-2-3 Release 5 & Notes runs $8 cash.".

@@ -164,13 +164,19 @@
                      (equal? (hash-ref d "worldId" #f) "where-is-larry")
                      (equal? (hash-ref d "roomRoute" #f) "/prague"))))
 
-  ;; PowerBuilder 6.5 hawker + verbatim 3-line sign in The Back Alley
+  ;; PowerBuilder 6.5 hawker + verbatim 3-line sign + flip-side PBL pitch in The Back Alley
   (define pb-sign (world-get-thing s0 'powerbuilder-sign))
   (check-not-false pb-sign)
+  (check-equal? (hash-ref (thing-inst-properties pb-sign) 'poster-gallery #f)
+                "./assets/posters/powerbuilder-sign.webp,./assets/posters/powerbuilder-sign-back.webp")
   (define sign-desc (thing-inst-description pb-sign))
   (check-true (string-contains? sign-desc "WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL"))
   (check-true (string-contains? sign-desc "(No DataWindows were harmed in the making of this sign)"))
   (check-true (string-contains? sign-desc "Please help: My legacy client-server app didn't survive Y2K, and SAP won't return my calls."))
+  (define r-flip (run-cmd s0 "flip sign"))
+  (check-true (action-result-ok? r-flip))
+  (check-true (string-contains? (string-join (action-result-messages r-flip) " ")
+                                "WILL DEBUG YOUR UNDOCUMENTED PBL FILES FOR SOUP"))
   (define r-hawker (run-cmd s0 "talk PowerBuilder Hawker"))
   (check-true (action-result-ok? r-hawker))
 
@@ -439,6 +445,8 @@
   (check-not-false pb-sign)
   (check-equal? (hash-ref (thing-inst-properties pb-sign) 'poster #f)
                 "./assets/posters/powerbuilder-sign.webp")
+  (check-equal? (hash-ref (thing-inst-properties pb-sign) 'poster-gallery #f)
+                "./assets/posters/powerbuilder-sign.webp,./assets/posters/powerbuilder-sign-back.webp")
   (check-true (string-contains? (thing-inst-description pb-sign)
                                 "WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL"))
   (check-true (string-contains? (thing-inst-description pb-sign)

@@ -8364,4 +8364,101 @@ Browser ES6 bundle built, Edge Worker tests passed, and Node unit tests (`203/20
 
 _Tools invoked: `manage_task`, `run_command` x5_
 
-_Tools invoked: `manage_task`, `run_command`_
+#### Assistant (2026-12-08 21:29 UTC)
+
+All Racket (`23/23`), Node unit (`203/203`), Edge Worker, bundle smoke, and mobile shell tests passed. Waiting for repository hygiene check (`task-12203`) before committing and pushing.
+
+_Tools invoked: `manage_task`, `run_command` x3_
+
+#### Assistant (2026-12-08 21:30 UTC)
+
+Pushed commit `74658ab` to `main`. Watching GitHub Actions workflows `48165870503` (`Deploy Cloudflare Edge Worker`), `48165870513` (`CI`), and `48165870295` (`Deploy GitHub Pages Demo`). Once the Edge Worker finishes deploying, I will run live returning-browser migration verification against `https://lsl.updraft.work/`.
+
+_Tools invoked: `update_steps`, `update_focus` x2, `run_command` x7, `write_file`_
+
+#### Assistant (2026-12-08 21:32 UTC)
+
+`Deploy Cloudflare Edge Worker` (`48165870503`) succeeded on `74658ab`. Running live returning-browser migration verification (`task-12229`) on `https://lsl.updraft.work/?world=leftys-bar&mode=adventure` (already restored `PowerBuilder Hawker`, `PowerBuilder Sign`, `OS2 Warp Ad`, and `Thinking Machines Ad` hotspots from a stripped legacy IndexedDB snapshot).
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command`_
+
+#### Assistant (2026-12-08 21:35 UTC)
+
+Live mobile migration checks passed (`PowerBuilder Sign` poster modal, `OS2 Warp Ad`, `Thinking Machines Ad` gallery, `PowerBuilder Hawker`, and full `Hot Soup` -> `PowerBuilder License` trade). Waiting for desktop check (`task-12270`) to finish.
+
+_Tools invoked: `edit_file` x3, `run_command` x10, `read_file` x5, `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-08 21:35 UTC)
+
+All live mobile and desktop migration checks passed on `https://lsl.updraft.work/`. Synthesizing the audio summary (`task-12275`).
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-08 21:36 UTC)
+
+Google Drive returned `RATE_LIMIT_EXCEEDED` (`403`). Scheduled a 60s wait (`task-12283`) before retrying the MP3 upload.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-08 21:38 UTC)
+
+Audio summary: [indexeddb-fixture-reconciliation-2026-12-08.mp3](https://drive.google.com/file/d/1VcJ4o_VpWbsFuwR3uCPZGH0B_t9ByIwE/view?usp=drivesdk) (`codec_name=mp3`, `sample_rate=24000`, `channels=1`, `duration=71.208000`, `size=427248`, `bit_rate=48000`).
+
+### Root Causes Found
+
+1. **Saved IndexedDB snapshots froze old room objects**: Returning browsers auto-restored `current:leftys-bar` from IndexedDB (`lsl-leftys-db`, `saves` store), which only contained the fixtures present at the time that session was first saved—hiding newly added scenery, NPCs, off-stage quest items, and updated `poster` attributes / descriptions such as `PowerBuilder Hawker`, the 3-line `PowerBuilder Sign` cardboard text, `OS2 Warp Ad`, `Thinking Machines Ad`, `Lotus Notes Ad`, and `OS2 Neon Billboard`.
+2. **Stale Service Worker bundle caching**: [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) previously served `app.js`, `transport.js`, `style.css`, and compiled `js/modules/` assets stale-while-revalidate, so returning tabs kept executing prior JS bundles across reloads.
+3. **`GO` verb click on poster scenery**: When `activeVerb` was `go`, `handleThingClick` ran `examine` without invoking `openPosterModal(thing)`.
+
+### Changes Deployed (`74658ab` on `main`)
+
+- [core/world.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt): Kept `data->world-state` strictly lossless for Edge D1 snapshots and added `static-fixture-kind?`, `reconcile-thing-props`, `reconcile-initial-things`, and `reconcile-state-fixtures` to merge newly added or updated static `scenery`, `person`, `map` fixtures, `poster` / `poster-gallery` / `disclaimer` properties, and off-stage quest items while preserving player room, inventory, flags, and deleted CRUD records.
+- [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt) & [scripts/build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py): Exported `reconcileStateFixtures` in the compiled RacketScript bundle.
+- [adapters/browser/web/transport.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js): Applied `mod.reconcileStateFixtures(candidate)` inside `LocalRacketScriptTransport.init()` when restoring a saved browser session and persisted the migrated snapshot back to IndexedDB.
+- [adapters/browser/web/app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js): Opened `openPosterModal(thing)` on `go`-verb clicks that resolve to examining a poster item.
+- [adapters/browser/web/sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js): Bumped caches to `lsl-shell-v11` / `lsl-pages-v11` and routed `.js`, `.mjs`, `.css`, and `.json` requests through `handleNetworkFirst`.
+- [tests/test-world-hub.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-world-hub.rkt) & [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md): Added a legacy-snapshot migration regression test covering `PowerBuilder Hawker`, 3-line `PowerBuilder Sign` poster/caption, `OS2 Warp Ad`, `Thinking Machines Ad` 3-slide gallery, `Elite Status Radio`, and the `Hot Soup` -> `PowerBuilder License` trade; refreshed provenance transcript (`8367` lines).
+
+### Verification Results
+
+- **Local suite on `74658ab`:** `build_browser.py` (`exit 0`), `node --check` (`exit 0`), `raco test` across 5 files (`23 tests passed`), `test-unit` (`203/203`), `test-edge` (`[ok]`), `smoke_browser_bundle.mjs` (`passed`), `test-mobile-shell.mjs` (`PASS`), and `check-hygiene` (`0 secret patterns`, `0 forbidden artifacts`, `0 host-specific user paths`).
+- **GitHub Actions for `74658ab`:** `Deploy Cloudflare Edge Worker` (`48165870503`), `Deploy GitHub Pages Demo` (`48165870295`), and `CI` (`48165870513`) all concluded `success`.
+- **Live returning-browser CDP check (`https://lsl.updraft.work/?world=leftys-bar&mode=adventure`):**
+  - Seeded a stripped `22`-thing legacy IndexedDB snapshot (`lsl-leftys-db`/`saves`/`current:leftys-bar`, missing `PowerBuilder Hawker`, `OS2 Warp Ad`, `Thinking Machines Ad`, quest items, and poster properties on `PowerBuilder Sign`) and reloaded on `mobile` (`390x844`).
+  - Confirmed reconciled hotspots (`PowerBuilder Hawker`, `PowerBuilder Sign`, `OS2 Warp Ad`, `Thinking Machines Ad`), `#poster-dialog` opening with `powerbuilder-sign.webp` + full 3-line cardboard text, `os2-warp-ad.webp`, `thinking-machines-1.webp` -> `thinking-machines-2.webp` gallery navigation, `PowerBuilder Hawker` -> `Talk`, `examine radio` (`Hal Bertram`), and completing `order Hot Soup` -> `talk PowerBuilder Hawker` -> `PowerBuilder License`.
+  - Confirmed `desktop` (`1280x800`) single-click on `PowerBuilder Sign` opens `#poster-dialog` directly with `0` console, page, or HTTP errors.
+
+Reload once on an existing browser tab so `sw.js` (`lsl-shell-v11`) activates and reconciles your saved session automatically without needing `Reset World`.
+
+_Tools invoked: `run_command` x2, `update_steps`, `update_focus`_
+
+### Turn 139 — User (2026-12-08 21:09 UTC)
+
+I think i already posted this - but for context:
+
+I’d go with a classic, self-deprecating tech-humor sign that targets stressed-out enterprise IT managers on their lunch break.
+Here is what I would write on the cardboard in thick black Sharpie:
+WILL TRADE GENUINE SYBASE POWERBUILDER 6.5 LICENSES FOR A WARM MEAL
+(No DataWindows were harmed in the making of this sign)
+Please help: My legacy client-server app didn't survive Y2K, and SAP won't return my calls.
+
+Why this pitch works:
+
+• The Hook: Dropping "Sybase" and "DataWindows" immediately signals to any passing 50-year-old software architect that you actually know what you’re talking about, earning a pity laugh (and probably a sandwich).
+• The Desperation Factor: Offering a 1990s thick-client RAD tool for a hot meal perfectly captures the tragedy of a once-dominant enterprise empire reduced to spare change.
+• The Backup Plan: If nobody bites on the licenses, flip the cardboard over to reveal: "WILL DEBUG YOUR UNDOCUMENTED PBL FILES FOR SOUP." (That’s where the real ransom money is.)
+If you're actually dealing with a legacy PowerBuilder system or just brainstorming tech humor, let me know and I can help with either!
+
+#### Assistant (2026-12-08 21:41 UTC)
+
+Uploaded the updated `PowerBuilder Sign` voice clips and manifest to Cloudflare R2 (`4` clip files). Waiting for browser ES6 bundle build (`task-12347`).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x9, `read_file` x5, `exit_plan_mode`, `update_steps` x4, `update_focus` x4, `edit_file` x11, `manage_task`_
+
+#### Assistant (2026-12-08 21:41 UTC)
+
+Node unit (`203/203`), Edge Worker, and browser bundle smoke tests passed. Waiting for mobile shell check (`task-12356`).
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x4_
+
+_Tools invoked: `update_focus`, `run_command`_

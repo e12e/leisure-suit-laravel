@@ -89,6 +89,7 @@ REQUIRED_WEB_FILES = (
     "assets/posters/thinking-machines-3.webp",
     "assets/posters/lotus-notes-ad.webp",
     "assets/posters/powerbuilder-sign.webp",
+    "assets/posters/powerbuilder-sign-back.webp",
     "assets/posters/os2-warp-ad.webp",
     "assets/posters/os2-neon-billboard.webp",
     "assets/alley-plate.webp",
