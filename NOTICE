@@ -15,3 +15,12 @@ is made that generated portions are exclusive or copyright-protected.
 Third-party dependency notices, copyright headers for bundled JavaScript
 runtime components, and license compatibility details are listed in
 THIRD_PARTY_NOTICES.md.
+
+AI-Generated Retro Computing Tribute Posters:
+The poster assets under adapters/browser/web/assets/posters/
+(thinking-machines-1.webp, thinking-machines-2.webp, thinking-machines-3.webp,
+and lotus-notes-ad.webp) are AI-generated tribute artwork created for this
+project and are not original period prints or official corporate materials.
+For historical reference, the archival Thinking Machines Connection Machine
+brochure is cataloged by the Computer History Museum at:
+https://www.computerhistory.org/brochures/doc-437295724ba41/

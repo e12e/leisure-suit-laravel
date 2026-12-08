@@ -10,6 +10,22 @@ import { computeBacklinks, normalizeLookupKey, renderMarkdown } from "../../../.
 import { isSafeHttpUrl, isSafeMailto } from "../../../../browser/web/modes/helpers.js";
 import { escapeHtml, safeDecodeURIComponent } from "./security.js";
 import { renderStandardWebHomeHtml, renderStandardWebPageHtml } from "./render-standard-web.js";
+import {
+  isWikiOrVintageDesign,
+  renderWikiDesignHomeHtml,
+  renderWikiDesignPageHtml,
+  resolveDesignKey,
+} from "./render-wiki-design.js";
+
+function resolveEffectiveSiteDesign(explicitDesign, worldTemplate, state, blueprint) {
+  const raw =
+    explicitDesign ||
+    state?.design ||
+    (isWikiOrVintageDesign(state?.themePreset) ? state?.themePreset : "") ||
+    (worldTemplate === "custom" ? blueprint?.design : "") ||
+    "";
+  return resolveDesignKey(raw);
+}
 
 function isStandardWebPresentation(worldTemplate, state) {
   const explicit = typeof state?.sitePresentation === "string" ? state.sitePresentation.trim().toLowerCase() : "";
@@ -329,6 +345,8 @@ export function renderPublicSiteHtml({
   hasTrailingSlash = false,
   sitemap = null,
   blueprint = null,
+  specSource = "",
+  design = "",
   sponsorUrl = "",
   sponsorLabel = "Sponsor Hosting",
 }) {
@@ -368,9 +386,30 @@ export function renderPublicSiteHtml({
       ctaLabel: state?.ctaLabel || "",
       ctaUrl: state?.ctaUrl || "",
       contactEmail: state?.contactEmail || "",
-      themePreset: state?.themePreset || "clean-business",
+      themePreset: state?.themePreset || state?.design || "swiss-business",
       brandAccent: state?.brandAccent || "",
       copyrightName: state?.copyrightName || title,
+      updatedAt,
+      rootRelativeLinks: false,
+    });
+  }
+  const effectiveDesign = resolveEffectiveSiteDesign(design, worldTemplate, state, blueprint);
+  if (effectiveDesign && isWikiOrVintageDesign(effectiveDesign)) {
+    return renderWikiDesignHomeHtml({
+      design: effectiveDesign,
+      title,
+      subtitle: state?.subtitle || blueprint?.subtitle || "",
+      intro: state?.intro || blueprint?.intro || "",
+      baseSitePath,
+      pages: things,
+      rooms: Array.isArray(blueprint?.routes) ? blueprint.routes : [],
+      revisions: [],
+      spec: {
+        allowAnonymousWrite: state?.allowAnonymousWrite,
+        blueprint,
+        lslSource: specSource || state?.lslSource || blueprint?.lslSource || "",
+      },
+      allowAnonymousWrite: state?.allowAnonymousWrite === true,
       updatedAt,
       rootRelativeLinks: false,
     });
@@ -516,6 +555,9 @@ export function renderPublicArticleHtml({
   title,
   worldTemplate = "",
   state = null,
+  blueprint = null,
+  specSource = "",
+  design = "",
   record,
   allThings,
   revisions = [],
@@ -536,9 +578,34 @@ export function renderPublicArticleHtml({
       pages,
       page: record,
       contactEmail: state?.contactEmail || "",
-      themePreset: state?.themePreset || "clean-business",
+      themePreset: state?.themePreset || state?.design || "swiss-business",
       brandAccent: state?.brandAccent || "",
       copyrightName: state?.copyrightName || title,
+      updatedAt,
+      rootRelativeLinks: false,
+    });
+  }
+  const effectiveDesign = resolveEffectiveSiteDesign(design, worldTemplate, state, blueprint);
+  if (effectiveDesign && isWikiOrVintageDesign(effectiveDesign)) {
+    const visibleWikiThings = rawAllThings.filter(
+      (t) => t && t.properties?.published !== false && t.props?.published !== false,
+    );
+    return renderWikiDesignPageHtml({
+      design: effectiveDesign,
+      title,
+      subtitle: state?.subtitle || blueprint?.subtitle || "",
+      intro: state?.intro || blueprint?.intro || "",
+      baseSitePath,
+      pages: visibleWikiThings,
+      rooms: Array.isArray(blueprint?.routes) ? blueprint.routes : [],
+      page: record,
+      revisions,
+      spec: {
+        allowAnonymousWrite: state?.allowAnonymousWrite,
+        blueprint,
+        lslSource: specSource || state?.lslSource || blueprint?.lslSource || "",
+      },
+      allowAnonymousWrite: state?.allowAnonymousWrite === true,
       updatedAt,
       rootRelativeLinks: false,
     });

@@ -18,9 +18,9 @@ import {
 export const VAULT_PROVIDERS = Object.freeze([
   {
     id: "gemini",
-    label: "Google DeepMind (Gemini)",
+    label: "Google AI Studio (Gemini API)",
     placeholder: "AIza...",
-    scopes: "Gemini API key (generativelanguage.googleapis.com)",
+    scopes: "Google AI Studio / Gemini API key (generativelanguage.googleapis.com)",
     metaFields: [],
   },
   {

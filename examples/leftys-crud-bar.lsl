@@ -17,6 +17,8 @@ A Drink has a text called name and a number called price.
 A Guest is a kind of person.
 A Guest has a text called name and a boolean called vip.
 
+A scenery has a text called poster.
+
 # Relations
 Tab relates one Guest to various Drinks.
 
@@ -62,6 +64,10 @@ OS2 Warp Ad is a scenery in The Back Alley.
 The description of OS2 Warp Ad is "A rain-streaked wheatpaste poster for IBM OS/2 Warp 3: 'The 32-bit Preemptive Multitasking Powerhouse — Crash-Proof BonusPak Included, 4MB RAM Recommended!'.".
 The hotspot of OS2 Warp Ad is at 22, 14 size 20 by 16.
 
+Thinking Machines Ad is a scenery in The Back Alley with poster "./assets/posters/thinking-machines-1.webp".
+The description of Thinking Machines Ad is "An AI-generated Connection Machine CM-1 tribute poster (not an original print): 'Some day we will build a thinking machine.' Archival brochure: https://www.computerhistory.org/brochures/doc-437295724ba41/ (asset: ./assets/posters/thinking-machines-1.webp).".
+The hotspot of Thinking Machines Ad is at 60, 10 size 16 by 16.
+
 PowerBuilder Hawker is a person in The Back Alley.
 The description of PowerBuilder Hawker is "A shivering client-server veteran sitting beside the dumpster with boxed Sybase PowerBuilder 6.5 CDs, Windows for Workgroups 3.11 disks, and a hand-lettered sign.".
 The hotspot of PowerBuilder Hawker is at 44, 46 size 12 by 30.
@@ -87,6 +93,17 @@ The hotspot of Lotus Seller is at 4, 42 size 12 by 30.
 
 Lotus License is a thing.
 The description of Lotus License is "A boxed Lotus SmartSuite & Notes Release 4.5 multi-seat license (Serial: LOTUS-123R5-OS2-WFW) with 3.5-inch install floppies.".
+
+Hot Soup is a thing.
+The description of Hot Soup is "A steaming ceramic bowl of garlic-and-herb soup from Lefty's kitchen ($5).".
+
+Lotus Notes Ad is a scenery in Leftys Bar with poster "./assets/posters/lotus-notes-ad.webp".
+The description of Lotus Notes Ad is "A framed AI-generated Lotus Notes Release 4 tribute poster (not an original print): 'Client-Server Groupware for OS/2 Warp & Windows for Workgroups' (asset: ./assets/posters/lotus-notes-ad.webp).".
+The hotspot of Lotus Notes Ad is at 72, 30 size 10 by 12.
+
+Bar Terminal is a scenery in Leftys Bar.
+The description of Bar Terminal is "A beige 1995 desktop workstation running OS/2 Warp Connect and a green-phosphor bar POS TTY.".
+The hotspot of Bar Terminal is at 44, 80 size 10 by 12.
 
 Elite Status Radio is a thing in Leftys Bar.
 The description of Elite Status Radio is "A chrome shortwave radio tuned to Lave Station beacons announcing commanders who reached Elite status over a Windows for Workgroups TCP/IP-32 and OS/2 relay.".
@@ -118,15 +135,15 @@ The hotspot of Nordic Schnapps is at 85, 6 size 10 by 12.
 
 Editorial Espresso is a Drink in Leftys Bar with name "Editorial Espresso" and price 5.
 The description of Editorial Espresso is "Double-shot ink-black espresso for late-night galley proofs. Portal: [Blog & Wiki](lsl://world/blog-wiki/site).".
-The hotspot of Editorial Espresso is at 4, 78 size 9 by 12.
+The hotspot of Editorial Espresso is at 2, 78 size 9 by 12.
 
 Rolodex Spritzer is a Drink in Leftys Bar with name "Rolodex Spritzer" and price 9.
 The description of Rolodex Spritzer is "Effervescent atrium tonic served with embossed business cards. Portal: [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby).".
-The hotspot of Rolodex Spritzer is at 20, 78 size 9 by 12.
+The hotspot of Rolodex Spritzer is at 16, 78 size 9 by 12.
 
 Chirp Fizz is a Drink in Leftys Bar with name "Chirp Fizz" and price 8.
 The description of Chirp Fizz is "Cyan soda fizzing like an active microblog timeline. Portal: [Chirper](lsl://world/chirper/chirps).".
-The hotspot of Chirp Fizz is at 36, 78 size 9 by 12.
+The hotspot of Chirp Fizz is at 30, 78 size 9 by 12.
 
 Syndication Stout is a Drink in Leftys Bar with name "Syndication Stout" and price 10.
 The description of Syndication Stout is "Dark barrel stout brewed for RSS feed curators. Portal: [RSS Reader](lsl://world/rss-reader/inbox).".
@@ -169,6 +186,18 @@ Understand "Warp Ad" as OS2 Warp Ad.
 Understand "OS/2 Neon Billboard" as OS2 Neon Billboard.
 Understand "OS/2 Billboard" as OS2 Neon Billboard.
 Understand "Neon Billboard" as OS2 Neon Billboard.
+Understand "Connection Machine Ad" as Thinking Machines Ad.
+Understand "CM-1 Poster" as Thinking Machines Ad.
+Understand "CM-2 Poster" as Thinking Machines Ad.
+Understand "Lotus Poster" as Lotus Notes Ad.
+Understand "Notes Ad" as Lotus Notes Ad.
+Understand "Terminal" as Bar Terminal.
+Understand "Computer" as Bar Terminal.
+Understand "Workstation" as Bar Terminal.
+Understand "soup" as Hot Soup.
+Understand "order soup" as ordering Hot Soup.
+Understand "buy soup" as ordering Hot Soup.
+Understand "buy Hot Soup" as ordering Hot Soup.
 
 # Rulebooks (Before / Check / Instead / Carry out / Report)
 Before ordering a Drink when the player is not authenticated: refuse 401 with "Show some ID.".
@@ -179,25 +208,46 @@ Instead of using The ID Card when the player is authenticated: say "Your laminat
 Instead of using The Bar Map: say "Portal floorplan: /alley (Back Alley), /bar (Leftys Bar), /vip (VIP Lounge), plus Narnia drinks for Oregon Trail, Larry (Paris, Prague, Oslo), Blog & Wiki, Tiny LinkedIn, Chirper, RSS Reader, and Client Homepage (via Client Cold Brew in the VIP Lounge).".
 Instead of using OS2 Warp Ad: say "You peel back a corner of the OS/2 Warp 3 poster; behind it is a faded IBM red-book coupon promising seamless DOS and Windows 3.1 compatibility.".
 Report examining OS2 Warp Ad: say "A glossy 1994 OS/2 Warp 3 sticker beneath the poster boasts: 'Information Superhighway Ready — includes WebExplorer!'.".
+Instead of using Thinking Machines Ad: say "AI-generated Connection Machine CM-1 tribute poster (./assets/posters/thinking-machines-1.webp) — archival Thinking Machines brochure: https://www.computerhistory.org/brochures/doc-437295724ba41/.".
+Report examining Thinking Machines Ad: say "Thinking Machines CM-1 tribute poster (AI-generated tribute art, not an original print). See https://www.computerhistory.org/brochures/doc-437295724ba41/ for the archival Computer History Museum brochure.".
+Instead of using Lotus Notes Ad: say "You admire the framed AI-generated Lotus Notes Release 4 tribute poster (./assets/posters/lotus-notes-ad.webp) — Groupware for OS/2 Warp & Windows for Workgroups.".
+Report examining Lotus Notes Ad: say "Lotus Notes Release 4 tribute poster (AI-generated tribute art, not an original print).".
+Instead of using Bar Terminal: open screen "form" and say "You tap the Model M keyboard on the Bar Terminal. Green phosphor flickers across an OS/2 Warp Connect bar POS TTY: [TAB READY — CASH ON HAND TRACKED LIVE].".
+Report examining Bar Terminal: say "An IBM-compatible desktop terminal running OS/2 Warp Connect and a green-phosphor bar POS console.".
 Instead of using OS2 Neon Billboard: say "You flick the brass toggle on the OS/2 Neon Billboard; it hums to life, flashing 'OS/2 Warp Connect + Lotus SmartSuite: Peer-to-Peer Without Tears!'.".
 Report examining OS2 Neon Billboard: say "Cobalt neon tubes spell out OS/2 Warp Connect and Lotus SmartSuite over an embossed Token-Ring emblem.".
-Instead of talking to PowerBuilder Hawker when the player is not carrying PowerBuilder License: move PowerBuilder License to player and say "The hawker shivers beside the dumpster: Got any hot soup? Here — take a genuine Sybase PowerBuilder 6.5 license, OS/2 Warp floppies, and Windows for Workgroups 3.11 disks!".
-Instead of talking to PowerBuilder Hawker: say "The hawker tips his thermos beside the dumpster: Your Sybase PowerBuilder 6.5 license is already registered — go build a DataWindow!".
-Instead of using PowerBuilder Hawker when the player is not carrying PowerBuilder License: move PowerBuilder License to player and say "You trade a warm cup of soup for a genuine Sybase PowerBuilder 6.5 license and OS/2 Warp install disks.".
-Instead of using PowerBuilder Hawker: say "The hawker nods: You already hold a genuine Sybase PowerBuilder 6.5 license.".
-Instead of using PowerBuilder Sign when the player is not carrying PowerBuilder License: move PowerBuilder License to player and say "You tap the cardboard sign; the hawker gratefully hands over a boxed Sybase PowerBuilder 6.5 license.".
-Instead of using PowerBuilder Sign: say "The cardboard sign rattles in the alley breeze. You already hold the PowerBuilder 6.5 license.".
+Instead of ordering Hot Soup when the player is not in Leftys Bar: refuse 404 with "Order Hot Soup from Lefty inside Leftys Bar.".
+Instead of ordering Hot Soup when the player is carrying Hot Soup: say "You are already carrying a steaming bowl of Hot Soup.".
+Instead of ordering Hot Soup when player's cash is less than 5: refuse 422 with "Hot Soup costs $5 and you don't have enough cash.".
+Instead of ordering Hot Soup: decrease cash by 5 and clamp cash between 0 and 9999 and move Hot Soup to player and say "Lefty ladles out a steaming bowl of Hot Soup (-$5 cash).".
+Instead of using Hot Soup when the player is in The Back Alley and the player is not carrying PowerBuilder License: remove Hot Soup and move PowerBuilder License to player and say "You hand the steaming Hot Soup to the shivering veteran; he beams and trades you a genuine Sybase PowerBuilder 6.5 license!".
+Instead of using Hot Soup: say "The steaming Hot Soup smells savory and warm — the shivering PowerBuilder Hawker in The Back Alley would gladly trade for a warm meal.".
+Instead of talking to PowerBuilder Hawker when the player is carrying PowerBuilder License: say "The hawker tips his thermos beside the dumpster: Your Sybase PowerBuilder 6.5 license is already registered — go build a DataWindow!".
+Instead of talking to PowerBuilder Hawker when the player is carrying Hot Soup: remove Hot Soup and move PowerBuilder License to player and say "The hawker's eyes light up at the steaming Hot Soup: Thank you! Take this genuine Sybase PowerBuilder 6.5 license, OS/2 Warp floppies, and Windows for Workgroups 3.11 disks!".
+Instead of talking to PowerBuilder Hawker: say "The hawker shivers beside the dumpster: Got any hot soup? Grab a bowl of Hot Soup from Lefty inside Leftys Bar ($5) and I'll trade you this genuine Sybase PowerBuilder 6.5 license!".
+Instead of using PowerBuilder Hawker when the player is carrying PowerBuilder License: say "The hawker nods: You already hold a genuine Sybase PowerBuilder 6.5 license.".
+Instead of using PowerBuilder Hawker when the player is carrying Hot Soup: remove Hot Soup and move PowerBuilder License to player and say "You trade the steaming Hot Soup for a genuine Sybase PowerBuilder 6.5 license and OS/2 Warp install disks.".
+Instead of using PowerBuilder Hawker: say "The hawker rubs his freezing hands: Bring me a $5 bowl of Hot Soup from Lefty inside Leftys Bar and this Sybase PowerBuilder 6.5 license is yours.".
+Instead of using PowerBuilder Sign when the player is carrying PowerBuilder License: say "The cardboard sign rattles in the alley breeze. You already hold the PowerBuilder 6.5 license.".
+Instead of using PowerBuilder Sign when the player is carrying Hot Soup: remove Hot Soup and move PowerBuilder License to player and say "You tap the cardboard sign and hand over the Hot Soup; the hawker gratefully hands over a boxed Sybase PowerBuilder 6.5 license.".
+Instead of using PowerBuilder Sign: say "The handwritten sign pleads for a warm meal — Lefty inside Leftys Bar sells Hot Soup for $5.".
 Instead of using PowerBuilder License: say "Certificate PB65-DW95-1995-Y2K verified! Sybase PowerBuilder 6.5 boots cleanly on Windows for Workgroups 3.11: No DataWindows were harmed, and Y2K patches remain pending.".
-Instead of talking to Lotus Seller when the player is not carrying Lotus License: move Lotus License to player and say "The trench-coated peddler opens a briefcase and slips you a genuine Lotus 1-2-3 Release 5 and Lotus Notes license! Runs great on OS/2 Warp or Windows for Workgroups 3.11.".
-Instead of talking to Lotus Seller: say "The trench-coated peddler taps his briefcase: Keep that Lotus license safe — OS/2 Warp and Windows for Workgroups users swear by 1-2-3 macros.".
-Instead of using Lotus Seller when the player is not carrying Lotus License: move Lotus License to player and say "You shake hands with the peddler and pocket a genuine Lotus 1-2-3 Release 5 & Lotus Notes license.".
-Instead of using Lotus Seller: say "The peddler winks: You already have your Lotus license tucked inside your coat.".
+Instead of talking to Lotus Seller when the player is carrying Lotus License: say "The trench-coated peddler taps his briefcase: Keep that Lotus license safe — OS/2 Warp and Windows for Workgroups users swear by 1-2-3 macros.".
+Instead of talking to Lotus Seller when player's cash is less than 8: refuse 422 with "The trench-coated peddler snaps his briefcase shut: Genuine Lotus 1-2-3 Release 5 & Notes runs $8 cash.".
+Instead of talking to Lotus Seller: decrease cash by 8 and clamp cash between 0 and 9999 and move Lotus License to player and say "You hand over $8 cash; the trench-coated peddler opens a briefcase and slips you a genuine Lotus 1-2-3 Release 5 and Lotus Notes license! Runs great on OS/2 Warp or Windows for Workgroups 3.11.".
+Instead of using Lotus Seller when the player is carrying Lotus License: say "The peddler winks: You already have your Lotus license tucked inside your coat.".
+Instead of using Lotus Seller when player's cash is less than 8: refuse 422 with "The peddler taps his briefcase: Come back with $8 cash for a genuine Lotus 1-2-3 Release 5 & Lotus Notes license.".
+Instead of using Lotus Seller: decrease cash by 8 and clamp cash between 0 and 9999 and move Lotus License to player and say "You pay $8 cash, shake hands with the peddler, and pocket a genuine Lotus 1-2-3 Release 5 & Lotus Notes license.".
 Instead of using Lotus License: say "License LOTUS-123R5-OS2-WFW validated! Lotus 1-2-3 Release 5 and Lotus SmartSuite chime over OS/2 Warp Connect — AutoExec macro @SUM(BAR_TAB) returns 1995.".
 Instead of using Elite Status Radio: say "Crackling over Lave Station beacons, the Elite Status Radio announces: Commander Jameson has achieved Elite status! Signal relayed via Windows for Workgroups TCP/IP-32 and OS/2.".
 Instead of talking to Elite Status Radio: say "The Elite Status Radio chimes with Cobra Mk III docking tones: Commander Jameson has reached Elite status, outranking every Mostly Harmless trader in the sector.".
 Report examining Elite Status Radio: say "The dial glows amber on 1984 Lave frequency, announcing Elite status across OS/2 and Windows for Workgroups relays.".
 Instead of talking to Lefty when the player is not authenticated: say "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours.".
 Instead of talking to Lefty when the player is authenticated: say "Lefty grins. You are on the list. Order a Drink or void one off your tab.".
+Instead of using Lefty when the player is carrying Hot Soup: say "Lefty nods toward the steaming bowl in your hands: Better take that Hot Soup out to the alley before it cools.".
+Instead of using Lefty when the player is not carrying PowerBuilder License and player's cash is less than 5: refuse 422 with "Lefty shakes his head: Hot Soup costs $5 a bowl, and your pockets look light.".
+Instead of using Lefty when the player is not carrying PowerBuilder License: decrease cash by 5 and clamp cash between 0 and 9999 and move Hot Soup to player and say "Lefty ladles out a steaming bowl of Hot Soup (-$5 cash) for the veteran out back.".
+Instead of using Lefty: say "Lefty polishes a pint glass behind the mahogany counter.".
 Instead of using Frontier Whiskey: teleport to world "oregon-trail" at "/independence" and say "You knock back the Frontier Whiskey and step out of Lefty's onto the 1848 Independence wagon trail.".
 Instead of using Parisian Champagne: teleport to world "where-is-larry" at "/paris" and say "You raise the Parisian Champagne and step onto a rainy Left Bank sidewalk in Paris.".
 Instead of using Bohemian Absinthe: teleport to world "where-is-larry" at "/prague" and say "You sip the Bohemian Absinthe and step onto Prague's cobblestone Old Town Square.".

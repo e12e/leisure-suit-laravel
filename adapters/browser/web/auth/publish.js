@@ -3,6 +3,9 @@
  */
 
 import { isSafeHttpUrl } from "../modes/helpers.js";
+import { fetchSameOriginJson } from "../transport.js";
+import { compileStaticBundle } from "../static-bundle.js";
+import { generateSiteVoicePack } from "../speech.js";
 import {
   SLUG_RE,
   buildFallbackNoticeChildren,
@@ -38,13 +41,15 @@ function resolvePresentationOptions(publishState, scene, blueprint, snapshot = n
     explicit || (isWebsiteStarterSchema(scene, blueprint) ? "standard-web" : "");
   const fields = {};
   if (resolvedPresentation) fields.sitePresentation = resolvedPresentation;
-  const themePreset = publishState?.themePreset || stateMeta.themePreset || "clean-business";
+  const themePreset = publishState?.themePreset || stateMeta.themePreset || scene?.design || blueprint?.design || "swiss-business";
   const brandAccent = publishState?.brandAccent || stateMeta.brandAccent || "";
   const contactEmail = publishState?.contactEmail || stateMeta.contactEmail || "";
   const ctaLabel = publishState?.ctaLabel || stateMeta.ctaLabel || "";
   const ctaUrl = publishState?.ctaUrl || stateMeta.ctaUrl || "";
   const copyrightName = publishState?.copyrightName || stateMeta.copyrightName || "";
   const customDomain = publishState?.customDomain || stateMeta.customDomain || "";
+  const heroImageUrl = publishState?.heroImageUrl || stateMeta.heroImageUrl || "";
+  const design = publishState?.design || stateMeta.design || scene?.design || blueprint?.design || "";
   if (themePreset) fields.themePreset = String(themePreset).trim();
   if (brandAccent) fields.brandAccent = String(brandAccent).trim();
   if (contactEmail) fields.contactEmail = String(contactEmail).trim();
@@ -52,7 +57,42 @@ function resolvePresentationOptions(publishState, scene, blueprint, snapshot = n
   if (ctaUrl) fields.ctaUrl = String(ctaUrl).trim();
   if (copyrightName) fields.copyrightName = String(copyrightName).trim();
   if (customDomain) fields.customDomain = String(customDomain).trim();
+  if (heroImageUrl) fields.heroImageUrl = String(heroImageUrl).trim();
+  if (design) fields.design = String(design).trim();
   return fields;
+}
+
+const STARTER_HERO_IMAGES = [
+  ["", "Monogram Only (No Hero Photo)"],
+  ["./assets/starters/studio-desk.webp", "Studio Desk (Swiss Business)"],
+  ["./assets/starters/editorial-table.webp", "Editorial Table (Classic Editorial)"],
+  ["./assets/starters/craft-workshop.webp", "Craft Workshop (Warm Craft)"],
+  ["./assets/starters/minimal-office.webp", "Minimal Office (Minimal Studio)"],
+];
+
+function computeHexContrastRatio(fgHex, bgHex = "#ffffff") {
+  const parseHex = (h) => {
+    const clean = String(h || "").trim();
+    const m = clean.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!m) return null;
+    const hex = m[1].length === 3 ? m[1].replace(/(.)/g, "$1$1") : m[1];
+    return [
+      parseInt(hex.slice(0, 2), 16) / 255,
+      parseInt(hex.slice(2, 4), 16) / 255,
+      parseInt(hex.slice(4, 6), 16) / 255,
+    ];
+  };
+  const lum = (rgb) => {
+    const lin = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  const a = parseHex(fgHex);
+  const b = parseHex(bgHex);
+  if (!a || !b) return null;
+  const l1 = lum(a);
+  const l2 = lum(b);
+  const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  return Math.round(ratio * 100) / 100;
 }
 
 function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
@@ -309,15 +349,52 @@ export function renderWizardPublishSlotView(ctx) {
   );
   addBrandSelect(
     "wizard-theme-preset",
-    "Theme Preset",
-    publishState.themePreset || "clean-business",
+    "Design / Theme Preset",
+    publishState.design || publishState.themePreset || "swiss-business",
     [
-      ["clean-business", "Clean Business"],
-      ["editorial", "Editorial"],
-      ["minimal-studio", "Minimal Studio"],
+      ["swiss-business", "Swiss Business (Crisp Grid)"],
+      ["classic-editorial", "Classic Editorial (Warm Serif)"],
+      ["warm-craft", "Warm Craft (Artisan Studio)"],
+      ["minimal-studio", "Minimal Studio (Monochrome)"],
+      ["wikipedia", "Wikipedia (Reference Encyclopedia)"],
+      ["dokuwiki", "DokuWiki (Structured Docs)"],
+      ["c2wiki", "C2Wiki (Portland Classic)"],
+      ["vintage-web-1996", "Vintage Web 1996 (Netscape Grey)"],
+      ["vintage-crt", "Vintage CRT (Connection Machine)"],
+      ["clean-business", "Clean Business (Legacy Alias)"],
+      ["editorial", "Editorial (Legacy Alias)"],
     ],
     (val) => {
       publishState.themePreset = val;
+      publishState.design = val;
+      if (["wikipedia", "dokuwiki", "c2wiki", "vintage-web-1996", "vintage-crt"].includes(val)) {
+        publishState.sitePresentation = "editorial-wiki";
+      } else if (["swiss-business", "classic-editorial", "warm-craft", "minimal-studio", "clean-business", "editorial"].includes(val)) {
+        if (!publishState.sitePresentation) publishState.sitePresentation = "standard-web";
+      }
+    },
+  );
+  addBrandSelect(
+    "wizard-hero-starter-select",
+    "Starter Hero Photo",
+    STARTER_HERO_IMAGES.some(([u]) => u === (publishState.heroImageUrl || ""))
+      ? publishState.heroImageUrl || ""
+      : "",
+    STARTER_HERO_IMAGES,
+    (val) => {
+      publishState.heroImageUrl = val;
+      const customHeroEl = doc.getElementById("wizard-hero-image-url");
+      if (customHeroEl) customHeroEl.value = val;
+    },
+  );
+  addBrandInput(
+    "wizard-hero-image-url",
+    "Hero Image URL (./assets/... or https://)",
+    publishState.heroImageUrl || "",
+    "./assets/starters/studio-desk.webp",
+    "text",
+    (val) => {
+      publishState.heroImageUrl = val;
     },
   );
   addBrandInput(
@@ -328,6 +405,15 @@ export function renderWizardPublishSlotView(ctx) {
     "text",
     (val) => {
       publishState.brandAccent = val;
+      const badgeEl = doc.getElementById("wizard-contrast-status");
+      if (badgeEl) {
+        const r = computeHexContrastRatio(val, "#ffffff");
+        badgeEl.textContent = r === null
+          ? "Invalid hex color (use #rrggbb)."
+          : r >= 4.5
+            ? `WCAG AA contrast OK (${r}:1 on white).`
+            : `Low contrast (${r}:1 on white — aim for >= 4.5:1).`;
+      }
     },
   );
   addBrandInput(
@@ -370,7 +456,145 @@ export function renderWizardPublishSlotView(ctx) {
       publishState.customDomain = val;
     },
   );
-  brandDetails.append(brandSummary, brandGrid);
+  const brandContrastVal = computeHexContrastRatio(publishState.brandAccent || "#1456b8", "#ffffff");
+  const contrastNote = doc.createElement("p");
+  contrastNote.id = "wizard-contrast-status";
+  contrastNote.className = "hint-text";
+  contrastNote.textContent =
+    brandContrastVal === null
+      ? "Enter a #rrggbb hex accent color."
+      : brandContrastVal >= 4.5
+        ? `WCAG AA contrast OK (${brandContrastVal}:1 on white).`
+        : `Low contrast (${brandContrastVal}:1 on white — aim for >= 4.5:1).`;
+
+  const previewToolbar = doc.createElement("div");
+  previewToolbar.className = "utility-row";
+
+  const previewToggleBtn = doc.createElement("button");
+  previewToggleBtn.type = "button";
+  previewToggleBtn.id = "wizard-live-preview-btn";
+  previewToggleBtn.className = "action-btn";
+  previewToggleBtn.textContent = publishState.previewOpen ? "Hide Live Preview" : "Live Preview";
+
+  const desktopBtn = doc.createElement("button");
+  desktopBtn.type = "button";
+  desktopBtn.id = "wizard-preview-desktop-btn";
+  desktopBtn.className = "action-btn mode-btn";
+  desktopBtn.setAttribute("aria-pressed", String((publishState.previewViewport || "desktop") === "desktop"));
+  desktopBtn.textContent = "Desktop";
+
+  const mobileBtn = doc.createElement("button");
+  mobileBtn.type = "button";
+  mobileBtn.id = "wizard-preview-mobile-btn";
+  mobileBtn.className = "action-btn mode-btn";
+  mobileBtn.setAttribute("aria-pressed", String(publishState.previewViewport === "mobile"));
+  mobileBtn.textContent = "Mobile";
+
+  const voiceRegenBtn = doc.createElement("button");
+  voiceRegenBtn.type = "button";
+  voiceRegenBtn.id = "wizard-regen-voice-btn";
+  voiceRegenBtn.className = "action-btn";
+  voiceRegenBtn.disabled = Boolean(publishState.voiceBusy);
+  voiceRegenBtn.textContent = publishState.voiceBusy
+    ? "Generating Site Audio..."
+    : "Generate / Regenerate Site Audio";
+  voiceRegenBtn.addEventListener("click", async () => {
+    const curScene = currentWizardCtx?.scene || app?.getScene?.() || {};
+    const curBp = currentWizardCtx?.blueprint || app?.getBlueprint?.() || {};
+    const slugVal =
+      String(publishState.slug || currentWizardCtx?.worldId || app?.getWorldId?.() || "site").trim();
+    const pages = Array.isArray(curScene.allThings) ? curScene.allThings : [];
+    publishState.voiceBusy = true;
+    renderWizardPublishSlot();
+    try {
+      const hasEdge = Boolean(ctx.edgeAvailable);
+      const packRes = await generateSiteVoicePack({
+        title: curScene.title || curBp.title || slugVal,
+        pages,
+        siteSlug: slugVal,
+        provider: hasEdge ? "gemini" : "edge",
+        ttsUrl: hasEdge ? "./api/ai/tts" : "",
+        fetchImpl: ctx.fetchImpl || globalThis.fetch,
+        cacheStorage: typeof globalThis.caches !== "undefined" ? globalThis.caches : null,
+        indexedDB: typeof globalThis.indexedDB !== "undefined" ? globalThis.indexedDB : null,
+      });
+      publishState.statusOk = true;
+      publishState.statusText = `Audio manifest refreshed (${packRes?.generated ?? 0} new, ${packRes?.cached ?? 0} cached, ${packRes?.total ?? 0} total lines).`;
+      app?.announce?.(publishState.statusText);
+    } catch (err) {
+      publishState.statusOk = false;
+      publishState.statusText = err?.message || "Could not generate site voice audio.";
+    } finally {
+      publishState.voiceBusy = false;
+      renderWizardPublishSlot();
+    }
+  });
+
+  previewToolbar.append(previewToggleBtn, desktopBtn, mobileBtn, voiceRegenBtn);
+
+  const previewContainer = doc.createElement("div");
+  previewContainer.className = "wizard-live-preview-panel";
+  previewContainer.hidden = !publishState.previewOpen;
+
+  const renderIframePreview = () => {
+    const curScene = currentWizardCtx?.scene || app?.getScene?.() || {};
+    const curBp = currentWizardCtx?.blueprint || app?.getBlueprint?.() || {};
+    const pres = resolvePresentationOptions(publishState, curScene, curBp);
+    const compiled = compileStaticBundle({
+      worldId: currentWizardCtx?.worldId || app?.getWorldId?.() || "preview",
+      slug: publishState.slug || "preview",
+      title: curScene.title || curBp.title || "Site Preview",
+      subtitle: curScene.subtitle || curBp.subtitle || "",
+      intro: curScene.intro || curBp.intro || "",
+      ...pres,
+      scene: curScene,
+      blueprint: curBp,
+      markdownExcerpt: app?.markdownExcerpt,
+      markdownToc: app?.markdownToc,
+    });
+    const rawHtml = compiled?.files?.["index.html"] || "<p>No preview output available.</p>";
+    const safeSrcdoc = String(rawHtml).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    const frame = doc.createElement("iframe");
+    frame.id = "wizard-live-preview-iframe";
+    frame.className = "wizard-live-preview-frame";
+    frame.title = "Live website preview";
+    frame.setAttribute("sandbox", "");
+    frame.dataset.viewport = publishState.previewViewport || "desktop";
+    frame.srcdoc = safeSrcdoc;
+    previewContainer.replaceChildren(frame);
+  };
+
+  previewToggleBtn.addEventListener("click", () => {
+    publishState.previewOpen = !publishState.previewOpen;
+    previewToggleBtn.textContent = publishState.previewOpen ? "Hide Live Preview" : "Live Preview";
+    previewContainer.hidden = !publishState.previewOpen;
+    if (publishState.previewOpen) {
+      renderIframePreview();
+    }
+  });
+  desktopBtn.addEventListener("click", () => {
+    publishState.previewViewport = "desktop";
+    publishState.previewOpen = true;
+    previewToggleBtn.textContent = "Hide Live Preview";
+    desktopBtn.setAttribute("aria-pressed", "true");
+    mobileBtn.setAttribute("aria-pressed", "false");
+    previewContainer.hidden = false;
+    renderIframePreview();
+  });
+  mobileBtn.addEventListener("click", () => {
+    publishState.previewViewport = "mobile";
+    publishState.previewOpen = true;
+    previewToggleBtn.textContent = "Hide Live Preview";
+    desktopBtn.setAttribute("aria-pressed", "false");
+    mobileBtn.setAttribute("aria-pressed", "true");
+    previewContainer.hidden = false;
+    renderIframePreview();
+  });
+  if (publishState.previewOpen) {
+    renderIframePreview();
+  }
+
+  brandDetails.append(brandSummary, brandGrid, contrastNote, previewToolbar, previewContainer);
   form.append(brandDetails);
 
   const isExisting = publishState.sites.some(
@@ -413,7 +637,45 @@ export function renderWizardPublishSlotView(ctx) {
     loadBtn.addEventListener("click", () => {
       loadPublishedSite(loadSelect.value);
     });
-    loadWrap.append(loadLabel, loadSelect, loadBtn);
+    const deleteSiteBtn = doc.createElement("button");
+    deleteSiteBtn.type = "button";
+    deleteSiteBtn.id = "wizard-publish-delete-btn";
+    deleteSiteBtn.className = "action-btn danger-btn";
+    deleteSiteBtn.disabled = publishState.busy;
+    deleteSiteBtn.textContent = "Delete";
+    deleteSiteBtn.addEventListener("click", async () => {
+      const targetSlug = String(loadSelect.value || "").trim().toLowerCase();
+      if (!targetSlug) return;
+      const confirmed =
+        typeof globalThis.confirm === "function"
+          ? globalThis.confirm(`Delete published site "${targetSlug}" permanently?`)
+          : true;
+      if (!confirmed) return;
+      publishState.busy = true;
+      renderWizardPublishSlot();
+      try {
+        const delRes = await fetchSameOriginJson(
+          `./api/sites/${encodeURIComponent(targetSlug)}`,
+          { method: "DELETE", fetchImpl: ctx.fetchImpl || globalThis.fetch },
+        );
+        if (!delRes.ok) {
+          publishState.statusOk = false;
+          publishState.statusText = delRes.json?.error || `Failed to delete "${targetSlug}".`;
+          return;
+        }
+        publishState.sites = publishState.sites.filter((s) => s.slug !== targetSlug);
+        if (publishState.slug.trim().toLowerCase() === targetSlug) {
+          publishState.publishedUrl = "";
+        }
+        publishState.statusOk = true;
+        publishState.statusText = `Deleted site "${targetSlug}".`;
+        app?.announce?.(publishState.statusText);
+      } finally {
+        publishState.busy = false;
+        ctx.renderAll?.();
+      }
+    });
+    loadWrap.append(loadLabel, loadSelect, loadBtn, deleteSiteBtn);
     form.append(loadWrap);
   }
 
@@ -686,6 +948,8 @@ export async function publishSiteAction(ctx) {
     for (const key of [
       "sitePresentation",
       "themePreset",
+      "design",
+      "heroImageUrl",
       "brandAccent",
       "contactEmail",
       "ctaLabel",
@@ -944,7 +1208,11 @@ export async function loadPublishedSiteAction(ctx, slug) {
   publishState.sitePresentation =
     typeof site.state?.sitePresentation === "string" ? site.state.sitePresentation : "";
   publishState.themePreset =
-    typeof site.state?.themePreset === "string" ? site.state.themePreset : "clean-business";
+    typeof site.state?.themePreset === "string" ? site.state.themePreset : "swiss-business";
+  publishState.design =
+    typeof site.state?.design === "string" ? site.state.design : "";
+  publishState.heroImageUrl =
+    typeof site.state?.heroImageUrl === "string" ? site.state.heroImageUrl : "";
   publishState.brandAccent =
     typeof site.state?.brandAccent === "string" ? site.state.brandAccent : "#1456b8";
   publishState.contactEmail =

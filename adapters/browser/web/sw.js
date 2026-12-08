@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v7";
-const PAGES_CACHE = "lsl-pages-v7";
+const SHELL_CACHE = "lsl-shell-v8";
+const PAGES_CACHE = "lsl-pages-v8";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_REL_PATHS = [
@@ -17,6 +17,7 @@ const PRECACHE_REL_PATHS = [
   "./styles/stage.css",
   "./styles/modes.css",
   "./styles/audio-tracker.css",
+  "./styles/computer.css",
   "./app.js",
   "./theme-init.js",
   "./js-entry.js",
@@ -35,6 +36,9 @@ const PRECACHE_REL_PATHS = [
   "./modes/wizard.js",
   "./verbs.js",
   "./reader-modal.js",
+  "./computer-ui.js",
+  "./chat-companion.js",
+  "./admin-observability.js",
   "./map.js",
   "./visuals.js",
   "./stage.js",
@@ -52,11 +56,20 @@ const PRECACHE_REL_PATHS = [
   "./mod-browser.js",
   "./pub-audio.js",
   "./assets/manifest.json",
+  "./assets/voice/voice-manifest.json",
   "./assets/leftys-theme.mod",
   "./assets/pwa-icon.svg",
   "./assets/pwa-icon-192.png",
   "./assets/pwa-icon-512.png",
   "./assets/memo-sprite.svg",
+  "./assets/starters/studio-desk.webp",
+  "./assets/starters/editorial-table.webp",
+  "./assets/starters/craft-workshop.webp",
+  "./assets/starters/minimal-office.webp",
+  "./assets/posters/thinking-machines-1.webp",
+  "./assets/posters/thinking-machines-2.webp",
+  "./assets/posters/thinking-machines-3.webp",
+  "./assets/posters/lotus-notes-ad.webp",
 ];
 
 function resolveRelativeUrl(relPath) {

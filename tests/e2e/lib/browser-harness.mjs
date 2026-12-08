@@ -26,7 +26,11 @@ export const MIME_TYPES = Object.freeze({
   ".mod": "application/octet-stream",
 });
 
-export const EXPECTED_STATIC_404_PROBES = new Set(["/api/scene", "/api/auth/me"]);
+export const EXPECTED_STATIC_404_PROBES = new Set([
+  "/api/scene",
+  "/api/auth/me",
+  "/assets/voice/voice-manifest.json",
+]);
 
 const KEY_DEFS = {
   Tab: { key: "Tab", code: "Tab", keyCode: 9 },

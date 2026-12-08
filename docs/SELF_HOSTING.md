@@ -288,3 +288,44 @@ Or using CLI flags directly:
 mise run serve -- --admin-token "<token>" --super-admin-emails "admin@example.com"
 ```
 
+---
+
+## Optional PostgreSQL Telemetry, Metrics & Error Log Viewer (ADR 0023)
+
+Both the native Racket server and the Cloudflare Workers edge adapter emit request telemetry and expose `GET /api/admin/metrics` and `GET /api/admin/logs` for authenticated `super_admin` operators. PostgreSQL is strictly optional: if no database is configured or the database is unreachable, both runtimes fail open to a bounded 500-entry in-memory ring buffer (`backend: "memory"` or `"memory-fallback"`) and never fail HTTP requests.
+
+### 1. Apply the PostgreSQL Schema
+
+Apply [`docs/sql/postgres-telemetry-schema.sql`](sql/postgres-telemetry-schema.sql) to any PostgreSQL 14+ database (Neon, Supabase, RDS, or self-hosted Postgres). The DDL is idempotent (`CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS`):
+
+```text
+psql "$LSL_TELEMETRY_PG_URL" -f docs/sql/postgres-telemetry-schema.sql
+```
+
+This creates `lsl_access_logs` and `lsl_metric_rollups` along with descending indexes on `created_at`, `(status_code, created_at)`, and `(route_group, created_at)`.
+
+### 2. Configure Native Racket Server (`LSL_TELEMETRY_PG_URL`)
+
+Set `LSL_TELEMETRY_PG_URL` as a `postgres://user:password@host:5432/dbname?sslmode=require` URL or `key=value` DSN before launching `adapters/server/main.rkt`:
+
+```text
+LSL_TELEMETRY_PG_URL="postgres://lsl_telemetry:replace-me@db.example.com:5432/lsl?sslmode=require" LSL_ADMIN_TOKEN="<token>" mise run serve
+```
+
+### 3. Configure Cloudflare Edge Worker (`LSL_TELEMETRY_PG_REST_URL`)
+
+Set an HTTPS PostgREST or Hyperdrive HTTP bridge endpoint and optional API key secret on the Worker:
+
+```text
+./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put LSL_TELEMETRY_PG_REST_URL --cwd adapters/edge/cloudflare
+./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put LSL_TELEMETRY_PG_API_KEY --cwd adapters/edge/cloudflare
+```
+
+`LSL_TELEMETRY_PG_REST_URL` accepts `https://` URLs without embedded credentials (or loopback `http://localhost` / `http://127.0.0.1` in local development). Outbound telemetry calls use `redirect: "manual"` and run asynchronously without blocking client responses.
+
+### 4. Privacy Scrubbing & Admin Dashboard Access
+
+- **Scrubbing:** Secret query parameters (`token`, `key`, `secret`, `code`, `auth`, `password`), `Bearer`/`Basic` tokens, `x-goog-api-key`, `AIza...`, `sk-...`, GitHub PATs, and email addresses are redacted before recording or returning telemetry. Raw client IP addresses, cookies, and `Authorization` headers are omitted.
+- **Dashboard Access:** Sign in as a `super_admin` user and open the **Telemetry & Request Logs** panel (`adapters/browser/web/admin-observability.js`), which fetches `./api/admin/metrics?window=1h|24h|7d` and `./api/admin/logs?status=all|errors|4xx|5xx&routeGroup=...`. Unauthenticated requests return `401` and non-`super_admin` requests return `403`.
+
+

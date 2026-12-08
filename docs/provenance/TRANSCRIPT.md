@@ -7196,4 +7196,698 @@ Updated `tests/test-client-homepage.rkt` to expect 4 hits when searching `"Studi
 
 _Tools invoked: `read_file` x2, `edit_file`, `run_command`_
 
-_Tools invoked: `update_focus`, `run_command` x4_
+#### Assistant (2026-12-08 03:53 UTC)
+
+Pushed `bb434a6` to `main`. CI (`47982267402`) passed `hygiene-and-assets` and is finishing the remaining jobs. Uploaded `beta-readiness-tracks-2026-12-08.mp3` (`1TEj4rGZlpcjdvcBemIbW73DbSQLwRyuR`) and scheduled a 65-second cooldown before fetching its private Drive link.
+
+_Tools invoked: `update_focus` x4, `run_command` x14, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-08 03:55 UTC)
+
+Waiting for GitHub Actions CI (`47982267402`) and deployment workflows (`47982267506`, `47982267528`) on `bb434a6` to finish.
+
+_Tools invoked: `run_command` x3, `manage_task` x2, `enter_plan_mode`, `exit_plan_mode`, `update_focus`_
+
+#### Assistant (2026-12-08 03:57 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 69.58s, 417,456 bytes, 48 kbps): https://drive.google.com/file/d/1TEj4rGZlpcjdvcBemIbW73DbSQLwRyuR/view?usp=drivesdk
+
+All three beta-readiness tracks and Lefty's Bar updates have been implemented, verified, pushed (`e3449ab` and `bb434a6`), and deployed to GitHub Pages and Cloudflare Workers (`https://lsl.updraft.work/`).
+
+### Answers on Lefty's Bar Ideas ([leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl))
+- **Homeless hawker with sign selling licenses:** `PowerBuilder Hawker` and `PowerBuilder Sign` in `The Back Alley` (`/alley`) and `Lotus Seller` in `Leftys Bar` (`/bar`) already existed with dialogue. They now transfer offstage collectible `PowerBuilder License` (`PB65-DW95-1995-Y2K`) and `Lotus License` (`LOTUS-123R5-OS2-WFW`) items into the player's inventory on `talk` or `use`, with inspection/validation rules.
+- **OS/2 ads:** Previously referenced only in prose (`The Dumpster`, `Lefty`, `Elite Status Radio`). Added interactive `OS2 Warp Ad` (`Understand "OS/2 Warp Ad" as OS2 Warp Ad.`) in `The Back Alley` (`/alley`) and `OS2 Neon Billboard` in `The VIP Lounge` (`/vip`).
+- **Drink-based quicktravel:** The bar already linked 8 portal drinks (plus `drink`/`sip`/`quaff` aliases in `core/parser.rkt`). Updated `buildMobileThingActions` in [verbs.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/verbs.js) so portal drinks expose `Drink / Travel` as their primary action button, and added `Client Cold Brew` in `The VIP Lounge` linking to `client-homepage` (`/studio`).
+
+### Summary of Tracks Implemented
+- **Track A — Live RSS/Atom/JSON Feed Reader:**
+  - Added SSRF-hardened feed fetching (`redirect: "manual"`, max 3 hops, 512 KiB limit, 5s timeout, HTTPS-only), HTML `<link rel="alternate">` auto-discovery, RSS 2.0 / Atom 1.0 / JSON Feed parsing (rejecting `<!DOCTYPE`/`<!ENTITY`), OPML import/export, and hourly D1 cron sync in [rss.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/rss.js) and [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js).
+  - Added world-agnostic browser sync/OPML helpers ([rss-client.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/rss-client.js)) and generic feed-toolbar controls (`#browse-feed-reader-bar`: follow URL, refresh feeds, All/Unread/Starred filters, OPML import/export, card Read/Star toggles) in [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js).
+- **Track B — White-Label Client Homepage Starter & Static Export:**
+  - Created [client-homepage.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/client-homepage.lsl) (`Northwind Studio`, starting route `/studio`, `Page` and `Service` kinds, `Site Pass` demo unlock) and added it to `.github/workflows/ci.yml` portability checks. (Using `/studio` avoids colliding with `<local-home>` host-path checks in [check_repo_hygiene.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_repo_hygiene.py) and [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js).)
+  - Added white-label `standard-web` HTML/CSS rendering (`clean-business`, `editorial`, `minimal-studio`, custom SVG monogram favicon, OG/SEO tags, clean top navigation, omitting game/LSL/MCP UI) in [render-standard-web.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-standard-web.js), Edge publish metadata/SSR wiring, and [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js) ZIP/Pages export (`robots.txt`, `sitemap.xml`, optional `CNAME` only—no custom-domain host routing on `lsl.updraft.work`), with branding controls in [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js).
+- **Track C & Documentation:**
+  - Added [test-client-homepage.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-client-homepage.rkt), [test-leftys-easter-eggs.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-leftys-easter-eggs.rkt), [client-homepage-render.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/client-homepage-render.test.mjs), [rss-reader-live.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/rss-reader-live.test.mjs), and [beta-tester-guide.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/beta-tester-guide.md), and refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification
+- **After final edit (`bb434a6`):**
+  - `/opt/homebrew/bin/mise x -- python3 scripts/build_browser.py --force`: exited `0`.
+  - `/opt/homebrew/bin/mise run test`: `195 tests passed`.
+  - `/opt/homebrew/bin/mise x -- node --test tests/unit/client-homepage-render.test.mjs tests/unit/no-world-special-cases.test.mjs tests/unit/rss-reader-live.test.mjs`: `26/26` passed.
+  - `/opt/homebrew/bin/mise x -- node scripts/smoke_browser_bundle.mjs` and `scripts/smoke_v2_worlds.mjs`: both passed.
+  - `/opt/homebrew/bin/mise run check-hygiene`: exited `0` (`0` secret patterns across 294 tracked files, `0` forbidden artifacts, `0` host-specific user paths across 233 runnable files).
+- **Pre-`bb434a6` full sweep (prior to `/home` -> `/studio` route rename on commit `e3449ab`):** `60/60` Node unit tests (including `static-bundle`, `audio-quick`, `m3-ui-voice-theme`, `vault-ui`), `scripts/test_edge_worker.mjs`, `tests/test-mobile-shell.mjs`, and Tier 1 E2E (`230/230` passed) all exited `0`.
+- **GitHub Actions on `bb434a6`:**
+  - `CI` (`47982267402`): `success` (`hygiene-and-assets`, `racket-build-and-test`, `node-tests-and-smoke`).
+  - `Deploy GitHub Pages Demo` (`47982267506`): `success`.
+  - `Deploy Cloudflare Edge Worker` (`47982267528`): `success`.
+
+_Tools invoked: `run_command`, `update_steps`_
+
+### Turn 120 — User (2026-12-08 03:32 UTC)
+
+Is this way of planning and implementing any different from using slash plan and slash teamwork commands?
+
+#### Assistant (2026-12-08 03:59 UTC)
+
+Synthesizing the audio summary for the plan and teamwork comparison. Waiting for completion.
+
+_Tools invoked: `enter_plan_mode`, `read_file` x3, `exit_plan_mode`, `update_steps`, `update_focus`, `write_file`, `run_command`_
+
+#### Assistant (2026-12-08 03:59 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 66.74s, 400,464 bytes, 48 kbps): https://drive.google.com/file/d/1aEVuzCBFdoI4lxQAkQ9iObMzurbiKndn/view?usp=drivesdk
+
+Yes, there are practical differences between what we just ran, `/plan`, and `/teamwork`:
+
+1. **What we just used (Built-in Plan/Execute + parallel `invoke_subagent`):**
+   - **Two-model loop:** Every user turn starts on the planning model (read-only research, design decisions, and failure/cadence reviews) and hands a concrete plan to the faster execution model to perform edits, builds, tests, and pushes.
+   - **Direct parallel workers:** The main coordinator spawned three scoped `track_worker` subagents on disjoint files in the same working copy, then wired the shared integration points (`entry.rkt`, `worker.js`, `browse.js`, `publish.js`) and ran verification itself. There is no peer-to-peer message board between workers, keeping coordination overhead low.
+
+2. **How `/plan` differs:**
+   - `/plan` explicitly runs a planning-first workflow intended to produce a structured step-by-step plan for your review before code changes start (or `/grill-me` if you want an interactive Q&A interview to resolve ambiguities first).
+   - The built-in Plan/Execute mode you saw here switches models automatically behind the scenes: it pauses for user sign-off only when you explicitly ask for a plan first ("Make a plan..."), then executes approved tracks and handles follow-up fixes (such as the `/home` to `/studio` route adjustment) without pausing for another approval round unless a new design choice arises.
+
+3. **How `/teamwork` differs:**
+   - `/teamwork` delegates a larger project to a dedicated autonomous team orchestrator (such as the earlier `LSL Framework & BYOK Team` run), which typically coordinates specialized roles—implementers, independent reviewers, QA, or security auditors—and adds structured role-handoff overhead.
+   - Direct parallel `invoke_subagent` workers in Plan/Execute mode are faster and cheaper when you have 2 to 4 bounded tracks with clean file boundaries and a single coordinator doing integration and verification. (For larger sessions where autonomous workers need a shared message board, `@mentions`, and isolated git worktrees, `/swarm` provides that board model.)
+
+### Summary: When to Use Which
+- **Built-in Plan/Execute (+ `invoke_subagent`):** Bounded features or 2–4 parallel tracks with clear file ownership and fast turnaround.
+- **`/plan` (or `/grill-me`):** Complex or ambiguous work where you want to inspect and steer every step before edits begin.
+- **`/teamwork`:** Large multi-wave epics that benefit from autonomous role separation (implementers plus independent reviewers/testers) over multiple iterations.
+
+_Tools invoked: `update_steps` x2, `update_focus`, `run_command` x3_
+
+### Turn 121 — User (2026-12-08 03:33 UTC)
+
+Any outstanding plan files not implemented?
+
+#### Assistant (2026-12-08 04:02 UTC)
+
+Synthesizing the audio summary for the plan files audit. Waiting for completion.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x8, `read_file` x14, `exit_plan_mode`, `update_steps`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-08 04:02 UTC)
+
+Google Drive upload hit the per-minute API quota; scheduled a 65-second retry timer. Waiting for cooldown.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-08 04:04 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 67.32s, 403,920 bytes, 48 kbps): https://drive.google.com/file/d/1IPq6TfFyM_c0fV-gV2OlFcobegBmnXok/view?usp=drivesdk
+
+None of the plan files in `docs/plans/` remain unimplemented. All 7 plan documents and all 22 ADRs (`0001` through `0022`) listed in [docs/adr/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md) are implemented on `main`.
+
+### Plan File Status (`docs/plans/`)
+- [2026-12-05-complete-plan-and-adrs.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-05-complete-plan-and-adrs.md) (and companion `.html`): Implemented (ADR 0016 & 0017 accepted, Tracks A–C shipped; `lyria-3.5` audio generation was explicitly omitted in that wave).
+- [lsl-framework-first-roadmap.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/lsl-framework-first-roadmap.md): Implemented (compiler/IR extensions, mobile shell, BYOK AI + deployers, `no-world-special-cases.test.mjs`).
+- [byok-ai-and-permanent-deploy-blueprint.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/byok-ai-and-permanent-deploy-blueprint.md): Implemented (`vault.js`, `ai.js`, `assets.js`, `deploy.js`, `static-bundle.js`, R2 `SITE_ASSETS`, `#vault-dialog`); the document header still says `Status: Design Blueprint` rather than updated to completed.
+- [mode-rename-web-game-build.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/mode-rename-web-game-build.md): Implemented (`Web`, `Game`, `Build`, `Open in Web`, `Play in Game`).
+- [inform7-input-auth-dsl-editor.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/inform7-input-auth-dsl-editor.md): Implemented across Waves 1–3 (`#latest-response`, `#transcript-drawer`, `#mobile-verb-drawer`, `#parser-autocomplete`, `Bistro Receipt` examine trigger, `Include "auth"`, `Allow ... to ...`, `publishable`/`versioned`/`archivable` traits, `To <phrase>` helpers, semantic tokens, `format-lsl-source`, and `artisan format`).
+- [resend-dns-and-email-verification.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/resend-dns-and-email-verification.md): Implemented and live-verified.
+- [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md): Core local and CI parallelization is implemented (`scripts/run_ci_parallel.py`, `mise run ci-fast`, pooled `--jobs` E2E runner, parallel `check_racks.rkt` and `check_tutorial_snippets.py`, 3-job cached `.github/workflows/ci.yml`), with the optional items noted below left out.
+
+### Remaining Optional Items & Operational Checklists
+1. **Optional Track 1 items from [ci-parallelization-and-speed-improvements.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/ci-parallelization-and-speed-improvements.md) in [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml):**
+   - Splitting `node-independent-tests` (Edge Worker suite) out to run in parallel with `racket-build-and-test` instead of waiting on `dist-bundle`.
+   - Running a sharded Chromium E2E matrix in GitHub Actions (CI currently passes `--skip-e2e`; the 540-test suite runs locally via `mise run test-e2e` / `mise run ci-fast`).
+   - Replacing `distribution: 'full'` on Racket setup if you want to chase the `< 60s` CI wall-clock target (`racket-build-and-test` currently takes ~3m45s).
+2. **Manual Cloudflare Dashboard tasks in [PRE_LAUNCH_SECURITY_REVIEW.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/security/PRE_LAUNCH_SECURITY_REVIEW.md#L54-L60) and [2026-12-06-redteam-playtest-and-tutorial-review.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-06-redteam-playtest-and-tutorial-review.md#L53-L61):**
+   - Free-tier WAF rate-limiting rules on `lsl.updraft.work` (`/api/auth/*`, `/api/*`, `/mcp`).
+   - Cloudflare Billing alerts (`\$1`/mo and `\$10`/mo) for R2 usage.
+3. **Optional code follow-ups noted in [2026-12-06-redteam-playtest-and-tutorial-review.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/reviews/2026-12-06-redteam-playtest-and-tutorial-review.md#L61) & [2026-12-05-complete-plan-and-adrs.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-05-complete-plan-and-adrs.md#L43):**
+   - Self-service user `DELETE /api/sites/:slug` and `DELETE /api/sites/:slug/assets/:id` R2 cleanup endpoints (only `DELETE /api/admin/sites/:id` exists in `worker.js`), plus optional frontend step-up prompts before `/api/ai/generate-*`.
+   - `lyria-3.5` BYOK audio generation (deferred from the 2026-12-05 wave).
+4. **Local unpushed artifact folder:** [waves-1-5-plan-and-questions-2026-12-06.md](<local-artifact>) (session artifact in Brain directory) was also already executed (`FUNDING.yml`, `README.md`, `Dockerfile`, `docs/SELF_HOSTING.md`, `lsl.updraft.work` routing, `workers_dev = false`, and the 4 Chrome playtests all ran in prior turns).
+
+_Tools invoked: `run_command` x2, `update_steps`_
+
+### Turn 122 — User (2026-12-08 13:54 UTC)
+
+Next steps?
+
+#### Assistant (2026-12-08 13:56 UTC)
+
+Synthesizing the audio summary of recommended next steps. Waiting for completion.
+
+_Tools invoked: `run_command` x3, `exit_plan_mode`, `update_steps`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-08 13:57 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 63.34s, 380,016 bytes, 48 kbps): https://drive.google.com/file/d/1rqgqgfkDA52Ykw_Orvpz8czg700Scpeo/view?usp=drivesdk
+
+The working tree on `main` is clean (`bb434a6`) and deployed to GitHub Pages and Cloudflare Workers (`https://lsl.updraft.work/`). Recommended next steps in priority order:
+
+1. **Pre-beta live smoke pass & Cloudflare Dashboard guardrails:**
+   - **Live UI smoke on `https://lsl.updraft.work/`:** Test subscribing to real external RSS/Atom blogs and importing/exporting OPML in **Wire Reader** (`rss-reader`), publishing `Northwind Studio` (`/?world=client-homepage`) to `/u/<handle>/<slug>` in `standard-web` mode and downloading its clean static ZIP, and trying the updated **Lefty's Bar** interactions (`PowerBuilder License`, `Lotus License`, `OS/2 Warp Ad`, `OS/2 Neon Billboard`, `Client Cold Brew`). (If you want me to run an automated live Chrome pass on `https://lsl.updraft.work/`, say so.)
+   - **Cloudflare Dashboard setup ([PRE_LAUNCH_SECURITY_REVIEW.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/security/PRE_LAUNCH_SECURITY_REVIEW.md#L54-L60)):** Add the two Free-tier WAF rate-limiting rules on `lsl.updraft.work` (`/api/auth/*`, `/api/*`, `/mcp`) and R2 billing budget alerts (`\$1`/mo and `\$10`/mo).
+
+2. **Invite 3–5 beta testers:**
+   - Share `https://lsl.updraft.work/` alongside [docs/beta-tester-guide.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/beta-tester-guide.md) to collect feedback on passkey sign-up, real-world RSS/Atom/JSON feeds, and client-site static/Edge delivery.
+
+3. **Code follow-ups (ordered by beta utility):**
+   - **Self-service site & asset deletion ([worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):** Add `DELETE /api/sites/:slug` and `DELETE /api/sites/:slug/assets/:id` (with R2 cleanup) so testers can remove throwaway sites and free quota without needing `DELETE /api/admin/sites/:id`.
+   - **E2E coverage for new beta flows:** Add automated Tier 1 E2E tests for `#browse-feed-reader-bar` and `client-homepage` `standard-web` ZIP/branding controls, and run a full `540/540` `mise run test-e2e` pass on `bb434a6`.
+   - **Optional cleanup:** Run `node-independent-tests` in parallel with Racket in [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml), and update the stale status line in [byok-ai-and-permanent-deploy-blueprint.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/byok-ai-and-permanent-deploy-blueprint.md).
+
+Which of these do you want to tackle first?
+
+_Tools invoked: `update_steps` x2, `update_focus`, `run_command` x3_
+
+### Turn 123 — User (2026-12-08 14:18 UTC)
+
+What about homeless person selling licenses - other changes?
+
+#### Assistant (2026-12-08 14:21 UTC)
+
+Synthesizing the audio summary for the Lefty's Bar visuals and license trade analysis. Waiting for completion.
+
+_Tools invoked: `run_command` x7, `read_file` x17, `exit_plan_mode`, `update_steps`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-08 14:22 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 64.20s, 385,200 bytes, 48 kbps): https://drive.google.com/file/d/1pOnyZDnXEwNwXvLtBfbhp0feeuz945IN/view?usp=drivesdk
+
+The LSL rules, inventory items, and hotspots for the homeless license seller (`PowerBuilder Hawker` and `PowerBuilder Sign`), `Lotus Seller`, `OS2 Warp Ad`, `OS2 Neon Billboard`, and portal drinks are live in [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl), but inspecting the stage renderer and room artwork shows two remaining gaps:
+
+### 1. Stage Visuals Gap (Characters, Ads, and Signs Are Invisible in Scene Art)
+- **Old room plates:** The raster and SVG room backdrops ([alley-plate.png](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/alley-plate.png), [alley-noir-plate.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/alley-noir-plate.webp), [alley.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/alley.svg), [bar-plate.png](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/bar-plate.png), [vip-plate.png](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/vip-plate.png)) were generated on Dec 4, before these entities were added.
+- **No entity sprite fallback in manifest rooms:** [manifest.json](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json) only maps `memo`/`document` sprites. Inside manifest-backed rooms, [particles.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage/particles.js#L350-L380) draws every unmapped entity as a 4px translucent amber dot (`globalAlpha: 0.28`) instead of rendering prop clipart (`renderPropClipart` in [visuals.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/visuals.js#L773-L900)).
+- **Result:** `PowerBuilder Hawker`, `PowerBuilder Sign`, `OS2 Warp Ad`, `Lotus Seller`, `OS2 Neon Billboard`, and the 9 portal drinks currently appear as hotspot boxes/labels over empty brick wall, pavement, or bar counter.
+
+### 2. Unused `cash` & Free License Giveaway
+- `The cash of Player is 25.` (`leftys-crud-bar.lsl:154`) is currently unused.
+- `PowerBuilder Hawker` asks `"Got any hot soup?"` (`leftys-crud-bar.lsl:184`), and `Lotus Seller` talks about selling licenses (`leftys-crud-bar.lsl:85`), yet both immediately transfer `PowerBuilder License` / `Lotus License` on the first `talk` or `use` without costing `cash` or trading an item.
+
+### Concrete Options If You Want These Upgraded
+1. **Make them visibly rendered on stage (recommended):** Draw generic kind/icon-driven sprites or enable non-procedural `renderPropClipart` / generic sprite assets in `manifest.json` (while preserving ADR 0017 with zero hardcoded world/entity IDs in JS) or update the SVGs so the hawker by the dumpster, cardboard sign, OS/2 Warp 3 wheatpaste poster, Lotus peddler, cobalt OS/2 Neon Billboard, and portal drinks are clearly visible.
+2. **Add an actual meal/cash trade puzzle (optional):** Keep instant-on-talk/use, or add a warm meal/soup item behind Lefty's counter (purchasable with `cash`) to trade with `PowerBuilder Hawker`, plus a `cash` price on `Lotus Seller` (making sure none of the portal drinks or bar exploration get blocked).
+
+Do you want to implement the visible stage sprites/art next, and should the license sellers stay free-on-talk or use `cash` / a meal trade?
+
+_Tools invoked: `update_steps` x2, `update_focus`, `run_command` x3_
+
+### Turn 124 — User (2026-12-08 14:40 UTC)
+
+Let's do that. Let's also consolidate everything we currently have planned and on to-dos and create a structured plan.
+
+For example it still doesn't look like we can create professional websites with this tool. That is a very core point. Maybe the user needs some help with visuals and styling. Maybe we need to clean up the style as well. I believe we referenced a gist about avoiding slop design. I think maybe we still have a little bit of that colour hanging about.
+
+Also the voice quality is still quite terrible. Maybe we should prefer regenerating rather than live generating. I don't know. We need to fix that. It's not good enough yet.
+
+#### Assistant (2026-12-08 14:43 UTC)
+
+Wrote the consolidated master plan to `docs/plans/2026-12-08-beta-polish-master-plan.md` and started synthesizing its MP3 audio summary. Waiting for completion.
+
+_Tools invoked: `read_file` x9, `run_command` x2, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `write_file` x2_
+
+#### Assistant (2026-12-08 14:44 UTC)
+
+Google Drive upload hit the per-minute API quota; scheduled a 65-second retry timer. Waiting for cooldown.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-08 14:46 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 77.88s, 467,280 bytes, 48 kbps): https://drive.google.com/file/d/1rO31_0FKSRJfn0IEE_r2vWeIWRKyaD-R/view?usp=drivesdk
+
+Consolidated all feedback and remaining to-dos into [2026-12-08-beta-polish-master-plan.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-08-beta-polish-master-plan.md).
+
+### Summary of Root Causes Found & Planned Phases
+- **Phase 1 (P0) — Pre-Generated Neural Voice & Audio Playback ([speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js), [pub-audio.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pub-audio.js)):** Browser Read Aloud currently calls only `window.speechSynthesis` and ignores both `POST /api/ai/tts` and `POST /api/tts`. Phase 1 adds a hash-addressed 4-tier cascade (static pre-generated voice pack -> browser `Cache API` / `IndexedDB` neural cache -> single-shot Edge/local neural TTS cached by hash -> offline `speechSynthesis` fallback), `scripts/generate_voice_pack.py` for bundled worlds, and Build-mode author voice-pack generation for published sites.
+- **Phase 2 (P0) — Anti-Slop Shell Cleanup & Client Website Studio ([tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css), [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css), [render-standard-web.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-standard-web.js)):** Replaces indigo-tinted dark `#0b0c15`/`#151828`, 4px cyan `.record-card` stripes, and body `radial-gradient` blobs with neutral Magpie charcoal/paper and single cobalt action accent; adds a live Desktop/Mobile sandboxed `<iframe>` preview in Build mode, a visual Hero & Logo asset picker, 4 curated typographic presets (*Swiss Editorial*, *Classic Business*, *Warm Craft*, *Minimal Portfolio*), structured client sections (Proof, FAQ, Contact band, multi-column footer), and a live WCAG AA `4.5:1` contrast & readiness check.
+- **Phase 3 (P1) — Lefty's Bar Stage Visuals & License Trade ([leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl), [particles.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage/particles.js#L350-L380)):** Renders generic icon/kind-mapped entity sprites inside manifest rooms instead of the 4px translucent dot so the hawker, sign, OS/2 ads, Lotus seller, and portal drinks are visible on the stage, and wires the player's `\$25` `cash` into a `Hot Soup` (`\$5`) trade with `PowerBuilder Hawker` and a `\$8` purchase from `Lotus Seller`.
+- **Phase 4 (P2) — Consolidated Backlog & Beta Gate:** Adds self-service `DELETE /api/sites/:slug` and `DELETE /api/sites/:slug/assets/:id` with R2 cleanup, Tier 1 E2E coverage for the new beta features, full `540+` `mise run test-e2e` sweep, optional CI job split, live smoke on `https://lsl.updraft.work/`, and the manual Cloudflare WAF / R2 billing alerts checklist.
+
+### 3 Decisions Before Starting
+1. **Voice pack storage:** Commit compact `.mp3`/`.ogg` clips for bundled worlds inside `adapters/browser/web/assets/voice/` so GitHub Pages and local runs work immediately, or keep audio binaries out of git (hosted via R2 / CI deploy artifact only)?
+2. **Lefty's Bar license trade:** Add the `cash` + `Hot Soup` purchase/trade loop for `PowerBuilder License` and `Lotus License`, or keep instant free transfer on `talk`/`use`?
+3. **Execution cadence:** Run Phases 1, 2, and 3 in parallel tracks followed by Phase 4 integration, or run one phase at a time?
+
+_Tools invoked: `run_command` x2, `update_steps`_
+
+### Turn 125 — User (2026-12-08 14:55 UTC)
+
+Let's hold off a bit on the decisions for now. We still have some more planning to do. Namely I'm going to link to a page on Thinking Machines. That's something that we could use for fun: add some ads and things. I'll also upload the PDF and some artificially generated Thinking Machines ads. They must be clearly marked as AI-generated so as not to confuse anyone. 
+https://www.computerhistory.org/brochures/doc-437295724ba41/
+
+Let's maybe also draw some inspiration from that Mac database system FileMaker and also the Microsoft Access system. And it also should be noted that we want some Lotus Notes ads. 
+
+Important that we allow the user to have a game interface to websites and that might be a little Microsoft Access, a little FileMaker-inspired. That would typically be like in-game: use the computer and then you get to see the screen.
+
+The web browsing part should well be possible to render in a vintage way. It should also be able to actually render proper modern web style. It should be easy, following the tutorial for example, to end up with a real wiki with maybe anonymous write access optionally enabled, and it should completely look like C2Wiki, DokuWiki, Wikipedia, anything that looks modern and good.
+
+That should be part of the LSL language package somehow, maybe as a separate package where we can easily design things. On the note of design would it help if I provided an API key to AI Studio, that Google product? Would that help a little bit with the visuals and things?
+
+#### Assistant (2026-12-08 14:57 UTC)
+
+Updated `docs/plans/2026-12-08-beta-polish-master-plan.md` with the Thinking Machines, Lotus Notes, FileMaker/Access, and `lsl/design` additions. Synthesizing its MP3 summary now.
+
+_Tools invoked: `run_command` x2, `read_file`, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `write_file` x2_
+
+#### Assistant (2026-12-08 14:59 UTC)
+
+`edge-tts` is still streaming (at 54%). Waiting for completion.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-08 14:59 UTC)
+
+Google Drive upload hit the per-minute API quota; scheduled a 65-second retry timer. Waiting for cooldown.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-08 15:01 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 82.15s, 492,912 bytes, 48 kbps): https://drive.google.com/file/d/1EuNGr2FCf3Pasz_Fus6KNHow6DmW9ewO/view?usp=drivesdk
+
+Updated [2026-12-08-beta-polish-master-plan.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-08-beta-polish-master-plan.md) and left all open decisions deferred while we finish planning.
+
+### Additions Recorded in the Master Plan
+- **`lsl/design` Package & Real Wiki / Vintage Presets (Phase 2B–2D):**
+  - Portable `core/design.rkt` + `Include "design/..."` declarations (`Design is "<preset>".`) shared across Web mode, in-game computers, Edge SSR (`/u/:handle/:slug`), and static ZIP/Pages export, alongside the Magpie neutral-charcoal/cobalt anti-slop cleanup (`tokens.css`, `modes.css`) and the live Desktop/Mobile `<iframe>` client-website preview studio.
+  - **Modern Wiki Presets:** `wikipedia` (collapsible index sidebar, right TOC, Read/Edit/History tabs, infobox, redlinks), `dokuwiki` (breadcrumbs, namespace tree, right TOC, diff metadata), and `c2wiki` (minimalist title-as-backlinks search, horizontal rules, `EditText` / `RecentChanges`).
+  - **Vintage Presets & Toggles:** `vintage-web-1996` (classic early HTML/Netscape chrome) and `vintage-crt` (green-phosphor split-pane document retrieval terminal modeled on Page 10 of the Thinking Machines Connection Machine brochure).
+  - **Opt-In Anonymous Wiki Editing + Tutorial:** `Allow anyone to create and update WikiPage.` paired with explicit Edge opt-in, IP/site rate limits, payload sanitization, and immutable `site_revisions` rollback, documented step-by-step in updated tutorials.
+- **FileMaker & Microsoft Access In-Game Computer Interface (Phase 3):**
+  - Generic `#lang lsl` effect (`open screen "computer"` / `"form|datasheet|web|vintage"`) so using any computer/workstation in-game opens a live monitor screen over the world's data with **Form View** (FileMaker-style single-record card, `Record 1 of N`, Browse/Find/Layout switcher), **Datasheet View** (Access-style sortable grid table), **Modern Web**, and **Vintage CRT / 1996 Web** views.
+- **Thinking Machines & Lotus Notes Ads + Stage Visuals (Phase 4):**
+  - Adds visible icon/kind-mapped entity sprites inside manifest rooms (replacing 4px dots in [particles.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage/particles.js#L350-L380)), interactive **Lotus Notes Release 4** ads alongside **OS/2**, and the 3 uploaded Thinking Machines tribute images converted to WebP with a burned-in bottom banner (`AI-GENERATED TRIBUTE ART — NOT AN ORIGINAL PRINT`), `NOTICE` attribution, a poster examine modal, and a link to the real archival Computer History Museum brochure (`https://www.computerhistory.org/brochures/doc-437295724ba41/`) without committing the CHM PDF.
+
+### Would a Google AI Studio API Key Help?
+- **Not needed for core visuals, UI cleanup, or wiki/FileMaker systems:** CSS design tokens, `wikipedia`/`dokuwiki`/`c2wiki`/business presets, FileMaker/Access screens, and crisp stage SVG sprites should be hand-crafted deterministically—an image or LLM API does not improve structured UI CSS.
+- **Helpful for two specific areas:**
+  1. **Live BYOK verification on `https://lsl.updraft.work/`:** Vaulting your key in `#vault-dialog` lets us test live `POST /api/ai/generate-image`, `generate-draft`, and neural `POST /api/ai/tts` end-to-end as a real user. (Do not paste a key into chat; enter it only in `#vault-dialog` or a git-ignored local `.env` if needed.)
+  2. **Multi-voice neural TTS & optional raster photography:** For single-voice bundled narration, local `edge-tts` (`en-GB-SoniaNeural`) already works without an API key; a Gemini key helps if you want multiple distinct Gemini TTS voices for bar characters or bespoke raster photos for starter client templates.
+
+Ready for your next planning notes whenever you want to adjust scope or unfreeze the deferred decisions.
+
+_Tools invoked: `run_command` x2, `update_steps`_
+
+### Turn 126 — User (2026-12-08 15:04 UTC)
+
+We do want distinct voices and racer photos to be available. Now we should also have the user be able to provide their own API key for both Google Anti Gravity and Google AI Studio.
+
+I don't know if it's possible to also enable shipping of AI, either local Gemini models or via API to a custom chat robot. It would be kind of nice to have an AI chat layer between the game, the text, and the user. While, optionally, the user may click here and there, they may also use voice input or just freeform text input and have a proper LLM-style AI work with the game and respond accordingly.
+
+Perhaps also a Jeff-style decision AI could help. I don't know. Probably that would be better left to the game logic or the page logic.
+
+#### Assistant (2026-12-08 15:07 UTC)
+
+Updated `docs/plans/2026-12-08-beta-polish-master-plan.md` with distinct character voices, raster starter photos, the conversational AI companion layer, and Google AI Studio / Antigravity integration details. Synthesizing the MP3 summary now.
+
+_Tools invoked: `read_file` x2, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `write_file` x2, `run_command`_
+
+### Turn 127 — User (2026-12-08 15:07 UTC)
+
+/grill-me let's get plans fleshed out and ready to run in parallel with /teamwork Any manual steps, API keys needed?
+
+#### Assistant (2026-12-08 15:08 UTC)
+
+Before the first question, here is the direct answer on manual steps and API keys:
+
+- **API keys needed to build and ship everything:** None. Local `edge-tts` (multi-voice neural TTS), the built-in `image-generator` subagent (for starter raster photos), and all existing Cloudflare secrets (`BYOK_MASTER_KEY`, `RESEND_API_KEY`, `SUPER_ADMIN_EMAILS`) and D1/R2 bindings (`lsl-edge-db`, `lsl-site-assets`) are already ready.
+- **Optional Google AI Studio key (`GEMINI_API_KEY`):** Only needed if you want Gemini multi-speaker TTS instead of `edge-tts` for pre-generated clips (via git-ignored local `.env`) or live BYOK testing inside `#vault-dialog` on `https://lsl.updraft.work/`.
+- **Google Antigravity:** Does not issue a public Cloudflare-callable REST API key; it integrates via our existing `/mcp` endpoints or an optional local `google-antigravity` Python SDK bridge.
+- **Manual steps required from you (Cloudflare Dashboard only):** Add the two Free-tier WAF rate-limiting rules on `lsl.updraft.work` (`/api/auth/*` and `/api/*` + `/mcp`) and R2 billing alerts (`\$1`/mo and `\$10`/mo).
+
+Starting `/grill-me` — Question 1 (Voice architecture, Phase 1):
+
+_Tools invoked: `manage_task`, `read_file`, `ask_question`_
+
+#### Assistant (2026-12-08 15:10 UTC)
+
+Noted for Phase 1: keep generated voice audio out of git (uploaded to R2 / deploy artifacts) and synthesize distinct character voices with Gemini multi-speaker TTS when a local `.env` `GEMINI_API_KEY` is present (with `edge-tts` fallback when absent), paired with the browser hash cache and BYOK `/api/ai/tts`.
+
+Question 2 (`lsl/design` package & wiki editing, Phase 2):
+
+_Tools invoked: `ask_question`_
+
+#### Assistant (2026-12-08 15:11 UTC)
+
+Locked for Phase 2: `core/design.rkt` with all 3 wiki presets (`wikipedia`, `dokuwiki`, `c2wiki`), 2 vintage modes (`vintage-web-1996`, `vintage-crt`), 4 business presets, Magpie anti-slop cleanup, live client preview + curated WebP raster starter photos, safe opt-in anonymous wiki editing, and updated quickstart tutorial.
+
+Question 3 (FileMaker & Microsoft Access in-game computer interface, Phase 3):
+
+_Tools invoked: `ask_question`_
+
+#### Assistant (2026-12-08 15:11 UTC)
+
+Locked for Phase 3: generic `#lang lsl` `open screen` IR effect + in-game monitor overlay with all 4 schema-driven tabs (FileMaker Form, Access Datasheet, Modern Web, Vintage CRT/1996 Web), wired to computer props in Lefty's Bar, Blog & Wiki, and Northwind Studio and available generically to any world.
+
+Question 4 (Lefty's Bar license trade & visual approach, Phase 4):
+
+_Tools invoked: `ask_question`_
+
+#### Assistant (2026-12-08 15:17 UTC)
+
+Locked for Phase 4: regenerate full Alley, Bar, and VIP raster room plates (SCI/VGA + Noir + SVG fallbacks) painted to match the exact hotspot layout—including the PowerBuilder hawker + cardboard sign, OS/2, Thinking Machines, and Lotus Notes ads, Lotus seller, Bar Terminal, and portal drinks—plus the AI-badged poster lightbox and the `\$25` cash / `Hot Soup` (`\$5`) / `Lotus License` (`\$8`) trade loop.
+
+Question 5 (Conversational AI companion layer & decision boundary, Phase 5):
+
+_Tools invoked: `ask_question`_
+
+#### Assistant (2026-12-08 15:18 UTC)
+
+Locked for Phase 5: toggleable Chat Companion drawer supporting Edge BYOK (Google AI Studio Gemini + OpenRouter), Browser Gemini Nano (when supported), Local Ollama bridge, and honest Antigravity MCP / local Python SDK bridge docs—strictly translator-only with deterministic `#lang lsl` rulebooks.
+
+Final Question (Question 6 — Parallel `/teamwork` execution structure & release target):
+
+_Tools invoked: `ask_question`_
+
+#### Assistant (2026-12-08 15:20 UTC)
+
+Finalized `docs/plans/2026-12-08-beta-polish-master-plan.md` and generated the `/teamwork` prompt artifact. Synthesizing the MP3 audio summary now.
+
+_Tools invoked: `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `write_file` x3, `run_command`_
+
+#### Assistant (2026-12-08 15:21 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 70.15s, 420,912 bytes, 48 kbps): https://drive.google.com/file/d/1stqka69cPbeinLN9xmpyVJ5uTLBMNGtS/view?usp=drivesdk
+
+Locked all six `/grill-me` choices, updated [2026-12-08-beta-polish-master-plan.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-08-beta-polish-master-plan.md), and generated the ready-to-run execution prompt in [teamwork_prompt_2026-12-08_beta_polish.md](<local-artifact>).
+
+### Locked Two-Wave `/teamwork` Structure
+- **Wave A (4 parallel tracks, disjoint file ownership):**
+  1. **Voice Packs (Track A1):** Distinct multi-character voices kept out of git (staged locally / uploaded to R2 & deploy artifacts), Gemini multi-speaker TTS when local `.env` `GEMINI_API_KEY` is present with automatic multi-voice `edge-tts` fallback, and a hash-addressed 4-tier cascade (`voice-manifest.json` -> browser cache -> single-shot neural `/api/tts` or Edge `/api/ai/tts` -> offline `speechSynthesis`).
+  2. **`lsl/design`, Anti-Slop Cleanup, Wikis & Client Studio (Track A2):** Portable `core/design.rkt`, `wikipedia`/`dokuwiki`/`c2wiki`, `vintage-web-1996`/`vintage-crt`, 4 business presets, Magpie neutral charcoal/cobalt shell cleanup, live Desktop/Mobile sandboxed `<iframe>` preview, curated WebP raster starter photos + Asset Picker, WCAG AA check, opt-in anonymous wiki edits + rollback revisions, and updated tutorials.
+  3. **FileMaker / Access In-Game Computer (Track A3):** Generic `#lang lsl` `open screen` IR + schema-driven 4-tab monitor modal (FileMaker Form, Access Datasheet, Modern Web, Vintage CRT/1996 Web) across Lefty's Bar, Blog & Wiki, and Northwind Studio.
+  4. **Lefty's Bar Plates, Retro Ads & License Trade (Track A4):** Regenerated Alley/Bar/VIP SCI+Noir+SVG room plates matching hotspots, the 3 uploaded Thinking Machines images converted to WebP with burned-in `AI-GENERATED TRIBUTE ART — NOT AN ORIGINAL PRINT` banners + CHM link + examine modal, Lotus Notes ads, and the `\$25` cash -> `\$5` `Hot Soup` -> `PowerBuilder License` & `\$8` `Lotus License` trade loop.
+- **Wave A Integration & Verification Gate** -> **Wave B (2 parallel tracks):**
+  1. **AI Chat Companion (Track B1):** Toggleable drawer across Edge BYOK (Google AI Studio + OpenRouter), Browser Gemini Nano, and Local Ollama bridge, plus Antigravity MCP + local Python SDK bridge docs—strictly translator-only with `#lang lsl` keeping all authoritative decisions.
+  2. **Self-Service Delete, E2E & CI Hygiene (Track B2):** `DELETE /api/sites/:slug` and `DELETE /api/sites/:slug/assets/:id` with R2 cleanup, new Tier 1 E2E specs, parallel `node-independent-tests` CI split, full `mise run test-e2e` sweep, hygiene + transcript refresh, push to `main`, and live CI/Pages/Edge verification.
+
+### API Keys & Manual Steps
+- **Required before `/teamwork`:** None (all local voice/image fallback tooling and Edge bindings are ready).
+- **Optional:** Set `GEMINI_API_KEY` in a git-ignored `.env` before running `mise run generate-voice-pack` if you want Gemini multi-speaker TTS instead of `edge-tts`; enter a Google AI Studio key in `#vault-dialog` on `https://lsl.updraft.work/` for live BYOK testing.
+- **Manual Cloudflare Dashboard step:** Configure Free-tier WAF rate-limiting rules on `lsl.updraft.work` and `\$1`/`\$10` R2 billing alerts per [PRE_LAUNCH_SECURITY_REVIEW.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/security/PRE_LAUNCH_SECURITY_REVIEW.md#L54-L60).
+
+Review [teamwork_prompt_2026-12-08_beta_polish.md](<local-artifact>) and invoke `/teamwork` when you want to start Wave A.
+
+_Tools invoked: `update_steps` x2, `update_focus`, `run_command` x3_
+
+### Turn 128 — User (2026-12-08 15:26 UTC)
+
+give me actioanable steps and cli commands for api keys and manual steps
+
+#### Assistant (2026-12-08 15:27 UTC)
+
+Synthesizing the audio summary for the API key and manual CLI steps. Waiting for completion.
+
+_Tools invoked: `read_file` x2, `exit_plan_mode`, `update_steps`, `update_focus`, `write_file`, `run_command`_
+
+#### Assistant (2026-12-08 15:28 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 65.59s, 393,552 bytes, 48 kbps): https://drive.google.com/file/d/1Wawua4OJ02DUQk7wx3Irui0jnODUswAn/view?usp=drivesdk
+
+None of these keys are required to start `/teamwork`, because local `edge-tts` and the built-in image generator work offline of user keys. Run the steps below for optional keys and Cloudflare production guardrails.
+
+### 1. Optional Google AI Studio Key (`GEMINI_API_KEY`)
+Create a key in Google AI Studio: https://aistudio.google.com/apikey
+
+- **Option A — Local `.env` (for Gemini multi-speaker voice pack generation in Wave A):**
+  `.env` is already ignored in [.gitignore](`.gitignore`) and redacted by [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml#L1-L2). Run these one at a time in `https://github.com/e12e/leisure-suit-laravel`:
+  ```zsh
+  touch .env
+  chmod 600 .env
+  open -a TextEdit .env
+  ```
+  Add one line inside `.env` (never paste keys into terminal history or chat), save, and verify:
+  ```text
+  GEMINI_API_KEY=[REDACTED]
+  ```
+  ```zsh
+  git check-ignore -v .env
+  /opt/homebrew/bin/mise run check-hygiene
+  ```
+
+- **Option B — Browser Passkey Vault on `https://lsl.updraft.work/` (for live BYOK Image/Draft/TTS/Chat):**
+  1. Open `https://lsl.updraft.work/` and sign in with your `e12e` passkey.
+  2. Open **⋯** -> **AI & Deploy Vault**.
+  3. Select **Google DeepMind (Gemini)**, paste your AI Studio key, and click **Touch Passkey & Encrypt**.
+
+### 2. Optional Secondary BYOK Provider Keys (Vault Only, No `.env` Needed)
+Enter these only inside **#vault-dialog** in `https://lsl.updraft.work/` if you want to test non-ZIP targets:
+- **OpenRouter:** https://openrouter.ai/keys
+- **GitHub Pages deploy:** Fine-grained PAT (`Contents: Read & write`, `Pages: Read & write`, scoped to one target repository)
+- **Cloudflare Pages deploy:** API token (`Account` -> `Cloudflare Pages: Edit`) + Cloudflare Account ID
+- **Neocities deploy:** API key + site name
+
+### 3. Cloudflare Worker & R2 CLI Checks
+Run inside `https://github.com/e12e/leisure-suit-laravel` (if `wrangler` prompts for login, run `./adapters/edge/cloudflare/node_modules/.bin/wrangler login`):
+```zsh
+./adapters/edge/cloudflare/node_modules/.bin/wrangler whoami
+./adapters/edge/cloudflare/node_modules/.bin/wrangler secret list --cwd adapters/edge/cloudflare
+./adapters/edge/cloudflare/node_modules/.bin/wrangler r2 bucket info lsl-site-assets --cwd adapters/edge/cloudflare
+./adapters/edge/cloudflare/node_modules/.bin/wrangler r2 bucket dev-url disable lsl-site-assets --cwd adapters/edge/cloudflare
+curl -sS https://lsl.updraft.work/api/auth/me
+```
+Verify `secret list` shows `BYOK_MASTER_KEY`, `RESEND_API_KEY`, and `SUPER_ADMIN_EMAILS`, and confirm `dev-url disable` leaves public `r2.dev` off.
+
+### 4. Manual Cloudflare Dashboard Steps (`updraft.work`)
+- **Free-Tier WAF Rate-Limiting Rule** (`Security` -> `WAF` -> `Rate limiting rules` -> `Create rule`):
+  - Expression: `(http.host eq "lsl.updraft.work" and (starts_with(http.request.uri.path, "/api/") or ends_with(http.request.uri.path, "/mcp")))`
+  - With `Characteristics`: `IP`
+  - Threshold: `30` requests per `10 seconds` -> Action: `Block` for `10 seconds` (Worker code enforces tighter per-endpoint auth and R2 asset limits).
+- **R2 Monthly Billing Alerts** (`Manage Account` -> `Billing` -> `Notifications` / `Billable Usage`):
+  - Create budget alerts at `\$1`/month and `\$10`/month.
+
+### 5. Optional Local AI & Google Antigravity Bridge
+No extra API key is needed for Google Antigravity or local Ollama/Whisper:
+```zsh
+/opt/homebrew/bin/mise run download-whisper-model
+ollama serve
+```
+And in a separate shell when connecting an external Antigravity MCP client to a published site (using a token created in **Build** mode):
+```zsh
+/opt/homebrew/bin/mise run mcp-stdio -- --url https://lsl.updraft.work/mcp
+```
+
+_Tools invoked: `update_steps` x2, `update_focus`, `run_command` x3_
+
+### Turn 129 — User (2026-12-08 15:27 UTC)
+
+I added gemini api key (From aistudio) to .env - but that was worng?
+
+#### Assistant (2026-12-08 15:29 UTC)
+
+No, adding your Google AI Studio key to `.env` was right and safe for local scripts:
+
+- **Git & hygiene verified:** `git check-ignore -v .env` matches [.gitignore](`.gitignore`), `git status --short` does not list `.env`, and `/opt/homebrew/bin/mise run check-hygiene` exited `0` (`0` secret patterns across `294` tracked files).
+- **Auto-loaded & redacted by `mise`:** [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml#L1-L2) already loads `.env` with `redact = true`, so Track A1 (`scripts/generate_voice_pack.py`) will pick up `GEMINI_API_KEY` automatically for Gemini multi-speaker TTS.
+- **Two quick checks:**
+  1. Confirm the line inside `.env` uses the variable name `GEMINI_API_KEY=...` (do not paste the key here), and tighten file permissions from `644` to owner-only:
+     ```zsh
+     chmod 600 .env
+     ```
+  2. Local `.env` only serves local CLI scripts on your Mac, not the live Cloudflare Worker. To use the key inside `https://lsl.updraft.work/` (BYOK images, drafts, live TTS, chat companion), enter it separately in **⋯** -> **AI & Deploy Vault**.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x4_
+
+### Turn 130 — User (2026-12-08 16:10 UTC)
+
+Which url for entering byok key?
+
+#### Assistant (2026-12-08 16:10 UTC)
+
+Open the Cloudflare Workers origin (there is no separate `/vault` route; it is a dialog inside the app):
+
+- **URL:** https://lsl.updraft.work/ (or directly to Build mode: https://lsl.updraft.work/#mode=wizard)
+- **Steps:**
+  1. Click **⋯** in the top-right header.
+  2. Under **Account & Sync**, sign in with your `e12e` passkey if not already signed in.
+  3. Click **BYOK Vault & Keys** (`#vault-open-btn`, [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L417)).
+  4. Select **Google DeepMind (Gemini)**, paste your Google AI Studio key, and click **Touch Passkey & Encrypt**.
+
+*(Do not use the GitHub Pages URL for this; the passkey-bound BYOK vault only runs on the Cloudflare Workers origin `https://lsl.updraft.work/`.)*
+
+_Tools invoked: `run_command`, `read_file`_
+
+### Turn 131 — User (2026-12-08 16:14 UTC)
+
+done
+
+#### Assistant (2026-12-08 16:14 UTC)
+
+Noted. Your local `.env` and live `https://lsl.updraft.work/` BYOK vault are ready.
+
+To start executing [2026-12-08-beta-polish-master-plan.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-08-beta-polish-master-plan.md), either:
+- Invoke `/teamwork` with [teamwork_prompt_2026-12-08_beta_polish.md](<local-artifact>), or
+- Reply `proceed` if you want me to run Wave A's 4 parallel tracks directly in this session.
+
+### Turn 132 — User (2026-12-08 16:23 UTC)
+
+/plan add one more thing - as we are creating something more real - we need a way to store and view simple metrics, access logs etc. Both for ourselves and in selfhosting setup. I think we log to  postgres for now - add that as a step. Need simple dashboard (recent access patterns, graphs) and log view (examine errors, requests).
+
+#### Assistant (2026-12-08 16:26 UTC)
+
+Private Google Drive audio summary (`mp3`, 24000 Hz, mono, 57.36s, 344,160 bytes, 48 kbps): https://drive.google.com/file/d/13P0Po_qqQPm0xXYQGj5Ea7OIfAvMSTDp/view?usp=drivesdk
+
+Added **Track B3 — Postgres Access Logs, Metrics Dashboard & Log Viewer** into Wave B of both [2026-12-08-beta-polish-master-plan.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/plans/2026-12-08-beta-polish-master-plan.md) and [teamwork_prompt_2026-12-08_beta_polish.md](<local-artifact>).
+
+### What Track B3 Adds
+- **Postgres Schema & Privacy (`docs/sql/postgres-telemetry-schema.sql`, `docs/adr/0023-postgres-telemetry-metrics-and-log-viewer.md`):**
+  - `lsl_access_logs` (`BIGINT GENERATED ALWAYS AS IDENTITY`, `TIMESTAMPTZ` `occurred_at`, `source`, `method`, `route_pattern`, scrubbed `path`, `site_slug`, `status_code`, `latency_ms`, salted truncated `actor_hash` with zero raw IP PII, `user_agent_family`, scrubbed `error_code`/`error_detail` for `4xx`/`5xx`) plus `lsl_metrics_hourly` rollups.
+  - `BRIN` index on `occurred_at`, partial error index `(occurred_at DESC) WHERE status_code >= 400`, partial `(site_slug, occurred_at DESC)` index, `ENABLE ROW LEVEL SECURITY` restricting access to backend service roles, and retention pruning (`14d` raw / `90d` hourly rollups).
+- **Non-Blocking Writers for Both Edge & Self-Hosted:**
+  - **Cloudflare Edge (`adapters/edge/cloudflare/src/edge/telemetry.js`):** Asynchronous `ctx.waitUntil(...)` ingestion via Postgres HTTP (`POSTGRES_HTTP_URL` + `POSTGRES_API_KEY`, `redirect: "manual"`, 3s timeout) or optional `HYPERDRIVE` so logging never consumes D1 daily write quota and fails open cleanly when unconfigured.
+  - **Self-Hosted Native Racket (`adapters/server/telemetry.rkt` + `docs/SELF_HOSTING.md`):** Connects via `db` (`postgresql-connect`) when `LSL_POSTGRES_URL` is configured, with automatic fail-open local SQLite fallback when unset.
+- **Metrics Dashboard & Log Viewer (`adapters/browser/web/admin-observability.js`):**
+  - Strictly gated endpoints (`GET /api/admin/metrics` and `GET /api/admin/logs`) requiring `super_admin` on Edge or `LSL_ADMIN_TOKEN` on native Racket.
+  - Inline accessible SVG time-series graphs (requests + errors over `24h` / `7d` / `30d`), top routes & status bars, and a filterable scrubbed request/error log inspector inside the Global Super-Admin UI (zero external chart dependencies).
+
+### Provisioning When Ready
+- Both runtimes fail open safely without Postgres configured; to activate live Postgres logging after Wave B ships, apply `docs/sql/postgres-telemetry-schema.sql` to your Postgres instance (Supabase / Neon / self-hosted) and either set `POSTGRES_HTTP_URL` + `POSTGRES_API_KEY` via `./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put` or set `LSL_POSTGRES_URL` for self-hosted deployments.
+
+Invoke `/teamwork` with [teamwork_prompt_2026-12-08_beta_polish.md](<local-artifact>) or reply `proceed` to run Waves A and B.
+
+_Tools invoked: `read_file` x4, `exit_plan_mode`, `update_steps` x3, `update_focus` x2, `edit_file` x5, `write_file`, `run_command` x4_
+
+### Turn 133 — User (2026-12-08 16:31 UTC)
+
+proceed
+
+#### Assistant (2026-12-08 16:33 UTC)
+
+Launched all four Wave A parallel track workers (`Track A1` multi-character neural voice packs, `Track A2` `lsl/design` + Magpie anti-slop cleanup + wikis + client studio, `Track A3` FileMaker/Access in-game computer overlay, and `Track A4` Lefty's Bar plates, AI-badged Thinking Machines & Lotus Notes posters, and cash/soup trade). Waiting for all four tracks to finish before Wave A integration.
+
+_Tools invoked: `read_file` x2, `exit_plan_mode`, `update_steps`, `update_focus`, `define_subagent`, `invoke_subagent` x4_
+
+#### Assistant (2026-12-08 16:45 UTC)
+
+`Track A3` (`computer-ui.js`, `styles/computer.css`, `computer-ui.test.mjs`) completed (`19/19` unit tests passed). Waiting for Tracks A1, A2, and A4 to finish.
+
+#### Assistant (2026-12-08 16:48 UTC)
+
+`Track A1` (`speech.js`, `pub-audio.js`, `scripts/generate_voice_pack.py`, `voice-pack.test.mjs`) completed (`40/40` targeted tests, `179/179` unit tests). Waiting for Tracks A2 and A4 to finish before Wave A integration.
+
+#### Assistant (2026-12-08 16:51 UTC)
+
+`Track A2` (`core/design.rkt`, Magpie anti-slop cleanup, wiki/vintage renderers, client studio helpers, starter WebPs) completed (`51/51` Node unit tests, Racket design/homepage tests passed). Waiting for Track A4 (`[REDACTED_UUID]`) to finish before Wave A integration.
+
+#### Assistant (2026-12-08 17:11 UTC)
+
+Wave A core, browser UI, Edge Worker, and bundle wiring are built (`build_browser.py --force` exited `0`). Verified `test-unit` (186/186 passed), `test-edge`, `smoke_browser_bundle.mjs`, and `check_assets.py`; waiting on the remaining Wave A background verification commands (`mise run test`, `check_tutorial_snippets.py`, `smoke_v2_worlds.mjs`, and `test-mobile-shell.mjs`) to finish before launching Wave B.
+
+_Tools invoked: `update_steps` x4, `update_focus` x4, `read_file` x151, `run_command` x56, `edit_file` x71, `enter_plan_mode` x2, `exit_plan_mode` x2_
+
+#### Assistant (2026-12-08 17:13 UTC)
+
+Recompiled `examples/leftys-crud-bar.lsl` after renaming `"bar ledger"` wording to `"bar POS"` to resolve the `q=Ledger` guest search collision in `tests/test-server.rkt`. Waiting for `mise run test` and `scripts/build_browser.py --force` to complete.
+
+_Tools invoked: `manage_task` x6, `read_file` x3, `enter_plan_mode`, `exit_plan_mode`, `run_command` x4, `edit_file` x2_
+
+#### Assistant (2026-12-08 17:14 UTC)
+
+`build_browser.py --force`, `test-unit` (186/186), `test-edge`, `smoke_browser_bundle.mjs`, `smoke_v2_worlds.mjs`, `check_assets.py`, and `check_tutorial_snippets.py` (19/19 snippets) all exited `0`. Waiting for `mise run test` (`task-10191`) and `tests/test-mobile-shell.mjs` (`task-10203`) to finish.
+
+_Tools invoked: `manage_task` x2, `run_command` x5, `read_file`_
+
+#### Assistant (2026-12-08 17:15 UTC)
+
+`tests/test-mobile-shell.mjs` passed (`PASS`). Running the split Racket test suites (`tests/test-server.rkt` + `test-examples-v2.rkt`, `tests/test-racketscript-runtime.rkt`, and all remaining fast `.rkt` suites) and waiting for their completion before launching Wave B.
+
+_Tools invoked: `manage_task` x3, `run_command` x4_
+
+#### Assistant (2026-12-08 17:16 UTC)
+
+Racket suites passed (`test-server.rkt`, `test-leftys-easter-eggs.rkt`, `test-world.rkt`, and `test-examples-v2.rkt`: 24/24; 27 fast suites: 175/175). Waiting for `tests/test-racketscript-runtime.rkt` (`task-10218`) to finish before launching Wave B.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-08 17:18 UTC)
+
+Wave A gate passed (`tests/test-racketscript-runtime.rkt`: 2/2 passed; all 32 Racket test suites, 186 Node unit tests, Edge worker tests, browser bundle/v2 smoke tests, mobile shell, asset checks, and 19 tutorial snippets passed). Wave B workers B1 (AI Chat Companion), B2 (Self-Service Delete + E2E + CI Split), and B3 (Postgres Telemetry + Metrics Dashboard + Log Viewer) are now running in parallel.
+
+_Tools invoked: `update_steps`, `invoke_subagent` x3, `update_focus`, `run_command` x2, `read_file` x7_
+
+#### Assistant (2026-12-08 17:22 UTC)
+
+Track B1 (`Track B1 AI Chat Companion Worker`) completed cleanly (`18/18` tests in `chat-companion.test.mjs` + `no-world-special-cases.test.mjs` and `check_repo_hygiene.py` exit `0`). Waiting for Track B2 and Track B3 to finish before starting Step 5 coordinator wiring.
+
+#### Assistant (2026-12-08 17:22 UTC)
+
+Track B2 (`Track B2 Delete E2E and CI Worker`) completed cleanly (`BETA-T1-01..04` E2E passed 4/4, 14 independent unit suites passed 83/83, `check_repo_hygiene.py` exit `0`). Waiting for Track B3 (`Postgres Telemetry`) to complete before starting Step 5 coordinator wiring.
+
+#### Assistant (2026-12-08 17:27 UTC)
+
+`raco make`, `test-edge`, `test-unit` (196/196), `test-mobile-shell.mjs`, `check_assets.py`, `smoke_browser_bundle.mjs`, `smoke_v2_worlds.mjs`, and 41 Racket telemetry/server/design/compiler/easter-egg tests all passed. Waiting for `check_tutorial_snippets.py` (`task-10368`) and the full 544-test `mise run test-e2e` suite (`task-10369`) to finish.
+
+_Tools invoked: `update_steps`, `read_file` x25, `run_command` x26, `edit_file` x35, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x2_
+
+#### Assistant (2026-12-08 17:29 UTC)
+
+Both `scripts/check_tutorial_snippets.py` and the 544-test `mise run test-e2e` suite are running in the background; waiting for their completion notifications.
+
+_Tools invoked: `manage_task` x2_
+
+#### Assistant (2026-12-08 17:29 UTC)
+
+`scripts/check_tutorial_snippets.py` passed (`19/19` snippets across 11 tutorial files). Waiting for `mise run test-e2e` (`task-10369`) to complete.
+
+#### Assistant (2026-12-08 17:31 UTC)
+
+Waiting for the 544-test `mise run test-e2e` run (`task-10369`) to complete before refreshing the provenance transcript and running `check-hygiene`.
+
+_Tools invoked: `manage_task`, `read_file`_
+
+#### Assistant (2026-12-08 17:36 UTC)
+
+Rebuilding `dist/` with the updated stage toolbar styles.
+
+_Tools invoked: `run_command` x26, `read_file` x10, `manage_task`, `enter_plan_mode`, `exit_plan_mode`, `update_focus` x3, `edit_file` x2, `write_file`_
+
+#### Assistant (2026-12-08 17:38 UTC)
+
+Updated `LAUNCH-T2-F15-03` to inspect the `lsl:turn` utterance rather than the initial `describeScene()` utterance from toggling Read Aloud on. Running targeted Feature 15, Feature 17, mobile shell, unit, and edge suites next.
+
+_Tools invoked: `run_command` x12, `read_file` x9, `write_file`, `enter_plan_mode`, `exit_plan_mode`, `update_steps` x2, `edit_file`_
+
+#### Assistant (2026-12-08 17:39 UTC)
+
+Feature 15 Tier 2 passed (10/10). Waiting on Feature 17 Tier 2.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-08 17:39 UTC)
+
+Feature 17 Tier 2 passed (10/10). Waiting on mobile shell regression tests.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-08 17:40 UTC)
+
+Targeted Feature 15 T2 (10/10), Feature 17 T2 (10/10), mobile shell regression, unit suite (196/196), and Edge worker suite all passed. Running the full E2E and remaining verification suites next.
+
+_Tools invoked: `run_command` x3, `update_steps`, `update_focus`_
+
+#### Assistant (2026-12-08 17:40 UTC)
+
+Waiting on the full Playwright E2E test suite (`mise run test-e2e`).
+
+#### Assistant (2026-12-08 17:43 UTC)
+
+Fixed a DOM-settlement race in `LAUNCH-T3-07` (`blog-wiki` teleport link wait condition) and re-running the full E2E suite.
+
+_Tools invoked: `run_command` x4, `read_file`, `edit_file`_
+
+#### Assistant (2026-12-08 17:47 UTC)
+
+`test-e2e` passed 544/544, and `check_assets.py`, `smoke_browser_bundle.mjs`, and `smoke_v2_worlds.mjs` passed. Waiting on `check_tutorial_snippets.py`.
+
+_Tools invoked: `run_command` x4_
+
+#### Assistant (2026-12-08 17:47 UTC)
+
+Waiting on the Racket test suites (`raco test`).
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-08 17:48 UTC)
+
+All verification suites passed (544/544 E2E, 196/196 unit, edge worker, mobile shell, 19/19 tutorial snippets, asset/smoke checks, and 49/49 Racket tests). Refreshing the provenance transcript and preparing the commit.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command`_

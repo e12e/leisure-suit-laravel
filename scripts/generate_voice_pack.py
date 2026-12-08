@@ -1,0 +1,804 @@
+#!/usr/bin/env python3
+"""Generate hash-addressed multi-character neural voice packs from #lang lsl worlds."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import wave
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+DEFAULT_OUT_DIR = "adapters/browser/web/assets/voice"
+DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+
+SPEAKER_PROFILES: dict[str, dict[str, str]] = {
+    "narrator": {
+        "profile": "narrator",
+        "geminiVoice": "Kore",
+        "edgeVoice": "en-GB-SoniaNeural",
+    },
+    "barkeep": {
+        "profile": "merchant",
+        "geminiVoice": "Charon",
+        "edgeVoice": "en-GB-RyanNeural",
+    },
+    "merchant": {
+        "profile": "merchant",
+        "geminiVoice": "Charon",
+        "edgeVoice": "en-GB-RyanNeural",
+    },
+    "hawker": {
+        "profile": "merchant",
+        "geminiVoice": "Charon",
+        "edgeVoice": "en-GB-RyanNeural",
+    },
+    "seller": {
+        "profile": "merchant",
+        "geminiVoice": "Charon",
+        "edgeVoice": "en-GB-RyanNeural",
+    },
+    "patron": {
+        "profile": "patron",
+        "geminiVoice": "Puck",
+        "edgeVoice": "en-US-GuyNeural",
+    },
+    "visitor": {
+        "profile": "patron",
+        "geminiVoice": "Puck",
+        "edgeVoice": "en-US-GuyNeural",
+    },
+    "larry": {
+        "profile": "patron",
+        "geminiVoice": "Puck",
+        "edgeVoice": "en-US-GuyNeural",
+    },
+    "narrator-alt": {
+        "profile": "narrator-alt",
+        "geminiVoice": "Aoede",
+        "edgeVoice": "en-US-AriaNeural",
+    },
+    "reporter": {
+        "profile": "narrator-alt",
+        "geminiVoice": "Aoede",
+        "edgeVoice": "en-US-AriaNeural",
+    },
+}
+
+ROLE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("barkeep", re.compile(r"\b(?:barkeep|bartender|barman|lefty)\b", re.IGNORECASE)),
+    ("hawker", re.compile(r"\bhawker\b", re.IGNORECASE)),
+    ("seller", re.compile(r"\b(?:seller|peddler)\b", re.IGNORECASE)),
+    (
+        "merchant",
+        re.compile(
+            r"\b(?:merchant|vendor|shopkeeper|outfitter|proprietor|curator|chef|sysop)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("narrator-alt", re.compile(r"\bnarrator[-_\s]*alt\b", re.IGNORECASE)),
+    (
+        "reporter",
+        re.compile(
+            r"\b(?:reporter|journalist|correspondent|announcer|radio|anchor|editor)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "patron",
+        re.compile(
+            r"\b(?:patron|visitor|guest|traveler|detective|inspector|attorney|guide|scout|ferryman|larry)\b",
+            re.IGNORECASE,
+        ),
+    ),
+]
+
+NON_SPEAKER_PREFIXES: frozenset[str] = frozenset(
+    {
+        "http",
+        "https",
+        "portal",
+        "portals",
+        "route",
+        "routes",
+        "exits",
+        "inventory",
+        "status",
+        "warning",
+        "error",
+        "note",
+        "tip",
+        "serial",
+        "license",
+        "certificate",
+        "build mode",
+        "visible objects",
+        "authentication status",
+        "scene",
+        "title",
+        "subtitle",
+        "intro",
+        "audio",
+        "rate",
+        "voice",
+        "speech",
+        "id",
+        "url",
+        "summary",
+        "description",
+        "clue verified",
+        "evidence",
+        "flight network",
+        "portal floorplan",
+        "site map",
+        "trail map",
+        "found",
+        "no records",
+        "read",
+    }
+)
+
+_MD_IMAGE_RE = re.compile(
+    r"!\[([^\]]*)\]\((?:\((?:[^()\n]|\([^()\n]*\))*\)|[^()\n])+\)"
+)
+_MD_LINK_RE = re.compile(
+    r"\[([^\]]+)\]\((?:\((?:[^()\n]|\([^()\n]*\))*\)|[^()\n])+\)"
+)
+_WIKI_PIPED_RE = re.compile(r"\[\[([^|\]]+)\|([^\]]+)\]\]")
+_WIKI_PLAIN_RE = re.compile(r"\[\[([^\]]+)\]\]")
+_HTTP_VERB_PATH_RE = re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE|HEAD)\s+/[^\s)]*")
+_HTTP_STATUS_RE = re.compile(r"\bHTTP\s+\d{3}\b[:\-]?", re.IGNORECASE)
+_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.+)$", re.MULTILINE)
+_BLOCKQUOTE_RE = re.compile(r"^\s*>\s?", re.MULTILINE)
+_LIST_BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+", re.MULTILINE)
+_EMPHASIS_RE = re.compile(r"(\*\*|__|\*|_|~~)")
+_JSON_KEY_RE = re.compile(r'"([A-Za-z0-9_-]+)"\s*:')
+_BRACES_RE = re.compile(r"[{}\[\]]")
+_CODE_FENCE_RE = re.compile(r"```[^\n]*\n?([\s\S]*?)```")
+_INLINE_CODE_RE = re.compile(r"`([^`]*)`")
+_TEMPLATE_SLOT_RE = re.compile(r"(?<!\[)\[(?!\[)[^\]]+\](?!\()")
+
+
+def sanitize_for_speech(raw: str) -> str:
+    text = str(raw or "")
+    text = _CODE_FENCE_RE.sub(r"\1", text)
+    text = _INLINE_CODE_RE.sub(r"\1", text)
+    text = _WIKI_PIPED_RE.sub(r"\2", text)
+    text = _WIKI_PLAIN_RE.sub(lambda m: re.sub(r"[-_]+", " ", m.group(1)), text)
+    text = _MD_IMAGE_RE.sub(r"\1", text)
+    text = _MD_LINK_RE.sub(r"\1", text)
+    text = _HTTP_VERB_PATH_RE.sub("", text)
+    text = _HTTP_STATUS_RE.sub("", text)
+    text = _HEADING_RE.sub(r"\1.", text)
+    text = _BLOCKQUOTE_RE.sub("", text)
+    text = _LIST_BULLET_RE.sub("", text)
+    text = _EMPHASIS_RE.sub("", text)
+    text = _JSON_KEY_RE.sub(r"\1:", text)
+    text = _BRACES_RE.sub(" ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def normalize_speech_text(raw: str) -> str:
+    return re.sub(r"\s+", " ", sanitize_for_speech(raw)).strip()
+
+
+def normalize_speaker_id(speaker: str) -> str:
+    clean = re.sub(r"[^a-z0-9_-]+", "-", str(speaker or "narrator").strip().lower()).strip("-")
+    return clean or "narrator"
+
+
+def compute_voice_clip_hash(text: str, speaker: str = "narrator") -> str:
+    norm_text = normalize_speech_text(text)
+    norm_speaker = normalize_speaker_id(speaker)
+    payload = f"{norm_speaker}|{norm_text}".encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def classify_role(descriptor: str) -> str:
+    text = str(descriptor or "").strip()
+    if not text:
+        return ""
+    for role, pattern in ROLE_PATTERNS:
+        if pattern.search(text):
+            return role
+    return ""
+
+
+def detect_speaker_from_line(
+    text: str,
+    people_meta: dict[str, str] | None = None,
+    rule_target: str = "",
+) -> str:
+    raw = str(text or "").strip()
+    prefix_match = re.match(
+        r'^([A-Za-z][A-Za-z0-9 _.\'-]{0,48}):\s+(?:["“]([\s\S]+)["”]|([\s\S]+))$',
+        raw,
+    )
+    if prefix_match:
+        raw_prefix = prefix_match.group(1).strip()
+        if raw_prefix.lower() not in NON_SPEAKER_PREFIXES:
+            role = classify_role(raw_prefix)
+            if role:
+                return role
+            words = raw_prefix.split()
+            if 1 <= len(words) <= 3:
+                return normalize_speaker_id(raw_prefix)
+
+    if people_meta:
+        for person_name, descriptor in people_meta.items():
+            escaped = re.escape(person_name)
+            first_word = re.escape(person_name.split()[0])
+            if re.match(rf"^{escaped}\b", raw, re.IGNORECASE) or (
+                len(person_name.split()[0]) >= 3
+                and re.match(rf"^{first_word}\s+[a-z]+", raw, re.IGNORECASE)
+            ):
+                role = classify_role(f"{person_name} {descriptor}")
+                return role or "patron"
+
+    if rule_target and people_meta:
+        target_key = rule_target.strip()
+        for person_name, descriptor in people_meta.items():
+            if target_key.lower() == person_name.lower():
+                role = classify_role(f"{person_name} {descriptor}")
+                return role or "patron"
+
+    return "narrator"
+
+
+def resolve_voice_profile(
+    speaker: str = "narrator", voice_map: dict[str, Any] | None = None
+) -> dict[str, str]:
+    norm = normalize_speaker_id(speaker)
+    base = SPEAKER_PROFILES.get(norm)
+    if not base:
+        role = classify_role(norm)
+        base = SPEAKER_PROFILES.get(role, SPEAKER_PROFILES["narrator"])
+
+    profile_name = base["profile"]
+    gemini_voice = base["geminiVoice"]
+    edge_voice = base["edgeVoice"]
+
+    if voice_map:
+        override = voice_map.get(norm) or voice_map.get(profile_name)
+        if isinstance(override, str) and override.strip():
+            gemini_voice = override.strip()
+            edge_voice = override.strip()
+        elif isinstance(override, dict):
+            gemini_voice = str(
+                override.get("geminiVoice") or override.get("gemini") or gemini_voice
+            )
+            edge_voice = str(
+                override.get("edgeVoice") or override.get("edge") or edge_voice
+            )
+
+    return {
+        "speaker": norm,
+        "profile": profile_name,
+        "geminiVoice": gemini_voice,
+        "edgeVoice": edge_voice,
+    }
+
+
+def _unescape_lsl_string(raw: str) -> str:
+    return (
+        raw.replace('\\"', '"')
+        .replace("\\n", " ")
+        .replace("\\t", " ")
+        .replace("\\\\", "\\")
+    )
+
+
+def _extract_quoted_strings(fragment: str) -> list[str]:
+    return [
+        _unescape_lsl_string(m.group(1))
+        for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', fragment)
+    ]
+
+
+def extract_lines_from_lsl(lsl_path: Path) -> list[dict[str, str]]:
+    content = lsl_path.read_text(encoding="utf-8")
+    world_name = lsl_path.stem
+    lines = content.splitlines()
+
+    people_meta: dict[str, str] = {}
+    for line in lines:
+        stripped = line.strip()
+        m_person = re.match(
+            r"^(?:The\s+)?([A-Z][A-Za-z0-9 _'-]+?)\s+is\s+(?:a|an)\s+(?:person|Guest|Traveler)\b",
+            stripped,
+        )
+        if m_person:
+            name = m_person.group(1).strip()
+            people_meta.setdefault(name, "")
+    for line in lines:
+        stripped = line.strip()
+        m_desc = re.match(
+            r'^The\s+description\s+of\s+([A-Za-z0-9 _\'-]+?)\s+is\s+"((?:[^"\\]|\\.)*)"\s*\.',
+            stripped,
+        )
+        if m_desc:
+            target = m_desc.group(1).strip()
+            desc = _unescape_lsl_string(m_desc.group(2))
+            if target in people_meta:
+                people_meta[target] = desc
+
+    extracted: list[dict[str, str]] = []
+    current_rule_target = ""
+
+    def add_line(raw_text: str, speaker: str, kind: str) -> None:
+        if _TEMPLATE_SLOT_RE.search(raw_text):
+            return
+        clean = normalize_speech_text(raw_text)
+        if not clean:
+            return
+        extracted.append(
+            {
+                "world": world_name,
+                "kind": kind,
+                "speaker": normalize_speaker_id(speaker),
+                "text": clean,
+            }
+        )
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+
+        m_meta = re.match(r'^(Title|Subtitle|Intro)\s+is\s+"((?:[^"\\]|\\.)*)"\s*\.', stripped)
+        if m_meta:
+            add_line(_unescape_lsl_string(m_meta.group(2)), "narrator", m_meta.group(1).lower())
+            continue
+
+        m_desc = re.match(
+            r'^The\s+description\s+of\s+([A-Za-z0-9 _\'-]+?)\s+is\s+"((?:[^"\\]|\\.)*)"\s*\.',
+            stripped,
+        )
+        if m_desc:
+            add_line(_unescape_lsl_string(m_desc.group(2)), "narrator", "description")
+            continue
+
+        m_rule_hdr = re.match(
+            r"^(?:Before|Check|Instead|Carry out|Report)\b([^:]*):", stripped
+        )
+        if m_rule_hdr:
+            hdr = m_rule_hdr.group(1)
+            m_talk = re.search(
+                r"\b(?:talking to|using)\s+(?:the\s+)?([A-Z][A-Za-z0-9 _'-]+?)(?:\s+when\b|$)",
+                hdr,
+            )
+            current_rule_target = m_talk.group(1).strip() if m_talk else ""
+
+        for m_say in re.finditer(r'\bsay\s+"((?:[^"\\]|\\.)*)"', stripped):
+            text = _unescape_lsl_string(m_say.group(1))
+            speaker = detect_speaker_from_line(text, people_meta, current_rule_target)
+            add_line(text, speaker, "say")
+
+        for m_refuse in re.finditer(r'\brefuse\s+(?:\d{3}\s+)?with\s+"((?:[^"\\]|\\.)*)"', stripped):
+            text = _unescape_lsl_string(m_refuse.group(1))
+            speaker = detect_speaker_from_line(text, people_meta, "")
+            add_line(text, speaker, "refuse")
+
+        if stripped.endswith("."):
+            current_rule_target = ""
+
+    return extracted
+
+
+def resolve_edge_tts_bin(repo_root: Path) -> str | None:
+    env_bin = os.environ.get("EDGE_TTS_BIN", "").strip()
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    which_bin = shutil.which("edge-tts")
+    if which_bin:
+        return which_bin
+    candidates = (
+        repo_root / ".venv" / "bin" / "edge-tts",
+        repo_root.parent / "www" / "apps" / "oxen" / ".venv" / "bin" / "edge-tts",
+        Path.home() / "vcs" / "github.com" / "e12e" / "www" / "apps" / "oxen" / ".venv" / "bin" / "edge-tts",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def wrap_pcm16_as_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm_bytes)
+    return buf.getvalue()
+
+
+def synthesize_with_gemini(
+    text: str,
+    voice_name: str,
+    api_key: str,
+    out_mp3: Path,
+    model: str = DEFAULT_GEMINI_TTS_MODEL,
+) -> tuple[Path, str]:
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent"
+    )
+    payload = json.dumps(
+        {
+            "contents": [{"parts": [{"text": text}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {
+                            "voiceName": voice_name,
+                        }
+                    }
+                },
+            },
+        }
+    ).encode("utf-8")
+
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(f"Gemini TTS HTTP {err.code}: {detail}") from err
+
+    inline = None
+    for cand in body.get("candidates", []):
+        for part in cand.get("content", {}).get("parts", []):
+            if isinstance(part, dict) and isinstance(part.get("inlineData"), dict):
+                inline = part["inlineData"]
+                break
+        if inline:
+            break
+    if not inline or not inline.get("data"):
+        raise RuntimeError("Gemini TTS response contained no inline audio data")
+
+    raw_audio = base64.b64decode(inline["data"])
+    raw_mime = str(inline.get("mimeType") or "audio/L16;rate=24000").lower()
+    base_mime = raw_mime.split(";")[0].strip()
+
+    if base_mime in {"audio/mpeg", "audio/mp3"}:
+        tmp_fd, tmp_name = tempfile.mkstemp(dir=out_mp3.parent, suffix=".mp3.tmp")
+        os.close(tmp_fd)
+        Path(tmp_name).write_bytes(raw_audio)
+        os.replace(tmp_name, out_mp3)
+        return out_mp3, "audio/mpeg"
+
+    if base_mime in {"audio/l16", "audio/pcm"} and not raw_audio.startswith(b"RIFF"):
+        rate_match = re.search(r"rate=(\d+)", raw_mime)
+        sample_rate = int(rate_match.group(1)) if rate_match else 24000
+        wav_bytes = wrap_pcm16_as_wav(raw_audio, sample_rate=sample_rate)
+    else:
+        wav_bytes = raw_audio
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        tmp_fd, tmp_name = tempfile.mkstemp(dir=out_mp3.parent, suffix=".mp3.tmp")
+        os.close(tmp_fd)
+        try:
+            subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "wav",
+                    "-i",
+                    "pipe:0",
+                    "-codec:a",
+                    "libmp3lame",
+                    "-q:a",
+                    "4",
+                    "-y",
+                    tmp_name,
+                ],
+                input=wav_bytes,
+                check=True,
+                capture_output=True,
+            )
+            os.replace(tmp_name, out_mp3)
+            return out_mp3, "audio/mpeg"
+        except Exception:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+
+    out_wav = out_mp3.with_suffix(".wav")
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=out_wav.parent, suffix=".wav.tmp")
+    os.close(tmp_fd)
+    Path(tmp_name).write_bytes(wav_bytes)
+    os.replace(tmp_name, out_wav)
+    return out_wav, "audio/wav"
+
+
+def synthesize_with_edge_tts(
+    text: str,
+    voice_name: str,
+    edge_tts_bin: str,
+    out_mp3: Path,
+) -> tuple[Path, str]:
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=out_mp3.parent, suffix=".mp3.tmp")
+    os.close(tmp_fd)
+    try:
+        subprocess.run(
+            [
+                edge_tts_bin,
+                "--voice",
+                voice_name,
+                "--text",
+                text,
+                "--write-media",
+                tmp_name,
+                "--no-progress",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        os.replace(tmp_name, out_mp3)
+        return out_mp3, "audio/mpeg"
+    except Exception:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def load_voice_map(raw_arg: str | None) -> dict[str, Any] | None:
+    if not raw_arg:
+        return None
+    candidate_path = Path(raw_arg)
+    if candidate_path.is_file():
+        data = json.loads(candidate_path.read_text(encoding="utf-8"))
+    else:
+        data = json.loads(raw_arg)
+    if not isinstance(data, dict):
+        raise ValueError("--voice-map must decode to a JSON object")
+    return data
+
+
+def resolve_world_files(world_arg: str, repo_root: Path) -> list[Path]:
+    if world_arg.strip().lower() == "all":
+        files = sorted((repo_root / "examples").glob("*.lsl"))
+        if not files:
+            raise FileNotFoundError("No .lsl files found in examples/")
+        return files
+    target = Path(world_arg)
+    if not target.is_absolute():
+        target = repo_root / target
+    if not target.is_file():
+        raise FileNotFoundError(f"LSL world file not found: {target}")
+    return [target]
+
+
+def load_existing_manifest(manifest_path: Path) -> dict[str, Any]:
+    if manifest_path.is_file():
+        try:
+            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("clips"), dict):
+                return loaded
+        except Exception:
+            pass
+    return {
+        "version": 1,
+        "generatedAt": "",
+        "clips": {},
+    }
+
+
+def save_manifest_atomic(manifest_path: Path, manifest: dict[str, Any]) -> None:
+    manifest["generatedAt"] = datetime.now(timezone.utc).isoformat()
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=manifest_path.parent, suffix=".json.tmp")
+    os.close(tmp_fd)
+    Path(tmp_name).write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    os.replace(tmp_name, manifest_path)
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate hash-addressed multi-character neural voice packs from #lang lsl worlds."
+    )
+    parser.add_argument(
+        "--world",
+        default="all",
+        help="Path to a .lsl file or 'all' for examples/*.lsl (default: all).",
+    )
+    parser.add_argument(
+        "--out-dir",
+        default=DEFAULT_OUT_DIR,
+        help=f"Output directory for voice-manifest.json and <hash>.mp3 (default: {DEFAULT_OUT_DIR}).",
+    )
+    parser.add_argument(
+        "--provider",
+        choices=("auto", "gemini", "edge-tts"),
+        default="auto",
+        help="TTS provider selection: auto, gemini, or edge-tts (default: auto).",
+    )
+    parser.add_argument(
+        "--voice-map",
+        default=None,
+        help="Optional JSON string or path to JSON file mapping speaker -> voice overrides.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Extract lines and print hash/voice plan without synthesizing audio or writing files.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    repo_root = Path(__file__).resolve().parent.parent
+    world_files = resolve_world_files(args.world, repo_root)
+    voice_map = load_voice_map(args.voice_map)
+
+    out_dir = Path(args.out_dir)
+    if not out_dir.is_absolute():
+        out_dir = repo_root / out_dir
+
+    gemini_api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    edge_tts_bin = resolve_edge_tts_bin(repo_root)
+
+    if args.provider == "gemini":
+        selected_provider = "gemini"
+        if not gemini_api_key and not args.dry_run:
+            print("error: --provider gemini requires GEMINI_API_KEY", file=sys.stderr)
+            return 2
+    elif args.provider == "edge-tts":
+        selected_provider = "edge-tts"
+        if not edge_tts_bin and not args.dry_run:
+            print("error: --provider edge-tts could not locate edge-tts binary", file=sys.stderr)
+            return 2
+    else:
+        if gemini_api_key:
+            selected_provider = "gemini"
+        elif edge_tts_bin:
+            selected_provider = "edge-tts"
+        else:
+            selected_provider = "edge-tts"
+            if not args.dry_run:
+                print(
+                    "error: neither GEMINI_API_KEY nor edge-tts binary found for --provider auto",
+                    file=sys.stderr,
+                )
+                return 2
+
+    deduped: dict[str, dict[str, Any]] = {}
+    for wf in world_files:
+        for item in extract_lines_from_lsl(wf):
+            clip_hash = compute_voice_clip_hash(item["text"], item["speaker"])
+            profile = resolve_voice_profile(item["speaker"], voice_map)
+            if clip_hash not in deduped:
+                deduped[clip_hash] = {
+                    "hash": clip_hash,
+                    "speaker": item["speaker"],
+                    "profile": profile["profile"],
+                    "geminiVoice": profile["geminiVoice"],
+                    "edgeVoice": profile["edgeVoice"],
+                    "text": item["text"],
+                    "worlds": [item["world"]],
+                    "kinds": [item["kind"]],
+                }
+            else:
+                if item["world"] not in deduped[clip_hash]["worlds"]:
+                    deduped[clip_hash]["worlds"].append(item["world"])
+                if item["kind"] not in deduped[clip_hash]["kinds"]:
+                    deduped[clip_hash]["kinds"].append(item["kind"])
+
+    manifest_path = out_dir / "voice-manifest.json"
+    manifest = load_existing_manifest(manifest_path)
+
+    existing_count = 0
+    pending: list[dict[str, Any]] = []
+    for clip_hash, item in deduped.items():
+        expected_mp3 = out_dir / f"{clip_hash}.mp3"
+        existing_entry = manifest["clips"].get(clip_hash)
+        existing_file = (
+            out_dir / existing_entry["file"]
+            if isinstance(existing_entry, dict) and existing_entry.get("file")
+            else expected_mp3
+        )
+        if existing_file.is_file() and existing_file.stat().st_size > 0:
+            existing_count += 1
+        else:
+            pending.append(item)
+
+    if args.dry_run:
+        summary = {
+            "dryRun": True,
+            "provider": selected_provider,
+            "geminiConfigured": bool(gemini_api_key),
+            "edgeTtsBin": edge_tts_bin or None,
+            "outDir": str(out_dir),
+            "worlds": [wf.name for wf in world_files],
+            "totalUniqueClips": len(deduped),
+            "alreadySynthesized": existing_count,
+            "toSynthesize": len(pending),
+            "sampleClips": [
+                {
+                    "hash": item["hash"],
+                    "speaker": item["speaker"],
+                    "profile": item["profile"],
+                    "voice": (
+                        item["geminiVoice"]
+                        if selected_provider == "gemini"
+                        else item["edgeVoice"]
+                    ),
+                    "textPreview": item["text"][:80],
+                }
+                for item in list(deduped.values())[:10]
+            ],
+        }
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    synthesized = 0
+    for idx, item in enumerate(pending, start=1):
+        clip_hash = item["hash"]
+        out_mp3 = out_dir / f"{clip_hash}.mp3"
+        if selected_provider == "gemini":
+            voice = item["geminiVoice"]
+            written_path, mime_type = synthesize_with_gemini(
+                item["text"], voice, gemini_api_key, out_mp3
+            )
+        else:
+            voice = item["edgeVoice"]
+            written_path, mime_type = synthesize_with_edge_tts(
+                item["text"], voice, edge_tts_bin or "edge-tts", out_mp3
+            )
+
+        manifest["clips"][clip_hash] = {
+            "hash": clip_hash,
+            "file": written_path.name,
+            "speaker": item["speaker"],
+            "profile": item["profile"],
+            "voice": voice,
+            "provider": selected_provider,
+            "mimeType": mime_type,
+            "byteSize": written_path.stat().st_size,
+            "worlds": item["worlds"],
+            "textPreview": item["text"][:80],
+        }
+        synthesized += 1
+        save_manifest_atomic(manifest_path, manifest)
+        print(f"[{idx}/{len(pending)}] {clip_hash[:12]} ({item['speaker']}/{voice}) -> {written_path.name}")
+
+    if not manifest_path.is_file():
+        save_manifest_atomic(manifest_path, manifest)
+
+    print(
+        f"Voice pack ready: {len(deduped)} total clips ({existing_count} cached, {synthesized} synthesized) -> {manifest_path}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

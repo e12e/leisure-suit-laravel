@@ -2887,6 +2887,83 @@ async function main() {
     assert.equal(afterLogoutAll.json.authenticated, false);
   }
 
+  // 10. Beta Polish Worker Routes: POST /api/ai/chat-turn, DELETE /api/sites/:slug(+assets), GET /api/admin/{metrics,logs}
+  {
+    const betaMasterKey = Buffer.from("0123456789abcdef0123456789abcdef").toString("base64");
+    const envWithBetaVault = { ...env, BYOK_MASTER_KEY: betaMasterKey };
+    const chatUnauth = await callJson(env, ORIGIN, "/api/ai/chat-turn", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      body: { provider: "gemini", userText: "look around" },
+    });
+    assert.equal(chatUnauth.status, 401);
+
+    const chatMissingKey = await callJson(envWithBetaVault, ORIGIN, "/api/ai/chat-turn", {
+      method: "POST",
+      cookie: bobCookie,
+      headers: { origin: ORIGIN },
+      body: { provider: "gemini", userText: "look around" },
+    });
+    assert.equal(chatMissingKey.status, 422);
+
+    const delSiteForbidden = await callJson(envWithBetaVault, ORIGIN, "/api/sites/ada-wiki", {
+      method: "DELETE",
+      cookie: bobCookie,
+      headers: { origin: ORIGIN },
+    });
+    assert.equal(delSiteForbidden.status, 403);
+
+    const bobTmp = await callJson(envWithBetaVault, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: bobCookie,
+      headers: { origin: ORIGIN },
+      body: { slug: "bob-delete-me", title: "Bob Delete Me", world_template: "blog-wiki" },
+    });
+    assert.equal(bobTmp.status, 201);
+    const delOwned = await callJson(envWithBetaVault, ORIGIN, "/api/sites/bob-delete-me", {
+      method: "DELETE",
+      cookie: bobCookie,
+      headers: { origin: ORIGIN },
+    });
+    assert.equal(delOwned.status, 200);
+    assert.equal(delOwned.json.deletedSlug, "bob-delete-me");
+
+    const getDeleted = await callJson(envWithBetaVault, ORIGIN, "/api/sites/bob-delete-me", {
+      method: "GET",
+      cookie: bobCookie,
+    });
+    assert.equal(getDeleted.status, 404);
+
+    const metricsGuest = await callJson(env, ORIGIN, "/api/admin/metrics", { method: "GET" });
+    assert.equal(metricsGuest.status, 401);
+    const metricsNonSuper = await callJson(env, ORIGIN, "/api/admin/metrics", {
+      method: "GET",
+      cookie: bobCookie,
+    });
+    assert.equal(metricsNonSuper.status, 403);
+
+    const adaId = regVerify.json.user.id;
+    await env.DB.prepare("UPDATE users SET role = 'super_admin' WHERE id = ?")
+      .bind(adaId)
+      .run();
+    const metricsOk = await callJson(env, ORIGIN, "/api/admin/metrics?window=24h", {
+      method: "GET",
+      cookie: adaCookie,
+    });
+    assert.equal(metricsOk.status, 200);
+    assert.ok(metricsOk.json.totals && typeof metricsOk.json.totals.requests === "number");
+
+    const logsOk = await callJson(env, ORIGIN, "/api/admin/logs?window=24h&limit=20", {
+      method: "GET",
+      cookie: adaCookie,
+    });
+    assert.equal(logsOk.status, 200);
+    assert.ok(Array.isArray(logsOk.json.logs));
+    await env.DB.prepare("UPDATE users SET role = 'user' WHERE id = ?")
+      .bind(adaId)
+      .run();
+  }
+
   console.log("[ok] edge worker WebAuthn, D1 shim, normalized records/revisions, interactive wiki routes, MCP tools, and security tests passed");
 }
 

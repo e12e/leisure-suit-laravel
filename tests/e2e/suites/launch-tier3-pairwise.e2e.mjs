@@ -772,7 +772,18 @@ export function registerTests(suite) {
         assert.equal(clickedToBlog, true, "Expected clickable Web teleport link to blog-wiki in leftys-bar Web view");
 
         await page.waitFor(
-          () => window.lslApp?.getWorldId?.() === "blog-wiki" && window.lslApp?.getMode?.() === "browse",
+          () =>
+            window.lslApp?.getWorldId?.() === "blog-wiki" &&
+            window.lslApp?.getMode?.() === "browse" &&
+            Array.from(
+              document.querySelectorAll(
+                "#browse-view a[href*='lsl://world/'], #browse-view a[data-teleport-world], #browse-view button[data-teleport-world]",
+              ),
+            ).some(
+              (el) =>
+                (el.getAttribute("href") || "").includes("leftys-bar") ||
+                el.dataset?.teleportWorld === "leftys-bar",
+            ),
           { timeoutMs: 4000, label: "teleported to blog-wiki in Web mode" },
         );
 

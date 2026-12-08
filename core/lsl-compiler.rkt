@@ -4,7 +4,8 @@
 ;; Compiles #lang lsl source strings into core/world.rkt `world-spec` structs
 ;; using strictly racket/base so both Racket CS and RacketScript execute it cleanly.
 
-(require "world.rkt")
+(require "world.rkt"
+         "design.rkt")
 
 (provide
  (struct-out lsl-compile-error)
@@ -635,11 +636,11 @@
   (safe-reverse acc))
 
 (define hl-unambiguous-headers
-  '("title" "subtitle" "intro" "default" "theme" "map" "soundtrack" "status"
+  '("title" "subtitle" "intro" "default" "theme" "design" "companion" "map" "soundtrack" "status"
     "include" "understand" "every" "allow" "before" "check" "instead" "carry" "report"))
 
 (define hl-stmt-starters
-  '("title" "subtitle" "intro" "default" "theme" "map" "soundtrack" "status"
+  '("title" "subtitle" "intro" "default" "theme" "design" "companion" "map" "soundtrack" "status"
     "include" "understand" "every" "allow" "before" "check" "instead" "carry" "report"
     "to" "a" "an" "the"))
 
@@ -679,7 +680,7 @@
 
 (define hl-effect-head-words-list
   '("refuse" "say" "set" "create" "delete" "relate" "unrelate" "record"
-    "teleport" "increase" "decrease" "clamp" "roll" "move" "remove" "consume" "if"))
+    "teleport" "open" "increase" "decrease" "clamp" "roll" "move" "remove" "consume" "if"))
 
 (define hl-to-name-words-list
   '("and" "a" "an" "the" "to" "is" "not" "in" "out" "on" "at" "from" "with" "by" "of" "create" "delete"))
@@ -692,7 +693,7 @@
     "required" "unique" "if" "then" "otherwise" "else" "now" "hotspot" "exit"
     "size" "everything" "all" "anything" "inventory" "count" "target" "target's" "owned"
     "refuse" "say" "set" "create" "delete" "relate" "unrelate" "record" "revision"
-    "teleport" "world" "increase" "decrease" "clamp" "roll" "move" "remove" "consume"))
+    "teleport" "world" "open" "screen" "mode" "for" "increase" "decrease" "clamp" "roll" "move" "remove" "consume"))
 
 (define (hl-strip-possessive w)
   (if (and (string? w)
@@ -1569,9 +1570,14 @@
             (define lw1 (lw-at n1))
             (define lw2 (lw-at n2))
             (cond
-              [(and (member lw '("title" "intro" "subtitle" "theme" "soundtrack"))
+              [(and (member lw '("title" "intro" "subtitle" "theme" "soundtrack" "design"))
                     (string=? lw1 "is"))
                (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(and (string=? lw "companion") (string=? lw1 "prompt"))
+               (push-out! "control" raw-w rline rcol)
+               (set! force-next-count 1)
+               (set! force-next-cat "control")
                (set! i (+ i 1))]
               [(and (string=? lw "default") (member lw1 '("mode" "scope")))
                (push-out! "control" raw-w rline rcol)
@@ -1816,50 +1822,52 @@
 ;; ---------------------------------------------------------------------------
 
 (define stdlib-include-fragments
-  (list
-   (cons "wiki"
-         (string-append
-          "A WikiPage is a kind of content.\n"
-          "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
-          "Carry out creating a WikiPage: create a WikiPage and say \"Added a new WikiPage to the archive.\".\n"
-          "Carry out updating a WikiPage: record revision and say \"Saved new revision of [title of target].\".\n"
-          "Carry out deleting a WikiPage: delete target and say \"Removed WikiPage from the archive.\".\n"))
-   (cons "directory"
-         (string-append
-          "A Contact is a kind of person.\n"
-          "A Contact has a text called name and a text called headline and a text called company and a text called website and a text called email.\n"
-          "A WebPage is a kind of thing.\n"
-          "A WebPage has a text called title and a text called url and a text called summary.\n"
-          "Connection relates various Contacts to various Contacts.\n"
-          "Carry out creating a Contact: create a Contact and say \"Added Contact to the directory.\".\n"
-          "Carry out creating a WebPage: create a WebPage and say \"Indexed WebPage bookmark.\".\n"
-          "Carry out deleting a Contact: delete target and say \"Removed Contact from the directory.\".\n"
-          "Carry out deleting a WebPage: delete target and say \"Removed WebPage bookmark.\".\n"))
-   (cons "adventure"
-         (string-append
-          "Default mode is \"adventure\".\n"
-          "A KeyItem is a kind of thing.\n"
-          "A KeyItem has a text called purpose.\n"
-          "A Clue is a kind of thing.\n"
-          "A Clue has a text called summary.\n"
-          "Instead of using a KeyItem: set authenticated to true and say \"You use [name of target]. Access is now unlocked.\".\n"))
-   (cons "auth"
-         (string-append
-          "The player starts not authenticated.\n"
-          "To sign in: set authenticated to true and say \"Session authenticated.\".\n"
-          "To sign out: set authenticated to false and say \"Signed out.\".\n"))
-   (cons "crud"
-         (string-append
-          "To snapshot (item): record revision and say \"Saved revision of [name of item].\".\n"
-          "To mark published (item): set item's published to true and record revision and say \"Published [name of item].\".\n"
-          "To mark unpublished (item): set item's published to false and record revision and say \"Unpublished [name of item].\".\n"
-          "To mark archived (item): set item's archived to true and record revision and say \"Archived [name of item].\".\n"))
-   (cons "publishing"
-         (string-append
-          "A Post is a kind of content.\n"
-          "A Post has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
-          "A WikiPage is a kind of content.\n"
-          "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"))))
+  (append
+   (list
+    (cons "wiki"
+          (string-append
+           "A WikiPage is a kind of content.\n"
+           "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
+           "Carry out creating a WikiPage: create a WikiPage and say \"Added a new WikiPage to the archive.\".\n"
+           "Carry out updating a WikiPage: record revision and say \"Saved new revision of [title of target].\".\n"
+           "Carry out deleting a WikiPage: delete target and say \"Removed WikiPage from the archive.\".\n"))
+    (cons "directory"
+          (string-append
+           "A Contact is a kind of person.\n"
+           "A Contact has a text called name and a text called headline and a text called company and a text called website and a text called email.\n"
+           "A WebPage is a kind of thing.\n"
+           "A WebPage has a text called title and a text called url and a text called summary.\n"
+           "Connection relates various Contacts to various Contacts.\n"
+           "Carry out creating a Contact: create a Contact and say \"Added Contact to the directory.\".\n"
+           "Carry out creating a WebPage: create a WebPage and say \"Indexed WebPage bookmark.\".\n"
+           "Carry out deleting a Contact: delete target and say \"Removed Contact from the directory.\".\n"
+           "Carry out deleting a WebPage: delete target and say \"Removed WebPage bookmark.\".\n"))
+    (cons "adventure"
+          (string-append
+           "Default mode is \"adventure\".\n"
+           "A KeyItem is a kind of thing.\n"
+           "A KeyItem has a text called purpose.\n"
+           "A Clue is a kind of thing.\n"
+           "A Clue has a text called summary.\n"
+           "Instead of using a KeyItem: set authenticated to true and say \"You use [name of target]. Access is now unlocked.\".\n"))
+    (cons "auth"
+          (string-append
+           "The player starts not authenticated.\n"
+           "To sign in: set authenticated to true and say \"Session authenticated.\".\n"
+           "To sign out: set authenticated to false and say \"Signed out.\".\n"))
+    (cons "crud"
+          (string-append
+           "To snapshot (item): record revision and say \"Saved revision of [name of item].\".\n"
+           "To mark published (item): set item's published to true and record revision and say \"Published [name of item].\".\n"
+           "To mark unpublished (item): set item's published to false and record revision and say \"Unpublished [name of item].\".\n"
+           "To mark archived (item): set item's archived to true and record revision and say \"Archived [name of item].\".\n"))
+    (cons "publishing"
+          (string-append
+           "A Post is a kind of content.\n"
+           "A Post has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
+           "A WikiPage is a kind of content.\n"
+           "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n")))
+   design-include-fragments))
 
 ;; ---------------------------------------------------------------------------
 ;; Cursor & Recursive-Descent Parser
@@ -2207,7 +2215,7 @@
                (fail-at str-tok
                         (string-append "Unknown Include library \""
                                        inc-name
-                                       "\" (expected \"wiki\", \"directory\", \"adventure\", \"auth\", \"crud\", or \"publishing\")."))
+                                       "\" (expected \"wiki\", \"directory\", \"adventure\", \"auth\", \"crud\", \"publishing\", or \"design/<preset>\")."))
                (if (member inc-name seen-includes)
                    (list 'include-stmt st-tok inc-name '())
                    (let* ([_mark (set! seen-includes (cons inc-name seen-includes))]
@@ -2928,6 +2936,36 @@
                                                   (fail-at rtok "Teleport target room route cannot be empty."))
                                               (list 'eff-teleport wid route t))))))
                               (list 'eff-teleport wid "" t)))))))]
+      [(peek-word-ci? 0 "open")
+       (consume!)
+       (and (if (peek-word-ci? 0 "screen")
+                (consume!)
+                (fail-at (peek) "Expected 'screen' after 'open'."))
+            (let ([ttok (expect! 'STRING "Expected quoted screen tab name (form, datasheet, modern, vintage) after 'open screen'.")])
+              (and ttok
+                   (let ([tab (str-downcase (str-trim (tok-val ttok)))])
+                     (and (or (member tab '("form" "datasheet" "modern" "vintage"))
+                              (fail-at ttok "open screen tab must be one of: form, datasheet, modern, vintage."))
+                          (let* ([mode-str
+                                  (if (and (peek-is? 'WITH) (peek-word-ci? 1 "mode"))
+                                      (begin
+                                        (consume!)
+                                        (consume!)
+                                        (let ([mtok (expect! 'STRING "Expected quoted mode string after 'with mode'.")])
+                                          (and mtok (str-downcase (str-trim (tok-val mtok))))))
+                                      "")]
+                                 [ok-mode? (string? mode-str)]
+                                 [kind-words
+                                  (and ok-mode?
+                                       (if (peek-word-ci? 0 "for")
+                                           (begin
+                                             (consume!)
+                                             (when (or (peek-is? 'A) (peek-is? 'AN))
+                                               (consume!))
+                                             (parse-name!))
+                                           'none))])
+                            (and ok-mode? kind-words
+                                 (list 'eff-open-screen tab mode-str (if (eq? kind-words 'none) #f kind-words) t))))))))]
       [(or (peek-word-ci? 0 "increase") (peek-word-ci? 0 "decrease"))
        (define inc? (peek-word-ci? 0 "increase"))
        (consume!)
@@ -3466,6 +3504,25 @@
             (not (peek-is? 'AN 2))
             (not (peek-is? 'CARDINAL 2)))
        (parse-string-stmt! 'soundtrack-stmt "Soundtrack")]
+      [(and (peek-word-ci? 0 "design")
+            (peek-is? 'IS 1)
+            (not (peek-is? 'A 2))
+            (not (peek-is? 'AN 2))
+            (not (peek-is? 'CARDINAL 2)))
+       (let ([parsed (parse-string-stmt! 'design-stmt "Design")])
+         (and parsed
+              (let* ([st-tok (list-ref parsed 1)]
+                     [raw-d (list-ref parsed 2)]
+                     [canon (canonical-design-key raw-d)])
+                (if canon
+                    (list 'design-stmt st-tok canon)
+                    (fail-at st-tok
+                             (string-append "Unknown Design preset \"" raw-d
+                                            "\" (expected one of: "
+                                            (str-join canonical-design-keys ", ")
+                                            ")."))))))]
+      [(and (peek-word-ci? 0 "companion") (peek-word-ci? 1 "prompt"))
+       (parse-two-word-string-stmt! 'companion-prompt-stmt "Companion prompt")]
       [(and (peek-word-ci? 0 "status") (peek-word-ci? 1 "shows"))
        (parse-status-shows!)]
       [(and (peek-word-ci? 0 "include")
@@ -3612,6 +3669,8 @@
   (define theme-val "sci")
   (define map-title-val "")
   (define soundtrack-val "")
+  (define design-val "")
+  (define companion-prompt-val "")
   (define status-kinds-raw #f)
   (define user-set-subtitle? #f)
   (define user-set-default-mode? #f)
@@ -3619,6 +3678,8 @@
   (define user-set-theme? #f)
   (define user-set-map-title? #f)
   (define user-set-soundtrack? #f)
+  (define user-set-design? #f)
+  (define user-set-companion-prompt? #f)
   (define user-set-status-kinds? #f)
   (define seen-includes '())
   (define kinds-hash (hasheq))
@@ -3722,6 +3783,14 @@
               (when (or (not in-include?) (not user-set-soundtrack?))
                 (set! soundtrack-val (list-ref stmt 2))
                 (unless in-include? (set! user-set-soundtrack? #t)))]
+             [(eq? tag 'design-stmt)
+              (when (or (not in-include?) (not user-set-design?))
+                (set! design-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-design? #t)))]
+             [(eq? tag 'companion-prompt-stmt)
+              (when (or (not in-include?) (not user-set-companion-prompt?))
+                (set! companion-prompt-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-companion-prompt? #t)))]
              [(eq? tag 'status-shows-stmt)
               (when (or (not in-include?) (not user-set-status-kinds?))
                 (set! status-kinds-raw (list (list-ref stmt 1) (list-ref stmt 2)))
@@ -4825,6 +4894,16 @@
                    (fail-tok etok (string-append "Unknown thing in delete effect: " (symbol->string tsym))))))]
         [(eq? etag 'eff-teleport)
          (list 'teleport (list-ref e 1) (list-ref e 2))]
+        [(eq? etag 'eff-open-screen)
+         (define kind-words (list-ref e 3))
+         (define etok (list-ref e 4))
+         (define resolved-kind (and kind-words (resolve-kind kind-words etok)))
+         (if (and kind-words (not resolved-kind))
+             #f
+             (list 'open-screen
+                   (list-ref e 1)
+                   (list-ref e 2)
+                   (if resolved-kind (symbol->string resolved-kind) "")))]
         [(or (eq? etag 'eff-inc-flag) (eq? etag 'eff-dec-flag))
          (list (if (eq? etag 'eff-inc-flag) 'inc-flag 'dec-flag)
                (normalize-id (list-ref e 1))
@@ -5351,7 +5430,9 @@
                    map-title-val
                    soundtrack-val
                    resolved-status-kinds
-                   understand-defs)))
+                   understand-defs
+                   design-val
+                   companion-prompt-val)))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -5582,13 +5663,15 @@
 
   (define stmt-cat
     (cond
-      [(and (member lw0 '("title" "intro" "subtitle" "theme" "soundtrack"))
+      [(and (member lw0 '("title" "intro" "subtitle" "theme" "soundtrack" "design"))
             (string=? (w-at 1) "is")
             (eq? (k-at 2) 'STRING))
        'meta-str]
       [(and (string=? lw0 "default") (member lw1 '("mode" "scope")) (string=? (w-at 2) "is"))
        'meta-two]
       [(and (string=? lw0 "map") (string=? lw1 "title") (string=? (w-at 2) "is"))
+       'meta-two]
+      [(and (string=? lw0 "companion") (string=? lw1 "prompt") (string=? (w-at 2) "is"))
        'meta-two]
       [(and (string=? lw0 "status") (string=? lw1 "shows"))
        'status-shows]
@@ -5786,7 +5869,7 @@
                       [(string=? lw "move")
                        (set! body-eff-kind 'move)
                        "move"]
-                      [(member lw '("roll" "remove" "consume"))
+                      [(member lw '("roll" "remove" "consume" "open"))
                        (set! body-eff-kind #f)
                        lw]
                       [else
@@ -5841,7 +5924,7 @@
                 ;; meta-str / meta-two / include / status-shows
                 [(eq? stmt-cat 'meta-str) txt]
                 [(eq? stmt-cat 'meta-two)
-                 (if (and (= idx 1) (member lw '("mode" "scope" "title"))) lw txt)]
+                 (if (and (= idx 1) (member lw '("mode" "scope" "title" "prompt"))) lw txt)]
                 [(eq? stmt-cat 'status-shows)
                  (if (and (= idx 1) (string=? lw "shows")) "shows" txt)]
                 [(eq? stmt-cat 'include) txt]

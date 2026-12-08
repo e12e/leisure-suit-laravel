@@ -2,6 +2,7 @@
 
 (require "strings.rkt"
          "world.rkt"
+         "design.rkt"
          "search.rkt"
          "format.rkt")
 
@@ -521,6 +522,10 @@
         "defaultMode" (world-spec-default-mode spec)
         "defaultScope" (world-spec-default-scope spec)
         "theme" (world-spec-theme spec)
+        "design" (world-spec-design spec)
+        "designInfo" (let ([d (str-trim (world-spec-design spec))])
+                       (if (string=? d "") #f (design-preset-info d)))
+        "companionPrompt" (world-spec-companion-prompt spec)
         "mapTheme" (build-map-theme-data spec)
         "soundtrack" (world-spec-soundtrack spec)
         "ledgerSummary" (build-ledger-summary state)

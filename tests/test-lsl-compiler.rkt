@@ -964,10 +964,10 @@
   (check-equal? (spec->comparable (lsl-compile-result-spec c-fmt))
                 (spec->comparable (lsl-compile-result-spec c-messy)))
 
-  ;; All 7 examples/*.lsl: idempotent formatting + exact semantic parity
+  ;; All 8 examples/*.lsl: idempotent formatting + exact semantic parity
   (for ([fname '("leftys-crud-bar.lsl" "blog-wiki.lsl" "tiny-linkedin.lsl"
                  "oregon-trail.lsl" "where-in-the-world-is-larry.lsl"
-                 "chirper.lsl" "rss-reader.lsl")])
+                 "chirper.lsl" "rss-reader.lsl" "client-homepage.lsl")])
     (define raw (file->string (build-path examples-dir fname)))
     (define f1 (format-lsl-source raw))
     (check-true (lsl-format-result-ok? f1) (format "Format failed on ~a: ~a" fname (lsl-format-result-errors f1)))
@@ -981,3 +981,43 @@
     (check-equal? (spec->comparable (lsl-compile-result-spec c-f1))
                   (spec->comparable (lsl-compile-result-spec c-raw))
                   (format "Semantic drift after formatting ~a" fname))))
+
+(test-case "Design preset, Include design/*, Companion prompt, and open screen effect"
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Wiki Terminal Test\".\n"
+     "Include \"design/wikipedia\".\n"
+     "Include \"wiki\".\n"
+     "Companion prompt is \"Help visitors browse articles.\".\n"
+     "Reading Room is a room.\n"
+     "Desk Terminal is a scenery in Reading Room.\n"
+     "The player starts in Reading Room.\n"
+     "Instead of using Desk Terminal: open screen \"modern\" with mode \"browse\" for a WikiPage and say \"Monitor online.\".\n"))
+  (define res (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? res) (format "Design compile errors: ~a" (lsl-compile-result-errors res)))
+  (define spec (lsl-compile-result-spec res))
+  (check-equal? (world-spec-design spec) "wikipedia")
+  (check-equal? (world-spec-default-mode spec) "browse")
+  (check-equal? (world-spec-default-scope spec) "all")
+  (check-equal? (world-spec-companion-prompt spec) "Help visitors browse articles.")
+  (define f1 (format-lsl-source src))
+  (check-true (lsl-format-result-ok? f1))
+  (define f2 (format-lsl-source (lsl-format-result-text f1)))
+  (check-equal? (lsl-format-result-text f2) (lsl-format-result-text f1))
+  (define st0 (make-initial-state spec))
+  (define act-res (execute-action st0 (action 'use 'desk-terminal #f (hasheq))))
+  (check-true (action-result-ok? act-res))
+  (define diffs (action-result-diffs act-res))
+  (check-true (ormap (lambda (d)
+                       (and (equal? (hash-ref d "type" #f) "open-screen")
+                            (equal? (hash-ref d "tab" #f) "modern")
+                            (equal? (hash-ref d "mode" #f) "browse")
+                            (equal? (hash-ref d "kind" #f) "wikipage")))
+                     diffs))
+  (define scene (action-result-scene act-res))
+  (check-equal? (hash-ref scene "design") "wikipedia")
+  (check-equal? (hash-ref scene "companionPrompt") "Help visitors browse articles.")
+  (check-true (hash? (hash-ref scene "designInfo")))
+  (define bad-design (compile-lsl-source "Title is \"Bad\".\nDesign is \"neon-slop\".\nRoom is a room.\n"))
+  (check-false (lsl-compile-result-ok? bad-design)))

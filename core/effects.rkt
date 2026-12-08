@@ -634,6 +634,23 @@
                       (append diffs (list (hash "type" "teleport"
                                                 "worldId" world-id
                                                 "roomRoute" room-route))))))]
+       [(eq? head 'open-screen)
+        (let* ([raw-tab (and (pair? (cdr eff)) (cadr eff))]
+               [raw-mode (and (pair? (cddr eff)) (caddr eff))]
+               [raw-kind (and (pair? (cdddr eff)) (cadddr eff))]
+               [tab-str (if (string? raw-tab) (str-downcase (str-trim raw-tab)) "form")]
+               [mode-str (if (string? raw-mode) (str-downcase (str-trim raw-mode)) "")]
+               [kind-str (cond
+                           [(symbol? raw-kind) (symbol->string raw-kind)]
+                           [(string? raw-kind) (str-trim raw-kind)]
+                           [else ""])])
+          (if (string=? tab-str "")
+              (values #f 400 cur-state (list "Open screen tab cannot be empty.") '())
+              (values #t status cur-state messages
+                      (append diffs (list (hash "type" "open-screen"
+                                                "tab" tab-str
+                                                "mode" mode-str
+                                                "kind" kind-str))))))]
        [(eq? head 'move-thing)
         (let* ([target-sym (as-sym (cadr eff))]
                [dest-type (caddr eff)]

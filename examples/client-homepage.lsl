@@ -6,6 +6,7 @@ Intro is "We design fast, accessible websites and digital products for small tea
 Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
+Design is "swiss-business".
 Map title is "Site Pages".
 Soundtrack is "space-editorial".
 Status shows Page and Service.
@@ -16,6 +17,15 @@ A Page has a required text called title and a unique slug called slug and a text
 
 A Service is a kind of thing.
 A Service has a required text called title and a unique slug called slug and a text called summary and a text called price-note and a url called link and a boolean called published.
+
+A Proof is a kind of thing.
+A Proof has a required text called quote and a text called author and a text called role and a boolean called published.
+
+A Faq is a kind of thing.
+A Faq has a required text called question and a text called answer and a boolean called published.
+
+A ContactInfo is a kind of thing.
+A ContactInfo has a text called email and a text called hours and a text called location and a boolean called published.
 
 # Rooms & Routes
 Home is a room at "/studio".
@@ -72,6 +82,21 @@ Contact Page is a Page in About with title "Contact" and slug "contact" and nav-
 The description of Contact Page is "Direct client contact details and inquiry guidance.".
 The hotspot of Contact Page is at 58, 34 size 16 by 16.
 
+Client Proof One is a Proof in About with quote "Northwind shipped our redesigned site ahead of schedule with a 99 Lighthouse performance score." and author "Maya Lin" and role "Founder, Harbor Press" and published true.
+The description of Client Proof One is "Client testimonial from Harbor Press.".
+
+Client Proof Two is a Proof in About with quote "Clear scope, accessible markup, and zero ongoing maintenance headaches." and author "David Park" and role "Director, Alder Cooperative" and published true.
+The description of Client Proof Two is "Client testimonial from Alder Cooperative.".
+
+Timeline Faq is a Faq in Services with question "How long does a typical website engagement take?" and answer "Most fixed-scope marketing and documentation sites launch in three to four weeks from kickoff." and published true.
+The description of Timeline Faq is "Typical project schedule FAQ.".
+
+Ownership Faq is a Faq in Services with question "Who owns the finished code and content?" and answer "You own 100% of the source, copy, and static export bundle with zero vendor lock-in." and published true.
+The description of Ownership Faq is "Code and content ownership FAQ.".
+
+Studio Hours is a ContactInfo in About with email "hello@northwind.example" and hours "Monday through Friday, 9:00 to 17:00" and location "Portland, OR" and published true.
+The description of Studio Hours is "Studio contact hours and location.".
+
 # Player Initial State
 The player starts in Home.
 The player starts not authenticated.
@@ -87,7 +112,10 @@ Before updating a Service when the player is not authenticated: refuse 401 with 
 Before updating a Service when the player is authenticated and the player is not owner and the player is not admin: refuse 403 with "Only the service owner can update this service.".
 Before deleting a Service when the player is not authenticated: refuse 401 with "Site Pass required to delete services.".
 Before deleting a Service when the player is authenticated and the player is not owner and the player is not admin: refuse 403 with "Only the service owner can delete this service.".
-Instead of using Site Pass when the player is not authenticated: set authenticated to true and set owner to true and say "You tap the Site Pass. Local site editing is now unlocked.".
+Instead of using Site Pass when the player is not authenticated:
+  set authenticated to true and
+  set owner to true and
+  say "You tap the Site Pass. Local site editing is now unlocked.".
 Instead of using Site Pass when the player is authenticated: say "Site Pass is already active. Local site editing is unlocked.".
 Carry out creating a Page: create a Page and say "Added new Page to the site.".
 Carry out creating a Service: create a Service and say "Added new Service offering.".

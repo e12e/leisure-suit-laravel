@@ -68,6 +68,10 @@ REQUIRED_WEB_FILES = (
     "pwa.js",
     "pub-audio.js",
     "pub-wiki.js",
+    "computer-ui.js",
+    "chat-companion.js",
+    "admin-observability.js",
+    "styles/computer.css",
     "manifest.webmanifest",
     "sw.js",
     "assets/pwa-icon.svg",
@@ -75,6 +79,14 @@ REQUIRED_WEB_FILES = (
     "assets/pwa-icon-512.png",
     "assets/leftys-theme.mod",
     "assets/manifest.json",
+    "assets/starters/studio-desk.webp",
+    "assets/starters/editorial-table.webp",
+    "assets/starters/craft-workshop.webp",
+    "assets/starters/minimal-office.webp",
+    "assets/posters/thinking-machines-1.webp",
+    "assets/posters/thinking-machines-2.webp",
+    "assets/posters/thinking-machines-3.webp",
+    "assets/posters/lotus-notes-ad.webp",
     "assets/alley-plate.webp",
     "assets/alley-plate.png",
     "assets/alley-noir-plate.webp",
@@ -357,6 +369,10 @@ def main(argv: list[str] | None = None) -> int:
             ignore=shutil.ignore_patterns(".DS_Store"),
             dirs_exist_ok=True,
         )
+        voice_manifest = dist_dir / "assets" / "voice" / "voice-manifest.json"
+        if not voice_manifest.is_file():
+            voice_manifest.parent.mkdir(parents=True, exist_ok=True)
+            voice_manifest.write_text('{"version": 1, "clips": {}}\n', encoding="utf-8")
         for notice_name in ("NOTICE", "THIRD_PARTY_NOTICES.md"):
             notice_src = repo_root / notice_name
             if notice_src.is_file():

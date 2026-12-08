@@ -2563,9 +2563,10 @@ Instead of using Button: loop-forever target.
               },
             }),
           );
+          const turnUtterance = spoken[spoken.length - 1];
           return {
-            spokenText: spoken[0]?.text || "",
-            spokenVoiceUri: spoken[0]?.voice?.voiceURI || "",
+            spokenText: turnUtterance?.text || "",
+            spokenVoiceUri: turnUtterance?.voice?.voiceURI || "",
           };
         });
         assert.ok(res.spokenText.includes("Fallback voice works"));

@@ -6,43 +6,46 @@ Every `lsl` code block below is a complete standalone module verified by `script
 
 ---
 
-## 1. Shortest Possible Wiki (`Include "wiki".`)
+## 1. Shortest Possible Wiki (`Design is "wikipedia".` + `Include "wiki".`)
 
-`core/lsl-compiler.rkt` provides three built-in library packs (`"wiki"`, `"directory"`, and `"adventure"`). Writing `Include "wiki".` declares the `WikiPage` content model (`title`, `unique slug`, `markdown body`, `boolean published`) along with create, update (with `record revision`), and delete handlers automatically.
+`core/lsl-compiler.rkt` provides built-in library packs (`"wiki"`, `"directory"`, `"adventure"`, `"auth"`, `"crud"`, `"publishing"`) and `core/design.rkt` provides design presets (`"wikipedia"`, `"dokuwiki"`, `"c2wiki"`, `"vintage-web-1996"`, `"vintage-crt"`, `"swiss-business"`, `"classic-editorial"`, `"warm-craft"`, `"minimal-studio"`). Writing `Include "wiki".` declares the `WikiPage` content model (`title`, `unique slug`, `markdown body`, `boolean published`) along with create, update (with `record revision`), and delete handlers automatically.
 
-Save this as `my-wiki.lsl`:
+Save this 20-line module as `my-wiki.lsl`:
 
 ```lsl
 #lang lsl
-
 Title is "Field Notes Wiki".
 Subtitle is "Plain Multi-Page Wiki in #lang lsl".
-Intro is "Engineering notes organized by section, [[wikilinks]], and full-text search.".
 Default mode is "browse".
 Default scope is "all".
-Theme is "editorial".
-Map title is "Wiki Index".
-
+Design is "wikipedia".
 Include "wiki".
-
+Allow anyone to create and update WikiPage.
 Home Section is a room at "/wiki".
-The description of Home Section is "Public reference articles and architecture notes.".
-
+The description of Home Section is "Public reference articles.".
 Notes Section is a room at "/notes".
 Notes Section is east of Home Section.
-The description of Notes Section is "Working engineering notes and changelogs.".
-
-Welcome Page is a WikiPage in Home Section with title "Welcome" and slug "welcome" and body "## Field Notes\n\nThis wiki compiles from one `#lang lsl` file into native SQLite + FTS5 and browser JS.\n\n- Read [[architecture-notes|Architecture Notes]]\n- Draft a missing topic via [[roadmap-2026]]" and published true.
-
-Architecture Notes is a WikiPage in Notes Section with title "Architecture Notes" and slug "architecture-notes" and body "## Architecture Notes\n\nAll rooms share one live world state when `Default scope is \"all\"` is enabled.\n\nBack to [[welcome|Welcome]]." and published true.
-
+The description of Notes Section is "Working engineering notes.".
+Welcome Page is a WikiPage in Home Section with title "Welcome" and slug "welcome" and body "## Field Notes\n\nRead [[architecture-notes|Architecture Notes]] or draft [[roadmap-2026]]." and published true.
+Architecture Notes is a WikiPage in Notes Section with title "Architecture Notes" and slug "architecture-notes" and body "## Architecture\n\nBack to [[welcome|Welcome]]." and published true.
 The player starts in Home Section.
-The player starts authenticated.
+The player starts not authenticated.
 ```
+
+### Switching Design Presets & Opt-In Anonymous Editing
+
+- **Wiki designs (`Design is "..."` or `Include "design/..."`):**
+  - `"wikipedia"` (`Include "design/wikipedia".`): Neutral paper, collapsible left index sidebar, sticky right TOC, `Read` / `Edit` / `History` tabs, structured infobox from entity properties, clickable `[[wikilinks]]`, and redlinks.
+  - `"dokuwiki"` (`Include "design/dokuwiki".`): Breadcrumb trace, hierarchical namespace/room sidebar, right TOC, bordered headings, and revision diff links.
+  - `"c2wiki"` (`Include "design/c2wiki".`): Minimalist Portland Pattern Repository layout with title-as-backlinks link, horizontal rules, and `EditText` / `RecentChanges` footer links.
+- **Vintage designs:**
+  - `"vintage-web-1996"` (`Include "design/vintage-web-1996".`): Classic grey/cream Netscape browser chrome, table-structured navigation, and underlined blue/purple links.
+  - `"vintage-crt"` (`Include "design/vintage-crt".`): Green-phosphor split-pane document retrieval screen (`Top` / `+Page` / `-Page` / `+Half` / `-Half` / `Search`) modeled on Page 10 of the Thinking Machines Connection Machine brochure.
+- **Opt-in anonymous wiki edits:** Adding `Allow anyone to create and update WikiPage.` permits unauthenticated guests to create and update `WikiPage` records (while keeping `delete` or private models protected unless explicitly opened). On Cloudflare Edge, anonymous writes are rate-limited and recorded in immutable `site_revisions` so owners can roll back any edit. Remove that `Allow anyone` line (or add `Before creating a WikiPage when the player is not authenticated: refuse 401 ...`) when you want passkey/token-gated authoring only.
 
 What is intentionally omitted above (and optional for Browse/HTTP/Edge apps):
 - No `backdrop`, `visual prompt`, `hotspot`, or `exit ... at x, y size w by h` coordinates.
-- No `Badge` / `Pass` item when starting open (`The player starts authenticated.`).
+- No `Badge` / `Pass` item when using `Allow anyone` or `The player starts authenticated.`.
 
 ---
 

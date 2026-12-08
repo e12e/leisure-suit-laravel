@@ -112,6 +112,1203 @@ export function rankVoices(voices) {
     .map((item) => item.v);
 }
 
+export const VOICE_CACHE_NAME = "lsl-neural-voice-v1";
+export const VOICE_IDB_NAME = "lsl-neural-voice-db";
+export const VOICE_IDB_STORE = "clips";
+export const DEFAULT_VOICE_BASE_URL = "./assets/voice/";
+export const VOICE_FALLBACK_STATUS =
+  "Browser voice fallback — configure neural TTS or voice pack for studio audio";
+
+const DEFAULT_VOICE_PROFILES = {
+  narrator: {
+    profile: "narrator",
+    geminiVoice: "Kore",
+    edgeVoice: "en-GB-SoniaNeural",
+  },
+  merchant: {
+    profile: "merchant",
+    geminiVoice: "Charon",
+    edgeVoice: "en-GB-RyanNeural",
+  },
+  patron: {
+    profile: "patron",
+    geminiVoice: "Puck",
+    edgeVoice: "en-US-GuyNeural",
+  },
+  "narrator-alt": {
+    profile: "narrator-alt",
+    geminiVoice: "Aoede",
+    edgeVoice: "en-US-AriaNeural",
+  },
+};
+
+const NON_SPEAKER_PREFIXES = new Set([
+  "http",
+  "https",
+  "portal",
+  "portals",
+  "route",
+  "routes",
+  "exits",
+  "inventory",
+  "status",
+  "warning",
+  "error",
+  "note",
+  "tip",
+  "serial",
+  "license",
+  "certificate",
+  "build mode",
+  "visible objects",
+  "authentication status",
+  "scene",
+  "title",
+  "subtitle",
+  "intro",
+  "audio",
+  "rate",
+  "voice",
+  "speech",
+  "id",
+  "url",
+  "summary",
+  "description",
+  "clue verified",
+  "evidence",
+  "flight network",
+  "portal floorplan",
+  "site map",
+  "trail map",
+  "found",
+  "no records",
+  "read",
+]);
+
+const ROLE_PATTERNS = [
+  { role: "barkeep", re: /\b(?:barkeep|bartender|barman)\b/i },
+  { role: "hawker", re: /\bhawker\b/i },
+  { role: "seller", re: /\b(?:seller|peddler)\b/i },
+  {
+    role: "merchant",
+    re: /\b(?:merchant|vendor|shopkeeper|outfitter|proprietor|curator|chef|sysop)\b/i,
+  },
+  { role: "narrator-alt", re: /\bnarrator[-_\s]*alt\b/i },
+  {
+    role: "reporter",
+    re: /\b(?:reporter|journalist|correspondent|announcer|radio|anchor|editor)\b/i,
+  },
+  {
+    role: "patron",
+    re: /\b(?:patron|visitor|guest|traveler|detective|inspector|attorney|guide|scout|ferryman)\b/i,
+  },
+];
+
+let moduleVoiceManifest = null;
+let moduleVoiceBaseUrl = DEFAULT_VOICE_BASE_URL;
+const manifestLoadCache = new Map();
+const inflightTtsRequests = new Map();
+
+export function normalizeSpeechText(raw) {
+  return sanitizeForSpeech(raw).replace(/\s+/g, " ").trim();
+}
+
+export function normalizeSpeakerId(speaker) {
+  const clean = String(speaker || "narrator")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return clean || "narrator";
+}
+
+function utf8Encode(str) {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(str);
+  }
+  const utf8 = unescape(encodeURIComponent(str));
+  const out = new Uint8Array(utf8.length);
+  for (let i = 0; i < utf8.length; i += 1) {
+    out[i] = utf8.charCodeAt(i);
+  }
+  return out;
+}
+
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+function sha256HexFallback(bytes) {
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  const h = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(off + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, hh] = h;
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (hh + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      hh = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+    h[0] = (h[0] + a) >>> 0;
+    h[1] = (h[1] + b) >>> 0;
+    h[2] = (h[2] + c) >>> 0;
+    h[3] = (h[3] + d) >>> 0;
+    h[4] = (h[4] + e) >>> 0;
+    h[5] = (h[5] + f) >>> 0;
+    h[6] = (h[6] + g) >>> 0;
+    h[7] = (h[7] + hh) >>> 0;
+  }
+
+  let hex = "";
+  for (let i = 0; i < 8; i += 1) {
+    hex += h[i].toString(16).padStart(8, "0");
+  }
+  return hex;
+}
+
+export async function computeVoiceClipHash(text, speaker = "narrator") {
+  const normalizedText = normalizeSpeechText(text);
+  const normalizedSpeaker = normalizeSpeakerId(speaker);
+  const bytes = utf8Encode(`${normalizedSpeaker}|${normalizedText}`);
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle && typeof subtle.digest === "function") {
+    try {
+      const digest = await subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch {
+      // Fall through to deterministic pure-JS SHA-256
+    }
+  }
+  return sha256HexFallback(bytes);
+}
+
+function classifyRoleFromDescriptor(descriptor) {
+  const text = String(descriptor || "").trim();
+  if (!text) return "";
+  for (const entry of ROLE_PATTERNS) {
+    if (entry.re.test(text)) {
+      return entry.role;
+    }
+  }
+  return "";
+}
+
+export function detectSpeakerFromLine(text, context = {}) {
+  if (typeof context?.speaker === "string" && context.speaker.trim()) {
+    return normalizeSpeakerId(context.speaker);
+  }
+  const entity = context?.entity || context?.thing || null;
+  if (entity && typeof entity === "object") {
+    const explicit =
+      entity.properties?.voice ||
+      entity.properties?.speaker ||
+      entity.voice ||
+      entity.speaker ||
+      "";
+    if (typeof explicit === "string" && explicit.trim()) {
+      return normalizeSpeakerId(explicit);
+    }
+    const kind = String(entity.kind || "").toLowerCase();
+    if (kind === "person" || kind === "guest" || kind === "traveler") {
+      const role = classifyRoleFromDescriptor(
+        `${entity.name || ""} ${entity.description || ""} ${entity.role || ""}`,
+      );
+      return role || "patron";
+    }
+  }
+
+  const rawText = String(text || "").trim();
+  const prefixMatch = rawText.match(/^([A-Za-z][A-Za-z0-9 _.'-]{0,48}):\s+(?:["“]([\s\S]+)["”]|([\s\S]+))$/);
+  if (prefixMatch) {
+    const rawPrefix = prefixMatch[1].trim();
+    const lowerPrefix = rawPrefix.toLowerCase();
+    if (!NON_SPEAKER_PREFIXES.has(lowerPrefix)) {
+      const roleMatch = classifyRoleFromDescriptor(rawPrefix);
+      if (roleMatch) {
+        return roleMatch;
+      }
+      const words = rawPrefix.split(/\s+/).filter(Boolean);
+      if (words.length >= 1 && words.length <= 3) {
+        return normalizeSpeakerId(rawPrefix);
+      }
+    }
+  }
+
+  const sceneThings = Array.isArray(context?.scene?.things)
+    ? context.scene.things
+    : Array.isArray(context?.people)
+      ? context.people
+      : [];
+  for (const item of sceneThings) {
+    if (!item || typeof item !== "object") continue;
+    const kind = String(item.kind || "").toLowerCase();
+    if (kind !== "person" && kind !== "guest" && kind !== "traveler") continue;
+    const name = String(item.name || "").trim();
+    if (!name) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const firstWord = name.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const startsWithPerson =
+      new RegExp(`^${escaped}\\b`, "i").test(rawText) ||
+      (firstWord.length >= 3 && new RegExp(`^${firstWord}\\s+[a-z]+`, "i").test(rawText));
+    if (startsWithPerson) {
+      const role = classifyRoleFromDescriptor(
+        `${name} ${item.description || ""} ${item.properties?.role || ""}`,
+      );
+      return role || "patron";
+    }
+  }
+
+  return "narrator";
+}
+
+export function resolveVoiceProfile(speaker = "narrator", voiceMap = null) {
+  const norm = normalizeSpeakerId(speaker);
+  let base = DEFAULT_VOICE_PROFILES[norm];
+  if (!base) {
+    if (["barkeep", "bartender", "barman", "hawker", "seller", "peddler", "merchant", "vendor", "shopkeeper", "outfitter", "proprietor", "sysop", "chef"].includes(norm)) {
+      base = DEFAULT_VOICE_PROFILES.merchant;
+    } else if (["patron", "visitor", "guest", "traveler", "detective", "inspector", "attorney", "guide", "scout", "ferryman"].includes(norm)) {
+      base = DEFAULT_VOICE_PROFILES.patron;
+    } else if (["narrator-alt", "reporter", "journalist", "correspondent", "announcer", "radio", "anchor", "editor"].includes(norm)) {
+      base = DEFAULT_VOICE_PROFILES["narrator-alt"];
+    } else {
+      const role = classifyRoleFromDescriptor(norm);
+      base = DEFAULT_VOICE_PROFILES[role] || DEFAULT_VOICE_PROFILES.narrator;
+    }
+  }
+  const override = voiceMap && typeof voiceMap === "object" ? voiceMap[norm] || voiceMap[base.profile] : null;
+  if (typeof override === "string" && override.trim()) {
+    return {
+      speaker: norm,
+      profile: base.profile,
+      geminiVoice: override.trim(),
+      edgeVoice: override.trim(),
+    };
+  }
+  if (override && typeof override === "object") {
+    return {
+      speaker: norm,
+      profile: base.profile,
+      geminiVoice: override.geminiVoice || override.gemini || base.geminiVoice,
+      edgeVoice: override.edgeVoice || override.edge || base.edgeVoice,
+    };
+  }
+  return {
+    speaker: norm,
+    ...base,
+  };
+}
+
+function normalizeVoiceBaseUrl(baseUrl) {
+  const raw = String(baseUrl || DEFAULT_VOICE_BASE_URL).trim() || DEFAULT_VOICE_BASE_URL;
+  return raw.endsWith("/") ? raw : `${raw}/`;
+}
+
+function joinVoiceUrl(baseUrl, relPath) {
+  const cleanRel = String(relPath || "").replace(/^\.\//, "").replace(/^\/+/, "");
+  if (/^https?:\/\//i.test(cleanRel) || cleanRel.startsWith("./") || cleanRel.startsWith("../")) {
+    return cleanRel;
+  }
+  return `${normalizeVoiceBaseUrl(baseUrl)}${cleanRel}`;
+}
+
+export function setVoiceManifest(manifest, baseUrl = DEFAULT_VOICE_BASE_URL) {
+  moduleVoiceBaseUrl = normalizeVoiceBaseUrl(baseUrl);
+  moduleVoiceManifest = manifest && typeof manifest === "object" ? manifest : null;
+  manifestLoadCache.clear();
+  if (moduleVoiceManifest) {
+    manifestLoadCache.set(moduleVoiceBaseUrl, Promise.resolve(moduleVoiceManifest));
+  }
+  return moduleVoiceManifest;
+}
+
+export function getVoiceManifest() {
+  return moduleVoiceManifest;
+}
+
+function lookupManifestClip(manifest, hash) {
+  if (!manifest || typeof manifest !== "object" || !hash) {
+    return null;
+  }
+  const table = manifest.clips && typeof manifest.clips === "object" ? manifest.clips : manifest;
+  const entry = table[hash];
+  if (!entry) return null;
+  if (typeof entry === "string") {
+    return { hash, file: entry, mimeType: "audio/mpeg" };
+  }
+  if (typeof entry === "object") {
+    return entry;
+  }
+  return null;
+}
+
+export async function loadVoiceManifest(options = {}) {
+  if (options.manifest && typeof options.manifest === "object") {
+    return options.manifest;
+  }
+  const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || moduleVoiceBaseUrl);
+  if (moduleVoiceManifest && baseUrl === moduleVoiceBaseUrl && !options.forceReload) {
+    return moduleVoiceManifest;
+  }
+  if (!options.forceReload && manifestLoadCache.has(baseUrl)) {
+    return manifestLoadCache.get(baseUrl);
+  }
+  const fetchImpl = options.fetchImpl || (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null);
+  if (!fetchImpl) {
+    return null;
+  }
+  const manifestUrl = options.voiceManifestUrl || `${baseUrl}voice-manifest.json`;
+  const promise = (async () => {
+    try {
+      const resp = await fetchImpl(manifestUrl, {
+        headers: { Accept: "application/json" },
+        signal: createTimeoutSignal(4000),
+      });
+      if (!resp || !resp.ok) {
+        return null;
+      }
+      const parsed = await resp.json().catch(() => null);
+      if (!parsed || typeof parsed !== "object") {
+        return null;
+      }
+      if (!options.voiceBaseUrl || normalizeVoiceBaseUrl(options.voiceBaseUrl) === moduleVoiceBaseUrl) {
+        moduleVoiceManifest = parsed;
+        moduleVoiceBaseUrl = baseUrl;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  })();
+  manifestLoadCache.set(baseUrl, promise);
+  return promise;
+}
+
+function buildVoiceCacheRequestKey(hash, windowObj = null) {
+  const origin = windowObj?.location?.origin;
+  if (typeof origin === "string" && /^https?:\/\//i.test(origin)) {
+    return `${origin}/__lsl_voice_v1__/${encodeURIComponent(hash)}`;
+  }
+  return `https://lsl-voice.local/v1/${encodeURIComponent(hash)}`;
+}
+
+function openVoiceIndexedDb(indexedDbImpl) {
+  if (!indexedDbImpl || typeof indexedDbImpl.open !== "function") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDbImpl.open(VOICE_IDB_NAME, 1);
+      if (!req || typeof req !== "object") {
+        resolve(null);
+        return;
+      }
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result;
+          if (db && !db.objectStoreNames?.contains?.(VOICE_IDB_STORE)) {
+            db.createObjectStore(VOICE_IDB_STORE, { keyPath: "hash" });
+          }
+        } catch {
+          // Ignore upgrade errors
+        }
+      };
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function readCachedVoiceClip(hash, options = {}) {
+  if (!hash) return null;
+  const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
+  const cacheStorage = options.cacheStorage ?? windowObj?.caches ?? globalThis.caches ?? null;
+  const cacheKey = buildVoiceCacheRequestKey(hash, windowObj);
+
+  if (cacheStorage && typeof cacheStorage.open === "function") {
+    try {
+      const cache = await cacheStorage.open(VOICE_CACHE_NAME);
+      const matched = await cache?.match?.(cacheKey);
+      if (matched) {
+        const mimeType = matched.headers?.get?.("content-type") || "audio/mpeg";
+        let blob = null;
+        if (typeof matched.blob === "function") {
+          blob = await matched.blob();
+        } else if (typeof matched.arrayBuffer === "function") {
+          const buf = await matched.arrayBuffer();
+          blob = typeof Blob !== "undefined" ? new Blob([buf], { type: mimeType }) : buf;
+        }
+        if (blob && (blob.size === undefined || blob.size > 0)) {
+          return { blob, mimeType, source: "cache-api" };
+        }
+      }
+    } catch {
+      // Fall through to IndexedDB
+    }
+  }
+
+  const idb = options.indexedDB ?? windowObj?.indexedDB ?? globalThis.indexedDB ?? null;
+  if (idb && typeof idb.get === "function") {
+    try {
+      const rec = await idb.get(hash);
+      if (rec && (rec.blob || rec.bytes)) {
+        const mimeType = rec.mimeType || "audio/mpeg";
+        const blob =
+          rec.blob ||
+          (typeof Blob !== "undefined" ? new Blob([rec.bytes], { type: mimeType }) : rec.bytes);
+        return { blob, mimeType, source: "indexeddb" };
+      }
+    } catch {
+      // Ignore mock IDB errors
+    }
+  } else if (idb && typeof idb.open === "function") {
+    const db = await openVoiceIndexedDb(idb);
+    if (db) {
+      try {
+        const rec = await new Promise((resolve) => {
+          const tx = db.transaction(VOICE_IDB_STORE, "readonly");
+          const store = tx.objectStore(VOICE_IDB_STORE);
+          const req = store.get(hash);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+        db.close?.();
+        if (rec && (rec.blob || rec.bytes)) {
+          const mimeType = rec.mimeType || "audio/mpeg";
+          const blob =
+            rec.blob ||
+            (typeof Blob !== "undefined" ? new Blob([rec.bytes], { type: mimeType }) : rec.bytes);
+          return { blob, mimeType, source: "indexeddb" };
+        }
+      } catch {
+        db.close?.();
+      }
+    }
+  }
+
+  return null;
+}
+
+export async function writeCachedVoiceClip(hash, blobOrBytes, mimeType = "audio/mpeg", options = {}) {
+  if (!hash || !blobOrBytes) return false;
+  const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
+  const cacheStorage = options.cacheStorage ?? windowObj?.caches ?? globalThis.caches ?? null;
+  const cacheKey = buildVoiceCacheRequestKey(hash, windowObj);
+  const safeMime = String(mimeType || "audio/mpeg").trim() || "audio/mpeg";
+  const blob =
+    typeof Blob !== "undefined" && !(blobOrBytes instanceof Blob)
+      ? new Blob([blobOrBytes], { type: safeMime })
+      : blobOrBytes;
+
+  let wrote = false;
+  if (cacheStorage && typeof cacheStorage.open === "function") {
+    try {
+      const ResponseCtor = options.ResponseCtor || globalThis.Response;
+      if (typeof ResponseCtor === "function") {
+        const cache = await cacheStorage.open(VOICE_CACHE_NAME);
+        await cache.put(
+          cacheKey,
+          new ResponseCtor(blob, {
+            status: 200,
+            headers: { "Content-Type": safeMime },
+          }),
+        );
+        wrote = true;
+      }
+    } catch {
+      // Ignore Cache API write restriction (e.g., non-HTTPS or quota)
+    }
+  }
+
+  const idb = options.indexedDB ?? windowObj?.indexedDB ?? globalThis.indexedDB ?? null;
+  if (idb && typeof idb.put === "function") {
+    try {
+      await idb.put({ hash, mimeType: safeMime, blob, createdAt: Date.now() });
+      wrote = true;
+    } catch {
+      // Ignore mock IDB write error
+    }
+  } else if (idb && typeof idb.open === "function") {
+    const db = await openVoiceIndexedDb(idb);
+    if (db) {
+      try {
+        const bytes =
+          blobOrBytes instanceof Uint8Array
+            ? blobOrBytes.slice().buffer
+            : typeof blob?.arrayBuffer === "function"
+              ? await blob.arrayBuffer()
+              : blobOrBytes;
+        await new Promise((resolve) => {
+          const tx = db.transaction(VOICE_IDB_STORE, "readwrite");
+          const store = tx.objectStore(VOICE_IDB_STORE);
+          const req = store.put({ hash, mimeType: safeMime, bytes, createdAt: Date.now() });
+          req.onsuccess = () => resolve(true);
+          req.onerror = () => resolve(false);
+        });
+        wrote = true;
+      } catch {
+        // Ignore IDB write error
+      } finally {
+        db.close?.();
+      }
+    }
+  }
+
+  return wrote;
+}
+
+function decodeBase64Bytes(b64) {
+  const clean = String(b64 || "").replace(/\s+/g, "");
+  if (!clean) return new Uint8Array(0);
+  if (typeof atob === "function") {
+    const bin = atob(clean);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  }
+  if (typeof Buffer !== "undefined") {
+    return new Uint8Array(Buffer.from(clean, "base64"));
+  }
+  return new Uint8Array(0);
+}
+
+function encodeBase64Bytes(bytes) {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes).toString("base64");
+  }
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+async function fetchLiveNeuralTts({
+  hash,
+  text,
+  profile,
+  rate = 1,
+  options = {},
+  fetchImpl,
+}) {
+  if (!fetchImpl || !text) return null;
+  const existing = inflightTtsRequests.get(hash);
+  if (existing) {
+    return existing;
+  }
+  const job = (async () => {
+    const localUrl =
+      options.localTtsUrl ||
+      (options.transportMode === "server"
+        ? "./api/tts"
+        : options.bridgeEnabled
+          ? "http://127.0.0.1:8080/api/tts"
+          : "");
+    const edgeUrl =
+      options.edgeTtsUrl || (options.isAuthenticated ? "./api/ai/tts" : "");
+
+    if (localUrl) {
+      try {
+        const resp = await fetchImpl(localUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "audio/*, application/json",
+          },
+          body: JSON.stringify({
+            text,
+            backend: "auto",
+            voice: profile.edgeVoice,
+            rate,
+          }),
+          signal: createTimeoutSignal(15000),
+        });
+        if (resp && resp.ok) {
+          const ct = String(resp.headers?.get?.("content-type") || "").toLowerCase();
+          if (ct.includes("application/json")) {
+            const payload = await resp.json().catch(() => null);
+            if (payload?.audioBase64) {
+              const bytes = decodeBase64Bytes(payload.audioBase64);
+              if (bytes.byteLength > 0) {
+                return { bytes, mimeType: payload.mimeType || "audio/wav", source: "local-tts" };
+              }
+            }
+          } else if (typeof resp.arrayBuffer === "function") {
+            const buf = await resp.arrayBuffer();
+            if (buf && buf.byteLength > 0) {
+              return {
+                bytes: new Uint8Array(buf),
+                mimeType: ct.split(";")[0].trim() || "audio/wav",
+                source: "local-tts",
+              };
+            }
+          }
+        }
+      } catch {
+        // Fall through to Edge BYOK TTS if configured
+      }
+    }
+
+    if (edgeUrl) {
+      try {
+        const resp = await fetchImpl(edgeUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            text,
+            voice: profile.geminiVoice,
+            ...(options.ttsModel ? { model: options.ttsModel } : {}),
+          }),
+          signal: createTimeoutSignal(25000),
+        });
+        if (resp && resp.ok) {
+          const payload = await resp.json().catch(() => null);
+          if (payload?.ok && payload.audioBase64) {
+            const bytes = decodeBase64Bytes(payload.audioBase64);
+            if (bytes.byteLength > 0) {
+              return {
+                bytes,
+                mimeType: payload.mimeType || "audio/wav",
+                source: "edge-tts",
+              };
+            }
+          }
+        }
+      } catch {
+        // Fall through to Tier 4
+      }
+    }
+
+    return null;
+  })().finally(() => {
+    inflightTtsRequests.delete(hash);
+  });
+
+  inflightTtsRequests.set(hash, job);
+  return job;
+}
+
+async function playAudioSource(source, { rate = 1, windowObj = null, isCancelled = null, onRegisterStop = null, setBgmDucking = null } = {}) {
+  const AudioCtor = windowObj?.Audio || globalThis.Audio;
+  if (typeof AudioCtor !== "function") {
+    return false;
+  }
+  const urlApi = windowObj?.URL || globalThis.URL;
+  let objectUrl = "";
+  let srcUrl = "";
+  if (typeof source === "string") {
+    srcUrl = source;
+  } else if (urlApi && typeof urlApi.createObjectURL === "function") {
+    const blob =
+      typeof Blob !== "undefined" && !(source instanceof Blob)
+        ? new Blob([source], { type: "audio/mpeg" })
+        : source;
+    objectUrl = urlApi.createObjectURL(blob);
+    srcUrl = objectUrl;
+  } else {
+    return false;
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const audio = new AudioCtor(srcUrl);
+    if ("playbackRate" in audio) {
+      audio.playbackRate = Number(rate) || 1;
+    }
+    const cleanup = () => {
+      if (objectUrl && urlApi && typeof urlApi.revokeObjectURL === "function") {
+        try {
+          urlApi.revokeObjectURL(objectUrl);
+        } catch {
+          // Ignore URL revoke error
+        }
+        objectUrl = "";
+      }
+      setBgmDucking?.(false);
+    };
+    const stop = () => {
+      try {
+        audio.pause?.();
+        if ("currentTime" in audio) audio.currentTime = 0;
+      } catch {
+        // Ignore stop errors
+      }
+      cleanup();
+      if (!settled) {
+        settled = true;
+        resolve(true);
+      }
+    };
+    onRegisterStop?.(stop);
+    if (isCancelled?.()) {
+      stop();
+      return;
+    }
+    audio.onended = () => {
+      cleanup();
+      if (!settled) {
+        settled = true;
+        resolve(true);
+      }
+    };
+    audio.onerror = () => {
+      cleanup();
+      if (!settled) {
+        settled = true;
+        resolve(false);
+      }
+    };
+    setBgmDucking?.(true);
+    try {
+      const playRet = audio.play?.();
+      if (playRet && typeof playRet.then === "function") {
+        playRet.catch(() => {
+          cleanup();
+          if (!settled) {
+            settled = true;
+            resolve(false);
+          }
+        });
+      }
+    } catch {
+      cleanup();
+      if (!settled) {
+        settled = true;
+        resolve(false);
+      }
+    }
+  });
+}
+
+function speakWithBrowserSynthesis(cleanText, options = {}) {
+  const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
+  const synth = options.synth !== undefined ? options.synth : resolveSpeechSynthesis(windowObj);
+  const UtteranceCtor = options.UtteranceCtor || windowObj?.SpeechSynthesisUtterance;
+  if (!synth || typeof UtteranceCtor === "undefined") {
+    options.announce?.(cleanText);
+    return false;
+  }
+  const chunks = chunkTextBySentence(cleanText, 240);
+  if (chunks.length === 0) {
+    return false;
+  }
+  synth.cancel?.();
+  const ranked = (() => {
+    try {
+      return typeof synth.getVoices === "function" ? rankVoices(synth.getVoices()) : [];
+    } catch {
+      return [];
+    }
+  })();
+  const selectedVoiceKey = String(options.selectedVoiceKey || "");
+  const chosenVoice =
+    (selectedVoiceKey && ranked.find((v) => (v.voiceURI || v.name) === selectedVoiceKey)) ||
+    ranked[0] ||
+    null;
+  const rate = Number(options.rate) || 1;
+  options.setBgmDucking?.(true);
+
+  let idx = 0;
+  const speakNextChunk = () => {
+    if (options.isCancelled?.()) {
+      return;
+    }
+    if (idx >= chunks.length) {
+      options.setBgmDucking?.(false);
+      return;
+    }
+    const utterance = new UtteranceCtor(chunks[idx]);
+    idx += 1;
+    utterance.rate = rate;
+    if (chosenVoice) {
+      utterance.voice = chosenVoice;
+      utterance.lang = chosenVoice.lang || "en-US";
+    } else {
+      utterance.lang = "en-US";
+    }
+    utterance.onend = () => speakNextChunk();
+    utterance.onerror = () => {
+      if (!options.isCancelled?.()) {
+        options.setBgmDucking?.(false);
+      }
+    };
+    synth.speak(utterance);
+  };
+  speakNextChunk();
+  return true;
+}
+
+export async function resolveAndPlaySpeechAudio(text, options = {}) {
+  const cleanText = normalizeSpeechText(text);
+  if (!cleanText) {
+    return { ok: false, tier: 0, reason: "empty", hash: null, speaker: "narrator", text: "" };
+  }
+  const speaker = detectSpeakerFromLine(text, options);
+  const profile = resolveVoiceProfile(speaker, options.voiceMap);
+  const hash = await computeVoiceClipHash(cleanText, speaker);
+  const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
+  const fetchImpl =
+    options.fetchImpl !== undefined
+      ? options.fetchImpl
+      : typeof globalThis.fetch === "function"
+        ? globalThis.fetch.bind(globalThis)
+        : null;
+  const onStatus = typeof options.onStatus === "function" ? options.onStatus : null;
+  const rate = Number(options.rate) || 1;
+
+  const playSource = async (src, meta = {}) => {
+    if (typeof options.playAudio === "function") {
+      const ok = await options.playAudio(src, { ...meta, hash, speaker, profile, rate });
+      return ok !== false;
+    }
+    return playAudioSource(src, {
+      rate,
+      windowObj,
+      isCancelled: options.isCancelled,
+      onRegisterStop: options.onRegisterStop,
+      setBgmDucking: options.setBgmDucking,
+    });
+  };
+
+  // Tier 1: Static pre-generated voice pack manifest
+  const manifest = await loadVoiceManifest({ ...options, fetchImpl });
+  const manifestEntry = lookupManifestClip(manifest, hash);
+  if (manifestEntry) {
+    const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || moduleVoiceBaseUrl);
+    const clipUrl = manifestEntry.url || joinVoiceUrl(baseUrl, manifestEntry.file || `${hash}.mp3`);
+    if (options.isCancelled?.()) {
+      return { ok: false, tier: 1, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
+    }
+    onStatus?.(`Neural voice pack (${profile.profile})`);
+    const played = await playSource(clipUrl, {
+      tier: 1,
+      mimeType: manifestEntry.mimeType || "audio/mpeg",
+      url: clipUrl,
+    });
+    if (played) {
+      return {
+        ok: true,
+        tier: 1,
+        hash,
+        speaker,
+        profile: profile.profile,
+        text: cleanText,
+        url: clipUrl,
+        mimeType: manifestEntry.mimeType || "audio/mpeg",
+      };
+    }
+  }
+
+  // Tier 2: Browser Cache API / IndexedDB blob cache
+  const cached = await readCachedVoiceClip(hash, { ...options, windowObj });
+  if (cached && cached.blob) {
+    if (options.isCancelled?.()) {
+      return { ok: false, tier: 2, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
+    }
+    onStatus?.(`Neural audio cache (${profile.profile})`);
+    const played = await playSource(cached.blob, {
+      tier: 2,
+      mimeType: cached.mimeType,
+      source: cached.source,
+    });
+    if (played) {
+      return {
+        ok: true,
+        tier: 2,
+        source: cached.source,
+        hash,
+        speaker,
+        profile: profile.profile,
+        text: cleanText,
+        mimeType: cached.mimeType,
+      };
+    }
+  }
+
+  // Tier 3: Single-shot live neural TTS fetch (local /api/tts or Edge BYOK /api/ai/tts)
+  const liveAudio = await fetchLiveNeuralTts({
+    hash,
+    text: cleanText,
+    profile,
+    rate,
+    options,
+    fetchImpl,
+  });
+  if (liveAudio && liveAudio.bytes) {
+    const blob =
+      typeof Blob !== "undefined"
+        ? new Blob([liveAudio.bytes], { type: liveAudio.mimeType })
+        : liveAudio.bytes;
+    await writeCachedVoiceClip(hash, blob, liveAudio.mimeType, { ...options, windowObj });
+    if (options.isCancelled?.()) {
+      return { ok: false, tier: 3, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
+    }
+    onStatus?.(`Neural TTS (${profile.profile})`);
+    const played = await playSource(blob, {
+      tier: 3,
+      mimeType: liveAudio.mimeType,
+      source: liveAudio.source,
+    });
+    if (played) {
+      return {
+        ok: true,
+        tier: 3,
+        source: liveAudio.source,
+        cached: true,
+        hash,
+        speaker,
+        profile: profile.profile,
+        text: cleanText,
+        mimeType: liveAudio.mimeType,
+      };
+    }
+  }
+
+  // Tier 4: Offline window.speechSynthesis fallback strictly as last resort
+  if (options.isCancelled?.()) {
+    return { ok: false, tier: 4, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
+  }
+  onStatus?.(VOICE_FALLBACK_STATUS);
+  const spoke = speakWithBrowserSynthesis(cleanText, options);
+  return {
+    ok: spoke,
+    tier: 4,
+    fallback: true,
+    hash,
+    speaker,
+    profile: profile.profile,
+    text: cleanText,
+  };
+}
+
+function collectLinesForSiteVoicePack({ title = "", pages = [] } = {}) {
+  const entries = [];
+  if (String(title || "").trim()) {
+    entries.push({ text: String(title).trim(), speaker: "narrator" });
+  }
+  for (const page of Array.isArray(pages) ? pages : []) {
+    if (typeof page === "string") {
+      entries.push({ text: page, speaker: detectSpeakerFromLine(page) });
+      continue;
+    }
+    if (!page || typeof page !== "object") continue;
+    const baseSpeaker = page.speaker || "";
+    const parts = [page.title, page.subtitle, page.intro, page.description, page.body];
+    for (const part of parts) {
+      if (typeof part !== "string" || !part.trim()) continue;
+      const chunks = chunkTextBySentence(normalizeSpeechText(part), 600);
+      for (const chunk of chunks) {
+        entries.push({
+          text: chunk,
+          speaker: baseSpeaker ? normalizeSpeakerId(baseSpeaker) : detectSpeakerFromLine(chunk, { entity: page.entity }),
+        });
+      }
+    }
+    if (Array.isArray(page.lines)) {
+      for (const line of page.lines) {
+        if (typeof line === "string" && line.trim()) {
+          entries.push({
+            text: line,
+            speaker: baseSpeaker ? normalizeSpeakerId(baseSpeaker) : detectSpeakerFromLine(line),
+          });
+        } else if (line && typeof line === "object" && line.text) {
+          entries.push({
+            text: line.text,
+            speaker: line.speaker ? normalizeSpeakerId(line.speaker) : detectSpeakerFromLine(line.text),
+          });
+        }
+      }
+    }
+  }
+  return entries;
+}
+
+export async function generateSiteVoicePack({
+  title = "",
+  pages = [],
+  siteSlug = "",
+  provider = "edge",
+  ttsUrl = "",
+  uploadUrl = "",
+  voiceMap = null,
+  fetchImpl = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null,
+  cacheStorage = null,
+  indexedDB = null,
+  onProgress = null,
+} = {}) {
+  const rawEntries = collectLinesForSiteVoicePack({ title, pages });
+  const uniqueMap = new Map();
+  for (const entry of rawEntries) {
+    const clean = normalizeSpeechText(entry.text);
+    if (!clean) continue;
+    const speaker = normalizeSpeakerId(entry.speaker || "narrator");
+    const hash = await computeVoiceClipHash(clean, speaker);
+    if (!uniqueMap.has(hash)) {
+      uniqueMap.set(hash, {
+        hash,
+        text: clean,
+        speaker,
+        profile: resolveVoiceProfile(speaker, voiceMap),
+      });
+    }
+  }
+
+  const items = Array.from(uniqueMap.values());
+  const manifest = {
+    version: 1,
+    siteSlug: String(siteSlug || "").trim(),
+    provider: String(provider || "edge").trim(),
+    generatedAt: new Date().toISOString(),
+    clips: {},
+  };
+  const clips = [];
+  const uploadedAssets = [];
+  const errors = [];
+
+  const isLocal = provider === "local" || provider === "native";
+  const resolvedTtsUrl = ttsUrl || (isLocal ? "./api/tts" : "./api/ai/tts");
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    let audioBytes = null;
+    let mimeType = "audio/mpeg";
+    let ok = false;
+
+    const cached = await readCachedVoiceClip(item.hash, { cacheStorage, indexedDB });
+    if (cached && cached.blob) {
+      mimeType = cached.mimeType || "audio/mpeg";
+      if (typeof cached.blob.arrayBuffer === "function") {
+        audioBytes = new Uint8Array(await cached.blob.arrayBuffer());
+      } else if (cached.blob instanceof Uint8Array) {
+        audioBytes = cached.blob;
+      }
+    }
+
+    if (!audioBytes && fetchImpl) {
+      try {
+        const res = await fetchLiveNeuralTts({
+          hash: item.hash,
+          text: item.text,
+          profile: item.profile,
+          options: isLocal ? { localTtsUrl: resolvedTtsUrl } : { edgeTtsUrl: resolvedTtsUrl },
+          fetchImpl,
+        });
+        if (res && res.bytes && res.bytes.byteLength > 0) {
+          audioBytes = res.bytes;
+          mimeType = res.mimeType || "audio/wav";
+          await writeCachedVoiceClip(item.hash, audioBytes, mimeType, { cacheStorage, indexedDB });
+        }
+      } catch (err) {
+        errors.push({ hash: item.hash, error: err?.message || "TTS fetch failed" });
+      }
+    }
+
+    if (audioBytes && audioBytes.byteLength > 0) {
+      ok = true;
+      const ext = mimeType.includes("wav") ? "wav" : mimeType.includes("ogg") ? "ogg" : "mp3";
+      const file = `${item.hash}.${ext}`;
+      let clipUrl = `./assets/voice/${file}`;
+
+      if (uploadUrl && fetchImpl) {
+        try {
+          const uploadResp = await fetchImpl(uploadUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              siteSlug: manifest.siteSlug,
+              hash: item.hash,
+              file,
+              mimeType,
+              audioBase64: encodeBase64Bytes(audioBytes),
+            }),
+          });
+          if (uploadResp && uploadResp.ok) {
+            const upJson = await uploadResp.json().catch(() => null);
+            if (upJson?.url) {
+              clipUrl = upJson.url;
+            }
+            uploadedAssets.push({ hash: item.hash, file, url: clipUrl, mimeType });
+          }
+        } catch (err) {
+          errors.push({ hash: item.hash, error: err?.message || "Asset upload failed" });
+        }
+      }
+
+      manifest.clips[item.hash] = {
+        hash: item.hash,
+        file,
+        url: clipUrl,
+        speaker: item.speaker,
+        profile: item.profile.profile,
+        voice: isLocal ? item.profile.edgeVoice : item.profile.geminiVoice,
+        mimeType,
+        byteSize: audioBytes.byteLength,
+        textPreview: item.text.slice(0, 80),
+      };
+      clips.push({ hash: item.hash, file, mimeType, bytes: audioBytes });
+    } else {
+      errors.push({ hash: item.hash, error: "Neural TTS unavailable for clip" });
+    }
+
+    onProgress?.({ completed: i + 1, total: items.length, hash: item.hash, ok });
+  }
+
+  return {
+    ok: clips.length > 0 || items.length === 0,
+    siteSlug: manifest.siteSlug,
+    manifest,
+    clips,
+    uploadedAssets,
+    errors,
+  };
+}
+
 const IN_APP_BROWSER_RE =
   /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram)/i;
 
@@ -295,8 +1492,35 @@ export function initSpeechControls(app, options = {}) {
   const hasGetUserMedia = typeof mediaDevices?.getUserMedia === "function";
   const hasMediaRecorder = typeof windowObj?.MediaRecorder === "function" && hasGetUserMedia;
 
+  const hasNeuralAudioCapability = (() => {
+    if (options.enableNeuralCascade === false) return false;
+    if (options.enableNeuralCascade === true) return true;
+    const hasCustomWindow = options.windowObj !== undefined && options.windowObj !== null;
+    const hasAudio =
+      typeof options.playAudio === "function" ||
+      typeof windowObj?.Audio === "function" ||
+      (!hasCustomWindow && typeof globalThis.Audio === "function");
+    const hasManifestClips = Boolean(
+      moduleVoiceManifest?.clips && Object.keys(moduleVoiceManifest.clips).length > 0,
+    );
+    return Boolean(
+      hasAudio &&
+        (options.voiceManifest ||
+          options.voiceBaseUrl ||
+          hasManifestClips ||
+          options.cacheStorage ||
+          options.indexedDB ||
+          options.localTtsUrl ||
+          options.edgeTtsUrl ||
+          windowObj?.caches ||
+          windowObj?.indexedDB ||
+          windowObj?.location),
+    );
+  })();
+  const ttsCapable = Boolean(synth || hasNeuralAudioCapability);
+
   let listening = false;
-  let ttsEnabled = Boolean(synth && readPref(storage, SPEECH_TTS_KEY, "false") === "true");
+  let ttsEnabled = Boolean(ttsCapable && readPref(storage, SPEECH_TTS_KEY, "false") === "true");
   let earconsEnabled = readPref(storage, SPEECH_EARCONS_KEY, "true") !== "false";
   let speechRate = Number(readPref(storage, SPEECH_RATE_KEY, "1")) || 1;
   if (![0.85, 1, 1.25, 1.5].includes(speechRate)) {
@@ -371,11 +1595,77 @@ export function initSpeechControls(app, options = {}) {
     }
   }
 
-  function speakText(text) {
+  let activeAudioStop = null;
+
+  function stopActiveAudio() {
+    if (typeof activeAudioStop === "function") {
+      try {
+        activeAudioStop();
+      } catch {
+        // Ignore audio stop errors
+      }
+      activeAudioStop = null;
+    }
+  }
+
+  function hasNeuralCascadeSupport() {
+    return hasNeuralAudioCapability;
+  }
+
+  function buildCascadeOptions(token, extra = {}) {
+    const transport = typeof app?.getTransport === "function" ? app.getTransport() : null;
+    const authState =
+      typeof app?.getAuthController === "function"
+        ? app.getAuthController()?.getState?.()
+        : null;
+    const scene = typeof app?.getScene === "function" ? app.getScene() : null;
+    return {
+      windowObj,
+      synth,
+      UtteranceCtor: windowObj?.SpeechSynthesisUtterance,
+      selectedVoiceKey,
+      rate: speechRate,
+      scene,
+      transportMode: transport?.mode || "",
+      bridgeEnabled,
+      isAuthenticated: Boolean(authState?.authenticated || authState?.user),
+      voiceBaseUrl: options.voiceBaseUrl,
+      voiceManifestUrl: options.voiceManifestUrl,
+      manifest: options.voiceManifest,
+      voiceMap: options.voiceMap,
+      localTtsUrl: options.localTtsUrl,
+      edgeTtsUrl: options.edgeTtsUrl,
+      ttsModel: options.ttsModel,
+      fetchImpl: options.fetchImpl,
+      cacheStorage: options.cacheStorage,
+      indexedDB: options.indexedDB,
+      playAudio: options.playAudio,
+      announce: (msg) => app?.announce?.(msg),
+      setBgmDucking: (active) => setBgmDucking(active || listening),
+      onStatus: (msg) => setStatus(msg),
+      isCancelled: () => token !== speechQueueToken,
+      onRegisterStop: (stopFn) => {
+        activeAudioStop = stopFn;
+      },
+      ...extra,
+    };
+  }
+
+  function speakText(text, speakOpts = {}) {
     const clean = sanitizeForSpeech(text);
     if (!clean) {
       return false;
     }
+    speechQueueToken += 1;
+    const token = speechQueueToken;
+    stopActiveAudio();
+    synth?.cancel?.();
+
+    if (hasNeuralCascadeSupport()) {
+      void resolveAndPlaySpeechAudio(text, buildCascadeOptions(token, speakOpts));
+      return true;
+    }
+
     const UtteranceCtor = windowObj?.SpeechSynthesisUtterance;
     if (!synth || typeof UtteranceCtor === "undefined") {
       app?.announce?.(clean);
@@ -385,9 +1675,6 @@ export function initSpeechControls(app, options = {}) {
     if (chunks.length === 0) {
       return false;
     }
-    speechQueueToken += 1;
-    const token = speechQueueToken;
-    synth.cancel();
     const ranked = getRankedVoices();
     const chosenVoice =
       (selectedVoiceKey && ranked.find((v) => (v.voiceURI || v.name) === selectedVoiceKey)) ||
@@ -435,11 +1722,25 @@ export function initSpeechControls(app, options = {}) {
     if (messages.length === 0) {
       return;
     }
+    if (messages.length > 1 && hasNeuralCascadeSupport()) {
+      speechQueueToken += 1;
+      const token = speechQueueToken;
+      stopActiveAudio();
+      synth?.cancel?.();
+      void (async () => {
+        for (const msg of messages) {
+          if (token !== speechQueueToken) break;
+          await resolveAndPlaySpeechAudio(msg, buildCascadeOptions(token));
+        }
+      })();
+      return;
+    }
     speakText(messages.join(" "));
   }
 
   function stopSpeaking() {
     speechQueueToken += 1;
+    stopActiveAudio();
     if (synth) {
       synth.cancel();
     }
@@ -478,12 +1779,12 @@ export function initSpeechControls(app, options = {}) {
   ttsBtn.className = "action-btn speech-btn";
   ttsBtn.setAttribute("aria-pressed", String(ttsEnabled));
   ttsBtn.title = "Toggle automatic read-aloud of game responses (Alt+R)";
-  ttsBtn.textContent = !synth
+  ttsBtn.textContent = !ttsCapable
     ? "TTS Unavailable"
     : ttsEnabled
       ? "Read Aloud: On"
       : "Read Aloud: Off";
-  if (!synth) {
+  if (!ttsCapable) {
     ttsBtn.disabled = true;
     ttsBtn.title = "Web Speech synthesis is not available in this browser.";
   }
@@ -883,7 +2184,7 @@ export function initSpeechControls(app, options = {}) {
         new EventCtor("lsl:audio-state", {
           detail: {
             ttsEnabled,
-            ttsAvailable: Boolean(synth),
+            ttsAvailable: ttsCapable,
             earconsEnabled,
           },
         }),
@@ -892,7 +2193,7 @@ export function initSpeechControls(app, options = {}) {
   }
 
   function toggleTts() {
-    if (!synth) {
+    if (!ttsCapable) {
       return false;
     }
     ttsEnabled = !ttsEnabled;
@@ -915,7 +2216,7 @@ export function initSpeechControls(app, options = {}) {
     const summary = buildSceneDescriptionText(app);
     setStatus("Described current scene");
     app?.announce?.(summary);
-    if (synth) {
+    if (synth || hasNeuralCascadeSupport()) {
       speakText(summary);
     }
     return summary;
@@ -1022,7 +2323,7 @@ export function initSpeechControls(app, options = {}) {
           playEarcon("ok");
         }
       }
-      if (!ttsEnabled || !synth || label.startsWith("[INIT")) {
+      if (!ttsEnabled || (!synth && !hasNeuralCascadeSupport()) || label.startsWith("[INIT")) {
         return;
       }
       speakResponseMessages(res);
@@ -1066,7 +2367,7 @@ export function initSpeechControls(app, options = {}) {
 
   return {
     isTtsEnabled: () => ttsEnabled,
-    isTtsAvailable: () => Boolean(synth),
+    isTtsAvailable: () => Boolean(synth || hasNeuralCascadeSupport()),
     isEarconsEnabled: () => earconsEnabled,
     isBridgeEnabled: () => bridgeEnabled,
     getSpeechRate: () => speechRate,
@@ -1080,5 +2381,12 @@ export function initSpeechControls(app, options = {}) {
     stopSpeaking,
     playEarcon,
     handleSpokenTranscript,
+    resolveAndPlay: (text, extra = {}) => {
+      speechQueueToken += 1;
+      const token = speechQueueToken;
+      stopActiveAudio();
+      synth?.cancel?.();
+      return resolveAndPlaySpeechAudio(text, buildCascadeOptions(token, extra));
+    },
   };
 }

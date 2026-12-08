@@ -407,6 +407,8 @@
         </div>
 
         <button type="button" id="open-map-btn" class="action-btn">Site Map</button>
+        <button type="button" id="open-computer-btn" class="action-btn">Computer Screen</button>
+        <button type="button" id="open-companion-btn" class="action-btn">AI Companion</button>
       </div>
     </section>
 
@@ -694,6 +696,7 @@
         <p id="auth-admin-stats" class="dialog-copy"></p>
         <div id="auth-admin-users" class="auth-admin-list"></div>
         <div id="auth-admin-sites" class="auth-admin-list"></div>
+        <div id="auth-admin-observability" class="auth-admin-observability"></div>
       </section>
     </section>
     <p id="auth-dialog-status" class="dialog-error" role="status"></p>
@@ -733,6 +736,34 @@
     </p>
     <p id="vault-dialog-status" class="dialog-error" role="status"></p>
     <div id="vault-dialog-body" class="vault-dialog-body"></div>
+  </dialog>
+
+  <dialog id="computer-dialog" class="computer-dialog" closedby="any" aria-labelledby="computer-dialog-title">
+    <div class="computer-header">
+      <h2 id="computer-dialog-title">Computer Terminal</h2>
+      <button type="button" id="computer-close-btn" class="action-btn dialog-close-btn" aria-label="Close computer screen" autofocus>Close</button>
+    </div>
+    <div id="computer-dialog-body" class="computer-body"></div>
+  </dialog>
+
+  <dialog id="poster-dialog" class="reader-dialog poster-dialog" closedby="any" aria-labelledby="poster-dialog-title">
+    <div class="dialog-header">
+      <h2 id="poster-dialog-title">Poster View</h2>
+      <button type="button" id="poster-close-btn" class="action-btn dialog-close-btn" aria-label="Close poster view" autofocus>Close</button>
+    </div>
+    <div class="poster-dialog-body">
+      <img id="poster-dialog-image" class="poster-dialog-image" src="" alt="" hidden />
+      <p id="poster-dialog-caption" class="dialog-copy"></p>
+      <p id="poster-dialog-disclaimer" class="hint-text" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog id="companion-dialog" class="computer-dialog companion-dialog" closedby="any" aria-labelledby="companion-dialog-title">
+    <div class="computer-header">
+      <h2 id="companion-dialog-title">AI Companion</h2>
+      <button type="button" id="companion-close-btn" class="action-btn dialog-close-btn" aria-label="Close AI companion" autofocus>Close</button>
+    </div>
+    <div id="companion-dialog-body" class="companion-dialog-body"></div>
   </dialog>
 
   <script type="module" src="./app.js"></script>

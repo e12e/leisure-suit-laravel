@@ -6,6 +6,7 @@ Intro is "Welcome to the LSL Blog & Wiki. Explore /site, /wiki, and /drafts, con
 Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
+Design is "dokuwiki".
 Map title is "Table of Contents".
 Soundtrack is "space-editorial".
 Status shows Post and WikiPage.

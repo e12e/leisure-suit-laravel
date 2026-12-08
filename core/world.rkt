@@ -94,7 +94,7 @@
 
 (struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags
                     subtitle default-mode default-scope theme map-title soundtrack status-kinds
-                    understand-rules)
+                    understand-rules design companion-prompt)
   #:transparent
   #:constructor-name make-world-spec-raw)
 
@@ -106,10 +106,12 @@
                          [map-title ""]
                          [soundtrack ""]
                          [status-kinds '()]
-                         [understand-rules '()])
+                         [understand-rules '()]
+                         [design ""]
+                         [companion-prompt ""])
   (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
                        subtitle default-mode default-scope theme map-title soundtrack status-kinds
-                       understand-rules))
+                       understand-rules design companion-prompt))
 
 (struct world-state (spec current-room things relations flags next-id log) #:transparent)
 

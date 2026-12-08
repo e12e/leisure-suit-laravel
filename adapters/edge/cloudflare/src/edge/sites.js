@@ -19,11 +19,13 @@ import {
 } from "../../../../../dist/js-entry.js";
 import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
 import { renderPublicArticleHtml, renderPublicSiteHtml, resolveDefaultSiteMode } from "./render.js";
+import { worldAllowsAnonymousWrite } from "./render-wiki-design.js";
 import {
   FORBIDDEN_PROP_KEYS,
   HANDLE_RE,
   SLUG_RE,
   checkEdgeRateLimit,
+  clientIp,
   copySafeProperties,
   htmlResponse,
   jsonResponse,
@@ -289,6 +291,7 @@ const SITE_META_LIMITS = {
   sponsorUrl: 512,
   sitePresentation: 32,
   themePreset: 32,
+  design: 32,
   brandAccent: 16,
   contactEmail: 254,
   ctaLabel: 80,
@@ -305,6 +308,9 @@ function extractSiteMetaFields(source) {
     if (typeof source[key] === "string" && source[key].trim()) {
       out[key] = source[key].trim().slice(0, maxLen);
     }
+  }
+  if (typeof source.allowAnonymousWrite === "boolean") {
+    out.allowAnonymousWrite = source.allowAnonymousWrite;
   }
   return out;
 }
@@ -1218,6 +1224,7 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
   const resolvedSponsorUrl = siteSponsor || envSponsor;
   const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
 
+  const designParam = String(url.searchParams.get("design") || "").trim().toLowerCase();
   const htmlRes = withPublicCacheHeaders(
     htmlResponse(
       renderPublicSiteHtml({
@@ -1231,6 +1238,8 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
         hasTrailingSlash: url.pathname.endsWith("/"),
         sitemap,
         blueprint,
+        specSource,
+        design: designParam,
         sponsorUrl: resolvedSponsorUrl,
         sponsorLabel: resolvedSponsorLabel,
       }),
@@ -1257,7 +1266,7 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
     return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
   }
   const targetKey = decRecSlug.trim().toLowerCase();
-  const { row, state } = resolved;
+  const { row, specSource, state, blueprint } = resolved;
   const things = Array.isArray(state?.things) ? state.things : [];
   const record = things.find(
     (t) =>
@@ -1275,6 +1284,8 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
     typeof env?.SPONSOR_URL === "string" ? env.SPONSOR_URL.trim().slice(0, 512) : "";
   const resolvedSponsorUrl = siteSponsor || envSponsor;
   const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
+  const url = new URL(request.url);
+  const designParam = String(url.searchParams.get("design") || "").trim().toLowerCase();
 
   const articleRes = withPublicCacheHeaders(
     htmlResponse(
@@ -1285,6 +1296,9 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
         title: row.title,
         worldTemplate: row.world_template,
         state,
+        blueprint,
+        specSource,
+        design: designParam,
         record,
         allThings: things,
         revisions,
@@ -1299,6 +1313,122 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
     await caches.default.put(cacheKey, articleRes.clone()).catch(() => {});
   }
   return articleRes;
+}
+
+export async function handlePublicWikiEdit(request, env, rawHandle, rawSlug) {
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const ip = clientIp(request);
+  const rate = await checkEdgeRateLimit(env, "RL_SITE", `pub_wiki:${ip}`, 30, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Anonymous wiki edit rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
+  const resolved = await resolvePublicSiteRow(env, rawHandle, rawSlug);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  const { row, specSource, state, blueprint } = resolved;
+
+  const canWrite =
+    state?.allowAnonymousWrite === true &&
+    worldAllowsAnonymousWrite({
+      allowAnonymousWrite: state?.allowAnonymousWrite,
+      blueprint,
+      lslSource: specSource,
+    });
+  if (!canWrite) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 403,
+        error: "Anonymous wiki writes are not enabled for this published site.",
+      },
+      403,
+    );
+  }
+
+  const body = await readJsonBody(request);
+  if (!body || typeof body !== "object") {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+  const rawTitle = typeof body.title === "string" ? body.title.trim().slice(0, 160) : "";
+  const rawRecordSlug = typeof body.slug === "string" ? body.slug.trim().toLowerCase().slice(0, 80) : "";
+  const rawMarkdown = typeof body.body === "string" ? body.body.slice(0, 32 * 1024) : "";
+  const targetId = typeof body.id === "string" ? body.id.trim().slice(0, 80) : "";
+  if (!rawTitle && !targetId) {
+    return jsonResponse({ ok: false, status: 400, error: "Wiki title or id is required." }, 400);
+  }
+
+  const hydrated = await hydrateSiteState(env, row, null, specSource);
+  if (!hydrated?.wrapped) {
+    return jsonResponse({ ok: false, status: 422, error: "Site runtime engine unavailable." }, 422);
+  }
+
+  const guestWrapped = setSessionContext(hydrated.wrapped, "anonymous", "guest", false, "anonymous", true);
+  const existingThings = Array.isArray(hydrated.state?.things) ? hydrated.state.things : [];
+  const existing = existingThings.find(
+    (t) =>
+      t &&
+      ((targetId && String(t.id).toLowerCase() === targetId.toLowerCase()) ||
+        (rawRecordSlug && String(t.properties?.slug || "").toLowerCase() === rawRecordSlug)),
+  );
+
+  const verb = existing ? "update" : "create";
+  const direct = existing ? existing.id : String(body.kind || "wikipage").trim().toLowerCase();
+  const payload = {
+    ...(rawTitle ? { title: rawTitle } : {}),
+    ...(rawRecordSlug ? { slug: rawRecordSlug } : {}),
+    ...(rawMarkdown ? { body: rawMarkdown } : {}),
+    published: true,
+  };
+
+  const execRes = runAction(guestWrapped, verb, direct, null, payload);
+  if (!execRes?.ok) {
+    const errStatus = Number(execRes?.status || 422);
+    return jsonResponse(
+      { ok: false, status: errStatus, error: execRes?.messages?.[0] || "Wiki edit refused." },
+      errStatus,
+    );
+  }
+
+  const nextState = stripTransientSessionFlags(exportState(execRes.state));
+  const preservedMeta = extractSiteMetaFields(hydrated.state);
+  for (const [k, v] of Object.entries(preservedMeta)) {
+    if (nextState[k] === undefined || nextState[k] === "") nextState[k] = v;
+  }
+  const serialized = JSON.stringify(nextState);
+  if (serialized.length > MAX_STATE_JSON_BYTES) {
+    return jsonResponse({ ok: false, status: 413, error: "state_json exceeds 512 KB limit." }, 413);
+  }
+
+  const currentVersion = Number(row.version ?? 1);
+  const updRes = await env.DB.prepare(
+    "UPDATE sites SET state_json = ?, version = ?, updated_at = datetime('now') WHERE id = ? AND version = ?",
+  )
+    .bind(serialized, currentVersion + 1, row.id, currentVersion)
+    .run();
+  if (Number(updRes?.meta?.changes ?? 1) === 0) {
+    return jsonResponse({ ok: false, status: 409, error: "Version conflict; retry wiki edit." }, 409);
+  }
+  await syncNormalizedTables(env, row.id, nextState);
+  const diffs = Array.isArray(execRes.diffs) ? execRes.diffs : [];
+  for (const d of diffs) {
+    if (d?.type === "update" && d.id) {
+      const revs = nextState.revisions?.[d.id];
+      if (Array.isArray(revs) && revs.length > 0) {
+        await recordNormalizedRevision(env, row.id, d.id, revs[0]);
+      }
+    }
+  }
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    version: currentVersion + 1,
+    messages: Array.isArray(execRes.messages) ? execRes.messages : [],
+    diffs,
+  });
 }
 
 export async function handlePublicSiteManifest(_request, env, rawHandle, rawSlug) {

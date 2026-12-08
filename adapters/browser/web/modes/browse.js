@@ -885,6 +885,12 @@ export function renderBrowseView(ctx) {
   const hasContentKinds = allThings.some((t) => t.isContent === true);
   const isContentWorld = Boolean(hasContentKinds || blueprint?.defaultMode === "browse");
   browseView.dataset.worldLens = isContentWorld ? "wiki" : "webapp";
+  const initialDesignView =
+    typeof browseState.designView === "string"
+      ? browseState.designView
+      : String(scene?.design || blueprint?.design || "").trim();
+  browseState.designView = initialDesignView;
+  browseView.dataset.designView = initialDesignView || "default";
   const createKinds = getPreferredCreateKinds(scene, blueprint);
   const primaryCreateKind =
     createKinds.find((k) => k.isContent) || createKinds[0] || null;
@@ -1013,6 +1019,43 @@ export function renderBrowseView(ctx) {
     switchFn?.("adventure");
   });
   headerRight.append(switchAdvBtn);
+
+  const designSelect = doc.createElement("select");
+  designSelect.id = "browse-design-select";
+  designSelect.setAttribute("aria-label", "Web design preset");
+  for (const [val, label] of [
+    ["", "Auto Design"],
+    ["wikipedia", "Wikipedia"],
+    ["dokuwiki", "DokuWiki"],
+    ["c2wiki", "C2Wiki"],
+    ["vintage-web-1996", "Vintage Web 1996"],
+    ["vintage-crt", "Vintage CRT"],
+    ["swiss-business", "Swiss Business"],
+    ["classic-editorial", "Classic Editorial"],
+    ["warm-craft", "Warm Craft"],
+    ["minimal-studio", "Minimal Studio"],
+  ]) {
+    const opt = doc.createElement("option");
+    opt.value = val;
+    opt.textContent = label;
+    if (val === (browseState.designView || "")) opt.selected = true;
+    designSelect.append(opt);
+  }
+  designSelect.addEventListener("change", () => {
+    browseState.designView = designSelect.value;
+    browseView.dataset.designView = designSelect.value || "default";
+    announce?.(`Design view set to ${designSelect.value || "Auto"}.`);
+  });
+
+  const computerBtn = doc.createElement("button");
+  computerBtn.type = "button";
+  computerBtn.id = "browse-computer-btn";
+  computerBtn.className = "action-btn";
+  computerBtn.textContent = "Computer Screen";
+  computerBtn.addEventListener("click", () => {
+    app?.openComputerScreen?.({ tab: "modern", mode: "browse" });
+  });
+  headerRight.append(designSelect, computerBtn);
 
   titleBar.append(h2, headerRight);
 

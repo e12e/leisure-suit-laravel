@@ -40,6 +40,7 @@ import {
   publishSiteAction,
   loadPublishedSiteAction,
 } from "./auth/publish.js";
+import { renderAdminObservabilityPanel } from "./admin-observability.js";
 
 export {
   HANDLE_RE,
@@ -109,6 +110,7 @@ export function createAuthController(options = {}) {
   let adminOverviewState = null;
   let adminUsersState = [];
   let adminSitesState = [];
+  let adminObservabilityCtrl = null;
 
   const publishState = {
     slug: "",
@@ -117,7 +119,12 @@ export function createAuthController(options = {}) {
     published: true,
     sponsorUrl: "",
     sitePresentation: "",
-    themePreset: "clean-business",
+    themePreset: "swiss-business",
+    design: "",
+    heroImageUrl: "",
+    previewOpen: false,
+    previewViewport: "desktop",
+    voiceBusy: false,
     brandAccent: "#1456b8",
     contactEmail: "",
     ctaLabel: "",
@@ -174,6 +181,7 @@ export function createAuthController(options = {}) {
   const dialogAdminStatsEl = dialogEl?.querySelector?.("#auth-admin-stats") || null;
   const dialogAdminUsersEl = dialogEl?.querySelector?.("#auth-admin-users") || null;
   const dialogAdminSitesEl = dialogEl?.querySelector?.("#auth-admin-sites") || null;
+  const dialogAdminObservabilityEl = dialogEl?.querySelector?.("#auth-admin-observability") || null;
 
   function makeAbortController() {
     if (typeof abortControllerCtor === "function") {
@@ -534,7 +542,16 @@ export function createAuthController(options = {}) {
       dialogAdminStatsEl && (dialogAdminStatsEl.textContent = "");
       dialogAdminUsersEl?.replaceChildren?.();
       dialogAdminSitesEl?.replaceChildren?.();
+      dialogAdminObservabilityEl?.replaceChildren?.();
+      adminObservabilityCtrl = null;
       return;
+    }
+    if (dialogAdminObservabilityEl && !adminObservabilityCtrl) {
+      adminObservabilityCtrl = renderAdminObservabilityPanel({
+        containerEl: dialogAdminObservabilityEl,
+        fetchImpl,
+        doc,
+      });
     }
     if (dialogAdminStatsEl) {
       if (adminOverviewState) {
@@ -966,6 +983,7 @@ export function createAuthController(options = {}) {
       adminSitesState = sitesRes.json.sites;
     }
     renderSuperAdminPanel();
+    await adminObservabilityCtrl?.refresh?.().catch(() => {});
     return {
       ok: Boolean(ovRes.ok && usersRes.ok && sitesRes.ok),
       overview: adminOverviewState,

@@ -37,6 +37,9 @@ import {
 import { createReaderModalController } from "./reader-modal.js";
 import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
+import { createComputerScreenController } from "./computer-ui.js";
+import { createChatCompanionController } from "./chat-companion.js";
+import { compileStaticBundle } from "./static-bundle.js";
 import {
   findAuthUnlockThing,
   formatDiff,
@@ -93,6 +96,8 @@ const appState = {
   readerModal: null,
   composeModal: null,
   searchModal: null,
+  computerModal: null,
+  companionModal: null,
   worlds: [],
   scene: null,
   vocabulary: null,
@@ -208,6 +213,22 @@ const dom = {
   vaultDialogBody: document.getElementById("vault-dialog-body"),
   vaultDialogStatus: document.getElementById("vault-dialog-status"),
   vaultCloseBtn: document.getElementById("vault-close-btn"),
+  openComputerBtn: document.getElementById("open-computer-btn"),
+  computerDialog: document.getElementById("computer-dialog"),
+  computerDialogTitle: document.getElementById("computer-dialog-title"),
+  computerDialogBody: document.getElementById("computer-dialog-body"),
+  computerCloseBtn: document.getElementById("computer-close-btn"),
+  posterDialog: document.getElementById("poster-dialog"),
+  posterDialogTitle: document.getElementById("poster-dialog-title"),
+  posterCloseBtn: document.getElementById("poster-close-btn"),
+  posterDialogImage: document.getElementById("poster-dialog-image"),
+  posterDialogCaption: document.getElementById("poster-dialog-caption"),
+  posterDialogDisclaimer: document.getElementById("poster-dialog-disclaimer"),
+  openCompanionBtn: document.getElementById("open-companion-btn"),
+  companionDialog: document.getElementById("companion-dialog"),
+  companionDialogTitle: document.getElementById("companion-dialog-title"),
+  companionDialogBody: document.getElementById("companion-dialog-body"),
+  companionCloseBtn: document.getElementById("companion-close-btn"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
   headerSponsorLink: document.getElementById("header-sponsor-link"),
   docsSponsorLink: document.getElementById("docs-sponsor-link"),
@@ -1125,6 +1146,9 @@ async function refreshSitemapAndViews() {
   }
   const theme = getMapThemeForWorld(worldId, appState.scene);
   appState.mapController?.updateModalIfOpen?.(appState.sitemap, theme);
+  if (appState.computerModal?.getState?.().open) {
+    appState.computerModal.setScene(appState.scene, appState.blueprint);
+  }
   appState.modesController?.renderActiveMode?.();
 }
 
@@ -1176,11 +1200,58 @@ async function openMapModal() {
 
 async function handleResponseSideEffects(res, opts = {}) {
   const diffs = Array.isArray(res?.diffs) ? res.diffs : [];
+  const openScreenDiff = diffs.find((d) => d?.type === "open-screen");
+  if (openScreenDiff) {
+    appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
+      tab: openScreenDiff.tab || "form",
+      mode: openScreenDiff.mode || "browse",
+      kind: openScreenDiff.kind || "",
+    });
+  }
   const teleportDiff = diffs.find((d) => d?.type === "teleport" && d?.worldId);
   if (teleportDiff) {
     await teleportToWorldRoute(teleportDiff.worldId, teleportDiff.roomRoute || "/", {
       preserveMode: opts.preserveMode !== false,
     });
+  }
+}
+
+function isSafeRelativePosterUrl(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s || s.includes("..")) return false;
+  return s.startsWith("./assets/") || isSafeHttpUrl(s);
+}
+
+function openPosterModal(thing) {
+  if (!dom.posterDialog || !thing) return;
+  const posterUrl = String(thing.properties?.poster || thing.props?.poster || "").trim();
+  if (!isSafeRelativePosterUrl(posterUrl)) return;
+  if (dom.posterDialogTitle) {
+    dom.posterDialogTitle.textContent = String(thing.name || "Poster");
+  }
+  if (dom.posterDialogImage) {
+    dom.posterDialogImage.src = posterUrl;
+    dom.posterDialogImage.alt = String(thing.name || "Poster artwork");
+    dom.posterDialogImage.hidden = false;
+  }
+  if (dom.posterDialogCaption) {
+    dom.posterDialogCaption.textContent = String(thing.description || "");
+  }
+  if (dom.posterDialogDisclaimer) {
+    const disc = String(thing.properties?.disclaimer || "").trim();
+    const looksAi = /ai-generated/i.test(String(thing.description || ""));
+    const finalDisc =
+      disc ||
+      (looksAi
+        ? "AI-generated tribute art (not an original print). Shown for creative reference with archival attribution."
+        : "");
+    dom.posterDialogDisclaimer.textContent = finalDisc;
+    dom.posterDialogDisclaimer.hidden = !finalDisc;
+  }
+  if (typeof dom.posterDialog.showModal === "function" && !dom.posterDialog.open) {
+    dom.posterDialog.showModal();
+  } else {
+    dom.posterDialog.open = true;
   }
 }
 
@@ -1486,6 +1557,9 @@ async function handleThingClick(thing, opts = {}) {
   if (verb === "examine" && thing.isContent && res?.ok) {
     appState.readerModal?.openThing?.(thing, res?.scene || appState.scene);
   }
+  if (verb === "examine" && res?.ok && thing.properties?.poster) {
+    openPosterModal(thing);
+  }
   if (thing?.isMap === true && verb === "use" && res?.ok) {
     await openMapModal();
   }
@@ -1611,6 +1685,21 @@ function setupEventListeners() {
     closeUtilityDialogIfOpen();
     openMapModal();
   });
+
+  dom.openComputerBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
+    appState.computerModal?.open?.(appState.scene, appState.blueprint, { tab: "form" });
+  });
+
+  dom.openCompanionBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
+    appState.companionModal?.open?.();
+  });
+
+  if (dom.posterDialog) {
+    installDialogLightDismiss(dom.posterDialog, () => dom.posterDialog?.close?.());
+    dom.posterCloseBtn?.addEventListener("click", () => dom.posterDialog?.close?.());
+  }
 
   dom.stageOpenBrowseBtn?.addEventListener("click", () => {
     appState.modesController?.setMode?.("browse");
@@ -1999,6 +2088,45 @@ async function initApp() {
     },
   });
 
+  appState.computerModal = createComputerScreenController({
+    dialogEl: dom.computerDialog,
+    titleEl: dom.computerDialogTitle,
+    bodyEl: dom.computerDialogBody,
+    closeBtnEl: dom.computerCloseBtn,
+    onExecuteAction: executeStructuredAction,
+    onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
+    renderDesignPreviewHtml: (opts = {}) => {
+      try {
+        const bundle = compileStaticBundle({
+          scene: opts.scene || appState.scene,
+          blueprint: opts.blueprint || appState.blueprint,
+          design: opts.design || "",
+          themePreset: opts.design || "",
+          sitePresentation: opts.sitePresentation || "",
+        });
+        const html = bundle?.files?.["index.html"] || "";
+        return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+      } catch {
+        return "";
+      }
+    },
+    onAnnounce: announce,
+  });
+
+  appState.companionModal = createChatCompanionController({
+    dialogEl: dom.companionDialog,
+    titleEl: dom.companionDialogTitle,
+    bodyEl: dom.companionDialogBody,
+    closeBtnEl: dom.companionCloseBtn,
+    getScene: () => appState.scene,
+    getVocabulary: () => appState.vocabulary,
+    onExecuteAction: executeStructuredAction,
+    onRunCommand: executeCommandString,
+    onSpeakReply: (text) => appState.speechController?.speakText?.(text),
+    onAnnounce: announce,
+    edgeAvailable: !isStaticSandboxOrigin(),
+  });
+
   if (dom.stageFrame && typeof globalThis.ResizeObserver === "function") {
     const stageRo = new globalThis.ResizeObserver(() => {
       layoutHotspotTags();
@@ -2152,6 +2280,9 @@ window.lslApp = {
     appState.modesController?.setMode?.(mode, { instant: true, ...opts }),
   getMode: () => appState.modesController?.getMode?.() || "adventure",
   openMap: openMapModal,
+  openComputerScreen: (opts = {}) =>
+    appState.computerModal?.open?.(appState.scene, appState.blueprint, opts),
+  openChatCompanion: () => appState.companionModal?.open?.(),
   openUtilityDialog,
   openReader: (thing, opts) => appState.readerModal?.openThing?.(thing, appState.scene, opts),
   openCompose: (opts) => appState.composeModal?.open?.(opts),

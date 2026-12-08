@@ -129,24 +129,112 @@
   (check-true (action-result-ok? r-use-bb))
   (check-true (string-contains? (car (action-result-messages r-use-bb)) "OS/2 Warp Connect")))
 
-(test-case "PowerBuilder Hawker, PowerBuilder Sign, and Lotus Seller grant and validate 1995 licenses"
+(test-case "Thinking Machines Ad, Lotus Notes Ad, and Bar Terminal hotspots, poster props, and CHM notice"
   (define s0 (bar:make-world-state))
-  ;; Both licenses begin offstage (not in inventory and not placed on stage)
+  (define tm-ad (world-get-thing s0 'thinking-machines-ad))
+  (check-not-false tm-ad)
+  (check-equal? (thing-inst-room-id tm-ad) 'back-alley)
+  (check-false (thing-inst-portable? tm-ad))
+  (check-equal? (hash-ref (thing-inst-properties tm-ad) 'poster #f)
+                "./assets/posters/thinking-machines-1.webp")
+
+  (define r-ex-tm (run-cmd s0 "examine Thinking Machines Ad"))
+  (check-true (action-result-ok? r-ex-tm))
+  (define ex-tm-text (string-join (action-result-messages r-ex-tm) " "))
+  (check-true (string-contains? ex-tm-text "Connection Machine"))
+  (check-true (string-contains? ex-tm-text "AI-generated"))
+  (check-true (string-contains? ex-tm-text "https://www.computerhistory.org/brochures/doc-437295724ba41/"))
+
+  (define r-use-tm (run-cmd s0 "use Connection Machine Ad"))
+  (check-true (action-result-ok? r-use-tm))
+  (check-true (string-contains? (car (action-result-messages r-use-tm)) "./assets/posters/thinking-machines-1.webp"))
+
+  (define s-bar (action-result-state (run-cmd s0 "west")))
+  (define ln-ad (world-get-thing s-bar 'lotus-notes-ad))
+  (check-not-false ln-ad)
+  (check-equal? (thing-inst-room-id ln-ad) 'leftys-bar)
+  (check-false (thing-inst-portable? ln-ad))
+  (check-equal? (hash-ref (thing-inst-properties ln-ad) 'poster #f)
+                "./assets/posters/lotus-notes-ad.webp")
+
+  (define r-ex-ln (run-cmd s-bar "examine Lotus Notes Ad"))
+  (check-true (action-result-ok? r-ex-ln))
+  (define ex-ln-text (string-join (action-result-messages r-ex-ln) " "))
+  (check-true (string-contains? ex-ln-text "Lotus Notes Release 4"))
+  (check-true (string-contains? ex-ln-text "AI-generated"))
+
+  (define r-use-ln (run-cmd s-bar "use Lotus Poster"))
+  (check-true (action-result-ok? r-use-ln))
+  (check-true (string-contains? (car (action-result-messages r-use-ln)) "./assets/posters/lotus-notes-ad.webp"))
+
+  (define term (world-get-thing s-bar 'bar-terminal))
+  (check-not-false term)
+  (check-equal? (thing-inst-room-id term) 'leftys-bar)
+  (check-false (thing-inst-portable? term))
+
+  (define r-ex-term (run-cmd s-bar "examine Bar Terminal"))
+  (check-true (action-result-ok? r-ex-term))
+  (define r-use-term (run-cmd s-bar "use Terminal"))
+  (check-true (action-result-ok? r-use-term))
+  (check-true (string-contains? (car (action-result-messages r-use-term)) "Bar Terminal")))
+
+(test-case "PowerBuilder Hawker Hot Soup trade and Lotus Seller $8 cash trade"
+  (define s0 (bar:make-world-state))
+  (check-equal? (world-flag s0 'cash #f) 25)
+  ;; PowerBuilder License, Lotus License, and Hot Soup begin offstage
   (define pb-lic0 (world-get-thing s0 'powerbuilder-license))
   (define lotus-lic0 (world-get-thing s0 'lotus-license))
+  (define soup0 (world-get-thing s0 'hot-soup))
   (check-not-false pb-lic0)
   (check-not-false lotus-lic0)
+  (check-not-false soup0)
   (check-false (thing-inst-room-id pb-lic0))
   (check-false (thing-inst-owner-id pb-lic0))
   (check-false (thing-inst-room-id lotus-lic0))
   (check-false (thing-inst-owner-id lotus-lic0))
+  (check-false (thing-inst-room-id soup0))
+  (check-false (thing-inst-owner-id soup0))
 
-  ;; Talking to PowerBuilder Hawker transfers PowerBuilder License to inventory
-  (define r-pb-talk1 (run-cmd s0 "talk PowerBuilder Hawker"))
+  ;; Talking to PowerBuilder Hawker or using sign without Hot Soup directs player to Lefty ($5)
+  (define r-pb-no-soup (run-cmd s0 "talk PowerBuilder Hawker"))
+  (check-true (action-result-ok? r-pb-no-soup))
+  (check-true (string-contains? (car (action-result-messages r-pb-no-soup)) "Hot Soup"))
+  (check-false (thing-inst-owner-id (world-get-thing (action-result-state r-pb-no-soup) 'powerbuilder-license)))
+
+  (define r-sign-no-soup (run-cmd s0 "use PowerBuilder Sign"))
+  (check-true (action-result-ok? r-sign-no-soup))
+  (check-true (string-contains? (car (action-result-messages r-sign-no-soup)) "Hot Soup"))
+  (check-false (thing-inst-owner-id (world-get-thing (action-result-state r-sign-no-soup) 'powerbuilder-license)))
+
+  ;; Ordering Hot Soup outside Leftys Bar is refused with 404
+  (define r-soup-alley (run-cmd s0 "order Hot Soup"))
+  (check-false (action-result-ok? r-soup-alley))
+  (check-equal? (action-result-status r-soup-alley) 404)
+
+  ;; Walk to Leftys Bar, buy Hot Soup ($5), verify cash = 20 and Hot Soup in inventory
+  (define s-bar (action-result-state (run-cmd s0 "west")))
+  (define r-buy-soup (run-cmd s-bar "buy soup"))
+  (check-true (action-result-ok? r-buy-soup))
+  (define s-with-soup (action-result-state r-buy-soup))
+  (check-equal? (world-flag s-with-soup 'cash #f) 20)
+  (check-equal? (thing-inst-owner-id (world-get-thing s-with-soup 'hot-soup)) 'player)
+
+  ;; Ordering Hot Soup when cash < 5 fails cleanly with 422
+  (define s-broke (world-set-flag s-bar 'cash 3))
+  (define r-soup-broke (run-cmd s-broke "order Hot Soup"))
+  (check-false (action-result-ok? r-soup-broke))
+  (check-equal? (action-result-status r-soup-broke) 422)
+  (check-equal? (world-flag (action-result-state r-soup-broke) 'cash #f) 3)
+
+  ;; Return to Back Alley and trade Hot Soup for PowerBuilder License
+  (define s-alley-soup (action-result-state (run-cmd s-with-soup "east")))
+  (define r-pb-talk1 (run-cmd s-alley-soup "talk PowerBuilder Hawker"))
   (check-true (action-result-ok? r-pb-talk1))
   (check-true (string-contains? (car (action-result-messages r-pb-talk1)) "PowerBuilder 6.5"))
   (define s1 (action-result-state r-pb-talk1))
   (check-equal? (thing-inst-owner-id (world-get-thing s1 'powerbuilder-license)) 'player)
+  (check-false (thing-inst-owner-id (world-get-thing s1 'hot-soup)))
+  (check-false (thing-inst-room-id (world-get-thing s1 'hot-soup)))
 
   ;; Using PowerBuilder License prints 1995 serial certificate gag
   (define r-pb-use (run-cmd s1 "use PowerBuilder License"))
@@ -158,28 +246,39 @@
   (check-true (action-result-ok? r-pb-talk2))
   (check-true (string-contains? (car (action-result-messages r-pb-talk2)) "already"))
 
-  ;; Using PowerBuilder Sign from fresh state also grants PowerBuilder License
-  (define r-sign-use (run-cmd s0 "use PowerBuilder Sign"))
-  (check-true (action-result-ok? r-sign-use))
-  (check-equal? (thing-inst-owner-id (world-get-thing (action-result-state r-sign-use) 'powerbuilder-license)) 'player)
+  ;; Using Hot Soup directly in Back Alley also completes the trade
+  (define r-soup-use (run-cmd s-alley-soup "use Hot Soup"))
+  (check-true (action-result-ok? r-soup-use))
+  (define s-soup-used (action-result-state r-soup-use))
+  (check-equal? (thing-inst-owner-id (world-get-thing s-soup-used 'powerbuilder-license)) 'player)
+  (check-false (thing-inst-owner-id (world-get-thing s-soup-used 'hot-soup)))
 
-  ;; Walk to Leftys Bar, get Lotus License from Lotus Seller, and use it
-  (define s-bar (action-result-state (run-cmd s1 "west")))
-  (define r-lotus-talk1 (run-cmd s-bar "talk Lotus Seller"))
+  ;; Walk to Leftys Bar, buy Lotus License ($8 cash -> 12 remaining), and use it
+  (define s-bar2 (action-result-state (run-cmd s1 "west")))
+  (define r-lotus-talk1 (run-cmd s-bar2 "talk Lotus Seller"))
   (check-true (action-result-ok? r-lotus-talk1))
   (check-true (string-contains? (car (action-result-messages r-lotus-talk1)) "Lotus"))
   (define s-lotus (action-result-state r-lotus-talk1))
+  (check-equal? (world-flag s-lotus 'cash #f) 12)
   (check-equal? (thing-inst-owner-id (world-get-thing s-lotus 'lotus-license)) 'player)
 
   (define r-lotus-use (run-cmd s-lotus "use Lotus License"))
   (check-true (action-result-ok? r-lotus-use))
   (check-true (string-contains? (car (action-result-messages r-lotus-use)) "LOTUS-123R5-OS2-WFW"))
 
-  ;; Using Lotus Seller from fresh bar state also grants Lotus License
-  (define s-bar-fresh (action-result-state (run-cmd s0 "west")))
-  (define r-lotus-use-seller (run-cmd s-bar-fresh "use Lotus Seller"))
+  ;; Using Lotus Seller from fresh bar state deducts $8 -> 17 remaining; cash < 8 refuses 422
+  (define r-lotus-use-seller (run-cmd s-bar "use Lotus Seller"))
   (check-true (action-result-ok? r-lotus-use-seller))
-  (check-equal? (thing-inst-owner-id (world-get-thing (action-result-state r-lotus-use-seller) 'lotus-license)) 'player))
+  (check-equal? (world-flag (action-result-state r-lotus-use-seller) 'cash #f) 17)
+  (check-equal? (thing-inst-owner-id (world-get-thing (action-result-state r-lotus-use-seller) 'lotus-license)) 'player)
+
+  (define s-low-cash (world-set-flag s-bar 'cash 7))
+  (define r-lotus-refuse-talk (run-cmd s-low-cash "talk Lotus Seller"))
+  (check-false (action-result-ok? r-lotus-refuse-talk))
+  (check-equal? (action-result-status r-lotus-refuse-talk) 422)
+  (define r-lotus-refuse-use (run-cmd s-low-cash "use Lotus Seller"))
+  (check-false (action-result-ok? r-lotus-refuse-use))
+  (check-equal? (action-result-status r-lotus-refuse-use) 422))
 
 (test-case "drink/sip synonyms on Client Cold Brew and Frontier Whiskey plus Bar Map client-homepage link"
   (define s0 (bar:make-world-state))

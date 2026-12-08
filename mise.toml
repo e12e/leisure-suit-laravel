@@ -54,6 +54,10 @@ run = 'python3 scripts/check_repo_hygiene.py --all-history'
 description = "Run local voice/NL smoke test (use -- --audio <wav> or --text <str> --no-llm)"
 run = 'python3 scripts/run_racket.py racket scripts/voice_smoke.rkt'
 
+[tasks.generate-voice-pack]
+description = "Generate hash-addressed Gemini/edge-tts voice packs into git-ignored assets/voice/"
+run = 'python3 scripts/generate_voice_pack.py --world all'
+
 [tasks.repl]
 description = "Start Racket REPL"
 run = 'python3 scripts/run_racket.py racket'

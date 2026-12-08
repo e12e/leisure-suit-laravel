@@ -2,8 +2,8 @@
 
 - **Companion ADRs:** [ADR 0016](../adr/0016-passkey-bound-byok-ai-and-permanent-deployment.md), [ADR 0017](../adr/0017-lsl-as-the-true-framework-zero-js-world-special-cases.md)
 - **Unified Master Plan:** [LSL-First Framework Roadmap](./lsl-framework-first-roadmap.md)
-- **Status:** Design Blueprint (Ready for Review Before Implementation)
-- **Date:** 2026-12-05
+- **Status:** Implemented (Waves 1-4 and Self-Service Site/Asset Deletion)
+- **Date:** 2026-12-08
 
 ---
 
@@ -139,6 +139,9 @@ All three deployment endpoints require a valid `lsl_session`, valid `step_up` gr
    - Uses user's `neocities` API key (`POST https://neocities.org/api/upload`, multipart form with validated relative paths) to deploy the static bundle directly to `https://<sitename>.neocities.org`.
 4. **`GET /api/sites/:slug/deployments`**
    - Returns deployment history (`target`, `destination_url`, `external_ref`, `status`, `created_at`).
+5. **`DELETE /api/sites/:slug` and `DELETE /api/sites/:slug/assets/:id`**
+   - Implemented in `adapters/edge/cloudflare/src/edge/site-delete.js` (`handleDeleteOwnedSite`, `handleDeleteSiteAsset`).
+   - Enforces session auth, same-origin check, rate limiting (`RL_SITE`), ownership or `super_admin` role check, optional `expectedVersion` optimistic locking (`409 VERSION_CONFLICT`), R2 `SITE_ASSETS` object deletion, and D1 cleanup across `site_specs`, `site_records`, `site_relations`, `site_revisions`, `site_assets`, `site_deployments`, and `sites`.
 
 ---
 
@@ -185,19 +188,22 @@ Following the Magpie Architect Canon (Rules 2, 5, 11, 12), vault and deployment 
 
 ---
 
-## 6. Phased TDD Implementation Roadmap
+## 6. Phased TDD Implementation Status
 
-### Wave 1 — Passkey Step-Up & Encrypted Vault Foundation
-- **RED tests:** `scripts/test_edge_worker.mjs` tests covering `503` when `BYOK_MASTER_KEY` is missing, AES-GCM encryption/AAD tamper failure, `GET /api/vault/keys` never returning plaintext, and `403` without fresh `step_up` grant.
-- **Implement:** `schema.sql` additions (`user_secrets`, `step_up_grants`, `auth_challenges` `step_up` ceremony), `adapters/edge/cloudflare/src/edge/vault.js`, step-up routes in `src/edge/auth.js` and `src/worker.js`.
+### Wave 1 — Passkey Step-Up & Encrypted Vault Foundation (Implemented)
+- **Tests:** `scripts/test_edge_worker.mjs` and `tests/unit/vault-ai-stepup.test.mjs` verify `503` when `BYOK_MASTER_KEY` is missing, AES-GCM encryption/AAD tamper failure, `GET /api/vault/keys` never returning plaintext, and `403` without fresh `step_up` grant.
+- **Implementation:** `adapters/edge/cloudflare/schema.sql` (`user_secrets`, `step_up_grants`, `auth_challenges` `step_up` ceremony), `adapters/edge/cloudflare/src/edge/vault.js`, step-up routes in `adapters/edge/cloudflare/src/edge/auth.js` and `adapters/edge/cloudflare/src/worker.js`.
 
-### Wave 2 — Generative AI Proxy & Asset Pipeline (Gemini + OpenRouter)
-- **RED tests:** Mock `fetch` contract tests for `POST /api/ai/generate-image` and `POST /api/ai/generate-draft`, verifying SSRF host blocking, magic-byte validation (`PNG`/`WebP`/`JPEG` vs fake SVG `422`), and error secret scrubbing.
-- **Implement:** `adapters/edge/cloudflare/src/edge/ai-proxy.js`, R2 `SITE_ASSETS` binding and `site_assets` table, Stage backdrop resolution for `asset:<id>`.
+### Wave 2 — Generative AI Proxy & Asset Pipeline (Gemini + OpenRouter) (Implemented)
+- **Tests:** Mock `fetch` contract tests in `tests/unit/vault-ai-stepup.test.mjs` and `tests/e2e/suites/edge-byok-deploy.e2e.mjs` verify `POST /api/ai/generate-image`, `POST /api/ai/generate-draft`, `POST /api/ai/tts`, SSRF host blocking, magic-byte validation (`PNG`/`WebP`/`JPEG` vs fake SVG `422`), and error secret scrubbing.
+- **Implementation:** `adapters/edge/cloudflare/src/edge/ai.js`, `adapters/edge/cloudflare/src/edge/assets.js`, R2 `SITE_ASSETS` binding and `site_assets` table, Stage backdrop resolution for `asset:<id>`.
 
-### Wave 3 — Static Bundle Compiler & Permanent Deployers
-- **RED tests:** Unit tests in `tests/unit/static-bundle.test.mjs` validating emitted relative paths (`./p/*.html`), zero raw secrets, valid SHA-pinned GitHub workflow YAML, plus mock HTTP tests for GitHub Contents/Pages API, Cloudflare Pages Direct Upload API, and Neocities `/api/upload`.
-- **Implement:** `adapters/browser/web/static-bundle.js`, `adapters/edge/cloudflare/src/edge/deploy.js`, `site_deployments` tracking.
+### Wave 3 — Static Bundle Compiler & Permanent Deployers (Implemented)
+- **Tests:** `tests/unit/static-bundle.test.mjs` validates emitted relative paths (`./p/*.html`), zero raw secrets, valid SHA-pinned GitHub workflow YAML, plus mock HTTP tests for GitHub Contents/Pages API, Cloudflare Pages Direct Upload API, and Neocities `/api/upload`.
+- **Implementation:** `adapters/browser/web/static-bundle.js`, `adapters/edge/cloudflare/src/edge/deploy.js`, `site_deployments` tracking.
 
-### Wave 4 — Browser UI, Security Hygiene & ADR Activation
-- **Implement:** `adapters/browser/web/auth/vault.js` (Step-Up ceremony + Write-Only UI + Download Static Archive + One-Click Deploy), prompt integration in Wizard Studio and Compose sheet, promote ADR 0016 status to `Accepted`, run full verification suite (`test-unit`, `build-browser`, `smoke-browser`, `test-edge`, `test`, `check-hygiene`).
+### Wave 4 — Browser UI, Self-Service Deletion, Security Hygiene & ADR Activation (Implemented)
+- **Implementation:**
+  - `adapters/browser/web/auth/vault.js` and `adapters/browser/web/auth/publish.js` (Step-Up ceremony, write-only Vault UI, static archive export, permanent deployment, branding/theme presets, live preview, and site voice pack regeneration).
+  - `adapters/edge/cloudflare/src/edge/site-delete.js` (self-service `DELETE /api/sites/:slug` and `DELETE /api/sites/:slug/assets/:id` with ownership/version checks, R2 cleanup, and normalized D1 deletion).
+  - ADR 0016 status promoted to `Accepted`; verified via `tests/unit/*.test.mjs`, `scripts/build_browser.py`, `scripts/smoke_browser_bundle.mjs`, `scripts/test_edge_worker.mjs`, `tests/e2e/runner.mjs`, and `scripts/check_repo_hygiene.py`.

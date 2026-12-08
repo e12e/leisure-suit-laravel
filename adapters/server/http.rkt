@@ -15,7 +15,8 @@
          "../../core/parser.rkt"
          "../../core/search.rkt"
          "../../core/lsl-compiler.rkt"
-         "db.rkt")
+         "db.rkt"
+         "telemetry.rkt")
 
 (provide
  make-lsl-handler
@@ -1085,7 +1086,9 @@
   (define active-cors-headers (make-cors-headers resolved-cors-origin resolved-admin-token))
   (define admin-token? (and resolved-admin-token #t))
   (define db-sema (make-semaphore 1))
+  (define telemetry-col (make-telemetry-collector))
   (lambda (req)
+    (define req-start-ms (current-inexact-milliseconds))
     (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
     (parameterize ([current-db-sema db-sema]
                    [current-guest-filter? (and admin-token? (not bearer-ok?))])
@@ -1099,7 +1102,8 @@
                                     admin-token?
                                     bearer-ok?
                                     super-admin-configured?))
-      (cond
+      (define res
+        (cond
         [(string=? method-str "OPTIONS")
          (empty-response 204 active-cors-headers)]
 
@@ -1217,6 +1221,36 @@
                          #:bearer-ok? bearer-ok?
                          #:super-admin-configured? super-admin-configured?)]
 
+        [(and (string=? method-str "GET") (string=? path-str "/api/admin/metrics"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let* ([q-params (url-query (request-uri req))]
+                    [win-pair (assq 'window q-params)]
+                    [win-str (if (and win-pair (string? (cdr win-pair))) (str-trim (cdr win-pair)) "24h")])
+               (json-response 200
+                              (->jsexpr (telemetry-metrics-hash telemetry-col #:window win-str))
+                              resp-headers)))]
+
+        [(and (string=? method-str "GET") (string=? path-str "/api/admin/logs"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let* ([q-params (url-query (request-uri req))]
+                    [win-pair (assq 'window q-params)]
+                    [st-pair (assq 'status q-params)]
+                    [rg-pair (assq 'routeGroup q-params)]
+                    [lim-pair (assq 'limit q-params)]
+                    [win-str (if (and win-pair (string? (cdr win-pair))) (str-trim (cdr win-pair)) "24h")]
+                    [st-str (if (and st-pair (string? (cdr st-pair))) (str-trim (cdr st-pair)) "all")]
+                    [rg-str (if (and rg-pair (string? (cdr rg-pair))) (str-trim (cdr rg-pair)) "")]
+                    [lim-num (or (and lim-pair (string? (cdr lim-pair)) (string->number (str-trim (cdr lim-pair)))) 100)])
+               (json-response 200
+                              (->jsexpr (telemetry-logs-hash telemetry-col
+                                                             #:window win-str
+                                                             #:status st-str
+                                                             #:route-group rg-str
+                                                             #:limit lim-num))
+                              resp-headers)))]
+
         [is-api?
          (define state (session-state))
          (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
@@ -1250,7 +1284,15 @@
                      (finish-action-response conn res
                                              #:include-vocab? #f
                                              #:persist? mutating-world-method?
-                                             #:strip-session-flags? admin-token?)))))]))))
+                                             #:strip-session-flags? admin-token?)))))]))
+      (with-handlers ([exn:fail? (lambda (_e) (void))])
+        (record-request-telemetry! telemetry-col
+                                   #:method method-str
+                                   #:path path-str
+                                   #:status-code (response-code res)
+                                   #:duration-ms (max 0.0 (- (current-inexact-milliseconds) req-start-ms))
+                                   #:user-role (if bearer-ok? "admin" "guest")))
+      res)))
 
 (define (normalize-listen-ip raw)
   (cond

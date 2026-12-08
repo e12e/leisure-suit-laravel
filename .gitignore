@@ -21,3 +21,4 @@ models/
 *.sqlite-shm
 __pycache__/
 *.pyc
+adapters/browser/web/assets/voice/

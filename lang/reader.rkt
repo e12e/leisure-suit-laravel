@@ -86,7 +86,9 @@
                        ,(value->ctor-datum (world-spec-map-title v))
                        ,(value->ctor-datum (world-spec-soundtrack v))
                        ,(value->ctor-datum (world-spec-status-kinds v))
-                       ,(value->ctor-datum (world-spec-understand-rules v)))]
+                       ,(value->ctor-datum (world-spec-understand-rules v))
+                       ,(value->ctor-datum (world-spec-design v))
+                       ,(value->ctor-datum (world-spec-companion-prompt v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)

@@ -133,4 +133,62 @@
   <rect x="298" y="349" width="16" height="12" rx="4" fill="#0d1118"/>
   <!-- Street Curb Highlight near ID Card Zone -->
   <line x1="576" y1="366" x2="696" y2="394" stroke="#2c3554" stroke-width="2"/>
+
+  <!-- OS/2 Warp 3 Wheatpaste Poster (x:22..42%, y:14..30% -> 176..336, 63..135) -->
+  <g>
+    <rect x="178" y="64" width="154" height="72" rx="2" fill="#d9dfe8" stroke="#2a2d3a" stroke-width="2"/>
+    <text x="190" y="84" font-family="monospace" font-size="13" font-weight="bold" fill="#18356b">IBM OS/2 Warp 3</text>
+    <ellipse cx="255" cy="110" rx="46" ry="12" transform="rotate(-14 255 110)" fill="none" stroke="#1e56a0" stroke-width="4"/>
+    <circle cx="255" cy="110" r="10" fill="#1b1f2e"/>
+    <path d="M236 105 Q255 92 276 112" stroke="#d94e4e" stroke-width="3" fill="none"/>
+  </g>
+
+  <!-- Thinking Machines Connection Machine Poster (x:60..76%, y:10..26% -> 480..608, 45..117) -->
+  <g>
+    <rect x="484" y="46" width="118" height="72" rx="2" fill="#0d0e14" stroke="#3c3f4c" stroke-width="3"/>
+    <rect x="524" y="56" width="38" height="36" fill="#181218" stroke="#d93838" stroke-width="1.5"/>
+    <g fill="#ef4444">
+      <circle cx="532" cy="64" r="2"/><circle cx="543" cy="64" r="2"/><circle cx="554" cy="64" r="2"/>
+      <circle cx="532" cy="74" r="2"/><circle cx="543" cy="74" r="2"/><circle cx="554" cy="74" r="2"/>
+      <circle cx="532" cy="84" r="2"/><circle cx="543" cy="84" r="2"/><circle cx="554" cy="84" r="2"/>
+    </g>
+    <text x="543" y="108" text-anchor="middle" font-family="monospace" font-size="9" font-weight="bold" fill="#ef4444">THINKING MACHINES</text>
+  </g>
+
+  <!-- Bar Map Board on Right Wall (x:78..90%, y:38..54% -> 624..720, 171..243) -->
+  <g>
+    <rect x="628" y="172" width="88" height="70" rx="2" fill="#231a18" stroke="#5c4232" stroke-width="3"/>
+    <rect x="634" y="178" width="76" height="58" fill="#d8cfb8"/>
+    <path d="M642 192 H700 M654 184 V230 M678 184 V230 M642 214 H700" stroke="#7d6d58" stroke-width="1.5"/>
+    <circle cx="678" cy="214" r="3" fill="#c93b3b"/>
+  </g>
+
+  <!-- PowerBuilder Hawker beside Dumpster (x:44..56%, y:46..76% -> 352..448, 207..342) -->
+  <g>
+    <ellipse cx="400" cy="340" rx="28" ry="6" fill="#060811" opacity="0.65"/>
+    <rect x="386" y="290" width="11" height="46" rx="2" fill="#243b5e"/>
+    <rect x="401" y="290" width="11" height="46" rx="2" fill="#243b5e"/>
+    <rect x="382" y="242" width="36" height="52" rx="6" fill="#3a4c6e" stroke="#182236" stroke-width="2"/>
+    <circle cx="400" cy="226" r="14" fill="#d9a882" stroke="#1a1210" stroke-width="2"/>
+    <path d="M388 224 Q400 212 412 224" fill="#4a3728"/>
+    <rect x="388" y="256" width="26" height="22" rx="2" fill="#a87c4f" stroke="#4a341e" stroke-width="1.5"/>
+    <text x="401" y="270" text-anchor="middle" font-family="monospace" font-size="6" font-weight="bold" fill="#2b1b0e">PB 6.5</text>
+  </g>
+
+  <!-- PowerBuilder Sign on Crate (x:58..70%, y:58..72% -> 464..560, 261..324) -->
+  <g>
+    <rect x="472" y="296" width="80" height="26" fill="#4f3320" stroke="#24150c" stroke-width="2"/>
+    <rect x="468" y="262" width="88" height="36" rx="2" fill="#c49a6c" stroke="#523a21" stroke-width="2"/>
+    <text x="512" y="276" text-anchor="middle" font-family="monospace" font-size="8" font-weight="bold" fill="#22170d">TRADE PB 6.5</text>
+    <text x="512" y="289" text-anchor="middle" font-family="monospace" font-size="8" font-weight="bold" fill="#22170d">4 WARM MEAL</text>
+  </g>
+
+  <!-- Scuffed ID Card on Pavement (x:72..86%, y:78..90% -> 576..688, 351..405) -->
+  <g transform="rotate(-12 630 378)">
+    <rect x="606" y="366" width="48" height="26" rx="3" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>
+    <rect x="612" y="372" width="10" height="12" fill="#3b82f6"/>
+    <line x1="626" y1="374" x2="648" y2="374" stroke="#334155" stroke-width="2"/>
+    <line x1="626" y1="380" x2="644" y2="380" stroke="#64748b" stroke-width="1.5"/>
+    <line x1="612" y1="387" x2="648" y2="387" stroke="#0f172a" stroke-width="2" stroke-dasharray="2 1"/>
+  </g>
 </svg>

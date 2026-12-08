@@ -421,6 +421,7 @@
           [defaultMode (js-string (world-spec-default-mode spec))]
           [defaultScope (js-string (world-spec-default-scope spec))]
           [theme (js-string (world-spec-theme spec))]
+          [design (js-string (world-spec-design spec))]
           [routeCount (safe-length (world-rooms-list spec))]
           [kinds kinds-arr])))
    world-entries)
@@ -508,6 +509,8 @@
    [defaultMode (js-string (world-spec-default-mode spec))]
    [defaultScope (js-string (world-spec-default-scope spec))]
    [theme (js-string (world-spec-theme spec))]
+   [design (js-string (world-spec-design spec))]
+   [companionPrompt (js-string (world-spec-companion-prompt spec))]
    [soundtrack (if (string=? st-str "") $/null (js-string st-str))]
    [mapTheme (rkt->js (build-map-theme-data spec))]
    [createKinds (create-kinds->js (build-create-kinds spec))]

@@ -51,9 +51,12 @@ import {
   handleAdminUpdateUserRole,
 } from "./edge/admin.js";
 import { handleGenerateDraft, handleGenerateImage, handleGenerateTts } from "./edge/ai.js";
+import { handleAiChatTurn } from "./edge/chat-turn.js";
 import { handleGetSiteAsset } from "./edge/assets.js";
 import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
 import { handleRssFetch, handleSiteRssSync, syncScheduledRssSites } from "./edge/rss.js";
+import { handleDeleteOwnedSite, handleDeleteSiteAsset } from "./edge/site-delete.js";
+import { handleAdminLogs, handleAdminMetrics, recordEdgeRequestTelemetry } from "./edge/telemetry.js";
 import {
   handleDeleteVaultKey,
   handleListVaultKeys,
@@ -78,6 +81,7 @@ import {
   handlePublicSiteManifest,
   handlePublicUserArticle,
   handlePublicUserSite,
+  handlePublicWikiEdit,
   handleSiteAction,
 } from "./edge/sites.js";
 
@@ -100,8 +104,7 @@ const MCP_ENGINE_CTX = {
   ...SITE_ENGINE_HELPERS,
 };
 
-export default {
-  async fetch(request, env, ctx = null) {
+async function routeEdgeRequest(request, env, ctx = null) {
     const url = new URL(request.url);
     const { pathname } = url;
     const method = request.method.toUpperCase();
@@ -195,6 +198,12 @@ export default {
     if (pathname === "/api/admin/overview" && method === "GET") {
       return handleAdminOverview(request, env);
     }
+    if (pathname === "/api/admin/metrics" && method === "GET") {
+      return handleAdminMetrics(request, env);
+    }
+    if (pathname === "/api/admin/logs" && method === "GET") {
+      return handleAdminLogs(request, env);
+    }
     if (pathname === "/api/admin/users" && method === "GET") {
       return handleAdminListUsers(request, env);
     }
@@ -246,6 +255,9 @@ export default {
     if (pathname === "/api/ai/tts" && method === "POST") {
       return handleGenerateTts(request, env);
     }
+    if (pathname === "/api/ai/chat-turn" && method === "POST") {
+      return handleAiChatTurn(request, env);
+    }
     if (pathname === "/api/rss/fetch" && method === "POST") {
       return handleRssFetch(request, env);
     }
@@ -262,6 +274,11 @@ export default {
     }
     if (pathname === "/api/sites" && method === "POST") {
       return handleCreateSite(request, env);
+    }
+
+    const publicSiteWikiEditMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)\/wiki-edit$/);
+    if (publicSiteWikiEditMatch && method === "POST") {
+      return handlePublicWikiEdit(request, env, publicSiteWikiEditMatch[1], publicSiteWikiEditMatch[2]);
     }
 
     const publicSiteApiMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)$/);
@@ -297,6 +314,11 @@ export default {
       return handleListDeployments(request, env, decodedSlug);
     }
 
+    const siteAssetDeleteMatch = pathname.match(/^\/api\/sites\/([^/]+)\/assets\/([^/]+)$/);
+    if (siteAssetDeleteMatch && method === "DELETE") {
+      return handleDeleteSiteAsset(request, env, siteAssetDeleteMatch[1], siteAssetDeleteMatch[2]);
+    }
+
     const siteMatch = pathname.match(/^\/api\/sites\/([^/]+)$/);
     if (siteMatch && method === "GET") {
       const decodedSlug = safeDecodeURIComponent(siteMatch[1]);
@@ -304,6 +326,9 @@ export default {
         return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
       }
       return handleGetSite(request, env, decodedSlug.trim().toLowerCase());
+    }
+    if (siteMatch && method === "DELETE") {
+      return handleDeleteOwnedSite(request, env, siteMatch[1]);
     }
 
     const publicAssetMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/assets\/([^/]+)$/);
@@ -348,6 +373,28 @@ export default {
     }
 
     return jsonResponse({ ok: false, status: 404, error: "Not found." }, 404);
+}
+
+export default {
+  async fetch(request, env, ctx = null) {
+    const startedAt = Date.now();
+    let response = null;
+    let errorMessage = "";
+    try {
+      response = await routeEdgeRequest(request, env, ctx);
+      return response;
+    } catch (err) {
+      errorMessage = err?.message || "Unhandled worker exception.";
+      response = jsonResponse({ ok: false, status: 500, error: "Internal server error." }, 500);
+      return response;
+    } finally {
+      void recordEdgeRequestTelemetry(request, env, {
+        statusCode: response?.status ?? 500,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        errorMessage,
+        ctx,
+      }).catch(() => {});
+    }
   },
 
   async scheduled(_event, env) {
