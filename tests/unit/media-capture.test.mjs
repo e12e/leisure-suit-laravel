@@ -3,10 +3,16 @@ import assert from "node:assert/strict";
 
 import {
   createMediaCaptureController,
+  deleteCustomPoster,
   deleteHumanVoiceover,
   diagnoseMediaPermissionError,
   encodePcmFloatToWav,
+  isSafePosterDisplayUrl,
+  listCustomPostersForThing,
+  parsePosterCustomizeCommand,
   pickBestAudioRecorderMime,
+  readCustomPoster,
+  saveCustomPoster,
   saveHumanVoiceover,
   stopMediaStream,
 } from "../../adapters/browser/web/media-capture.js";
@@ -307,4 +313,55 @@ test("openVoiceoverRecorder renders #media-voice-file-input and loads uploaded a
   assert.ok(doc.getElementById("media-voice-preview-audio"), "Expected audio preview after file selection");
   assert.ok(doc.getElementById("media-voice-save-btn"), "Expected Save Voiceover button after file selection");
   assert.match(doc.getElementById("media-voice-status").textContent, /Loaded mobile-memo\.wav/);
+});
+
+test("poster customization URL validation, command parser, and IndexedDB override round-trip", async () => {
+  assert.equal(isSafePosterDisplayUrl("./assets/posters/powerbuilder-sign.webp"), true);
+  assert.equal(isSafePosterDisplayUrl("./u/ada/bar/assets/a1.webp"), true);
+  assert.equal(isSafePosterDisplayUrl("data:image/webp;base64,UklGRh4AAABXRUJQVlA4"), true);
+  assert.equal(isSafePosterDisplayUrl("data:image/svg+xml;base64,PHN2Zz4="), false);
+  assert.equal(isSafePosterDisplayUrl("javascript:alert(1)"), false);
+  assert.equal(isSafePosterDisplayUrl("../secret.png"), false);
+
+  assert.deepEqual(
+    parsePosterCustomizeCommand("Well I want to change this poster to a 1993 Amiga flyer"),
+    { matched: true, targetNeedle: "", prompt: "a 1993 Amiga flyer" },
+  );
+  assert.deepEqual(
+    parsePosterCustomizeCommand("Well I want to change this poster to something else"),
+    { matched: true, targetNeedle: "", prompt: "" },
+  );
+  assert.deepEqual(
+    parsePosterCustomizeCommand("change PowerBuilder Sign to a hand-drawn soup coupon"),
+    { matched: true, targetNeedle: "powerbuilder sign", prompt: "a hand-drawn soup coupon" },
+  );
+  assert.deepEqual(
+    parsePosterCustomizeCommand("replace OS2 Warp Ad with a retro NeXTSTEP poster"),
+    { matched: true, targetNeedle: "os2 warp ad", prompt: "a retro NeXTSTEP poster" },
+  );
+  assert.equal(parsePosterCustomizeCommand("examine PowerBuilder Sign").matched, false);
+  assert.equal(parsePosterCustomizeCommand("update post title to hello").matched, false);
+
+  const saved = await saveCustomPoster({
+    worldId: "leftys-crud-bar",
+    thingId: "powerbuilder-sign",
+    slideIndex: 0,
+    url: "data:image/png;base64,iVBORw0KGgo=",
+    source: "user-upload",
+    prompt: "",
+    label: "PowerBuilder Sign",
+  });
+  assert.equal(saved.thingId, "powerbuilder-sign");
+  assert.equal(saved.source, "user-upload");
+
+  const loaded = await readCustomPoster("leftys-crud-bar", "powerbuilder-sign", 0);
+  assert.ok(loaded);
+  assert.equal(loaded.url, "data:image/png;base64,iVBORw0KGgo=");
+
+  const map = await listCustomPostersForThing("leftys-crud-bar", "powerbuilder-sign");
+  assert.equal(map.size, 1);
+  assert.equal(map.get(0).url, "data:image/png;base64,iVBORw0KGgo=");
+
+  await deleteCustomPoster("leftys-crud-bar", "powerbuilder-sign", 0);
+  assert.equal(await readCustomPoster("leftys-crud-bar", "powerbuilder-sign", 0), null);
 });

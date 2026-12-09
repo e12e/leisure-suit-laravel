@@ -27,7 +27,7 @@ import {
 import { createModesController, readModeFromLocation } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import { initAuthControls } from "./auth.js";
-import { createVaultController } from "./auth/vault.js";
+import { createVaultController, generateAiImage } from "./auth/vault.js";
 import { initTrackerControls } from "./tracker.js";
 import {
   buildMobileThingActions,
@@ -39,7 +39,14 @@ import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
 import { createComputerScreenController } from "./computer-ui.js";
 import { createChatCompanionController } from "./chat-companion.js";
-import { createMediaCaptureController } from "./media-capture.js";
+import {
+  createMediaCaptureController,
+  deleteCustomPoster,
+  isSafePosterDisplayUrl,
+  listCustomPostersForThing,
+  parsePosterCustomizeCommand,
+  saveCustomPoster,
+} from "./media-capture.js";
 import { compileStaticBundle } from "./static-bundle.js";
 import {
   findAuthUnlockThing,
@@ -227,10 +234,20 @@ const dom = {
   posterPrevBtn: document.getElementById("poster-prev-btn"),
   posterNextBtn: document.getElementById("poster-next-btn"),
   posterSlideCounter: document.getElementById("poster-slide-counter"),
+  posterCustomizeBtn: document.getElementById("poster-customize-btn"),
   posterZoomBtn: document.getElementById("poster-zoom-btn"),
   posterDialogImage: document.getElementById("poster-dialog-image"),
   posterDialogCaption: document.getElementById("poster-dialog-caption"),
   posterDialogDisclaimer: document.getElementById("poster-dialog-disclaimer"),
+  posterCustomizePanel: document.getElementById("poster-customize-panel"),
+  posterUploadBtn: document.getElementById("poster-upload-btn"),
+  posterVaultBtn: document.getElementById("poster-vault-btn"),
+  posterResetBtn: document.getElementById("poster-reset-btn"),
+  posterAiForm: document.getElementById("poster-ai-form"),
+  posterAiPrompt: document.getElementById("poster-ai-prompt"),
+  posterAiModel: document.getElementById("poster-ai-model"),
+  posterAiGenerateBtn: document.getElementById("poster-ai-generate-btn"),
+  posterCustomizeStatus: document.getElementById("poster-customize-status"),
   openCompanionBtn: document.getElementById("open-companion-btn"),
   companionDialog: document.getElementById("companion-dialog"),
   companionDialogTitle: document.getElementById("companion-dialog-title"),
@@ -1265,10 +1282,34 @@ function isSafeRelativePosterUrl(rawUrl) {
 }
 
 const posterGalleryState = {
+  thing: null,
+  worldId: "default",
+  originalSlides: [],
   slides: [],
+  overrideMap: new Map(),
+  baseDisclaimer: "",
   index: 0,
   title: "Poster",
+  customizeOpen: false,
+  lastPosterThingId: "",
+  generation: 0,
 };
+
+function setPosterCustomizeOpen(open) {
+  posterGalleryState.customizeOpen = Boolean(open);
+  if (dom.posterCustomizePanel) {
+    dom.posterCustomizePanel.hidden = !posterGalleryState.customizeOpen;
+  }
+  if (dom.posterCustomizeBtn) {
+    dom.posterCustomizeBtn.setAttribute("aria-expanded", String(posterGalleryState.customizeOpen));
+  }
+}
+
+function setPosterCustomizeStatus(text, isError = false) {
+  if (!dom.posterCustomizeStatus) return;
+  dom.posterCustomizeStatus.textContent = String(text || "");
+  dom.posterCustomizeStatus.className = isError ? "dialog-error" : "hint-text";
+}
 
 function renderPosterSlide() {
   const slides = posterGalleryState.slides;
@@ -1276,6 +1317,7 @@ function renderPosterSlide() {
   const idx = ((posterGalleryState.index % slides.length) + slides.length) % slides.length;
   posterGalleryState.index = idx;
   const currentUrl = slides[idx];
+  const override = posterGalleryState.overrideMap.get(idx) || null;
   if (dom.posterDialogImage) {
     dom.posterDialogImage.src = currentUrl;
     dom.posterDialogImage.alt = `${posterGalleryState.title} (${idx + 1} of ${slides.length})`;
@@ -1286,6 +1328,18 @@ function renderPosterSlide() {
     dom.posterZoomBtn.setAttribute("aria-pressed", "false");
     dom.posterZoomBtn.textContent = "Zoom 100%";
   }
+  if (dom.posterResetBtn) {
+    dom.posterResetBtn.hidden = !override;
+  }
+  if (dom.posterDialogDisclaimer) {
+    const disc = override
+      ? override.source === "ai-gemini"
+        ? "Custom AI-generated poster (BYOK Gemini)."
+        : "Custom uploaded photo (stored locally in IndexedDB)."
+      : posterGalleryState.baseDisclaimer;
+    dom.posterDialogDisclaimer.textContent = disc;
+    dom.posterDialogDisclaimer.hidden = !disc;
+  }
   const hasMultiple = slides.length > 1;
   if (dom.posterPrevBtn) dom.posterPrevBtn.hidden = !hasMultiple;
   if (dom.posterNextBtn) dom.posterNextBtn.hidden = !hasMultiple;
@@ -1295,7 +1349,14 @@ function renderPosterSlide() {
   }
 }
 
-function openPosterModal(thing) {
+function applyPosterOverridesToSlides() {
+  posterGalleryState.slides = posterGalleryState.originalSlides.map((orig, idx) => {
+    const ov = posterGalleryState.overrideMap.get(idx);
+    return ov && isSafePosterDisplayUrl(ov.url) ? ov.url : orig;
+  });
+}
+
+function openPosterModal(thing, opts = {}) {
   if (!dom.posterDialog || !thing) return;
   const primaryUrl = String(thing.properties?.poster || thing.props?.poster || "").trim();
   const galleryRaw = String(
@@ -1307,37 +1368,90 @@ function openPosterModal(thing) {
   );
   const candidates = [primaryUrl, ...galleryRaw.split(",")]
     .map((u) => u.trim())
-    .filter((u) => u && isSafeRelativePosterUrl(u));
+    .filter((u) => u && isSafePosterDisplayUrl(u));
   const uniqueSlides = Array.from(new Set(candidates));
   if (uniqueSlides.length === 0) return;
 
-  posterGalleryState.slides = uniqueSlides;
+  const gen = (posterGalleryState.generation += 1);
+  const worldId = getActiveWorldIdFallback();
+  const disc = String(thing.properties?.disclaimer || "").trim();
+  const looksAi = /ai-generated/i.test(String(thing.description || ""));
+  const baseDisc =
+    disc ||
+    (looksAi
+      ? "AI-generated tribute art (not an original print). Shown for creative reference with archival attribution."
+      : "");
+
+  posterGalleryState.thing = thing;
+  posterGalleryState.worldId = worldId;
+  posterGalleryState.lastPosterThingId = thing.id || "";
+  posterGalleryState.originalSlides = uniqueSlides;
+  posterGalleryState.overrideMap = new Map();
+  posterGalleryState.slides = [...uniqueSlides];
+  posterGalleryState.baseDisclaimer = baseDisc;
   posterGalleryState.index = 0;
   posterGalleryState.title = String(thing.name || "Poster");
 
   if (dom.posterDialogTitle) {
     dom.posterDialogTitle.textContent = posterGalleryState.title;
   }
-  renderPosterSlide();
   if (dom.posterDialogCaption) {
     dom.posterDialogCaption.textContent = String(thing.description || "");
   }
-  if (dom.posterDialogDisclaimer) {
-    const disc = String(thing.properties?.disclaimer || "").trim();
-    const looksAi = /ai-generated/i.test(String(thing.description || ""));
-    const finalDisc =
-      disc ||
-      (looksAi
-        ? "AI-generated tribute art (not an original print). Shown for creative reference with archival attribution."
-        : "");
-    dom.posterDialogDisclaimer.textContent = finalDisc;
-    dom.posterDialogDisclaimer.hidden = !finalDisc;
+  if (dom.posterAiPrompt) {
+    const initialPrompt =
+      typeof opts.initialPrompt === "string" && opts.initialPrompt.trim()
+        ? opts.initialPrompt.trim()
+        : String(thing.visualPrompt || thing.description || "").trim();
+    dom.posterAiPrompt.value = initialPrompt;
   }
+  setPosterCustomizeStatus("");
+  setPosterCustomizeOpen(Boolean(opts.customize));
+  renderPosterSlide();
+
   if (typeof dom.posterDialog.showModal === "function" && !dom.posterDialog.open) {
     dom.posterDialog.showModal();
   } else {
     dom.posterDialog.open = true;
   }
+
+  if (thing.id) {
+    void listCustomPostersForThing(worldId, thing.id)
+      .then((ovMap) => {
+        if (gen !== posterGalleryState.generation || !ovMap || ovMap.size === 0) {
+          return;
+        }
+        posterGalleryState.overrideMap = ovMap;
+        applyPosterOverridesToSlides();
+        renderPosterSlide();
+      })
+      .catch(() => {});
+  }
+}
+
+function findPosterThingInScene(needle = "", sceneObj = appState.scene) {
+  const pool = [
+    ...(Array.isArray(sceneObj?.things) ? sceneObj.things : []),
+    ...(Array.isArray(sceneObj?.inventory) ? sceneObj.inventory : []),
+  ];
+  const posterThings = pool.filter((t) =>
+    isSafePosterDisplayUrl(t?.properties?.poster || t?.props?.poster || ""),
+  );
+  if (posterThings.length === 0) return null;
+  const cleanNeedle = String(needle || "").trim().toLowerCase();
+  if (cleanNeedle) {
+    const byNeedle = posterThings.find((t) => {
+      const name = String(t.name || "").trim().toLowerCase();
+      const id = String(t.id || "").trim().toLowerCase();
+      return name === cleanNeedle || id === cleanNeedle || name.includes(cleanNeedle);
+    });
+    if (byNeedle) return byNeedle;
+  }
+  if (posterGalleryState.lastPosterThingId) {
+    const byLast = posterThings.find((t) => t.id === posterGalleryState.lastPosterThingId);
+    if (byLast) return byLast;
+  }
+  return posterThings[0];
 }
 
 function maybeOpenPosterFromCommand(trimmedCmd, res) {
@@ -1355,7 +1469,7 @@ function maybeOpenPosterFromCommand(trimmedCmd, res) {
     ...(Array.isArray(res?.scene?.inventory) ? res.scene.inventory : []),
   ];
   const matched = pool.find((t) => {
-    const hasPoster = isSafeRelativePosterUrl(t?.properties?.poster || t?.props?.poster);
+    const hasPoster = isSafePosterDisplayUrl(t?.properties?.poster || t?.props?.poster);
     if (!hasPoster) return false;
     const name = String(t.name || "").trim().toLowerCase();
     const id = String(t.id || "").trim().toLowerCase();
@@ -1370,6 +1484,36 @@ async function executeCommandString(cmdText) {
   const trimmed = String(cmdText || "").trim();
   if (!trimmed || !appState.transport) {
     return null;
+  }
+  const posterIntent = parsePosterCustomizeCommand(trimmed);
+  if (posterIntent.matched) {
+    const targetThing = findPosterThingInScene(posterIntent.targetNeedle, appState.scene);
+    if (targetThing) {
+      openPosterModal(targetThing, {
+        customize: true,
+        initialPrompt: posterIntent.prompt,
+      });
+      const handledRes = {
+        ok: true,
+        handledLocally: true,
+        messages: [
+          `Opening poster customizer for ${targetThing.name}. Upload a photo, capture via camera, or regenerate with your Gemini API key.`,
+        ],
+      };
+      appendTranscriptEntry(`> ${trimmed}`, handledRes);
+      announce(handledRes.messages[0]);
+      return handledRes;
+    }
+    const missingRes = {
+      ok: false,
+      handledLocally: true,
+      messages: [
+        "No customizable poster found in this room. Examine a room with a poster or switch to Build Mode.",
+      ],
+    };
+    appendTranscriptEntry(`> ${trimmed}`, missingRes);
+    announce(missingRes.messages[0]);
+    return missingRes;
   }
   const res = await appState.transport.runCommand(trimmed);
   renderScene(res);
@@ -1867,6 +2011,101 @@ function setupEventListeners() {
     };
     dom.posterZoomBtn?.addEventListener("click", togglePosterZoom);
     dom.posterDialogImage?.addEventListener("click", togglePosterZoom);
+    dom.posterCustomizeBtn?.addEventListener("click", () => {
+      setPosterCustomizeOpen(!posterGalleryState.customizeOpen);
+    });
+    dom.posterUploadBtn?.addEventListener("click", () => {
+      const thing = posterGalleryState.thing;
+      if (!thing) return;
+      const slideIdx = posterGalleryState.index;
+      const currentSlide = posterGalleryState.slides[slideIdx] || "";
+      appState.mediaCapture?.openPhotoCapture?.({
+        title: `Replace ${posterGalleryState.title}`,
+        defaultSquare: false,
+        initialUrl: currentSlide,
+        assetKind: "poster",
+        onSelected: async (chosenUrl) => {
+          const saved = await saveCustomPoster({
+            worldId: posterGalleryState.worldId,
+            thingId: thing.id,
+            slideIndex: slideIdx,
+            url: chosenUrl,
+            source: "user-upload",
+            label: posterGalleryState.title,
+          });
+          posterGalleryState.overrideMap.set(slideIdx, saved);
+          applyPosterOverridesToSlides();
+          renderPosterSlide();
+          setPosterCustomizeStatus(`Saved replacement photo for ${posterGalleryState.title}.`);
+          announce(`Updated ${posterGalleryState.title}.`);
+        },
+      });
+    });
+    dom.posterVaultBtn?.addEventListener("click", () => {
+      appState.vaultController?.openDialog?.({ provider: "gemini" });
+    });
+    dom.posterResetBtn?.addEventListener("click", async () => {
+      const thing = posterGalleryState.thing;
+      if (!thing) return;
+      const slideIdx = posterGalleryState.index;
+      await deleteCustomPoster(posterGalleryState.worldId, thing.id, slideIdx);
+      posterGalleryState.overrideMap.delete(slideIdx);
+      applyPosterOverridesToSlides();
+      renderPosterSlide();
+      setPosterCustomizeStatus("Restored original poster artwork.");
+      announce(`Restored original poster for ${posterGalleryState.title}.`);
+    });
+    dom.posterAiForm?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const thing = posterGalleryState.thing;
+      if (!thing) return;
+      const prompt = String(dom.posterAiPrompt?.value || "").trim();
+      if (!prompt) {
+        setPosterCustomizeStatus("Enter an image prompt first.", true);
+        return;
+      }
+      const auth = appState.authController?.getState?.() || {};
+      const siteSlug = String(auth.publish?.slug || "").trim().toLowerCase();
+      const model = String(dom.posterAiModel?.value || "gemini-3.1-flash-image");
+      if (dom.posterAiGenerateBtn) dom.posterAiGenerateBtn.disabled = true;
+      setPosterCustomizeStatus("Generating replacement poster via BYOK Gemini...");
+      try {
+        const res = await generateAiImage({
+          siteSlug,
+          roomId: appState.scene?.room?.id || "",
+          assetKind: "poster",
+          model,
+          prompt,
+        });
+        const assetUrl = res?.json?.asset?.url || res?.json?.asset?.dataUrl || "";
+        if (!res?.ok || !assetUrl) {
+          const code = res?.json?.code || "";
+          const hint =
+            res?.status === 401 || code === "KEY_NOT_FOUND" || code === "MASTER_KEY_UNCONFIGURED"
+              ? " Sign in with your passkey and store a Gemini API key in the API Key Vault."
+              : "";
+          setPosterCustomizeStatus(`${res?.error || "AI poster generation failed."}${hint}`, true);
+          return;
+        }
+        const slideIdx = posterGalleryState.index;
+        const saved = await saveCustomPoster({
+          worldId: posterGalleryState.worldId,
+          thingId: thing.id,
+          slideIndex: slideIdx,
+          url: assetUrl,
+          source: "ai-gemini",
+          prompt,
+          label: posterGalleryState.title,
+        });
+        posterGalleryState.overrideMap.set(slideIdx, saved);
+        applyPosterOverridesToSlides();
+        renderPosterSlide();
+        setPosterCustomizeStatus(`Generated custom poster via ${model} and saved locally.`);
+        announce(`Regenerated ${posterGalleryState.title} with AI.`);
+      } finally {
+        if (dom.posterAiGenerateBtn) dom.posterAiGenerateBtn.disabled = false;
+      }
+    });
     dom.posterDialog.addEventListener("keydown", (ev) => {
       if (posterGalleryState.slides.length <= 1) return;
       if (ev.key === "ArrowLeft") {
@@ -2500,6 +2739,9 @@ window.lslApp = {
     appState.computerModal?.open?.(appState.scene, appState.blueprint, opts),
   openChatCompanion: () => appState.companionModal?.open?.(),
   openUtilityDialog,
+  openPosterModal,
+  openPosterCustomizer: (thing, opts = {}) =>
+    openPosterModal(thing, { customize: true, ...opts }),
   openReader: (thing, opts) => appState.readerModal?.openThing?.(thing, appState.scene, opts),
   openCompose: (opts) => appState.composeModal?.open?.(opts),
   openSearch: (opts) => appState.searchModal?.open?.(opts),

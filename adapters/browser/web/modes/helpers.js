@@ -2,6 +2,8 @@
  * Shared pure constants, form field builders, and metadata helpers for Browse & Wizard modes.
  */
 
+import { generateAiImage } from "../auth/vault.js";
+
 export const VALID_MODES = ["adventure", "browse", "wizard"];
 
 export const NIGHT_OWL_DINER_STARTER = `#lang lsl
@@ -842,8 +844,79 @@ export function attachMediaFieldControls({
       });
     });
 
-    row.append(uploadBtn, camBtn);
-    wrapperEl.append(row);
+    const aiBtn = doc.createElement("button");
+    aiBtn.type = "button";
+    aiBtn.className = "action-btn";
+    aiBtn.dataset.aiImageField = pName;
+    aiBtn.textContent = "Generate with AI";
+
+    const aiBox = doc.createElement("div");
+    aiBox.className = "media-ai-inline-box";
+    aiBox.hidden = true;
+    const aiPromptInput = doc.createElement("input");
+    aiPromptInput.type = "text";
+    aiPromptInput.placeholder = isPortrait
+      ? "Describe headshot/avatar to generate with Gemini..."
+      : "Describe photo or poster to generate with Gemini...";
+    const aiGoBtn = doc.createElement("button");
+    aiGoBtn.type = "button";
+    aiGoBtn.className = "action-btn primary-btn";
+    aiGoBtn.textContent = "Generate";
+    const aiVaultBtn = doc.createElement("button");
+    aiVaultBtn.type = "button";
+    aiVaultBtn.className = "action-btn";
+    aiVaultBtn.textContent = "API Key Vault";
+    aiVaultBtn.addEventListener("click", () => {
+      app?.openVault?.({ provider: "gemini" });
+    });
+    const aiStatus = doc.createElement("p");
+    aiStatus.className = "hint-text";
+    aiBox.append(aiPromptInput, aiGoBtn, aiVaultBtn, aiStatus);
+
+    aiBtn.addEventListener("click", () => {
+      aiBox.hidden = !aiBox.hidden;
+      if (!aiBox.hidden) {
+        aiPromptInput.focus?.();
+      }
+    });
+
+    aiGoBtn.addEventListener("click", async () => {
+      const prompt = String(aiPromptInput.value || "").trim();
+      if (!prompt) {
+        aiStatus.className = "dialog-error";
+        aiStatus.textContent = "Enter an image prompt first.";
+        return;
+      }
+      const auth = app?.getAuthController?.()?.getState?.() || {};
+      const scene = app?.getScene?.() || {};
+      aiGoBtn.disabled = true;
+      aiStatus.className = "hint-text";
+      aiStatus.textContent = "Generating via BYOK Gemini...";
+      try {
+        const res = await generateAiImage({
+          siteSlug: auth?.publish?.slug || "",
+          roomId: scene?.room?.id || "",
+          assetKind: pName === "poster" ? "poster" : "attachment",
+          prompt,
+        });
+        const nextUrl = res?.json?.asset?.url || res?.json?.asset?.dataUrl || "";
+        if (!res?.ok || !nextUrl) {
+          aiStatus.className = "dialog-error";
+          aiStatus.textContent = res?.error || "Image generation failed (check API Key Vault).";
+          return;
+        }
+        inputEl.value = nextUrl;
+        onChange?.(nextUrl);
+        aiStatus.className = "wizard-status-ok";
+        aiStatus.textContent = "Generated image and applied URL.";
+        app?.announce?.("Generated AI image for field.");
+      } finally {
+        aiGoBtn.disabled = false;
+      }
+    });
+
+    row.append(uploadBtn, camBtn, aiBtn);
+    wrapperEl.append(row, aiBox);
     return;
   }
 

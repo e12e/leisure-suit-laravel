@@ -694,6 +694,39 @@
     cursor: zoom-out;
   }
 
+  .poster-customize-panel {
+    inline-size: min(680px, 100%);
+    padding: 0.75rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(18, 22, 34, 0.94);
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .poster-ai-form {
+    display: grid;
+    gap: 0.45rem;
+  }
+
+  .poster-ai-form label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #e5e7eb;
+  }
+
+  .poster-ai-form textarea,
+  .poster-ai-form select {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    padding: 0.45rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong, #525766);
+    background: rgba(10, 12, 20, 0.95);
+    color: #f9fafb;
+    font: inherit;
+  }
+
   .wizard-live-preview-panel {
     margin-block-start: 0.75rem;
     padding: 0.65rem;

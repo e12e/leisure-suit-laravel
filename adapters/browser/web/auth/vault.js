@@ -240,17 +240,18 @@ export async function deleteVaultKey({
 }
 
 export async function generateAiImage({
-  siteSlug,
+  siteSlug = "",
   roomId = "",
   assetKind = "plate",
   model = "gemini-3.1-flash-image",
   prompt,
   fetchImpl = globalThis.fetch,
 } = {}) {
+  const cleanSlug = String(siteSlug || "").trim().toLowerCase();
   return fetchJson("./api/ai/generate-image", {
     method: "POST",
     body: {
-      siteSlug,
+      ...(cleanSlug ? { siteSlug: cleanSlug } : {}),
       roomId,
       assetKind,
       model,

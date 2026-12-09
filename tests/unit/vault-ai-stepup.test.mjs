@@ -713,10 +713,33 @@ test("ai.js + worker.js enforce allowlists, SSRF blocking, secret scrubbing, and
     "openrouter",
   );
 
-  // R2 unconfigured check must fail 503 BEFORE upstream fetch()
+  // Invalid non-empty siteSlug -> 400
+  const badSlugRes = await worker.fetch(
+    new Request("https://example.test/api/ai/generate-image", {
+      method: "POST",
+      headers: { cookie: ada.cookie, "content-type": "application/json" },
+      body: JSON.stringify({ siteSlug: "../bad", assetKind: "poster", model: "gemini-3.1-flash-image", prompt: "Poster" }),
+    }),
+    env,
+  );
+  assert.equal(badSlugRes.status, 400);
+
+  // R2 unconfigured check must fail 503 BEFORE upstream fetch() when siteSlug is supplied;
+  // omitted siteSlug (local poster/photo mode) returns ephemeral verified dataUrl without requiring R2.
   let fetchCalledWithoutR2 = 0;
+  let localGenMode = false;
   const origFetch = globalThis.fetch;
   globalThis.fetch = async () => {
+    if (localGenMode) {
+      let bin = "";
+      for (const b of VALID_PNG_BYTES) bin += String.fromCharCode(b);
+      return new Response(
+        JSON.stringify({
+          outputs: [{ type: "image", mime_type: "image/png", data: btoa(bin) }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
     fetchCalledWithoutR2 += 1;
     return new Response("{}", { status: 200 });
   };
@@ -731,6 +754,23 @@ test("ai.js + worker.js enforce allowlists, SSRF blocking, secret scrubbing, and
     );
     assert.equal(noR2Res.status, 503);
     assert.equal(fetchCalledWithoutR2, 0);
+
+    localGenMode = true;
+    const localPosterRes = await worker.fetch(
+      new Request("https://example.test/api/ai/generate-image", {
+        method: "POST",
+        headers: { cookie: ada.cookie, "content-type": "application/json" },
+        body: JSON.stringify({ assetKind: "poster", model: "gemini-3.1-flash-image", prompt: "Retro Sharpie cardboard poster" }),
+      }),
+      { DB: db, BYOK_MASTER_KEY: TEST_MASTER_KEY },
+    );
+    assert.equal(localPosterRes.status, 200);
+    const localPosterJson = await localPosterRes.json();
+    assert.equal(localPosterJson.ok, true);
+    assert.equal(localPosterJson.asset.ephemeral, true);
+    assert.equal(localPosterJson.asset.assetKind, "poster");
+    assert.equal(localPosterJson.asset.mimeType, "image/png");
+    assert.match(localPosterJson.asset.dataUrl, /^data:image\/png;base64,/);
   } finally {
     globalThis.fetch = origFetch;
   }

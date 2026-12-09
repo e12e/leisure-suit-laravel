@@ -4,7 +4,12 @@
  */
 
 import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
-import { MAX_ASSET_BYTES, storeVerifiedSiteAsset } from "./assets.js";
+import {
+  ALLOWED_IMAGE_MIMES,
+  MAX_ASSET_BYTES,
+  detectImageFormat,
+  storeVerifiedSiteAsset,
+} from "./assets.js";
 import {
   SLUG_RE,
   assertAllowedUpstreamUrl,
@@ -44,7 +49,7 @@ export const OPENROUTER_DRAFT_MODELS = new Set([
   "qwen/qwen-2.5-72b-instruct",
 ]);
 
-const ASSET_KINDS = new Set(["plate", "sprite", "attachment"]);
+const ASSET_KINDS = new Set(["plate", "sprite", "attachment", "poster"]);
 const DRAFT_MODES = new Set(["markdown", "lsl"]);
 const TTS_VOICE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_TTS_TEXT_CHARS = 4000;
@@ -261,10 +266,12 @@ export async function handleGenerateImage(request, env) {
     );
   }
 
-  const siteSlug = typeof body.siteSlug === "string" ? body.siteSlug.trim().toLowerCase() : "";
-  if (!SLUG_RE.test(siteSlug)) {
-    return jsonResponse({ ok: false, status: 400, error: "Invalid or missing siteSlug." }, 400);
+  const rawSiteSlug = typeof body.siteSlug === "string" ? body.siteSlug.trim().toLowerCase() : "";
+  if (rawSiteSlug && !SLUG_RE.test(rawSiteSlug)) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid siteSlug." }, 400);
   }
+  const siteSlug = rawSiteSlug;
+  const persistToR2 = Boolean(siteSlug);
 
   const model =
     typeof body.model === "string" && body.model.trim()
@@ -304,19 +311,21 @@ export async function handleGenerateImage(request, env) {
   }
 
   await ensureTrackCSchema(env.DB);
-  const owned = await findOwnedSiteOrError(env, user, siteSlug);
-  if (owned.errorResponse) return owned.errorResponse;
+  if (persistToR2) {
+    const owned = await findOwnedSiteOrError(env, user, siteSlug);
+    if (owned.errorResponse) return owned.errorResponse;
 
-  if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.put !== "function") {
-    return jsonResponse(
-      {
-        ok: false,
-        status: 503,
-        code: "R2_UNCONFIGURED",
-        error: "R2 SITE_ASSETS bucket is not configured.",
-      },
-      503,
-    );
+    if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.put !== "function") {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 503,
+          code: "R2_UNCONFIGURED",
+          error: "R2 SITE_ASSETS bucket is not configured.",
+        },
+        503,
+      );
+    }
   }
 
   const secret = await resolveProviderSecret(env, user, "gemini");
@@ -411,21 +420,47 @@ export async function handleGenerateImage(request, env) {
     );
   }
 
-  const stored = await storeVerifiedSiteAsset(env, {
-    user,
-    siteSlug,
-    roomId,
-    assetKind,
-    bytes: imgBytes,
-    promptSummary: prompt.slice(0, 200),
-    provider: "gemini",
-    model,
-  });
-  if (!stored.ok) {
-    return jsonResponse(
-      { ok: false, status: stored.status, code: stored.code, error: stored.error },
-      stored.status,
-    );
+  let assetPayload;
+  if (persistToR2) {
+    const stored = await storeVerifiedSiteAsset(env, {
+      user,
+      siteSlug,
+      roomId,
+      assetKind,
+      bytes: imgBytes,
+      promptSummary: prompt.slice(0, 200),
+      provider: "gemini",
+      model,
+    });
+    if (!stored.ok) {
+      return jsonResponse(
+        { ok: false, status: stored.status, code: stored.code, error: stored.error },
+        stored.status,
+      );
+    }
+    assetPayload = stored.asset;
+  } else {
+    if (imgBytes.byteLength === 0 || imgBytes.byteLength > MAX_ASSET_BYTES) {
+      return jsonResponse(
+        { ok: false, status: 413, code: "IMAGE_TOO_LARGE", error: "Upstream generated image size out of bounds." },
+        413,
+      );
+    }
+    const detected = detectImageFormat(imgBytes);
+    if (!detected || !ALLOWED_IMAGE_MIMES.has(detected.mimeType)) {
+      return jsonResponse(
+        { ok: false, status: 422, code: "INVALID_IMAGE_BYTES", error: "Upstream image must be verified PNG, JPEG, or WebP." },
+        422,
+      );
+    }
+    assetPayload = {
+      id: `local-${crypto.randomUUID()}`,
+      assetKind,
+      mimeType: detected.mimeType,
+      byteSize: imgBytes.byteLength,
+      dataUrl: `data:${detected.mimeType};base64,${bytesToBase64(imgBytes)}`,
+      ephemeral: true,
+    };
   }
 
   await env.DB.prepare(
@@ -437,7 +472,7 @@ export async function handleGenerateImage(request, env) {
   return jsonResponse({
     ok: true,
     status: 200,
-    asset: stored.asset,
+    asset: assetPayload,
   });
 }
 

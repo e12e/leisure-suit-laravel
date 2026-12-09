@@ -9078,4 +9078,72 @@ Converted both Sharpie-on-cardboard signs to `960x1200` WebP (`powerbuilder-sign
 
 _Tools invoked: `read_file` x4, `update_steps` x2, `run_command` x8, `write_file`_
 
+#### Assistant (2026-12-09 02:03 UTC)
+
+`211 tests passed` and `export-transcript` succeeded (`0 verification findings`). Waiting for `check-hygiene` (`--all-history`) before committing and pushing.
+
+_Tools invoked: `run_command` x3_
+
+#### Assistant (2026-12-09 02:04 UTC)
+
+Committed (`fe7252d`) and pushed the Sharpie-on-cardboard posters to `main`. Waiting 90 seconds before checking GitHub Actions completion and verifying the live asset URLs.
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-09 02:06 UTC)
+
+Both deployment workflows for `fe7252d` succeeded (`Deploy Cloudflare Edge Worker` and `Deploy GitHub Pages Demo`), and both Sharpie-on-cardboard poster URLs serve `HTTP/2 200` on `https://lsl.updraft.work`. Synthesizing the `en-GB-SoniaNeural` MP3 summary and waiting for completion.
+
+_Tools invoked: `run_command` x5, `update_steps`, `write_file`_
+
+#### Assistant (2026-12-09 02:07 UTC)
+
+Uploaded the audio summary MP3 (`cardboard-offline-floppies-2026-12-09.mp3`) to Google Drive and retrieved its link. Waiting 60 seconds for the `CI` workflow run on commit `fe7252d` to complete before finishing.
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-09 02:09 UTC)
+
+[Private Google Drive audio summary (en-GB-SoniaNeural MP3)](https://drive.google.com/file/d/1O_CD9x0Os137jYi0hjYStjJ5Cog9nJPR/view?usp=drivesdk) — `mp3`, `24000 Hz`, mono, `48000 bps`, `92.064 s`, `552,384 bytes` ([cardboard-offline-floppies-2026-12-09.mp3](<local-artifact>)).
+
+Completed three updates on `main`:
+
+### 1. Attic Business Renamed to `Floppies"R"us` (`06ab3e1`)
+- Updated signage artwork and `1280x720` stage plates in [flopperus-sign.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/flopperus-sign.webp), [flopperus.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus.svg), [flopperus-plate.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus-plate.webp), [flopperus-plate.png](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus-plate.png), and [flopperus-noir-plate.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/flopperus-noir-plate.webp) to read `Floppies"R"us` with the `"We will distribute it for you wholesale."` subtitle.
+- Renamed `Flopperus Loft` to `Larrys Office` and `Flopperus Sign` to `Floppies R Us Sign` in [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl) (preserving `"Flopperus"` synonyms), deduplicated `"flopperus-loft"` in [manifest.json](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/manifest.json), updated [test-leftys-easter-eggs.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-leftys-easter-eggs.rkt), [test-stage-smoke.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-stage-smoke.mjs), and [test-server.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-server.rkt), and synthesized/uploaded 14 updated voice files plus `voice/voice-manifest.json` to `r2://lsl-site-assets/voice/`.
+
+### 2. Offline PWA & Sync Readiness Fixes (`9663d84`)
+- Updated [build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py) to emit `dist/sw-precache-manifest.json` (`182` relative `./` paths covering shell files, compiled RacketScript `.js` modules, room WebP plates, sprite sheets, and `voice-manifest.json`, excluding large `*.ogg`/`*.mp3` voice packs and redundant `*-plate.png` files).
+- Updated [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) to merge `sw-precache-manifest.json` on install in bounded batches of 8, remove nonexistent `./voice.js` and `./earcons.js`, and guard `cache.put` strictly on `resp.status === 200 && resp.type === "basic"` so `206 Partial Content` audio range responses cannot break caching.
+- Added offline voiceover queueing (`pendingSync`, `listPendingVoiceovers`, `flushPendingVoiceovers`) and network-error handling in [media-capture.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js), integrated media outbox counts/flushing with session re-probe in [sync.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sync.js) and [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), and added non-sensitive `offlineHint` persistence, `online` session re-probe, and offline publish queueing (`#wizard-queue-offline-btn`) in [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth.js), [webauthn.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/webauthn.js), and [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js).
+- Added unit tests in [pwa-offline-sync.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/pwa-offline-sync.test.mjs).
+
+### 3. Sharpie-on-Cardboard Sign Close-Ups (`fe7252d`)
+- Replaced both printed-style PowerBuilder posters with hand-lettered black chisel-tip Sharpie on torn corrugated cardboard photographs at `960x1200`:
+  - [powerbuilder-sign.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/powerbuilder-sign.webp) (`198,988 bytes`)
+  - [powerbuilder-sign-back.webp](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/posters/powerbuilder-sign-back.webp) (`198,858 bytes`)
+- Removed the SVG templates for those two posters from [generate_retro_posters.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_retro_posters.py) so they are not overwritten on regeneration, and bumped [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) caches to `lsl-shell-v19` / `lsl-pages-v19`.
+
+### Verification (`fe7252d01f382b564f8209bc92ad8f018df8af35d4ab693fce817a997ccd0f36`)
+- `scripts/check_assets.py`: passed (`15` rooms, `10` effects).
+- `scripts/build_browser.py`: passed (`precache=182 files`).
+- `scripts/run_ci_parallel.py --node-only --skip-e2e`: `7/7` stages passed (`stage-smoke`, `tracker-mod`, `gherkin`, `edge-worker`, `smoke-browser`, `unit-tests`, `smoke-v2-worlds`) in `5.57s`.
+- `raco test -j 4 tests/`: `211 tests passed`.
+- `mise run export-transcript`: updated [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`9081` lines, `34` PRs, `0` verification findings).
+- `mise run check-hygiene`: passed across `344` tracked files / `136` commits.
+- GitHub Actions on `fe7252d`: `CI` ([48210035044](https://github.com/e12e/leisure-suit-laravel/actions/runs/48210035044)), `Deploy Cloudflare Edge Worker` ([48210035323](https://github.com/e12e/leisure-suit-laravel/actions/runs/48210035323)), and `Deploy GitHub Pages Demo` ([48210035194](https://github.com/e12e/leisure-suit-laravel/actions/runs/48210035194)) all completed with `success`.
+- Live HTTP checks (`curl -sSI`): `https://lsl.updraft.work/sw-precache-manifest.json`, `https://lsl.updraft.work/assets/posters/flopperus-sign.webp`, `https://lsl.updraft.work/assets/posters/powerbuilder-sign.webp`, and `https://lsl.updraft.work/assets/posters/powerbuilder-sign-back.webp` all returned `HTTP/2 200`.
+
+_Tools invoked: `run_command`, `update_steps`_
+
+### Turn 151 — User (2026-12-09 01:59 UTC)
+
+In fact we have said that we will allow API keys for custom AI generation and manual voiceovers via microphone. We do also have, I believe, the ability to upload photos or regenerate photos via AI. If we don't we should add that so that when you're going around the world in a build mode or game mode, you can say, "Well I want to change this poster to something else," and you can do that.
+
+#### Assistant (2026-12-09 02:15 UTC)
+
+Asset check, browser build (`precache=182 files`), and all `7` Node CI stages passed (including the new poster customization and site-less BYOK image tests). Waiting for `raco test -j 4 tests/` to finish.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x11, `read_file` x31, `exit_plan_mode`, `update_steps` x4, `edit_file` x23_
+
 _Tools invoked: `run_command`_

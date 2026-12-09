@@ -537,7 +537,33 @@ export function renderWizardView(ctx) {
       visBtn.disabled = false;
     }
   });
-  visActions.append(visModelSelect, visBtn);
+  const uploadPlateBtn = doc.createElement("button");
+  uploadPlateBtn.type = "button";
+  uploadPlateBtn.id = "wizard-upload-backdrop-btn";
+  uploadPlateBtn.className = "action-btn";
+  uploadPlateBtn.textContent = "Upload Backdrop Photo";
+  uploadPlateBtn.addEventListener("click", () => {
+    app?.openPhotoCapture?.({
+      title: `Upload Backdrop — ${scene.room?.name || "Room"}`,
+      defaultSquare: false,
+      assetKind: "plate",
+      onSelected: (url) => {
+        if (!url) return;
+        const activeRoomName = scene.room?.name || "The Room";
+        const snippet = `\nThe backdrop of ${activeRoomName} is "${url}".\n`;
+        const nextVal = `${specEditor.getValue()}${snippet}`;
+        specEditor.setValue(nextVal);
+        wizardState.specDraft = nextVal;
+        aiStatus.className = "wizard-status-ok";
+        aiStatus.textContent = url.startsWith("./") || url.startsWith("https://")
+          ? "Staged backdrop declaration in editor. Compile & Run Live to apply."
+          : "Photo captured locally. Sign in with a hosted site slug to upload custom room plates.";
+        announce?.(aiStatus.textContent);
+      },
+    });
+  });
+
+  visActions.append(visModelSelect, visBtn, uploadPlateBtn);
 
   const draftField = doc.createElement("div");
   draftField.className = "field-group";
@@ -610,6 +636,33 @@ export function renderWizardView(ctx) {
   draftActions.append(draftProviderSelect, draftBtn);
 
   aiBody.append(visField, visActions, draftField, draftActions, aiStatus);
+
+  const roomThings = Array.isArray(scene.things) ? scene.things : [];
+  const roomPosters = roomThings.filter((t) => Boolean(t?.properties?.poster || t?.props?.poster));
+  const posterCandidates =
+    roomPosters.length > 0
+      ? roomPosters
+      : allThings.filter((t) => Boolean(t?.properties?.poster || t?.props?.poster));
+  if (posterCandidates.length > 0) {
+    const posterSection = doc.createElement("div");
+    posterSection.className = "field-group";
+    const posterLbl = doc.createElement("label");
+    posterLbl.textContent = "Room Posters & Signage (Upload Photo or AI Regenerate)";
+    const posterRow = doc.createElement("div");
+    posterRow.className = "source-actions";
+    for (const pt of posterCandidates) {
+      const pBtn = doc.createElement("button");
+      pBtn.type = "button";
+      pBtn.className = "action-btn";
+      pBtn.textContent = `Change ${pt.name}`;
+      pBtn.addEventListener("click", () => {
+        app?.openPosterCustomizer?.(pt);
+      });
+      posterRow.append(pBtn);
+    }
+    posterSection.append(posterLbl, posterRow);
+    aiBody.append(posterSection);
+  }
   aiDrawer.append(aiBody);
 
   editorCol.append(motifRow, aiDrawer, specLabel, specEditor.el, studioActions, compileStatusEl, diagList);

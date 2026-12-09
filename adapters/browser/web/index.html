@@ -779,6 +779,7 @@
         <button type="button" id="poster-prev-btn" class="action-btn" aria-label="Previous poster" hidden>Prev</button>
         <span id="poster-slide-counter" class="route-pill" hidden>1 / 1</span>
         <button type="button" id="poster-next-btn" class="action-btn" aria-label="Next poster" hidden>Next</button>
+        <button type="button" id="poster-customize-btn" class="action-btn" aria-expanded="false" aria-controls="poster-customize-panel">Change Poster</button>
         <button type="button" id="poster-zoom-btn" class="action-btn" aria-pressed="false" aria-label="Toggle poster zoom">Zoom 100%</button>
         <button type="button" id="poster-close-btn" class="action-btn dialog-close-btn" aria-label="Close poster view" autofocus>Close</button>
       </div>
@@ -787,6 +788,25 @@
       <img id="poster-dialog-image" class="poster-dialog-image" src="" alt="" hidden />
       <p id="poster-dialog-caption" class="dialog-copy"></p>
       <p id="poster-dialog-disclaimer" class="hint-text" hidden></p>
+      <div id="poster-customize-panel" class="poster-customize-panel" hidden>
+        <div class="media-action-row">
+          <button type="button" id="poster-upload-btn" class="action-btn primary-btn">Upload / Camera Photo</button>
+          <button type="button" id="poster-vault-btn" class="action-btn">API Key Vault (Gemini)</button>
+          <button type="button" id="poster-reset-btn" class="action-btn" hidden>Reset to Original</button>
+        </div>
+        <form id="poster-ai-form" class="poster-ai-form">
+          <label for="poster-ai-prompt">AI Image Regeneration Prompt (BYOK Gemini API)</label>
+          <textarea id="poster-ai-prompt" rows="2" placeholder="Describe the replacement poster to generate via your Gemini API key..."></textarea>
+          <div class="media-action-row">
+            <select id="poster-ai-model" aria-label="AI poster model">
+              <option value="gemini-3.1-flash-image">gemini-3.1-flash-image</option>
+              <option value="gemini-3-pro-image">gemini-3-pro-image</option>
+            </select>
+            <button type="submit" id="poster-ai-generate-btn" class="action-btn">Regenerate with AI</button>
+          </div>
+        </form>
+        <p id="poster-customize-status" class="hint-text" role="status"></p>
+      </div>
     </div>
   </dialog>
 

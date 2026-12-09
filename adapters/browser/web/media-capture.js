@@ -19,8 +19,62 @@ import { deleteUserMedia, listUserMedia, loadUserMedia, saveUserMedia } from "./
 
 const VOICEOVER_CLIP_PREFIX = "voiceover:clip:";
 const VOICEOVER_TEXT_PREFIX = "voiceover:text:";
+const POSTER_OVERRIDE_PREFIX = "poster-override:";
 const VOICEOVER_MAX_SECONDS = 90;
 const VOICEOVER_MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+export function isSafePosterDisplayUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 8 * 1024 * 1024 || trimmed.includes("..") || trimmed.startsWith("//")) {
+    return false;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  if (/^\.\/(?:assets|u)\/[a-zA-Z0-9._/%-]+$/.test(trimmed)) {
+    return true;
+  }
+  if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function parsePosterCustomizeCommand(rawCommand) {
+  const clean = String(rawCommand || "").trim();
+  if (!clean) return { matched: false, targetNeedle: "", prompt: "" };
+  const stripped = clean
+    .replace(/^(?:well\s*,?\s*|so\s*,?\s*)+/i, "")
+    .replace(/^(?:i\s+(?:want\s+to|would\s+like\s+to|'d\s+like\s+to|need\s+to)\s+|can\s+you\s+|please\s+)+/i, "")
+    .trim();
+  const verbMatch = stripped.match(/^(?:change|replace|edit|customize|regenerate|redraw|swap|update)\s+(.+)$/i);
+  if (!verbMatch) {
+    return { matched: false, targetNeedle: "", prompt: "" };
+  }
+  const rest = verbMatch[1].trim().replace(/[.!?]+$/, "");
+  const splitMatch = rest.match(/^(.+?)\s+(?:to|with|into|for)\s+(.+)$/i);
+  const targetRaw = (splitMatch ? splitMatch[1] : rest).trim();
+  if (!/\b(?:poster|sign|billboard|ad|flyer)\b/i.test(targetRaw)) {
+    return { matched: false, targetNeedle: "", prompt: "" };
+  }
+  const cleanedTarget = targetRaw
+    .replace(/^(?:this|the|that|current|my)\s+/i, "")
+    .trim()
+    .toLowerCase();
+  const targetNeedle = /^(?:poster|sign|billboard|ad|flyer)$/i.test(cleanedTarget)
+    ? ""
+    : cleanedTarget;
+  const rawPrompt = splitMatch ? splitMatch[2].trim().replace(/^["']|["']$/g, "") : "";
+  const prompt = /^something\s+else$/i.test(rawPrompt) ? "" : rawPrompt;
+  return { matched: true, targetNeedle, prompt };
+}
 
 function inferAudioMimeFromFile(file) {
   const rawType = String(file?.type || "").trim();
@@ -317,6 +371,91 @@ export async function deleteHumanVoiceover(text, speaker = "narrator", options =
   const textHash = await computeTextOnlyHash(normText);
   await remover(`${VOICEOVER_CLIP_PREFIX}${clipHash}`);
   await remover(`${VOICEOVER_TEXT_PREFIX}${textHash}`);
+  return true;
+}
+
+function posterOverrideId(worldId = "default", thingId = "", slideIndex = 0) {
+  const cleanWorld = String(worldId || "default").trim().toLowerCase() || "default";
+  const cleanThing = String(thingId || "").trim().toLowerCase();
+  const idx = Math.max(0, Math.floor(Number(slideIndex) || 0));
+  return `${POSTER_OVERRIDE_PREFIX}${cleanWorld}:${cleanThing}:${idx}`;
+}
+
+export async function saveCustomPoster(
+  {
+    worldId = "default",
+    thingId = "",
+    slideIndex = 0,
+    url = "",
+    dataUrl = "",
+    remoteUrl = "",
+    source = "user-upload",
+    prompt = "",
+    label = "",
+  } = {},
+  options = {},
+) {
+  const cleanThing = String(thingId || "").trim().toLowerCase();
+  if (!cleanThing) {
+    throw new Error("Custom poster requires a thingId.");
+  }
+  const cleanWorld = String(worldId || "default").trim().toLowerCase() || "default";
+  const idx = Math.max(0, Math.floor(Number(slideIndex) || 0));
+  const displayUrl = String(remoteUrl || dataUrl || url || "").trim();
+  if (!isSafePosterDisplayUrl(displayUrl)) {
+    throw new Error("Unsupported or unsafe poster image URL.");
+  }
+  const saver = typeof options.saveMedia === "function" ? options.saveMedia : saveUserMedia;
+  const record = {
+    id: posterOverrideId(cleanWorld, cleanThing, idx),
+    kind: "poster-override",
+    worldId: cleanWorld,
+    thingId: cleanThing,
+    slideIndex: idx,
+    url: displayUrl,
+    remoteUrl: String(remoteUrl || "").trim(),
+    dataUrl: isSafePosterDisplayUrl(dataUrl) ? String(dataUrl).trim() : "",
+    source: String(source || "user-upload").trim(),
+    prompt: String(prompt || "").trim().slice(0, 1000),
+    label: String(label || "").trim().slice(0, 160),
+    updatedAt: new Date().toISOString(),
+  };
+  return saver(record);
+}
+
+export async function readCustomPoster(worldId = "default", thingId = "", slideIndex = 0, options = {}) {
+  const cleanThing = String(thingId || "").trim().toLowerCase();
+  if (!cleanThing) return null;
+  const loader = typeof options.loadMedia === "function" ? options.loadMedia : loadUserMedia;
+  const rec = await loader(posterOverrideId(worldId, cleanThing, slideIndex));
+  return rec && isSafePosterDisplayUrl(rec.url) ? rec : null;
+}
+
+export async function listCustomPostersForThing(worldId = "default", thingId = "", options = {}) {
+  const cleanWorld = String(worldId || "default").trim().toLowerCase() || "default";
+  const cleanThing = String(thingId || "").trim().toLowerCase();
+  const out = new Map();
+  if (!cleanThing) return out;
+  const lister = typeof options.listMedia === "function" ? options.listMedia : listUserMedia;
+  const rows = await lister("poster-override");
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (
+      row &&
+      String(row.worldId || "").trim().toLowerCase() === cleanWorld &&
+      String(row.thingId || "").trim().toLowerCase() === cleanThing &&
+      isSafePosterDisplayUrl(row.url)
+    ) {
+      out.set(Math.max(0, Math.floor(Number(row.slideIndex) || 0)), row);
+    }
+  }
+  return out;
+}
+
+export async function deleteCustomPoster(worldId = "default", thingId = "", slideIndex = 0, options = {}) {
+  const cleanThing = String(thingId || "").trim().toLowerCase();
+  if (!cleanThing) return false;
+  const remover = typeof options.deleteMedia === "function" ? options.deleteMedia : deleteUserMedia;
+  await remover(posterOverrideId(worldId, cleanThing, slideIndex));
   return true;
 }
 
