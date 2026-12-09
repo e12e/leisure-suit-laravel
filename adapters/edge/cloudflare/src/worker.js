@@ -65,6 +65,15 @@ import { handleRssFetch, handleSiteRssSync, syncScheduledRssSites } from "./edge
 import { handleDeleteOwnedSite, handleDeleteSiteAsset } from "./edge/site-delete.js";
 import { handleAdminLogs, handleAdminMetrics, recordEdgeRequestTelemetry } from "./edge/telemetry.js";
 import {
+  handleAdminConsolidateVotes,
+  handleAdminListVoteDigests,
+  handleAdminUpdateVote,
+  handleCreateVote,
+  handleListVotes,
+  handleUpvoteSuggestion,
+  runScheduledVoteDigest,
+} from "./edge/votes.js";
+import {
   handleDeleteVaultKey,
   handleListVaultKeys,
   handlePutVaultKey,
@@ -465,6 +474,34 @@ async function routeEdgeRequest(request, env, ctx = null) {
       return jsonResponse({ ok: false, status: 404, error: "Voice asset not found." }, 404);
     }
 
+    if (pathname === "/api/votes" && method === "GET") {
+      return handleListVotes(request, env);
+    }
+    if (pathname === "/api/votes" && method === "POST") {
+      return handleCreateVote(request, env);
+    }
+    const voteUpvoteMatch = pathname.match(/^\/api\/votes\/([^/]+)\/upvote$/);
+    if (voteUpvoteMatch && method === "POST") {
+      const decodedId = safeDecodeURIComponent(voteUpvoteMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleUpvoteSuggestion(request, env, decodedId);
+    }
+    if (pathname === "/api/admin/votes/digests" && method === "GET") {
+      return handleAdminListVoteDigests(request, env);
+    }
+    if (pathname === "/api/admin/votes/consolidate" && method === "POST") {
+      return handleAdminConsolidateVotes(request, env);
+    }
+    const adminVoteMatch = pathname.match(/^\/api\/admin\/votes\/([^/]+)$/);
+    if (adminVoteMatch && (method === "PATCH" || method === "PUT")) {
+      const decodedId = safeDecodeURIComponent(adminVoteMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleAdminUpdateVote(request, env, decodedId);
+    }
     if (pathname.startsWith("/api/") || pathname.startsWith("/u/")) {
       return jsonResponse({ ok: false, status: 404, error: "Route not found." }, 404);
     }
@@ -515,5 +552,6 @@ export default {
       }
     }
     await syncScheduledRssSites(env, MCP_ENGINE_CTX).catch(() => {});
+    await runScheduledVoteDigest(env, "hourly").catch(() => {});
   },
 };

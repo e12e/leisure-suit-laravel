@@ -5,6 +5,7 @@
 
 import { fetchSameOriginJson } from "./transport.js";
 import { flushPendingVoiceovers, listPendingVoiceovers } from "./media-capture.js";
+import { flushPendingVoteSubmissions, listPendingVoteSubmissions } from "./vote-board.js";
 import {
   enqueueOfflineEdit,
   listOfflineEdits,
@@ -341,9 +342,10 @@ export function createSyncController(options = {}) {
   async function refreshStatus() {
     const items = await listOfflineEdits();
     const pendingMedia = await listPendingVoiceovers().catch(() => []);
+    const pendingVotes = await listPendingVoteSubmissions().catch(() => []);
     const conflicts = items.filter((i) => i.status === "conflict");
     const pending = items.filter((i) => i.status !== "conflict");
-    const totalPending = pending.length + pendingMedia.length;
+    const totalPending = pending.length + pendingMedia.length + pendingVotes.length;
     const online = Boolean(isOnline());
     if (!statusSlotEl || !doc) {
       return {
@@ -351,6 +353,7 @@ export function createSyncController(options = {}) {
         pending: totalPending,
         pendingEdits: pending.length,
         pendingMedia: pendingMedia.length,
+        pendingVotes: pendingVotes.length,
         conflicts: conflicts.length,
       };
     }
@@ -423,6 +426,7 @@ export function createSyncController(options = {}) {
       pending: totalPending,
       pendingEdits: pending.length,
       pendingMedia: pendingMedia.length,
+      pendingVotes: pendingVotes.length,
       conflicts: conflicts.length,
     };
   }
@@ -791,6 +795,7 @@ export function createSyncController(options = {}) {
     await refreshStatus();
     let syncedCount = 0;
     let syncedMediaCount = 0;
+    let syncedVotesCount = 0;
     let conflictCount = 0;
     try {
       const items = await listOfflineEdits();
@@ -872,11 +877,19 @@ export function createSyncController(options = {}) {
       if (syncedMediaCount > 0) {
         app?.announce?.(`Synced ${syncedMediaCount} offline voiceover(s).`);
       }
+      const voteRes = await flushPendingVoteSubmissions({
+        fetchImpl,
+        isOnline,
+      });
+      syncedVotesCount = Number(voteRes?.syncedVotesCount || 0);
+      if (syncedVotesCount > 0) {
+        app?.announce?.(`Synced ${syncedVotesCount} offline suggestion(s).`);
+      }
     } finally {
       syncing = false;
       await refreshStatus();
     }
-    return { syncedCount, syncedMediaCount, conflictCount };
+    return { syncedCount, syncedMediaCount, syncedVotesCount, conflictCount };
   }
 
   function setInstallPrompt(event) {

@@ -727,6 +727,116 @@
     font: inherit;
   }
 
+  .vote-dialog-body {
+    padding: 0.75rem 0.9rem;
+    overflow: auto;
+    flex: 1 1 auto;
+  }
+
+  .vote-board-stack {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .vote-submit-form {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle, #343740);
+    background: var(--bg-surface, #202226);
+  }
+
+  .vote-submit-form input,
+  .vote-submit-form textarea {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    padding: 0.45rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong, #525766);
+    background: var(--bg-inset, #14161c);
+    color: var(--text-primary, #f4efe4);
+    font: inherit;
+  }
+
+  .vote-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+  }
+
+  .vote-triage-panel {
+    padding: 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--accent-amber, #d97706);
+    background: rgba(217, 119, 6, 0.08);
+    display: grid;
+    gap: 0.4rem;
+  }
+
+  .vote-triage-header,
+  .vote-cluster-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .vote-list {
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .vote-card {
+    display: flex;
+    gap: 0.7rem;
+    align-items: flex-start;
+    padding: 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle, #343740);
+    background: var(--bg-surface, #202226);
+  }
+
+  .vote-card-score {
+    flex: 0 0 auto;
+  }
+
+  .vote-upvote-btn {
+    min-inline-size: 4rem;
+    font-weight: 700;
+  }
+
+  .vote-upvote-btn[aria-pressed="true"] {
+    border-color: var(--accent-teal, #2dd4bf);
+    color: var(--accent-teal, #2dd4bf);
+  }
+
+  .vote-card-main {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .vote-card-title {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .vote-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+
+  .vote-card-details {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+
   .wizard-live-preview-panel {
     margin-block-start: 0.75rem;
     padding: 0.65rem;

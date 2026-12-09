@@ -39,6 +39,7 @@ import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
 import { createComputerScreenController } from "./computer-ui.js";
 import { createChatCompanionController } from "./chat-companion.js";
+import { createVoteBoardController, parseVoteCommand } from "./vote-board.js";
 import {
   createMediaCaptureController,
   deleteCustomPoster,
@@ -253,6 +254,11 @@ const dom = {
   companionDialogTitle: document.getElementById("companion-dialog-title"),
   companionDialogBody: document.getElementById("companion-dialog-body"),
   companionCloseBtn: document.getElementById("companion-close-btn"),
+  openVotesBtn: document.getElementById("open-votes-btn"),
+  voteDialog: document.getElementById("vote-dialog"),
+  voteDialogTitle: document.getElementById("vote-dialog-title"),
+  voteDialogBody: document.getElementById("vote-dialog-body"),
+  voteCloseBtn: document.getElementById("vote-close-btn"),
   mediaCaptureDialog: document.getElementById("media-capture-dialog"),
   mediaCaptureTitle: document.getElementById("media-capture-title"),
   mediaCaptureBody: document.getElementById("media-capture-body"),
@@ -1515,6 +1521,24 @@ async function executeCommandString(cmdText) {
     announce(missingRes.messages[0]);
     return missingRes;
   }
+  const voteIntent = parseVoteCommand(trimmed);
+  if (voteIntent.matched) {
+    await appState.voteBoard?.openDialog?.({
+      title: voteIntent.action === "suggest" ? voteIntent.title : "",
+    });
+    const handledRes = {
+      ok: true,
+      handledLocally: true,
+      messages: [
+        voteIntent.action === "suggest"
+          ? `Opened Vote Board with suggestion: "${voteIntent.title}". Review or click Submit & Upvote.`
+          : "Opened Community Vote & Suggestions board.",
+      ],
+    };
+    appendTranscriptEntry(`> ${trimmed}`, handledRes);
+    announce(handledRes.messages[0]);
+    return handledRes;
+  }
   const res = await appState.transport.runCommand(trimmed);
   renderScene(res);
   appendTranscriptEntry(`> ${trimmed}`, res);
@@ -1988,6 +2012,11 @@ function setupEventListeners() {
   dom.openCompanionBtn?.addEventListener("click", () => {
     closeUtilityDialogIfOpen();
     appState.companionModal?.open?.();
+  });
+
+  dom.openVotesBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
+    void appState.voteBoard?.openDialog?.();
   });
 
   if (dom.posterDialog) {
@@ -2505,6 +2534,18 @@ async function initApp() {
     },
   });
 
+  appState.voteBoard = createVoteBoardController({
+    dialogEl: dom.voteDialog,
+    titleEl: dom.voteDialogTitle,
+    bodyEl: dom.voteDialogBody,
+    closeBtnEl: dom.voteCloseBtn,
+    app: window.lslApp,
+    onAnnounce: announce,
+    onSyncChange: () => {
+      void appState.syncController?.notifyMediaQueued?.();
+    },
+  });
+
   appState.readerModal = createReaderModalController({
     dialogEl: dom.readerDialog,
     titleEl: dom.readerDialogTitle,
@@ -2738,6 +2779,7 @@ window.lslApp = {
   openComputerScreen: (opts = {}) =>
     appState.computerModal?.open?.(appState.scene, appState.blueprint, opts),
   openChatCompanion: () => appState.companionModal?.open?.(),
+  openVoteBoard: (opts = {}) => appState.voteBoard?.openDialog?.(opts),
   openUtilityDialog,
   openPosterModal,
   openPosterCustomizer: (thing, opts = {}) =>

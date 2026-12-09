@@ -435,6 +435,7 @@
         <button type="button" id="open-map-btn" class="action-btn">Site Map</button>
         <button type="button" id="open-computer-btn" class="action-btn">Computer Screen</button>
         <button type="button" id="open-companion-btn" class="action-btn">AI Companion</button>
+        <button type="button" id="open-votes-btn" class="action-btn">Vote / Suggest</button>
       </div>
     </section>
 
@@ -816,6 +817,14 @@
       <button type="button" id="companion-close-btn" class="action-btn dialog-close-btn" aria-label="Close AI companion" autofocus>Close</button>
     </div>
     <div id="companion-dialog-body" class="companion-dialog-body"></div>
+  </dialog>
+
+  <dialog id="vote-dialog" class="computer-dialog vote-dialog" closedby="any" aria-labelledby="vote-dialog-title">
+    <div class="computer-header">
+      <h2 id="vote-dialog-title">Community Vote &amp; Suggestions</h2>
+      <button type="button" id="vote-close-btn" class="action-btn dialog-close-btn" aria-label="Close vote board" autofocus>Close</button>
+    </div>
+    <div id="vote-dialog-body" class="vote-dialog-body"></div>
   </dialog>
 
   <dialog id="media-capture-dialog" class="utility-dialog media-capture-dialog" closedby="any" aria-labelledby="media-capture-title">

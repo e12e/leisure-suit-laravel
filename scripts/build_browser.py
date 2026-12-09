@@ -70,6 +70,7 @@ REQUIRED_WEB_FILES = (
     "pwa.js",
     "pub-audio.js",
     "pub-wiki.js",
+    "vote-board.js",
     "computer-ui.js",
     "chat-companion.js",
     "admin-observability.js",

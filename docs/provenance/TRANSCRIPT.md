@@ -9146,4 +9146,66 @@ Asset check, browser build (`precache=182 files`), and all `7` Node CI stages pa
 
 _Tools invoked: `enter_plan_mode`, `run_command` x11, `read_file` x31, `exit_plan_mode`, `update_steps` x4, `edit_file` x23_
 
+#### Assistant (2026-12-09 02:17 UTC)
+
+`211 tests passed` and `export-transcript` succeeded (`0 verification findings`). Waiting for `check-hygiene` (`--all-history`) before committing and pushing.
+
+_Tools invoked: `run_command` x3_
+
+#### Assistant (2026-12-09 02:17 UTC)
+
+Committed (`0452add`) and pushed the Change Poster customizer and BYOK AI image generation updates to `main`. Waiting 90 seconds before checking GitHub Actions completion and live endpoint status.
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-09 02:19 UTC)
+
+Both deployment workflows for `0452add` succeeded (`Deploy Cloudflare Edge Worker` and `Deploy GitHub Pages Demo`), and `https://lsl.updraft.work/` serves `HTTP/2 200`. Synthesizing the `en-GB-SoniaNeural` MP3 summary and waiting for completion.
+
+_Tools invoked: `run_command` x4, `write_file`_
+
+#### Assistant (2026-12-09 02:21 UTC)
+
+[Private Google Drive audio summary (en-GB-SoniaNeural MP3)](https://drive.google.com/file/d/1DbvfBCZEVSw2MlIN5rQ7wr5JYNmX09s3/view?usp=drivesdk) — `mp3`, `24000 Hz`, mono, `48000 bps`, `83.424 s`, `500,544 bytes` ([poster-customizer-2026-12-09.mp3](<local-artifact>)).
+
+Added in-world poster and photo customization (upload, camera capture, and BYOK Gemini AI regeneration with reset) across Game Mode, `#poster-dialog`, Build Mode, and record forms (`0452add`).
+
+### Changes
+- **Edge BYOK Image Generation (`POST /api/ai/generate-image`)**:
+  - Updated [ai.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js) to accept `assetKind: "poster"` and optional `siteSlug`. When `siteSlug` is omitted, the Worker verifies magic bytes via `detectImageFormat` (`image/png`, `image/jpeg`, `image/webp`) and returns an `ephemeral: true` raster `dataUrl` so players can regenerate posters with their vaulted Gemini API key without first creating a hosted site. Non-empty invalid `siteSlug` values still fail `400`.
+  - Updated [vault.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/vault.js) `generateAiImage` to omit `siteSlug` when empty.
+- **Poster Override Storage & Natural-Language Command Parser**:
+  - Added `isSafePosterDisplayUrl`, `parsePosterCustomizeCommand`, `saveCustomPoster`, `readCustomPoster`, `listCustomPostersForThing`, and `deleteCustomPoster` in [media-capture.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js), storing per-world, per-item, per-slide overrides in IndexedDB (`USER_MEDIA_STORE`) while rejecting unsafe schemes and `image/svg+xml` data URLs.
+- **Game Mode & `#poster-dialog` Customizer**:
+  - Added `#poster-customize-btn` (`Change Poster`) and `#poster-customize-panel` (`Upload / Camera Photo`, `API Key Vault (Gemini)`, `Reset to Original`, and `#poster-ai-form` with prompt/model selector) in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) and [computer.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/computer.css).
+  - Wired customizer state, IndexedDB override hydration/reset, and natural-language commands (such as `Well I want to change this poster to something else` or `change PowerBuilder Sign to ...`) in [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), and exposed `openPosterModal` and `openPosterCustomizer` on `window.lslApp`.
+- **Build Mode & Record Forms**:
+  - Added inline `Generate with AI` controls alongside `Upload Photo` and `Take Photo (Camera)` on `photo`, `avatar`, `image`, and `poster` fields in [helpers.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/helpers.js).
+  - Added `#wizard-upload-backdrop-btn` (`Upload Backdrop Photo`) and a `Room Posters & Signage` quick-edit list calling `openPosterCustomizer` in [wizard.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/wizard.js).
+  - Bumped Service Worker caches to `lsl-shell-v20` / `lsl-pages-v20` in [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js).
+- **Tests**:
+  - Added poster URL safety, command parsing, and IndexedDB override round-trip tests in [media-capture.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/media-capture.test.mjs), and site-less `assetKind: "poster"` / invalid `siteSlug` tests in [vault-ai-stepup.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/vault-ai-stepup.test.mjs).
+
+### Verification (`0452add6db34d69759ceb3a6484829f9c2ee53b805038f4eb8ac78eaf37ce2f9`)
+- `scripts/check_assets.py`: passed (`15` rooms, `10` effects).
+- `scripts/build_browser.py`: passed (`precache=182 files`).
+- `scripts/run_ci_parallel.py --node-only --skip-e2e`: `7/7` stages passed (`5.62s`).
+- `raco test -j 4 tests/`: `211 tests passed`.
+- `mise run export-transcript`: updated [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`9149` lines, `34` PRs, `0` verification findings).
+- `mise run check-hygiene`: passed across `344` tracked files / `137` commits.
+- GitHub Actions on `0452add`: `CI` ([48211870290](https://github.com/e12e/leisure-suit-laravel/actions/runs/48211870290)), `Deploy Cloudflare Edge Worker` ([48211870219](https://github.com/e12e/leisure-suit-laravel/actions/runs/48211870219)), and `Deploy GitHub Pages Demo` ([48211870148](https://github.com/e12e/leisure-suit-laravel/actions/runs/48211870148)) all completed with `success`.
+- Live check (`curl -sSI https://lsl.updraft.work/`): `HTTP/2 200`.
+
+_Tools invoked: `run_command` x5, `enter_plan_mode`, `update_steps`_
+
+### Turn 152 — User (2026-12-09 02:00 UTC)
+
+We might want to add an option to have a vote application so that people walking through the games could suggest changes. The changes go into the vote application. Most-voted changes go to the top and then we could, once each hour or twice a day, look at all the suggestions that came in, consolidate them, and prioritise them, and maybe choose to implement some or ignore them.
+
+#### Assistant (2026-12-09 02:26 UTC)
+
+Asset check, browser build (`precache=183 files`), and all `7` Node CI stages passed (including `tests/unit/vote-board.test.mjs`). Waiting for `raco test -j 4 tests/` to finish.
+
+_Tools invoked: `read_file` x20, `run_command` x9, `exit_plan_mode`, `update_steps` x3, `edit_file` x22, `write_file` x3_
+
 _Tools invoked: `run_command`_

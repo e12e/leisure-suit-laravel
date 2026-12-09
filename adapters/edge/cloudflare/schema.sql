@@ -242,3 +242,39 @@ CREATE INDEX IF NOT EXISTS idx_site_revisions_site_ver ON site_revisions(site_id
 CREATE INDEX IF NOT EXISTS idx_site_deployments_owner_slug ON site_deployments(owner_user_id, site_slug);
 CREATE INDEX IF NOT EXISTS idx_site_voiceovers_owner_slug ON site_voiceovers(owner_user_id, site_slug);
 CREATE INDEX IF NOT EXISTS idx_site_voiceovers_owner_sha ON site_voiceovers(owner_user_id, site_slug, sha256);
+
+CREATE TABLE IF NOT EXISTS suggestions (
+  id TEXT PRIMARY KEY,
+  world_id TEXT NOT NULL DEFAULT '',
+  room_id TEXT NOT NULL DEFAULT '',
+  room_name TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  author_handle TEXT NOT NULL DEFAULT 'guest',
+  author_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'prioritized', 'implemented', 'ignored', 'merged')),
+  priority INTEGER NOT NULL DEFAULT 0,
+  merged_into_id TEXT,
+  votes_count INTEGER NOT NULL DEFAULT 1,
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS suggestion_votes (
+  suggestion_id TEXT NOT NULL REFERENCES suggestions(id) ON DELETE CASCADE,
+  voter_key TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (suggestion_id, voter_key)
+);
+
+CREATE TABLE IF NOT EXISTS suggestion_digests (
+  id TEXT PRIMARY KEY,
+  cadence TEXT NOT NULL DEFAULT 'hourly' CHECK (cadence IN ('hourly', 'twice-daily', 'manual')),
+  summary_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_suggestions_rank ON suggestions(status, priority DESC, votes_count DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_suggestions_world ON suggestions(world_id, status);
+CREATE INDEX IF NOT EXISTS idx_suggestion_digests_created ON suggestion_digests(created_at DESC);

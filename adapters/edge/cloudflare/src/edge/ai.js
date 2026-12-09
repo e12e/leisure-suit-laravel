@@ -426,7 +426,7 @@ export async function handleGenerateImage(request, env) {
       user,
       siteSlug,
       roomId,
-      assetKind,
+      assetKind: assetKind === "poster" ? "attachment" : assetKind,
       bytes: imgBytes,
       promptSummary: prompt.slice(0, 200),
       provider: "gemini",
