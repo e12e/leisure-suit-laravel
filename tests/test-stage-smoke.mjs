@@ -1988,9 +1988,10 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   assert.equal(controller.getGraphicsStyle(), "sci");
   assert.equal(stageFrame.dataset.graphicsStyle, "sci");
   assert.equal(drawImageCalls[0].src, "./assets/bar-plate.webp");
-  assert.equal(drawImageCalls[1].src, "./assets/larry-sheet.png");
-  assert.equal(drawImageCalls[1].imageSmoothingEnabled, false);
-  assert.equal(drawImageCalls[2].src, "./assets/bar-fg.png");
+  assert.equal(drawImageCalls[1].src, "./assets/posters/lotus-notes-ad.webp");
+  assert.equal(drawImageCalls[2].src, "./assets/larry-sheet.png");
+  assert.equal(drawImageCalls[2].imageSmoothingEnabled, false);
+  assert.equal(drawImageCalls[3].src, "./assets/bar-fg.png");
   assert.ok(!controller.getState().lastRenderOrder.includes("noir-grade"));
 
   // Switch to noir mode and verify plate, 2x sprite, smoothing, suppressed pixel cutout, and noir-grade
@@ -2002,10 +2003,15 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   assert.equal(stageFrame.dataset.graphicsStyle, "noir");
   assert.ok(Math.abs(noirSnap.position.x - 36) < 0.01);
   assert.ok(Math.abs(noirSnap.position.y - 84) < 0.01);
-  assert.equal(drawImageCalls.length, 2, "noir mode suppresses bar-fg.png pixel cutout");
+  assert.equal(
+    drawImageCalls.some((c) => c.src === "./assets/bar-fg.png"),
+    false,
+    "noir mode suppresses bar-fg.png pixel cutout",
+  );
   assert.equal(drawImageCalls[0].src, "./assets/bar-noir-plate.webp");
-  assert.equal(drawImageCalls[1].src, "./assets/larry-noir-sheet.png");
-  assert.equal(drawImageCalls[1].imageSmoothingEnabled, true);
+  assert.equal(drawImageCalls[1].src, "./assets/posters/lotus-notes-ad.webp");
+  assert.equal(drawImageCalls[2].src, "./assets/larry-noir-sheet.png");
+  assert.equal(drawImageCalls[2].imageSmoothingEnabled, true);
   assert.ok(noirSnap.lastRenderOrder.includes("noir-grade"));
   assert.ok(gradientCalls.length >= 2, "noir cinematic pass renders atmospheric gradients");
 

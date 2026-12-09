@@ -172,6 +172,9 @@ export function createStageController(options = {}) {
   let fgImage = null;
   let spriteImage = null;
   let entitySpriteImages = new Map();
+  let posterOverrides = new Map();
+  const posterLoadingSet = new Set();
+  const posterFailedSet = new Set();
   let particles = [];
   let lastRenderOrder = [];
   let assetLoadToken = 0;
@@ -323,6 +326,107 @@ export function createStageController(options = {}) {
     return manifest?.effects?.[effectName] || null;
   }
 
+  function resolveRoomPosterMounts(roomConfig = currentRoomConfig, style = graphicsStyle) {
+    if (!roomConfig || typeof roomConfig !== "object") {
+      return [];
+    }
+    const styleMounts =
+      style !== "sci" && Array.isArray(roomConfig?.styles?.[style]?.posterMounts)
+        ? roomConfig.styles[style].posterMounts
+        : null;
+    if (styleMounts) {
+      return styleMounts;
+    }
+    return Array.isArray(roomConfig.posterMounts) ? roomConfig.posterMounts : [];
+  }
+
+  function normalizePosterThingId(thingId) {
+    return String(thingId || "")
+      .trim()
+      .toLowerCase();
+  }
+
+  function findScenePosterUrl(thingIdNorm) {
+    for (const thing of currentEntities) {
+      if (normalizePosterThingId(thing?.id) === thingIdNorm) {
+        const u = String(thing?.properties?.poster || thing?.props?.poster || "").trim();
+        if (u) {
+          return u;
+        }
+      }
+    }
+    return "";
+  }
+
+  function resolvePosterMountSource(mount) {
+    const thingIdNorm = normalizePosterThingId(mount?.thingId);
+    if (!thingIdNorm) {
+      return { src: "", overridden: false };
+    }
+    const overrideUrl = posterOverrides.get(thingIdNorm) || "";
+    if (mount?.mode === "override-only" && !overrideUrl) {
+      return { src: "", overridden: false };
+    }
+    if (overrideUrl) {
+      return { src: overrideUrl, overridden: true };
+    }
+    const sceneUrl = findScenePosterUrl(thingIdNorm);
+    const defaultSrc = String(mount?.defaultSrc || "").trim();
+    return { src: sceneUrl || defaultSrc, overridden: false };
+  }
+
+  function drawPosterMount(ctx, width, height, mount, img, overridden) {
+    const dx = Number(mount.x || 0) * width;
+    const dy = Number(mount.y || 0) * height;
+    const dw = Number(mount.w || 0) * width;
+    const dh = Number(mount.h || 0) * height;
+    if (!(dw > 0 && dh > 0)) {
+      return;
+    }
+    const iw = resolvePositiveDimension(img?.naturalWidth ?? img?.width, dw);
+    const ih = resolvePositiveDimension(img?.naturalHeight ?? img?.height, dh);
+    const cropBottom = overridden
+      ? 0
+      : clamp(Number(mount.srcCropBottom || 0), 0, 0.45);
+    const sh = Math.max(1, ih * (1 - cropBottom));
+
+    callCtxMethod(ctx, "save");
+    if (mount.matteColor) {
+      setCtxProp(ctx, "fillStyle", mount.matteColor);
+      callCtxMethod(ctx, "fillRect", dx, dy, dw, dh);
+    }
+
+    let rx = dx;
+    let ry = dy;
+    let rw = dw;
+    let rh = dh;
+    if (mount.fit === "contain" && iw > 0 && sh > 0) {
+      const scale = Math.min(dw / iw, dh / sh);
+      rw = iw * scale;
+      rh = sh * scale;
+      rx = dx + (dw - rw) / 2;
+      ry = dy + (dh - rh) / 2;
+    }
+
+    setCtxProp(ctx, "imageSmoothingEnabled", true);
+    if (cropBottom > 0 && (img?.naturalWidth || img?.width) && (img?.naturalHeight || img?.height)) {
+      callCtxMethod(ctx, "drawImage", img, 0, 0, iw, sh, rx, ry, rw, rh);
+    } else {
+      callCtxMethod(ctx, "drawImage", img, rx, ry, rw, rh);
+    }
+
+    if (mount.tint) {
+      setCtxProp(ctx, "fillStyle", mount.tint);
+      callCtxMethod(ctx, "fillRect", dx, dy, dw, dh);
+    }
+    if (mount.frameColor && Number(mount.frameWidth) > 0) {
+      setCtxProp(ctx, "strokeStyle", mount.frameColor);
+      setCtxProp(ctx, "lineWidth", Number(mount.frameWidth));
+      callCtxMethod(ctx, "strokeRect", dx, dy, dw, dh);
+    }
+    callCtxMethod(ctx, "restore");
+  }
+
   function buildStateSnapshot() {
     const spriteMeta = getSpriteMeta();
     const frameRect = computeSpriteFrameRect(spriteMeta, animation, frameStep);
@@ -384,6 +488,43 @@ export function createStageController(options = {}) {
         reducedMotion,
       );
       renderOrder.push("procedural-plate");
+    }
+
+    // z=0.5: Mounted wall posters + live user-customized poster overrides
+    const posterMounts = resolveRoomPosterMounts(currentRoomConfig, graphicsStyle);
+    let drewPosterMount = false;
+    for (const mount of posterMounts) {
+      const { src, overridden } = resolvePosterMountSource(mount);
+      if (!src) {
+        continue;
+      }
+      if (imageCache.has(src)) {
+        const posterImg = imageCache.get(src);
+        if (posterImg) {
+          drawPosterMount(ctx, width, height, mount, posterImg, overridden);
+          drewPosterMount = true;
+        }
+      } else if (!posterLoadingSet.has(src) && !posterFailedSet.has(src)) {
+        posterLoadingSet.add(src);
+        loadCachedImage(src)
+          .then((loadedPosterImg) => {
+            posterLoadingSet.delete(src);
+            if (!loadedPosterImg) {
+              posterFailedSet.add(src);
+              return;
+            }
+            if (!destroyed && stageReady) {
+              renderFrame(nowFn());
+            }
+          })
+          .catch(() => {
+            posterLoadingSet.delete(src);
+            posterFailedSet.add(src);
+          });
+      }
+    }
+    if (drewPosterMount) {
+      renderOrder.push("poster-mounts");
     }
 
     // z=1: Ambient particles (static atmospheric frame when reducedMotion is active)
@@ -695,6 +836,30 @@ export function createStageController(options = {}) {
       }
     }
     const nextEntitySpriteImages = new Map();
+    const pendingMounts = resolveRoomPosterMounts(resolved, styleForRoom);
+    const pendingPosterSrcs = new Set();
+    for (const mount of pendingMounts) {
+      const idNorm = normalizePosterThingId(mount?.thingId);
+      const ov = idNorm ? posterOverrides.get(idNorm) || "" : "";
+      if (mount?.mode === "override-only" && !ov) {
+        continue;
+      }
+      let src = ov;
+      if (!src) {
+        for (const t of pendingEntities) {
+          if (normalizePosterThingId(t?.id) === idNorm) {
+            src = String(t?.properties?.poster || t?.props?.poster || "").trim();
+            if (src) break;
+          }
+        }
+      }
+      if (!src) {
+        src = String(mount?.defaultSrc || "").trim();
+      }
+      if (src && !imageCache.has(src) && !posterFailedSet.has(src)) {
+        pendingPosterSrcs.add(src);
+      }
+    }
 
     const [loadedPlate, loadedFg, loadedSprite] = await Promise.all([
       resolved ? loadPlateImage(resolved, styleForRoom) : Promise.resolve(null),
@@ -718,6 +883,12 @@ export function createStageController(options = {}) {
           .catch((err) => {
             options.onError?.(err);
           }),
+      ),
+      ...Array.from(pendingPosterSrcs).map((src) =>
+        loadCachedImage(src).catch(() => {
+          posterFailedSet.add(src);
+          return null;
+        }),
       ),
     ]);
 
@@ -1013,6 +1184,46 @@ export function createStageController(options = {}) {
     currentScene = null;
   }
 
+  function setPosterOverrides(overrides = {}) {
+    if (destroyed) {
+      return buildStateSnapshot();
+    }
+    const nextMap = new Map();
+    if (overrides instanceof Map) {
+      for (const [k, v] of overrides.entries()) {
+        const normKey = normalizePosterThingId(k);
+        const normVal = String(v || "").trim();
+        if (normKey && normVal) {
+          nextMap.set(normKey, normVal);
+        }
+      }
+    } else if (overrides && typeof overrides === "object") {
+      for (const [k, v] of Object.entries(overrides)) {
+        const normKey = normalizePosterThingId(k);
+        const normVal = String(v || "").trim();
+        if (normKey && normVal) {
+          nextMap.set(normKey, normVal);
+        }
+      }
+    }
+    posterOverrides = nextMap;
+    if (stageReady) {
+      return renderFrame(nowFn());
+    }
+    return buildStateSnapshot();
+  }
+
+  function getPosterCloseUpUrl(thingId) {
+    const normId = normalizePosterThingId(thingId);
+    if (!normId) {
+      return null;
+    }
+    const mounts = resolveRoomPosterMounts(currentRoomConfig, graphicsStyle);
+    const found = mounts.find((m) => normalizePosterThingId(m?.thingId) === normId);
+    const candidate = String(found?.closeupSrc || "").trim();
+    return candidate || null;
+  }
+
   return {
     init,
     setScene,
@@ -1021,6 +1232,8 @@ export function createStageController(options = {}) {
     renderFrame,
     setGraphicsStyle,
     getGraphicsStyle: () => graphicsStyle,
+    setPosterOverrides,
+    getPosterCloseUpUrl,
     setReducedMotion,
     isReducedMotion: () => reducedMotion,
     getState: buildStateSnapshot,

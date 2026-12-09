@@ -1159,6 +1159,7 @@ function renderScene(response) {
       }
     }
     appState.stage.setScene(stageScene, { preservePosition: preservePos }).catch(() => null);
+    void syncStagePosterOverrides(stageScene);
   }
 
   window.dispatchEvent(
@@ -1362,9 +1363,44 @@ function applyPosterOverridesToSlides() {
   });
 }
 
+let stagePosterSyncGen = 0;
+
+async function syncStagePosterOverrides(sceneObj = appState.scene) {
+  if (!appState.stage || typeof appState.stage.setPosterOverrides !== "function") {
+    return;
+  }
+  const gen = (stagePosterSyncGen += 1);
+  const worldId = getActiveWorldIdFallback();
+  const things = Array.isArray(sceneObj?.things) ? sceneObj.things : [];
+  const posterThings = things.filter(
+    (t) => t?.id && isSafePosterDisplayUrl(t?.properties?.poster || t?.props?.poster || ""),
+  );
+  const overrideMap = new Map();
+  await Promise.all(
+    posterThings.map(async (thing) => {
+      try {
+        const ovMap = await listCustomPostersForThing(worldId, thing.id);
+        const slide0 = ovMap?.get?.(0);
+        if (slide0 && isSafePosterDisplayUrl(slide0.url)) {
+          overrideMap.set(String(thing.id).toLowerCase(), slide0.url);
+        }
+      } catch {
+        // Ignore IndexedDB lookup failure on static/restricted origins
+      }
+    }),
+  );
+  if (gen !== stagePosterSyncGen) {
+    return;
+  }
+  appState.stage.setPosterOverrides(overrideMap);
+}
+
 function openPosterModal(thing, opts = {}) {
   if (!dom.posterDialog || !thing) return;
-  const primaryUrl = String(thing.properties?.poster || thing.props?.poster || "").trim();
+  const stageCloseUpUrl = appState.stage?.getPosterCloseUpUrl?.(thing.id) || "";
+  const primaryUrl = isSafePosterDisplayUrl(stageCloseUpUrl)
+    ? stageCloseUpUrl
+    : String(thing.properties?.poster || thing.props?.poster || "").trim();
   const galleryRaw = String(
     thing.properties?.["poster-gallery"] ||
       thing.properties?.posterGallery ||
@@ -2065,6 +2101,7 @@ function setupEventListeners() {
           posterGalleryState.overrideMap.set(slideIdx, saved);
           applyPosterOverridesToSlides();
           renderPosterSlide();
+          void syncStagePosterOverrides(appState.scene);
           setPosterCustomizeStatus(`Saved replacement photo for ${posterGalleryState.title}.`);
           announce(`Updated ${posterGalleryState.title}.`);
         },
@@ -2081,6 +2118,7 @@ function setupEventListeners() {
       posterGalleryState.overrideMap.delete(slideIdx);
       applyPosterOverridesToSlides();
       renderPosterSlide();
+      void syncStagePosterOverrides(appState.scene);
       setPosterCustomizeStatus("Restored original poster artwork.");
       announce(`Restored original poster for ${posterGalleryState.title}.`);
     });
@@ -2129,6 +2167,7 @@ function setupEventListeners() {
         posterGalleryState.overrideMap.set(slideIdx, saved);
         applyPosterOverridesToSlides();
         renderPosterSlide();
+        void syncStagePosterOverrides(appState.scene);
         setPosterCustomizeStatus(`Generated custom poster via ${model} and saved locally.`);
         announce(`Regenerated ${posterGalleryState.title} with AI.`);
       } finally {

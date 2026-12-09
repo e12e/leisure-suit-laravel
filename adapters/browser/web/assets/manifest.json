@@ -231,11 +231,21 @@
       "svgFallback": "./assets/alley.svg",
       "foreground": null,
       "effect": "rain",
+      "posterMounts": [
+        { "thingId": "os2-warp-ad", "defaultSrc": "./assets/posters/os2-warp-ad.webp", "x": 0.281, "y": 0.212, "w": 0.107, "h": 0.259, "mode": "always", "srcCropBottom": 0.13, "fit": "cover", "tint": "rgba(10, 18, 34, 0.28)", "frameColor": "rgba(18, 22, 32, 0.5)", "frameWidth": 1 },
+        { "thingId": "thinking-machines-ad", "defaultSrc": "./assets/posters/thinking-machines-1.webp", "x": 0.659, "y": 0.163, "w": 0.085, "h": 0.239, "mode": "always", "srcCropBottom": 0.05, "fit": "cover", "tint": "rgba(10, 14, 24, 0.18)", "frameColor": "rgba(22, 24, 30, 0.85)", "frameWidth": 2 },
+        { "thingId": "powerbuilder-sign", "defaultSrc": "./assets/posters/powerbuilder-sign.webp", "x": 0.597, "y": 0.585, "w": 0.114, "h": 0.148, "mode": "override-only", "fit": "cover", "tint": "rgba(14, 18, 28, 0.16)", "frameColor": "rgba(38, 28, 18, 0.7)", "frameWidth": 2 }
+      ],
       "styles": {
         "noir": {
           "plate": { "webp": "./assets/alley-noir-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
           "foreground": null,
-          "effect": "noir-rain"
+          "effect": "noir-rain",
+          "posterMounts": [
+            { "thingId": "os2-warp-ad", "defaultSrc": "./assets/posters/os2-warp-ad.webp", "x": 0.300, "y": 0.134, "w": 0.158, "h": 0.228, "mode": "always", "srcCropBottom": 0.13, "fit": "contain", "matteColor": "#aab4bc", "tint": "rgba(14, 28, 42, 0.36)", "frameColor": "rgba(24, 32, 42, 0.45)", "frameWidth": 1 },
+            { "thingId": "thinking-machines-ad", "defaultSrc": "./assets/posters/thinking-machines-1.webp", "x": 0.551, "y": 0.156, "w": 0.167, "h": 0.242, "mode": "always", "srcCropBottom": 0.05, "fit": "contain", "matteColor": "#090b10", "tint": "rgba(10, 14, 24, 0.16)", "frameColor": "rgba(18, 22, 28, 0.85)", "frameWidth": 2 },
+            { "thingId": "powerbuilder-sign", "defaultSrc": "./assets/posters/powerbuilder-sign.webp", "x": 0.547, "y": 0.524, "w": 0.109, "h": 0.150, "mode": "override-only", "fit": "cover", "tint": "rgba(14, 22, 34, 0.20)", "frameColor": "rgba(38, 28, 18, 0.75)", "frameWidth": 2 }
+          ]
         }
       },
       "walkPolygon": [[10, 82], [38, 72], [86, 72], [92, 94], [8, 94]],
@@ -251,11 +261,21 @@
       "svgFallback": "./assets/alley.svg",
       "foreground": null,
       "effect": "rain",
+      "posterMounts": [
+        { "thingId": "os2-warp-ad", "defaultSrc": "./assets/posters/os2-warp-ad.webp", "x": 0.281, "y": 0.212, "w": 0.107, "h": 0.259, "mode": "always", "srcCropBottom": 0.13, "fit": "cover", "tint": "rgba(10, 18, 34, 0.28)", "frameColor": "rgba(18, 22, 32, 0.5)", "frameWidth": 1 },
+        { "thingId": "thinking-machines-ad", "defaultSrc": "./assets/posters/thinking-machines-1.webp", "x": 0.659, "y": 0.163, "w": 0.085, "h": 0.239, "mode": "always", "srcCropBottom": 0.05, "fit": "cover", "tint": "rgba(10, 14, 24, 0.18)", "frameColor": "rgba(22, 24, 30, 0.85)", "frameWidth": 2 },
+        { "thingId": "powerbuilder-sign", "defaultSrc": "./assets/posters/powerbuilder-sign.webp", "x": 0.597, "y": 0.585, "w": 0.114, "h": 0.148, "mode": "override-only", "fit": "cover", "tint": "rgba(14, 18, 28, 0.16)", "frameColor": "rgba(38, 28, 18, 0.7)", "frameWidth": 2 }
+      ],
       "styles": {
         "noir": {
           "plate": { "webp": "./assets/alley-noir-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
           "foreground": null,
-          "effect": "noir-rain"
+          "effect": "noir-rain",
+          "posterMounts": [
+            { "thingId": "os2-warp-ad", "defaultSrc": "./assets/posters/os2-warp-ad.webp", "x": 0.300, "y": 0.134, "w": 0.158, "h": 0.228, "mode": "always", "srcCropBottom": 0.13, "fit": "contain", "matteColor": "#aab4bc", "tint": "rgba(14, 28, 42, 0.36)", "frameColor": "rgba(24, 32, 42, 0.45)", "frameWidth": 1 },
+            { "thingId": "thinking-machines-ad", "defaultSrc": "./assets/posters/thinking-machines-1.webp", "x": 0.551, "y": 0.156, "w": 0.167, "h": 0.242, "mode": "always", "srcCropBottom": 0.05, "fit": "contain", "matteColor": "#090b10", "tint": "rgba(10, 14, 24, 0.16)", "frameColor": "rgba(18, 22, 28, 0.85)", "frameWidth": 2 },
+            { "thingId": "powerbuilder-sign", "defaultSrc": "./assets/posters/powerbuilder-sign.webp", "x": 0.547, "y": 0.524, "w": 0.109, "h": 0.150, "mode": "override-only", "fit": "cover", "tint": "rgba(14, 22, 34, 0.20)", "frameColor": "rgba(38, 28, 18, 0.75)", "frameWidth": 2 }
+          ]
         }
       },
       "walkPolygon": [[10, 82], [38, 72], [86, 72], [92, 94], [8, 94]],
@@ -271,11 +291,17 @@
       "svgFallback": "./assets/bar.svg",
       "foreground": "./assets/bar-fg.png",
       "effect": "neon-bar",
+      "posterMounts": [
+        { "thingId": "lotus-notes-ad", "defaultSrc": "./assets/posters/lotus-notes-ad.webp", "x": 0.823, "y": 0.364, "w": 0.046, "h": 0.123, "mode": "always", "srcCropBottom": 0.05, "fit": "cover", "tint": "rgba(42, 24, 10, 0.26)", "frameColor": "rgba(46, 28, 16, 0.75)", "frameWidth": 1 }
+      ],
       "styles": {
         "noir": {
           "plate": { "webp": "./assets/bar-noir-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
           "foreground": null,
-          "effect": "noir-lounge"
+          "effect": "noir-lounge",
+          "posterMounts": [
+            { "thingId": "lotus-notes-ad", "defaultSrc": "./assets/posters/lotus-notes-ad.webp", "x": 0.753, "y": 0.228, "w": 0.072, "h": 0.214, "mode": "always", "srcCropBottom": 0.05, "fit": "cover", "tint": "rgba(40, 24, 12, 0.22)", "frameColor": "rgba(92, 68, 36, 0.75)", "frameWidth": 2 }
+          ]
         }
       },
       "walkPolygon": [[20, 74], [74, 70], [92, 70], [92, 92], [18, 92]],
@@ -291,11 +317,17 @@
       "svgFallback": "./assets/bar.svg",
       "foreground": "./assets/bar-fg.png",
       "effect": "neon-bar",
+      "posterMounts": [
+        { "thingId": "lotus-notes-ad", "defaultSrc": "./assets/posters/lotus-notes-ad.webp", "x": 0.823, "y": 0.364, "w": 0.046, "h": 0.123, "mode": "always", "srcCropBottom": 0.05, "fit": "cover", "tint": "rgba(42, 24, 10, 0.26)", "frameColor": "rgba(46, 28, 16, 0.75)", "frameWidth": 1 }
+      ],
       "styles": {
         "noir": {
           "plate": { "webp": "./assets/bar-noir-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
           "foreground": null,
-          "effect": "noir-lounge"
+          "effect": "noir-lounge",
+          "posterMounts": [
+            { "thingId": "lotus-notes-ad", "defaultSrc": "./assets/posters/lotus-notes-ad.webp", "x": 0.753, "y": 0.228, "w": 0.072, "h": 0.214, "mode": "always", "srcCropBottom": 0.05, "fit": "cover", "tint": "rgba(40, 24, 12, 0.22)", "frameColor": "rgba(92, 68, 36, 0.75)", "frameWidth": 2 }
+          ]
         }
       },
       "walkPolygon": [[20, 74], [74, 70], [92, 70], [92, 92], [18, 92]],
@@ -311,11 +343,17 @@
       "svgFallback": "./assets/vip.svg",
       "foreground": "./assets/vip-fg.png",
       "effect": "vip-shimmer",
+      "posterMounts": [
+        { "thingId": "os2-neon-billboard", "x": 0.728, "y": 0.128, "w": 0.164, "h": 0.246, "mode": "override-only", "fit": "cover", "tint": "rgba(12, 18, 36, 0.16)", "frameColor": "rgba(48, 24, 34, 0.8)", "frameWidth": 2 }
+      ],
       "styles": {
         "noir": {
           "plate": { "webp": "./assets/vip-noir-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
           "foreground": null,
-          "effect": "noir-penthouse"
+          "effect": "noir-penthouse",
+          "posterMounts": [
+            { "thingId": "os2-neon-billboard", "x": 0.793, "y": 0.300, "w": 0.132, "h": 0.218, "mode": "override-only", "fit": "cover", "tint": "rgba(10, 16, 32, 0.18)", "frameColor": "rgba(40, 28, 36, 0.8)", "frameWidth": 2 }
+          ]
         }
       },
       "walkPolygon": [[16, 74], [84, 74], [88, 92], [12, 92]],
@@ -331,11 +369,17 @@
       "svgFallback": "./assets/flopperus.svg",
       "foreground": null,
       "effect": "paper-motes",
+      "posterMounts": [
+        { "thingId": "floppies-r-us-sign", "x": 0.062, "y": 0.175, "w": 0.224, "h": 0.202, "mode": "override-only", "closeupSrc": "./assets/posters/flopperus-sign.webp", "fit": "cover", "tint": "rgba(32, 20, 10, 0.16)", "frameColor": "rgba(62, 42, 24, 0.85)", "frameWidth": 2 }
+      ],
       "styles": {
         "noir": {
           "plate": { "webp": "./assets/flopperus-noir-plate.webp", "png": "./assets/flopperus-plate.png", "width": 1280, "height": 720 },
           "foreground": null,
-          "effect": "noir-editorial"
+          "effect": "noir-editorial",
+          "posterMounts": [
+            { "thingId": "floppies-r-us-sign", "x": 0.086, "y": 0.205, "w": 0.169, "h": 0.188, "mode": "override-only", "closeupSrc": "./assets/posters/flopperus-sign-noir.webp", "fit": "cover", "tint": "rgba(28, 20, 12, 0.18)", "frameColor": "rgba(56, 42, 28, 0.85)", "frameWidth": 2 }
+          ]
         }
       },
       "walkPolygon": [[14, 74], [86, 74], [90, 92], [10, 92]],
@@ -351,11 +395,17 @@
       "svgFallback": "./assets/vip.svg",
       "foreground": "./assets/vip-fg.png",
       "effect": "vip-shimmer",
+      "posterMounts": [
+        { "thingId": "os2-neon-billboard", "x": 0.728, "y": 0.128, "w": 0.164, "h": 0.246, "mode": "override-only", "fit": "cover", "tint": "rgba(12, 18, 36, 0.16)", "frameColor": "rgba(48, 24, 34, 0.8)", "frameWidth": 2 }
+      ],
       "styles": {
         "noir": {
           "plate": { "webp": "./assets/vip-noir-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
           "foreground": null,
-          "effect": "noir-penthouse"
+          "effect": "noir-penthouse",
+          "posterMounts": [
+            { "thingId": "os2-neon-billboard", "x": 0.793, "y": 0.300, "w": 0.132, "h": 0.218, "mode": "override-only", "fit": "cover", "tint": "rgba(10, 16, 32, 0.18)", "frameColor": "rgba(40, 28, 36, 0.8)", "frameWidth": 2 }
+          ]
         }
       },
       "walkPolygon": [[16, 74], [84, 74], [88, 92], [12, 92]],
