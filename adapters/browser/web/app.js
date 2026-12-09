@@ -2250,12 +2250,17 @@ async function initApp() {
     bodyEl: dom.mediaCaptureBody,
     closeBtnEl: dom.mediaCaptureCloseBtn,
     onAnnounce: announce,
+    onSyncChange: () => {
+      void appState.syncController?.notifyMediaQueued?.();
+    },
     getContext: () => {
       const auth = appState.authController?.getState?.() || {};
       return {
         apiBase: auth.edgeUrl || getConfiguredEdgeUrl() || "./",
-        siteSlug: auth.publish?.slug || "",
+        siteSlug: auth.publish?.slug || auth.offlineHint?.lastSlug || "",
         signedIn: Boolean(auth.authenticated && auth.user),
+        staticSandbox:
+          auth.fallbackReason === "github-pages" || auth.fallbackReason === "file-protocol",
         worldId: getActiveWorldIdFallback(),
       };
     },

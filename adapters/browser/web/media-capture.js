@@ -221,6 +221,10 @@ export async function saveHumanVoiceover(
     mimeType = "audio/webm",
     targetLabel = "",
     remoteUrl = "",
+    pendingSync = false,
+    syncSiteSlug = "",
+    syncApiBase = "./",
+    syncedAt = "",
   } = {},
   options = {},
 ) {
@@ -233,7 +237,8 @@ export async function saveHumanVoiceover(
   const textHash = await computeTextOnlyHash(normText);
   const safeMime = normalizeAudioMime(mimeType || blob?.type || "audio/webm");
   const payload = await toArrayBufferAndBytes(bytes || blob);
-  if (payload.byteSize === 0 && !remoteUrl) {
+  const cleanRemoteUrl = String(remoteUrl || "").trim();
+  if (payload.byteSize === 0 && !cleanRemoteUrl) {
     throw new Error("Voiceover audio payload is empty.");
   }
 
@@ -249,7 +254,11 @@ export async function saveHumanVoiceover(
     mimeType: safeMime,
     bytes: payload.buffer,
     byteSize: payload.byteSize,
-    remoteUrl: String(remoteUrl || "").trim(),
+    remoteUrl: cleanRemoteUrl,
+    pendingSync: Boolean(pendingSync && !cleanRemoteUrl),
+    syncSiteSlug: String(syncSiteSlug || "").trim().toLowerCase(),
+    syncApiBase: String(syncApiBase || "./").trim() || "./",
+    ...(syncedAt ? { syncedAt: String(syncedAt) } : {}),
     updatedAt: new Date().toISOString(),
   };
   await saver(clipRecord);
@@ -290,6 +299,13 @@ export async function listHumanVoiceovers(options = {}) {
   const lister = typeof options.listMedia === "function" ? options.listMedia : listUserMedia;
   const rows = await lister("voiceover");
   return (Array.isArray(rows) ? rows : []).map(hydrateVoiceoverRecord).filter(Boolean);
+}
+
+export async function listPendingVoiceovers(options = {}) {
+  const items = await listHumanVoiceovers(options);
+  return items.filter(
+    (item) => item.pendingSync === true && !item.remoteUrl && Boolean(item.blob || item.bytes),
+  );
 }
 
 export async function deleteHumanVoiceover(text, speaker = "narrator", options = {}) {
@@ -510,11 +526,21 @@ export async function uploadMediaToEdge({
     }
   }
 
-  const res = await fetchImpl(endpointUrl, {
-    method: "POST",
-    credentials: "include",
-    body: fd,
-  });
+  let res;
+  try {
+    res = await fetchImpl(endpointUrl, {
+      method: "POST",
+      credentials: "include",
+      body: fd,
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      networkError: true,
+      status: 0,
+      error: err?.message || "Network unavailable.",
+    };
+  }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.ok) {
     return {
@@ -529,6 +555,85 @@ export async function uploadMediaToEdge({
   };
 }
 
+export async function flushPendingVoiceovers({
+  getContext = null,
+  uploadImpl = uploadMediaToEdge,
+  fetchImpl = globalThis.fetch,
+  listMedia = undefined,
+  saveMedia = undefined,
+  isOnline = undefined,
+} = {}) {
+  const pending = await listPendingVoiceovers({ listMedia });
+  if (typeof isOnline === "function" && !isOnline()) {
+    return { syncedMediaCount: 0, remainingMediaCount: pending.length };
+  }
+  if (pending.length === 0) {
+    return { syncedMediaCount: 0, remainingMediaCount: 0 };
+  }
+
+  const ctx = typeof getContext === "function" ? getContext() || {} : {};
+  const saver = typeof saveMedia === "function" ? saveMedia : saveUserMedia;
+  let syncedMediaCount = 0;
+
+  for (const item of pending) {
+    const siteSlug = String(item.syncSiteSlug || ctx.siteSlug || "").trim().toLowerCase();
+    if (!siteSlug || ctx.signedIn === false) {
+      continue;
+    }
+    const blob =
+      item.blob ||
+      (item.bytes && typeof Blob !== "undefined"
+        ? new Blob([item.bytes], { type: item.mimeType || "audio/webm" })
+        : null);
+    if (!blob) {
+      continue;
+    }
+    const up = await uploadImpl({
+      apiBase: item.syncApiBase || ctx.apiBase || "./",
+      siteSlug,
+      kind: "voiceover",
+      blob,
+      mimeType: item.mimeType,
+      extraFields: {
+        clipHash: item.clipHash,
+        textHash: item.textHash,
+        targetLabel: item.targetLabel || String(item.text || "").slice(0, 80),
+      },
+      fetchImpl,
+    });
+    if (up?.networkError || up?.status === 0 || up?.status === 401) {
+      break;
+    }
+    if (up?.ok && up.media?.url) {
+      const updatedRecord = {
+        id: item.id,
+        kind: "voiceover",
+        clipHash: item.clipHash,
+        textHash: item.textHash,
+        speaker: item.speaker,
+        text: item.text,
+        targetLabel: item.targetLabel || "",
+        mimeType: item.mimeType,
+        bytes: item.bytes,
+        byteSize: item.byteSize,
+        remoteUrl: up.media.url,
+        pendingSync: false,
+        syncSiteSlug: siteSlug,
+        syncApiBase: item.syncApiBase || ctx.apiBase || "./",
+        syncedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await saver(updatedRecord);
+      syncedMediaCount += 1;
+    }
+  }
+
+  return {
+    syncedMediaCount,
+    remainingMediaCount: Math.max(0, pending.length - syncedMediaCount),
+  };
+}
+
 export function createMediaCaptureController({
   dialogEl = null,
   titleEl = null,
@@ -536,6 +641,7 @@ export function createMediaCaptureController({
   closeBtnEl = null,
   getContext = null,
   onAnnounce = null,
+  onSyncChange = null,
 } = {}) {
   let activeStream = null;
   let activeRecorder = null;
@@ -890,7 +996,8 @@ export function createMediaCaptureController({
           }
           let remoteUrl = "";
           const runtimeCtx = resolveCtx();
-          if (runtimeCtx.siteSlug && runtimeCtx.signedIn) {
+          const onlineNow = globalThis.navigator?.onLine !== false;
+          if (onlineNow && runtimeCtx.siteSlug && runtimeCtx.signedIn) {
             const clipHash = await computeVoiceClipHash(cleanPrompt, normSpeaker);
             const textHash = await computeTextOnlyHash(cleanPrompt);
             const up = await uploadMediaToEdge({
@@ -909,6 +1016,7 @@ export function createMediaCaptureController({
               remoteUrl = up.media.url;
             }
           }
+          const shouldQueueSync = !remoteUrl && !runtimeCtx.staticSandbox;
           const saved = await saveHumanVoiceover({
             text: cleanPrompt,
             speaker: normSpeaker,
@@ -916,12 +1024,20 @@ export function createMediaCaptureController({
             mimeType: recordedMime,
             targetLabel: label || "",
             remoteUrl,
+            pendingSync: shouldQueueSync,
+            syncSiteSlug: runtimeCtx.siteSlug || "",
+            syncApiBase: runtimeCtx.apiBase || "./",
           });
           existingVoiceover = saved;
           statusOk = true;
           statusText = remoteUrl
             ? "Saved human voiceover locally and synced to hosted site."
-            : "Saved human voiceover locally (overrides AI voiceover).";
+            : shouldQueueSync
+              ? "Saved human voiceover locally and queued to sync when online."
+              : "Saved human voiceover locally (overrides AI voiceover).";
+          if (typeof onSyncChange === "function") {
+            onSyncChange(saved);
+          }
           if (typeof onSaved === "function") {
             onSaved(saved);
           }
@@ -952,6 +1068,9 @@ export function createMediaCaptureController({
           recordedBlob = null;
           statusOk = true;
           statusText = "Custom human voiceover removed; default voice restored.";
+          if (typeof onSyncChange === "function") {
+            onSyncChange(null);
+          }
           renderRecorder();
           announce(statusText);
         });

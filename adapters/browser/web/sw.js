@@ -4,9 +4,11 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v17";
-const PAGES_CACHE = "lsl-pages-v17";
+const SHELL_CACHE = "lsl-shell-v18";
+const PAGES_CACHE = "lsl-pages-v18";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
+
+const PRECACHE_MANIFEST_PATH = "./sw-precache-manifest.json";
 
 const PRECACHE_REL_PATHS = [
   "./",
@@ -28,14 +30,19 @@ const PRECACHE_REL_PATHS = [
   "./auth.js",
   "./auth/webauthn.js",
   "./auth/publish.js",
+  "./auth/vault.js",
   "./auth/mcp-tokens.js",
   "./modes.js",
   "./modes/markdown.js",
   "./modes/helpers.js",
   "./modes/browse.js",
   "./modes/wizard.js",
+  "./modes/lsl-editor.js",
   "./verbs.js",
+  "./compose-modal.js",
+  "./search-modal.js",
   "./reader-modal.js",
+  "./static-bundle.js",
   "./computer-ui.js",
   "./chat-companion.js",
   "./admin-observability.js",
@@ -50,12 +57,11 @@ const PRECACHE_REL_PATHS = [
   "./media-capture.js",
   "./audio-quick.js",
   "./rss-client.js",
-  "./voice.js",
-  "./earcons.js",
   "./tracker.js",
   "./mod-parser.js",
   "./mod-browser.js",
   "./pub-audio.js",
+  "./pub-wiki.js",
   "./assets/manifest.json",
   "./assets/voice/voice-manifest.json",
   "./assets/leftys-theme.mod",
@@ -63,6 +69,8 @@ const PRECACHE_REL_PATHS = [
   "./assets/pwa-icon-192.png",
   "./assets/pwa-icon-512.png",
   "./assets/memo-sprite.svg",
+  "./assets/larry-sheet.png",
+  "./assets/larry-noir-sheet.png",
   "./assets/starters/studio-desk.webp",
   "./assets/starters/editorial-table.webp",
   "./assets/starters/craft-workshop.webp",
@@ -76,31 +84,71 @@ const PRECACHE_REL_PATHS = [
   "./assets/posters/os2-warp-ad.webp",
   "./assets/posters/os2-neon-billboard.webp",
   "./assets/posters/flopperus-sign.webp",
+  "./assets/alley-plate.webp",
+  "./assets/alley-noir-plate.webp",
+  "./assets/alley.svg",
+  "./assets/bar-plate.webp",
+  "./assets/bar-noir-plate.webp",
+  "./assets/bar-fg.png",
+  "./assets/bar.svg",
+  "./assets/vip-plate.webp",
+  "./assets/vip-noir-plate.webp",
+  "./assets/vip-fg.png",
+  "./assets/vip.svg",
   "./assets/flopperus-plate.webp",
   "./assets/flopperus-noir-plate.webp",
   "./assets/flopperus.svg",
+  "./assets/blog-plate.webp",
+  "./assets/blog-noir-plate.webp",
+  "./assets/linkedin-plate.webp",
+  "./assets/linkedin-noir-plate.webp",
 ];
 
 function resolveRelativeUrl(relPath) {
   return new URL(relPath, self.location.href).href;
 }
 
+async function collectPrecacheRelPaths() {
+  const merged = new Set(PRECACHE_REL_PATHS);
+  try {
+    const manifestResp = await fetch(resolveRelativeUrl(PRECACHE_MANIFEST_PATH), { cache: "no-cache" });
+    if (manifestResp && manifestResp.status === 200) {
+      const data = await manifestResp.json();
+      if (Array.isArray(data?.files)) {
+        for (const rel of data.files) {
+          if (typeof rel === "string" && rel.startsWith("./") && !rel.includes("..")) {
+            merged.add(rel);
+          }
+        }
+      }
+    }
+  } catch {
+    // Manifest missing or offline; fall back to static list.
+  }
+  return Array.from(merged);
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then(async (cache) => {
-      await Promise.allSettled(
-        PRECACHE_REL_PATHS.map(async (rel) => {
-          const abs = resolveRelativeUrl(rel);
-          try {
-            const resp = await fetch(abs, { cache: "no-cache" });
-            if (resp && resp.ok) {
-              await cache.put(abs, resp);
+      const relPaths = await collectPrecacheRelPaths();
+      const batchSize = 8;
+      for (let i = 0; i < relPaths.length; i += batchSize) {
+        const batch = relPaths.slice(i, i + batchSize);
+        await Promise.allSettled(
+          batch.map(async (rel) => {
+            const abs = resolveRelativeUrl(rel);
+            try {
+              const resp = await fetch(abs, { cache: "no-cache" });
+              if (resp && resp.status === 200 && resp.type === "basic") {
+                await cache.put(abs, resp);
+              }
+            } catch {
+              // Skip unavailable optional runtime assets during offline install
             }
-          } catch {
-            // Skip unavailable optional runtime assets during offline install
-          }
-        }),
-      );
+          }),
+        );
+      }
     }).then(() => self.skipWaiting()),
   );
 });
@@ -115,13 +163,22 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function safeCachePut(cache, request, resp) {
+  if (!resp || resp.status !== 200 || resp.type !== "basic") {
+    return;
+  }
+  try {
+    await cache.put(request, resp.clone());
+  } catch {
+    // Ignore CacheStorage quota or opaque response errors
+  }
+}
+
 async function handleNetworkFirst(request, fallbackRelativePath = "./index.html") {
   const cache = await caches.open(PAGES_CACHE);
   try {
     const resp = await fetch(request);
-    if (resp && resp.ok && resp.type === "basic") {
-      await cache.put(request, resp.clone());
-    }
+    await safeCachePut(cache, request, resp);
     return resp;
   } catch {
     const cached = (await cache.match(request)) || (await caches.match(request));
@@ -143,9 +200,7 @@ async function handleStaleWhileRevalidate(request) {
   const cached = await cache.match(request);
   const fetchPromise = fetch(request)
     .then(async (resp) => {
-      if (resp && resp.ok && resp.type === "basic") {
-        await cache.put(request, resp.clone());
-      }
+      await safeCachePut(cache, request, resp);
       return resp;
     })
     .catch(() => null);

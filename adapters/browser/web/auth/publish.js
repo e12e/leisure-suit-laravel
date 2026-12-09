@@ -186,13 +186,139 @@ export function renderWizardPublishSlotView(ctx) {
   }
 
   if (!edgeAvailable) {
+    const activeWorldId =
+      currentWizardCtx?.worldId ||
+      app?.getWorldId?.() ||
+      app?.getWorlds?.()?.[0]?.id ||
+      "custom";
     const notice = doc.createElement("div");
     notice.id = "wizard-publish-fallback";
     notice.className = "auth-notice wizard-publish-notice";
-    notice.append(
-      ...buildFallbackNoticeChildren(doc, configuredEdgeUrl, fallbackReason),
+    const noticeChildren = [
+      ...buildFallbackNoticeChildren(
+        doc,
+        configuredEdgeUrl,
+        fallbackReason,
+        typeof ctx.probeSession === "function" ? () => ctx.probeSession() : null,
+      ),
+    ];
+
+    const syncCtrl = app?.getSyncController?.();
+    if (fallbackReason === "network-unavailable" && syncCtrl && typeof syncCtrl.syncSiteSave === "function") {
+      const offlineBox = doc.createElement("div");
+      offlineBox.className = "wizard-offline-queue";
+      const slugLbl = doc.createElement("label");
+      slugLbl.htmlFor = "wizard-offline-slug";
+      slugLbl.textContent = "Offline queue slug";
+      const slugInput = doc.createElement("input");
+      slugInput.id = "wizard-offline-slug";
+      slugInput.type = "text";
+      slugInput.maxLength = 49;
+      slugInput.value =
+        publishState.slug || ctx.offlineHint?.lastSlug || activeWorldId;
+      slugInput.addEventListener("input", () => {
+        publishState.slug = slugInput.value;
+      });
+
+      const queueBtn = doc.createElement("button");
+      queueBtn.type = "button";
+      queueBtn.id = "wizard-queue-offline-btn";
+      queueBtn.className = "action-btn";
+      queueBtn.textContent = "Queue Publish for Sync";
+      queueBtn.addEventListener("click", async () => {
+        const cleanSlug = String(slugInput.value || "").trim().toLowerCase();
+        if (!SLUG_RE.test(cleanSlug)) {
+          publishState.statusOk = false;
+          publishState.statusText = "Slug must be 2–49 lowercase letters, digits, or hyphens.";
+          renderWizardPublishSlot();
+          return;
+        }
+        const transport = app?.getTransport?.();
+        let stateJson = null;
+        if (transport && typeof transport.exportState === "function") {
+          try {
+            stateJson = await transport.exportState();
+          } catch {
+            stateJson = null;
+          }
+        }
+        if (!stateJson || typeof stateJson.currentRoom !== "string" || !stateJson.currentRoom) {
+          publishState.statusOk = false;
+          publishState.statusText = "Offline queue requires a local world snapshot with currentRoom.";
+          renderWizardPublishSlot();
+          return;
+        }
+        const worldTemplate =
+          (typeof stateJson.worldId === "string" && stateJson.worldId) || activeWorldId;
+        const lslSource =
+          (typeof stateJson.lslSource === "string" && stateJson.lslSource.trim()) ||
+          (typeof app?.getBlueprint?.()?.lslSource === "string" &&
+            app.getBlueprint().lslSource.trim()) ||
+          "";
+        const title = app?.getScene?.()?.title || worldTemplate;
+        const presOpts = resolvePresentationOptions(
+          publishState,
+          app?.getScene?.() || {},
+          app?.getBlueprint?.() || {},
+          stateJson,
+        );
+        const nextStateJson = { ...stateJson };
+        const trimmedSponsor =
+          typeof publishState?.sponsorUrl === "string"
+            ? publishState.sponsorUrl.trim().slice(0, 512)
+            : "";
+        if (trimmedSponsor && isSafeHttpUrl(trimmedSponsor)) {
+          nextStateJson.sponsorUrl = trimmedSponsor;
+        }
+        for (const key of [
+          "sitePresentation",
+          "themePreset",
+          "design",
+          "heroImageUrl",
+          "brandAccent",
+          "contactEmail",
+          "ctaLabel",
+          "ctaUrl",
+          "copyrightName",
+          "customDomain",
+        ]) {
+          if (presOpts[key]) {
+            nextStateJson[key] = presOpts[key];
+          }
+        }
+        const syncMeta = await loadSiteSyncMeta(cleanSlug);
+        await syncCtrl.syncSiteSave({
+          slug: cleanSlug,
+          title,
+          worldTemplate,
+          stateJson: nextStateJson,
+          lslSource,
+          published: Boolean(publishState.published),
+          expectedVersion: syncMeta?.baseVersion,
+          baseState: syncMeta?.baseState || null,
+          isExisting: syncMeta?.baseVersion !== undefined,
+        });
+        publishState.slug = cleanSlug;
+        publishState.statusOk = true;
+        publishState.statusText = `Offline: queued "${cleanSlug}" for sync when online.`;
+        renderWizardPublishSlot();
+      });
+
+      offlineBox.append(slugLbl, slugInput, queueBtn);
+      noticeChildren.push(offlineBox);
+    }
+
+    noticeChildren.push(
       createStaticArchiveButton(doc, app, publishState, currentWizardCtx),
     );
+    if (publishState.statusText) {
+      const statusP = doc.createElement("p");
+      statusP.id = "wizard-offline-status";
+      statusP.className = publishState.statusOk ? "wizard-status-ok" : "wizard-status-err";
+      statusP.textContent = publishState.statusText;
+      noticeChildren.push(statusP);
+    }
+    notice.append(...noticeChildren);
     currentWizardSlot.replaceChildren(notice);
     return;
   }

@@ -522,10 +522,12 @@ export function buildFallbackNoticeChildren(doc, edgeUrl, reason, onRetry = null
   lead.textContent =
     reason === "github-pages" || reason === "file-protocol"
       ? "Passkey Edge Auth is disabled in this static sandbox. Hosting with passkeys and published /u/<handle>/<slug> sites runs on the Cloudflare Workers + D1 Edge deployment."
-      : "Passkey Edge Auth is unavailable on this origin (requires the Cloudflare Workers + D1 Edge deployment in adapters/edge/cloudflare/).";
+      : reason === "network-unavailable"
+        ? "Offline mode: worlds, tutorials, and voiceovers save locally in IndexedDB. Reconnect to restore your passkey session and sync queued edits."
+        : "Passkey Edge Auth is unavailable on this origin (requires the Cloudflare Workers + D1 Edge deployment in adapters/edge/cloudflare/).";
   parts.push(lead);
 
-  if (edgeUrl) {
+  if (edgeUrl && reason !== "network-unavailable") {
     const spacer = doc.createElement("span");
     spacer.textContent = " ";
     const link = doc.createElement("a");

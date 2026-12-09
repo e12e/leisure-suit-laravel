@@ -4,6 +4,7 @@
  */
 
 import { fetchSameOriginJson } from "./transport.js";
+import { flushPendingVoiceovers, listPendingVoiceovers } from "./media-capture.js";
 import {
   enqueueOfflineEdit,
   listOfflineEdits,
@@ -303,6 +304,8 @@ export function createSyncController(options = {}) {
     app = null,
     fetchImpl = typeof fetch !== "undefined" ? fetch : null,
     isOnline = () => (typeof navigator !== "undefined" ? navigator.onLine !== false : true),
+    getMediaSyncContext = null,
+    uploadMediaImpl = undefined,
   } = options;
 
   let installPromptEvent = null;
@@ -311,6 +314,18 @@ export function createSyncController(options = {}) {
 
   const closeBtnEl = dialogEl?.querySelector?.("#conflict-close-btn") || null;
   const bodyEl = dialogEl?.querySelector?.("#conflict-dialog-body") || dialogEl;
+
+  function resolveMediaSyncContext() {
+    if (typeof getMediaSyncContext === "function") {
+      return getMediaSyncContext() || {};
+    }
+    const auth = app?.getAuthController?.()?.getState?.() || {};
+    return {
+      apiBase: auth.edgeUrl || "./",
+      siteSlug: auth.publish?.slug || auth.offlineHint?.lastSlug || "",
+      signedIn: Boolean(auth.authenticated && auth.user),
+    };
+  }
 
   async function requestBackgroundSync() {
     try {
@@ -324,13 +339,21 @@ export function createSyncController(options = {}) {
   }
 
   async function refreshStatus() {
-    if (!statusSlotEl || !doc) {
-      return { online: Boolean(isOnline()), pending: 0, conflicts: 0 };
-    }
     const items = await listOfflineEdits();
+    const pendingMedia = await listPendingVoiceovers().catch(() => []);
     const conflicts = items.filter((i) => i.status === "conflict");
     const pending = items.filter((i) => i.status !== "conflict");
+    const totalPending = pending.length + pendingMedia.length;
     const online = Boolean(isOnline());
+    if (!statusSlotEl || !doc) {
+      return {
+        online,
+        pending: totalPending,
+        pendingEdits: pending.length,
+        pendingMedia: pendingMedia.length,
+        conflicts: conflicts.length,
+      };
+    }
     const parts = [];
 
     const pill = doc.createElement("span");
@@ -341,13 +364,17 @@ export function createSyncController(options = {}) {
       pill.textContent = `Conflict (${conflicts.length})`;
     } else if (!online) {
       pill.dataset.syncState = "offline";
-      pill.textContent = pending.length ? `Offline · ${pending.length} pending` : "Offline";
-    } else if (pending.length > 0) {
+      pill.textContent = totalPending ? `Offline · ${totalPending} pending` : "Offline";
+    } else if (totalPending > 0) {
       pill.dataset.syncState = "pending";
-      pill.textContent = syncing ? "Syncing..." : `Pending (${pending.length})`;
+      pill.textContent = syncing ? "Syncing..." : `Pending (${totalPending})`;
     } else {
       pill.dataset.syncState = "online";
       pill.textContent = "Online";
+      if (globalThis.navigator?.serviceWorker?.controller) {
+        pill.dataset.offlineReady = "true";
+        pill.title = "Cached for offline use";
+      }
     }
     parts.push(pill);
 
@@ -359,7 +386,7 @@ export function createSyncController(options = {}) {
       resolveBtn.textContent = `Resolve (${conflicts.length})`;
       resolveBtn.addEventListener("click", () => openConflictDialog(conflicts[0]));
       parts.push(resolveBtn);
-    } else if (online && pending.length > 0) {
+    } else if (online && totalPending > 0) {
       const syncBtn = doc.createElement("button");
       syncBtn.type = "button";
       syncBtn.id = "pwa-sync-now-btn";
@@ -391,7 +418,13 @@ export function createSyncController(options = {}) {
     }
 
     statusSlotEl.replaceChildren(...parts);
-    return { online, pending: pending.length, conflicts: conflicts.length };
+    return {
+      online,
+      pending: totalPending,
+      pendingEdits: pending.length,
+      pendingMedia: pendingMedia.length,
+      conflicts: conflicts.length,
+    };
   }
 
   async function applyResolvedStateToServer(entry, resolvedState, serverVersion) {
@@ -741,13 +774,23 @@ export function createSyncController(options = {}) {
     };
   }
 
+  async function notifyMediaQueued() {
+    await requestBackgroundSync();
+    return refreshStatus();
+  }
+
   async function flushOutbox() {
     if (syncing || !isOnline()) {
-      return { syncedCount: 0, conflictCount: 0 };
+      return { syncedCount: 0, syncedMediaCount: 0, conflictCount: 0 };
+    }
+    const authCtrl = app?.getAuthController?.();
+    if (authCtrl && !authCtrl.getState?.()?.edgeAvailable && typeof authCtrl.probeSession === "function") {
+      await authCtrl.probeSession().catch(() => null);
     }
     syncing = true;
     await refreshStatus();
     let syncedCount = 0;
+    let syncedMediaCount = 0;
     let conflictCount = 0;
     try {
       const items = await listOfflineEdits();
@@ -819,11 +862,21 @@ export function createSyncController(options = {}) {
           syncedCount += 1;
         }
       }
+      const mediaRes = await flushPendingVoiceovers({
+        getContext: resolveMediaSyncContext,
+        ...(uploadMediaImpl ? { uploadImpl: uploadMediaImpl } : {}),
+        fetchImpl,
+        isOnline,
+      });
+      syncedMediaCount = Number(mediaRes?.syncedMediaCount || 0);
+      if (syncedMediaCount > 0) {
+        app?.announce?.(`Synced ${syncedMediaCount} offline voiceover(s).`);
+      }
     } finally {
       syncing = false;
       await refreshStatus();
     }
-    return { syncedCount, conflictCount };
+    return { syncedCount, syncedMediaCount, conflictCount };
   }
 
   function setInstallPrompt(event) {
@@ -847,6 +900,7 @@ export function createSyncController(options = {}) {
     init,
     refreshStatus,
     setInstallPrompt,
+    notifyMediaQueued,
     syncSiteSave,
     flushOutbox,
     openConflictDialog,

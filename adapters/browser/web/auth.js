@@ -41,6 +41,9 @@ import {
   loadPublishedSiteAction,
 } from "./auth/publish.js";
 import { renderAdminObservabilityPanel } from "./admin-observability.js";
+import { loadSiteSyncMeta, saveSiteSyncMeta } from "./storage.js";
+
+const AUTH_OFFLINE_HINT_KEY = "__auth_offline_hint__";
 
 export {
   HANDLE_RE,
@@ -111,6 +114,21 @@ export function createAuthController(options = {}) {
   let adminUsersState = [];
   let adminSitesState = [];
   let adminObservabilityCtrl = null;
+  let offlineHint = null;
+  let onlineListenerWired = false;
+
+  async function persistOfflineHint(nextHint) {
+    const clean = {
+      handle: String(nextHint?.handle || "").trim(),
+      lastSlug: String(nextHint?.lastSlug || "").trim().toLowerCase(),
+    };
+    offlineHint = clean;
+    try {
+      await saveSiteSyncMeta(AUTH_OFFLINE_HINT_KEY, clean);
+    } catch {
+      // Ignore non-fatal IndexedDB persistence failure
+    }
+  }
 
   const publishState = {
     slug: "",
@@ -1096,6 +1114,7 @@ export function createAuthController(options = {}) {
       body: {},
       fetchImpl,
     });
+    await persistOfflineHint({ handle: "", lastSlug: "" });
     if (signOutGen !== sessionGeneration) {
       return { ok: true };
     }
@@ -1183,6 +1202,8 @@ export function createAuthController(options = {}) {
       renderAll,
       publishCurrentSite,
       loadPublishedSite,
+      probeSession,
+      offlineHint,
       getSessionState,
       nextLoadGeneration: () => {
         loadGeneration += 1;
@@ -1297,6 +1318,10 @@ export function createAuthController(options = {}) {
           error: "Session changed during passkey verification.",
         };
       }
+      await persistOfflineHint({
+        handle: user?.handle || "",
+        lastSlug: publishState.slug || publishState.sites?.[0]?.slug || offlineHint?.lastSlug || "",
+      });
       renderAll();
       await syncSessionToApp();
       dialogEl?.close?.("authenticated");
@@ -1844,6 +1869,7 @@ export function createAuthController(options = {}) {
       body: {},
       fetchImpl,
     });
+    await persistOfflineHint({ handle: "", lastSlug: "" });
     if (signOutGen !== sessionGeneration) {
       return { ok: true };
     }
@@ -2055,6 +2081,10 @@ export function createAuthController(options = {}) {
             matchingSite.slug,
           );
         }
+        await persistOfflineHint({
+          handle: user?.handle || "",
+          lastSlug: publishState.slug || matchingSite?.slug || publishState.sites?.[0]?.slug || offlineHint?.lastSlug || "",
+        });
       }
     } else {
       edgeAvailable = false;
@@ -2064,6 +2094,9 @@ export function createAuthController(options = {}) {
       user = null;
       sessionGeneration += 1;
       fallbackReason = res.status ? `http-${res.status}` : "network-unavailable";
+      if (fallbackReason === "network-unavailable" && !publishState.slug && offlineHint?.lastSlug) {
+        publishState.slug = offlineHint.lastSlug;
+      }
     }
 
     renderAll();
@@ -2120,7 +2153,16 @@ export function createAuthController(options = {}) {
 
   async function init() {
     ensureDialogWired();
+    if (!onlineListenerWired && typeof globalThis.window?.addEventListener === "function") {
+      onlineListenerWired = true;
+      globalThis.window.addEventListener("online", () => {
+        if (!edgeAvailable && !isStaticSandboxOrigin(locationObj)) {
+          void probeSession();
+        }
+      });
+    }
     await checkCapabilities();
+    offlineHint = await loadSiteSyncMeta(AUTH_OFFLINE_HINT_KEY).catch(() => null);
     await probeSession();
     await handleMagicLinkParams();
     if (edgeAvailable && !authenticated && capabilities.conditionalGet) {
@@ -2145,6 +2187,7 @@ export function createAuthController(options = {}) {
       fallbackReason,
       authenticated,
       user,
+      offlineHint: offlineHint ? { ...offlineHint } : null,
       capabilities: { ...capabilities },
       edgeUrl: configuredEdgeUrl,
       publish: { ...publishState, sites: [...publishState.sites] },

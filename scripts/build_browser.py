@@ -76,6 +76,7 @@ REQUIRED_WEB_FILES = (
     "styles/computer.css",
     "manifest.webmanifest",
     "sw.js",
+    "sw-precache-manifest.json",
     "assets/pwa-icon.svg",
     "assets/pwa-icon-192.png",
     "assets/pwa-icon-512.png",
@@ -93,6 +94,7 @@ REQUIRED_WEB_FILES = (
     "assets/posters/powerbuilder-sign-back.webp",
     "assets/posters/os2-warp-ad.webp",
     "assets/posters/os2-neon-billboard.webp",
+    "assets/posters/flopperus-sign.webp",
     "assets/alley-plate.webp",
     "assets/alley-plate.png",
     "assets/alley-noir-plate.webp",
@@ -102,6 +104,9 @@ REQUIRED_WEB_FILES = (
     "assets/vip-plate.webp",
     "assets/vip-plate.png",
     "assets/vip-noir-plate.webp",
+    "assets/flopperus-plate.webp",
+    "assets/flopperus-plate.png",
+    "assets/flopperus-noir-plate.webp",
     "assets/blog-plate.webp",
     "assets/blog-plate.png",
     "assets/blog-noir-plate.webp",
@@ -116,6 +121,7 @@ REQUIRED_WEB_FILES = (
     "assets/alley.svg",
     "assets/bar.svg",
     "assets/vip.svg",
+    "assets/flopperus.svg",
 )
 
 HTML_ABS_RE = re.compile(r'''(?:src|href|action|poster)\s*=\s*["']/(?!/)[^"']*["']''')
@@ -223,6 +229,55 @@ def stage_sources(repo_root: Path, stage_root: Path) -> None:
         f"(void (list {exports_list}))\n",
         encoding="utf-8",
     )
+
+
+def write_sw_precache_manifest(dist_dir: Path) -> int:
+    """Emit relative ./ offline precache list for web shell, compiled RacketScript JS, and lightweight assets."""
+    precache: set[str] = {"./"}
+    excluded_exact = {
+        "sw.js",
+        "sw-precache-manifest.json",
+        "_headers",
+        "NOTICE",
+        "THIRD_PARTY_NOTICES.md",
+        "assets/voice/.r2-uploaded.json",
+    }
+
+    for file_path in dist_dir.rglob("*"):
+        if not file_path.is_file():
+            continue
+        rel = file_path.relative_to(dist_dir).as_posix()
+        if rel in excluded_exact:
+            continue
+        parts = rel.split("/")
+
+        if parts[0] == "js":
+            if "compiled" in parts or file_path.suffix != ".js":
+                continue
+            precache.add(f"./{rel}")
+            continue
+
+        if parts[0] == "assets":
+            if rel.startswith("assets/voice/"):
+                if rel == "assets/voice/voice-manifest.json":
+                    precache.add(f"./{rel}")
+                continue
+            if rel.endswith("-plate.png") and (dist_dir / rel.replace("-plate.png", "-plate.webp")).is_file():
+                continue
+            if file_path.suffix in (".webp", ".svg", ".png", ".mod", ".json"):
+                precache.add(f"./{rel}")
+            continue
+
+        if file_path.suffix in (".html", ".css", ".js", ".mjs", ".webmanifest", ".json"):
+            precache.add(f"./{rel}")
+
+    files = sorted(precache)
+    manifest_path = dist_dir / "sw-precache-manifest.json"
+    manifest_path.write_text(
+        json.dumps({"version": 1, "files": files}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return len(files)
 
 
 def verify_dist_files(dist_dir: Path) -> None:
@@ -383,10 +438,11 @@ def main(argv: list[str] | None = None) -> int:
             notice_src = repo_root / notice_name
             if notice_src.is_file():
                 shutil.copy2(notice_src, dist_dir / notice_name)
+        precache_count = write_sw_precache_manifest(dist_dir)
         verify_dist_files(dist_dir)
         check_no_root_absolute_assets(dist_dir)
 
-    print(f"Built browser bundle into {dist_dir} (entry: {entry_rel})")
+    print(f"Built browser bundle into {dist_dir} (entry: {entry_rel}, precache={precache_count} files)")
     return 0
 
 

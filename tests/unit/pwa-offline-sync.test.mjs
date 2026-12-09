@@ -17,9 +17,16 @@ import {
   applyConflictResolutions,
   createSyncController,
 } from "../../adapters/browser/web/sync.js";
+import {
+  deleteHumanVoiceover,
+  readHumanVoiceover,
+  saveHumanVoiceover,
+  uploadMediaToEdge,
+} from "../../adapters/browser/web/media-capture.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(__dirname, "../../adapters/browser/web");
+const distDir = path.resolve(__dirname, "../../dist");
 
 function makeMiniDom() {
   const doc = {
@@ -402,7 +409,7 @@ test("createSyncController queues offline edits, auto-merges disjoint 409s, and 
   assert.equal(remainingOverlap.length, 0);
 });
 
-test("manifest.webmanifest and sw.js satisfy relative asset path invariants", () => {
+test("manifest.webmanifest and sw.js satisfy relative asset path invariants and precache completeness", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(webDir, "manifest.webmanifest"), "utf8"));
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.scope, "./");
@@ -415,4 +422,120 @@ test("manifest.webmanifest and sw.js satisfy relative asset path invariants", ()
   const swSource = fs.readFileSync(path.join(webDir, "sw.js"), "utf8");
   const absAssetRe = /["']\/(?:assets|js|css|style\.css|app\.js|index\.html|manifest\.json)/;
   assert.equal(absAssetRe.test(swSource), false, "sw.js must use relative paths for GitHub Pages subpath hosting");
+
+  for (const requiredRel of [
+    "./auth/vault.js",
+    "./compose-modal.js",
+    "./search-modal.js",
+    "./static-bundle.js",
+    "./modes/lsl-editor.js",
+    "./pub-wiki.js",
+    "./assets/alley-plate.webp",
+    "./assets/bar-plate.webp",
+    "./assets/vip-plate.webp",
+    "./assets/flopperus-plate.webp",
+    "./assets/blog-plate.webp",
+    "./assets/linkedin-plate.webp",
+    "./assets/larry-sheet.png",
+    "./assets/larry-noir-sheet.png",
+  ]) {
+    assert.ok(swSource.includes(requiredRel), `sw.js must precache ${requiredRel}`);
+  }
+  assert.ok(swSource.includes("./sw-precache-manifest.json"));
+  assert.ok(swSource.includes("resp.status !== 200"));
+  assert.equal(swSource.includes("./voice.js"), false);
+  assert.equal(swSource.includes("./earcons.js"), false);
+
+  const swPrecachePath = path.join(distDir, "sw-precache-manifest.json");
+  if (fs.existsSync(swPrecachePath)) {
+    const swPrecache = JSON.parse(fs.readFileSync(swPrecachePath, "utf8"));
+    assert.ok(Array.isArray(swPrecache.files));
+    assert.ok(swPrecache.files.includes("./js/modules/adapters/browser/entry.rkt.js"));
+    for (const rel of swPrecache.files) {
+      assert.ok(rel.startsWith("./"), `Precache path must be relative: ${rel}`);
+      assert.equal(rel.includes(".."), false);
+      assert.equal(rel.endsWith(".ogg"), false);
+      assert.equal(rel.endsWith(".zo"), false);
+    }
+  }
+});
+
+test("offline voiceovers queue in IndexedDB/fallback and auto-flush on reconnect after auth re-probe", async () => {
+  const sampleText = "Offline travel tutorial narration check.";
+  const netFail = await uploadMediaToEdge({
+    siteSlug: "travel-blog",
+    kind: "voiceover",
+    blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/ogg" }),
+    mimeType: "audio/ogg",
+    fetchImpl: async () => {
+      throw new Error("Offline");
+    },
+  });
+  assert.equal(netFail.ok, false);
+  assert.equal(netFail.networkError, true);
+  assert.equal(netFail.status, 0);
+
+  await saveHumanVoiceover({
+    text: sampleText,
+    speaker: "narrator",
+    bytes: new Uint8Array([1, 2, 3, 4]),
+    mimeType: "audio/ogg",
+    pendingSync: true,
+    syncSiteSlug: "travel-blog",
+    syncApiBase: "./",
+  });
+
+  const doc = makeMiniDom();
+  const statusSlotEl = doc.createElement("div");
+  let online = false;
+  let probed = false;
+  let edgeSignedIn = false;
+  const uploadCalls = [];
+
+  const sync = createSyncController({
+    doc,
+    statusSlotEl,
+    isOnline: () => online,
+    uploadMediaImpl: async (args) => {
+      uploadCalls.push(args);
+      return { ok: true, media: { url: "./u/larry/travel-blog/voiceovers/clip.ogg" } };
+    },
+    app: {
+      announce: () => {},
+      getAuthController: () => ({
+        getState: () => ({
+          edgeAvailable: edgeSignedIn,
+          authenticated: edgeSignedIn,
+          user: edgeSignedIn ? { handle: "larry" } : null,
+          edgeUrl: "./",
+          publish: { slug: "travel-blog" },
+        }),
+        probeSession: async () => {
+          probed = true;
+          edgeSignedIn = true;
+          return { edgeAvailable: true, authenticated: true };
+        },
+      }),
+    },
+  });
+
+  const offlineStatus = await sync.refreshStatus();
+  assert.ok(offlineStatus.pending >= 1);
+  assert.equal(offlineStatus.pendingMedia, 1);
+
+  online = true;
+  const flushed = await sync.flushOutbox();
+  assert.equal(probed, true);
+  assert.equal(flushed.syncedMediaCount, 1);
+  assert.equal(uploadCalls.length, 1);
+  assert.equal(uploadCalls[0].siteSlug, "travel-blog");
+
+  const updated = await readHumanVoiceover(sampleText, "narrator");
+  assert.equal(updated.pendingSync, false);
+  assert.equal(updated.remoteUrl, "./u/larry/travel-blog/voiceovers/clip.ogg");
+
+  const afterStatus = await sync.refreshStatus();
+  assert.equal(afterStatus.pendingMedia, 0);
+
+  await deleteHumanVoiceover(sampleText, "narrator");
 });
