@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Precompute the HMAC-SHA256 `email_lookup` digest for SUPER_ADMIN_EMAIL_HASHES
- * so self-hosters never need to place plaintext email addresses in git or wrangler.toml.
+ * so self-hosters never need to place plaintext email addresses in git or cloudflare.config.ts.
  *
  * Usage:
  *   EMAIL_HASH_PEPPER=... node scripts/hash_admin_email.mjs --email <admin-address>

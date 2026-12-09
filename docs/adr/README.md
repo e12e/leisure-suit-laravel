@@ -25,3 +25,4 @@
 | [0021](0021-inform7-input-dsl-policies-semantic-highlighting-and-formatter.md) | Inform 7 Input Parser, Game-Logic Helpers, Auth/CRUD/Publishing DSL, Semantic Highlighting, and Formatter | Accepted |
 | [0022](0022-generic-teleportation-ir-world-hub-and-guest-isolation.md) | Generic Teleportation IR, Default World Hub, and Guest Isolation | Accepted |
 | [0023](0023-postgres-telemetry-metrics-and-log-viewer.md) | Postgres Telemetry, Metrics Dashboard, and Log Viewer | Accepted |
+| [0024](0024-cloudflare-cli-cf-migration.md) | Migration from Wrangler and Dashboard Operations to Cloudflare CLI (`cf` 1.0) | Accepted |

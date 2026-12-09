@@ -35,8 +35,16 @@ description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
 run = 'node scripts/smoke_browser_bundle.mjs'
 
 [tasks.dev-edge]
-description = "Run local Cloudflare Worker + D1 development server via Wrangler"
+description = "Run local Cloudflare Worker + D1 development server via Cloudflare CLI (`cf`)"
 run = 'npm --prefix adapters/edge/cloudflare run dev'
+
+[tasks.build-edge]
+description = "Build Cloudflare Worker Build Output v1 via Cloudflare CLI (`cf build`)"
+run = 'npm --prefix adapters/edge/cloudflare run build'
+
+[tasks.apply-d1-schema]
+description = "Apply adapters/edge/cloudflare/schema.sql to Cloudflare D1 via Cloudflare CLI (`cf d1`)"
+run = 'python3 scripts/apply_d1_schema.py'
 
 [tasks.test-edge]
 description = "Run offline Node 24 Cloudflare Worker, WebAuthn, and D1 tests"

@@ -2,29 +2,40 @@
 """Operator script for resetting Edge WebAuthn passkeys and sessions in Cloudflare D1.
 
 Intended for RP ID / domain migrations where existing passkeys bound to an
-earlier relying party domain become invalid. Uses Python 3 standard library only.
+earlier relying party domain become invalid. Uses Python 3 standard library and `cf` CLI.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-DB_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+D1_ID_EXTRACT_RE = re.compile(
+    r"bindings\.d1\s*\(\s*\{[^}]*?\bid\s*:\s*[\"']([^\"']+)[\"']",
+    re.DOTALL,
+)
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Reset registered Edge passkeys and sessions in D1."
+        description="Reset registered Edge passkeys and sessions in D1 via `cf`."
+    )
+    parser.add_argument(
+        "--database-id",
+        default="",
+        help="D1 database UUID (defaults to the D1 id in cloudflare.config.ts).",
     )
     parser.add_argument(
         "--db-name",
-        default="lsl-edge-db",
-        help="D1 database binding name (default: lsl-edge-db).",
+        default="",
+        help="Deprecated alias retained for CLI compatibility; ignored when --database-id or cloudflare.config.ts id is present.",
     )
     parser.add_argument(
         "--mode",
@@ -36,12 +47,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     target_group.add_argument(
         "--remote",
         action="store_true",
-        help="Target remote Cloudflare D1 database.",
+        help="Target remote Cloudflare D1 database via `cf d1 query`.",
     )
     target_group.add_argument(
         "--local",
         action="store_true",
-        help="Target local wrangler D1 database (default).",
+        help="Target local D1 simulation via `cf d1 raw --local` (default).",
     )
     parser.add_argument(
         "--dry-run",
@@ -61,31 +72,52 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def wrangler_bin(repo_root: Path) -> Path:
-    local_bin = repo_root / "adapters" / "edge" / "cloudflare" / "node_modules" / ".bin" / "wrangler"
-    if local_bin.exists():
-        return local_bin
-    return Path("wrangler")
+def cf_bin(repo_root: Path) -> str:
+    local_bin = repo_root / "adapters" / "edge" / "cloudflare" / "node_modules" / ".bin" / "cf"
+    if local_bin.is_file():
+        return str(local_bin)
+    found = shutil.which("cf")
+    if found:
+        return found
+    return "cf"
+
+
+def resolve_database_id(repo_root: Path, explicit: str, legacy_db_name: str = "") -> str:
+    for candidate in (explicit.strip(), legacy_db_name.strip()):
+        if candidate and UUID_RE.match(candidate):
+            return candidate
+    if explicit.strip():
+        raise ValueError(f"Invalid D1 database UUID: {explicit.strip()}")
+    config_path = repo_root / "adapters" / "edge" / "cloudflare" / "cloudflare.config.ts"
+    if not config_path.is_file():
+        raise FileNotFoundError(f"Missing {config_path}; pass --database-id explicitly.")
+    match = D1_ID_EXTRACT_RE.search(config_path.read_text(encoding="utf-8"))
+    if not match or not UUID_RE.match(match.group(1)):
+        raise ValueError(
+            f"Could not extract D1 database UUID from {config_path}; pass --database-id explicitly."
+        )
+    return match.group(1)
 
 
 def run_d1_sql(
-    repo_root: Path, db_name: str, remote: bool, sql: str, *, json_output: bool = False
+    repo_root: Path, database_id: str, remote: bool, sql: str
 ) -> subprocess.CompletedProcess[str]:
     edge_dir = repo_root / "adapters" / "edge" / "cloudflare"
     cmd = [
-        str(wrangler_bin(repo_root)),
+        cf_bin(repo_root),
         "d1",
-        "execute",
-        db_name,
-        "--remote" if remote else "--local",
-        "--command",
-        sql,
+        "query" if remote else "raw",
+        database_id,
     ]
-    if json_output:
-        cmd.append("--json")
+    if not remote:
+        cmd.append("--local")
+    cmd.extend(["--sql", sql])
+    env = dict(os.environ)
+    env.setdefault("CF_SEND_TELEMETRY", "false")
     return subprocess.run(
         cmd,
         cwd=edge_dir,
+        env=env,
         text=True,
         capture_output=True,
         check=False,
@@ -94,29 +126,39 @@ def run_d1_sql(
 
 def parse_d1_rows(stdout: str) -> list[dict[str, object]]:
     payload = json.loads(stdout)
-    if isinstance(payload, list) and payload:
-        results = payload[0].get("results", [])
-        if isinstance(results, list):
-            return [r for r in results if isinstance(r, dict)]
+    entry = payload[0] if isinstance(payload, list) and payload else payload
+    if not isinstance(entry, dict):
+        return []
+    results = entry.get("results")
+    if isinstance(results, list):
+        return [r for r in results if isinstance(r, dict)]
+    if isinstance(results, dict):
+        columns = results.get("columns")
+        raw_rows = results.get("rows")
+        if isinstance(columns, list) and isinstance(raw_rows, list):
+            out: list[dict[str, object]] = []
+            for row in raw_rows:
+                if isinstance(row, list):
+                    out.append({str(col): val for col, val in zip(columns, row)})
+            return out
     return []
 
 
-def existing_tables(repo_root: Path, db_name: str, remote: bool) -> set[str]:
+def existing_tables(repo_root: Path, database_id: str, remote: bool) -> set[str]:
     res = run_d1_sql(
         repo_root,
-        db_name,
+        database_id,
         remote,
         "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;",
-        json_output=True,
     )
     if res.returncode != 0:
         raise RuntimeError(res.stderr or res.stdout or "Failed to query sqlite_master")
     return {str(row["name"]) for row in parse_d1_rows(res.stdout) if row.get("name")}
 
 
-def count_sites(repo_root: Path, db_name: str, remote: bool) -> int:
+def count_sites(repo_root: Path, database_id: str, remote: bool) -> int:
     res = run_d1_sql(
-        repo_root, db_name, remote, "SELECT COUNT(*) AS cnt FROM sites;", json_output=True
+        repo_root, database_id, remote, "SELECT COUNT(*) AS cnt FROM sites;"
     )
     if res.returncode != 0:
         raise RuntimeError(res.stderr or res.stdout or "Failed to count sites")
@@ -142,24 +184,26 @@ def build_delete_statements(mode: str, tables: set[str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    if not DB_NAME_RE.match(args.db_name):
-        print(f"[error] Invalid D1 database name: {args.db_name}", file=sys.stderr)
-        return 2
-
     repo_root = Path(__file__).resolve().parent.parent
     remote = bool(args.remote)
 
     try:
-        tables = existing_tables(repo_root, args.db_name, remote)
+        database_id = resolve_database_id(repo_root, args.database_id, args.db_name)
+    except Exception as exc:
+        print(f"[error] {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        tables = existing_tables(repo_root, database_id, remote)
     except Exception as exc:
         print(f"[error] {exc}", file=sys.stderr)
         return 1
 
     if args.mode == "full-reset" and "sites" in tables and not args.force:
-        sites_cnt = count_sites(repo_root, args.db_name, remote)
+        sites_cnt = count_sites(repo_root, database_id, remote)
         if sites_cnt > 0:
             print(
-                f"[refused] {args.db_name} has {sites_cnt} row(s) in sites; "
+                f"[refused] {database_id} has {sites_cnt} row(s) in sites; "
                 "use --mode credentials-only or pass --force.",
                 file=sys.stderr,
             )
@@ -173,14 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     combined_sql = " ".join(stmts)
     if args.dry_run or not args.confirm:
         prefix = "[dry-run]" if args.dry_run else "[preview]"
-        print(f"{prefix} Target: {'remote' if remote else 'local'} ({args.db_name})")
+        print(f"{prefix} Target: {'remote' if remote else 'local'} ({database_id})")
         print(f"{prefix} SQL: {combined_sql}")
         if not args.confirm and not args.dry_run:
             print("[preview] Re-run with --confirm to execute.", file=sys.stderr)
             return 2
         return 0
 
-    res = run_d1_sql(repo_root, args.db_name, remote, combined_sql)
+    res = run_d1_sql(repo_root, database_id, remote, combined_sql)
     if res.returncode != 0:
         print(res.stdout, end="")
         print(res.stderr, end="", file=sys.stderr)
@@ -192,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         "(SELECT COUNT(*) FROM sessions) AS sessions, "
         "(SELECT COUNT(*) FROM auth_challenges) AS challenges;"
     )
-    verify = run_d1_sql(repo_root, args.db_name, remote, verify_sql)
+    verify = run_d1_sql(repo_root, database_id, remote, verify_sql)
     print(res.stdout.strip())
     if verify.stdout:
         print(verify.stdout.strip())

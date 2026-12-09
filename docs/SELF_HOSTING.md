@@ -133,34 +133,34 @@ docker run -d --name my-lsl-wiki \
 
 ## Path 3: Your Own Cloudflare Account (Workers + D1 + R2 + WAF)
 
-Do **not** deploy with the repository's committed `adapters/edge/cloudflare/wrangler.toml` unmodified—it points to our live `lsl-edge-db` `database_id` (`f2f89094-83c5-4f66-81a8-d7c4672baf33`) and `lsl-site-assets` bucket. Use `adapters/edge/cloudflare/wrangler.example.toml` as your starting template:
+Do **not** deploy with the repository's committed `adapters/edge/cloudflare/cloudflare.config.ts` unmodified—it points to our live `lsl-edge-db` `id` (`f2f89094-83c5-4f66-81a8-d7c4672baf33`) and `lsl-site-assets` bucket. Use `adapters/edge/cloudflare/cloudflare.config.example.ts` as your starting template, and run all provisioning and configuration steps through the **Cloudflare CLI (`cf`)** (`cf@1`):
 
 1. **Build browser assets and install Edge Worker dependencies:**
    ```text
    python3 scripts/build_browser.py
    npm --prefix adapters/edge/cloudflare ci
    ```
-2. **Copy the self-hosting Wrangler template:**
+2. **Copy the self-hosting `cloudflare.config.ts` template:**
    ```text
-   cp adapters/edge/cloudflare/wrangler.example.toml adapters/edge/cloudflare/wrangler.toml
+   cp adapters/edge/cloudflare/cloudflare.config.example.ts adapters/edge/cloudflare/cloudflare.config.ts
    ```
-3. **Create your own D1 database and R2 bucket:**
+3. **Create your own D1 database and R2 bucket via `cf`:**
    ```text
-   npx --prefix adapters/edge/cloudflare wrangler login
-   npx --prefix adapters/edge/cloudflare wrangler d1 create my-lsl-edge-db
-   npx --prefix adapters/edge/cloudflare wrangler r2 bucket create my-lsl-site-assets
+   npx --prefix adapters/edge/cloudflare cf auth login
+   npx --prefix adapters/edge/cloudflare cf d1 create --name my-lsl-edge-db
+   npx --prefix adapters/edge/cloudflare cf r2 buckets create --name my-lsl-site-assets
    ```
-   Copy the returned `database_id` into `adapters/edge/cloudflare/wrangler.toml`.
+   Copy the returned D1 `uuid` into `DB: bindings.d1({ id: ... })` inside `adapters/edge/cloudflare/cloudflare.config.ts`.
 4. **Apply the D1 schema:**
    ```text
-   npx --prefix adapters/edge/cloudflare wrangler d1 execute my-lsl-edge-db --remote --file adapters/edge/cloudflare/schema.sql
+   python3 scripts/apply_d1_schema.py --database-id <YOUR_D1_DATABASE_ID>
    ```
 5. **Configure optional BYOK encryption secret, RP pinning, and admin bootstrap handles:**
    - Generate a random 32-byte base64 key for the BYOK AI/deploy vault:
      ```text
-     npx --prefix adapters/edge/cloudflare wrangler secret put BYOK_MASTER_KEY
+     npx --prefix adapters/edge/cloudflare cf workers secrets update BYOK_MASTER_KEY --worker my-lsl-edge
      ```
-   - Set `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`, and `ADMIN_HANDLES` in `wrangler.toml` so WebAuthn passkeys stay pinned to your production domain and specified handles receive the `admin` role.
+   - Set `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`, and `ADMIN_HANDLES` in `cloudflare.config.ts` so WebAuthn passkeys stay pinned to your production domain and specified handles receive the `admin` role.
    - Save the **8 single-use recovery codes** shown at account registration (or regenerate them in **Account -> Regenerate Recovery Codes**). If you migrate domains later and need to wipe stale credentials on D1, use:
      ```text
      mise x -- python3 scripts/reset_edge_passkeys.py --remote --mode credentials-only --dry-run
@@ -168,24 +168,30 @@ Do **not** deploy with the repository's committed `adapters/edge/cloudflare/wran
 6. **Keep spend bounded at \$0/month:**
    - Ensure the public `r2.dev` bucket URL remains **disabled** so all asset reads flow through Worker quotas and `caches.default`:
      ```text
-     npx --prefix adapters/edge/cloudflare wrangler r2 bucket dev-url get my-lsl-site-assets
+     npx --prefix adapters/edge/cloudflare cf r2 buckets domains managed get my-lsl-site-assets
      ```
-   - `wrangler.example.toml` includes `[triggers] crons = ["15 * * * *"]` (pruning expired `auth_challenges`, `sessions`, and `step_up_grants`) and documents optional quota overrides (`MAX_GLOBAL_ASSETS_BYTES`, `MAX_USER_ASSETS_BYTES`, `MAX_SITE_ASSETS_BYTES`, `MAX_SITE_ASSETS_COUNT`, `MAX_TOTAL_USERS`, `MAX_ACTIVE_CHALLENGES`, `MAX_USER_SITES`).
-   - `SPONSOR_URL = ""` disables the upstream Sponsor link in published `/u/:handle/:slug` SSR pages by default.
-7. **Bind a custom domain and enable Cloudflare Free-tier WAF:**
-   - Zone-level WAF custom rules, WAF Rate Limiting rules, and Worker `caches.default` caching do **not** run on `*.workers.dev`.
-   - Attach a subdomain in a Cloudflare DNS zone on your account inside `wrangler.toml`:
-     ```toml
-     workers_dev = false
-     routes = [{ pattern = "lsl.example.com", custom_domain = true }]
-     ```
-   - Deploy:
+   - Configure spend notifications via `cf`:
      ```text
-     npx --prefix adapters/edge/cloudflare wrangler deploy
+     npx --prefix adapters/edge/cloudflare cf billing spend-policies create --product-id workers --action notification --threshold-cents 100 --notification-email ops@example.com --enabled true
      ```
-   - In the Cloudflare Dashboard for `example.com` -> **Security -> WAF -> Rate limiting rules**, create one Free-tier rule:
-     - Expression: `(http.host eq "lsl.example.com" and (starts_with(http.request.uri.path, "/api/auth/") or (http.request.method eq "POST" and contains(http.request.uri.path, "/assets"))))`
-     - Threshold: `20` requests per `10 seconds`, Characterize by `IP`, Action: `Block` for `10 seconds`.
+   - `cloudflare.config.example.ts` includes `triggers.scheduled({ schedule: "15 * * * *" })` (pruning expired `auth_challenges`, `sessions`, and `step_up_grants`) and documents optional quota overrides (`MAX_GLOBAL_ASSETS_BYTES`, `MAX_USER_ASSETS_BYTES`, `MAX_SITE_ASSETS_BYTES`, `MAX_SITE_ASSETS_COUNT`, `MAX_TOTAL_USERS`, `MAX_ACTIVE_CHALLENGES`, `MAX_USER_SITES`).
+   - `SPONSOR_URL: bindings.text("")` disables the upstream Sponsor link in published `/u/:handle/:slug` SSR pages by default.
+7. **Bind a custom domain and enable Cloudflare Free-tier WAF via `cf`:**
+   - Zone-level WAF custom rules, WAF Rate Limiting rules, and Worker `caches.default` caching do **not** run on `*.workers.dev`.
+   - Attach a subdomain in a Cloudflare DNS zone on your account inside `cloudflare.config.ts`:
+     ```ts
+     workersDev: false,
+     domains: ["lsl.example.com"],
+     ```
+   - Build and deploy via `cf`:
+     ```text
+     npx --prefix adapters/edge/cloudflare cf build
+     npx --prefix adapters/edge/cloudflare cf deploy --prebuilt
+     ```
+   - Preview and apply the Free-tier `http_ratelimit` zone ruleset entrypoint using `cf rulesets` (append `--dry-run` first to inspect the API payload):
+     ```text
+     npx --prefix adapters/edge/cloudflare cf rulesets entrypoint replace http_ratelimit --zone example.com --name "lsl-rate-limit" --rules '[{"description":"LSL auth and upload limit","enabled":true,"expression":"(http.host eq \"lsl.example.com\" and (starts_with(http.request.uri.path, \"/api/auth/\") or (http.request.method eq \"POST\" and contains(http.request.uri.path, \"/assets\"))))","action":"block","ratelimit":{"characteristics":["ip.src"],"period":10,"requests_per_period":20,"mitigation_timeout":10}}]' --dry-run
+     ```
 8. **Optional custom-domain alignment:** In `adapters/browser/web/index.html`, set `<meta name="lsl-edge-url" content="https://lsl.example.com">` and `<meta name="lsl-sponsor-url" content="">` before building `dist/`.
 
 ---
@@ -242,31 +248,31 @@ If you fork this project, self-host it, or host your own `.lsl` site on our infr
 
 ## Mandatory Verified Email, Email Recovery, and Pre-Registered Super-Admins
 
-By default, production Cloudflare Workers deployments require verified email during new passkey registration (`EMAIL_VERIFICATION_REQUIRED = "true"` in `wrangler.toml`) without storing any plaintext email addresses in D1. Every email is stored solely as a keyed `email_lookup` HMAC tag plus per-record random `email_salt` and `email_hash`.
+By default, production Cloudflare Workers deployments require verified email during new passkey registration (`EMAIL_VERIFICATION_REQUIRED: bindings.text("true")` in `cloudflare.config.ts`) without storing any plaintext email addresses in D1. Every email is stored solely as a keyed `email_lookup` HMAC tag plus per-record random `email_salt` and `email_hash`.
 
 ### 1. Configure an Outbound Email Provider (Cloudflare Edge)
 
-Pick one provider and set its secret via Wrangler (never commit keys to git):
+Pick one provider and set its secret via `cf workers secrets update` (never commit keys to git):
 
 - **Resend (default for `lsl.updraft.work`):**
   ```text
-  ./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put RESEND_API_KEY --cwd adapters/edge/cloudflare
+  npx --prefix adapters/edge/cloudflare cf workers secrets update RESEND_API_KEY --worker my-lsl-edge
   ```
-- **Postmark:** `wrangler secret put POSTMARK_SERVER_TOKEN` (optionally set `EMAIL_PROVIDER = "postmark"`)
-- **Mailgun:** `wrangler secret put MAILGUN_API_KEY` + set `MAILGUN_DOMAIN` (and `MAILGUN_REGION = "eu"` for EU domains)
-- **Brevo:** `wrangler secret put BREVO_API_KEY`
-- **Custom HTTPS Webhook:** `wrangler secret put EMAIL_WEBHOOK_URL` (and optional `EMAIL_WEBHOOK_TOKEN`)
-- **Local Development Console Mode (no mail account needed):** set `EMAIL_PROVIDER = "console"` and `ALLOW_CONSOLE_EMAIL = "true"` (or access on `localhost`/`127.0.0.1`) to log 6-digit codes and magic links to the Worker console and return dev hints locally.
+- **Postmark:** `cf workers secrets update POSTMARK_SERVER_TOKEN --worker my-lsl-edge` (optionally set `EMAIL_PROVIDER: bindings.text("postmark")`)
+- **Mailgun:** `cf workers secrets update MAILGUN_API_KEY --worker my-lsl-edge` + set `MAILGUN_DOMAIN` (and `MAILGUN_REGION: bindings.text("eu")` for EU domains)
+- **Brevo:** `cf workers secrets update BREVO_API_KEY --worker my-lsl-edge`
+- **Custom HTTPS Webhook:** `cf workers secrets update EMAIL_WEBHOOK_URL --worker my-lsl-edge` (and optional `EMAIL_WEBHOOK_TOKEN`)
+- **Local Development Console Mode (no mail account needed):** set `EMAIL_PROVIDER: bindings.text("console")` and `ALLOW_CONSOLE_EMAIL: bindings.text("true")` (or access on `localhost`/`127.0.0.1`) to log 6-digit codes and magic links to the Worker console and return dev hints locally.
 
 ### 2. Pre-Register Global `super_admin` Emails
 
 Keep personal operator emails out of git by setting them as a Cloudflare Worker secret:
 
 ```text
-./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put SUPER_ADMIN_EMAILS --cwd adapters/edge/cloudflare
+npx --prefix adapters/edge/cloudflare cf workers secrets update SUPER_ADMIN_EMAILS --worker my-lsl-edge
 ```
 
-Enter one or more comma-separated email addresses when prompted. Alternatively, precompute `email_lookup` HMAC hashes using `scripts/hash_admin_email.mjs` and set `SUPER_ADMIN_EMAIL_HASHES` in `wrangler.toml`:
+Enter one or more comma-separated email addresses when prompted. Alternatively, precompute `email_lookup` HMAC hashes using `scripts/hash_admin_email.mjs` and set `SUPER_ADMIN_EMAIL_HASHES` in `cloudflare.config.ts`:
 
 ```text
 EMAIL_HASH_PEPPER="<your-secret-pepper>" /opt/homebrew/bin/mise x -- node scripts/hash_admin_email.mjs --email admin@example.com
@@ -317,8 +323,8 @@ LSL_TELEMETRY_PG_URL="postgres://lsl_telemetry:replace-me@db.example.com:5432/ls
 Set an HTTPS PostgREST or Hyperdrive HTTP bridge endpoint and optional API key secret on the Worker:
 
 ```text
-./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put LSL_TELEMETRY_PG_REST_URL --cwd adapters/edge/cloudflare
-./adapters/edge/cloudflare/node_modules/.bin/wrangler secret put LSL_TELEMETRY_PG_API_KEY --cwd adapters/edge/cloudflare
+npx --prefix adapters/edge/cloudflare cf workers secrets update LSL_TELEMETRY_PG_REST_URL --worker my-lsl-edge
+npx --prefix adapters/edge/cloudflare cf workers secrets update LSL_TELEMETRY_PG_API_KEY --worker my-lsl-edge
 ```
 
 `LSL_TELEMETRY_PG_REST_URL` accepts `https://` URLs without embedded credentials (or loopback `http://localhost` / `http://127.0.0.1` in local development). Outbound telemetry calls use `redirect: "manual"` and run asynchronously without blocking client responses.

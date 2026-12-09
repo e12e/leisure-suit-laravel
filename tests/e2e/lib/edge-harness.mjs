@@ -13,7 +13,7 @@ const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(THIS_DIR, "../../..");
 export const EDGE_DIR = path.join(REPO_ROOT, "adapters", "edge", "cloudflare");
 export const EDGE_SCHEMA_PATH = path.join(EDGE_DIR, "schema.sql");
-export const EDGE_WRANGLER_PATH = path.join(EDGE_DIR, "wrangler.toml");
+export const EDGE_CONFIG_PATH = path.join(EDGE_DIR, "cloudflare.config.ts");
 export const EDGE_WORKER_PATH = path.join(EDGE_DIR, "src", "worker.js");
 export const EDGE_PKG_PATH = path.join(EDGE_DIR, "package.json");
 export const DIST_JS_ENTRY_PATH = path.join(REPO_ROOT, "dist", "js-entry.js");
@@ -87,8 +87,8 @@ export function readEdgeSchemaSql() {
   return fs.readFileSync(EDGE_SCHEMA_PATH, "utf8");
 }
 
-export function readEdgeWranglerToml() {
-  return fs.readFileSync(EDGE_WRANGLER_PATH, "utf8");
+export function readEdgeCloudflareConfig() {
+  return fs.readFileSync(EDGE_CONFIG_PATH, "utf8");
 }
 
 function normalizeD1Value(value) {

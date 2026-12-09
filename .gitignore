@@ -3,6 +3,7 @@
 .env
 .env.*
 .dev.vars
+.cloudflare/
 .wrangler/
 compiled/
 *.zo

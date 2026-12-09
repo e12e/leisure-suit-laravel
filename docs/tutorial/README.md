@@ -41,7 +41,7 @@ This crosswalk maps each standard PHP Laravel concept to its equivalent in `leis
 | Full-Text Search | Laravel Scout (`Model::search(...)`) / `whereFullText` | Portable `core/search.rkt` (`search-world`) merged with SQLite FTS5 `bm25(...)` on `GET /api/search` |
 | Frontend and Views | Blade templates or `Inertia::render(...)` + Vite | `adapters/browser/entry.rkt` -> `dist/js-entry.js`, `modes/` (`Adventure` / `Browse Site` / `Wizard`), `verbs.js`, `reader-modal.js`, `map.js`, `stage/` |
 | Authentication and AuthZ | Session `User` model + `Gate` / `Policy` classes | In-world `authenticated` / `owner` flags + Cloudflare Workers `@simplewebauthn/server` Passkeys + D1 `sites` / `site_records` / `site_relations` / `site_revisions` |
-| Deployment | `php artisan serve` / Laravel Forge / Laravel Cloud | Static GitHub Pages (`dist/` + `IndexedDB`) or Cloudflare Workers + D1 (`adapters/edge/cloudflare/wrangler.toml`) |
+| Deployment | `php artisan serve` / Laravel Forge / Laravel Cloud | Static GitHub Pages (`dist/` + `IndexedDB`) or Cloudflare Workers + D1 (`adapters/edge/cloudflare/cloudflare.config.ts`) |
 | Automated Testing | PHPUnit / Pest feature tests (`RefreshDatabase`, `$this->actingAs`) | `raco test tests/`, `check_racks.rkt`, `mise run test-unit`, `mise run test-gherkin`, Node 24 smoke + `test_edge_worker.mjs`, Python hygiene/asset/snippet checks |
 
 ## Build-Along Application: Tiny LinkedIn

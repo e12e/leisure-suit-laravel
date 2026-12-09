@@ -50,14 +50,14 @@ With a credit card on file for Cloudflare R2, non-fixed overage charges can occu
    - `src/edge/ai.js` & `src/edge/deploy.js`: Added `redirect: "error"` on outbound `fetch` calls, capped `loadGeneratedAssetsForSite` at 12 assets / 16 MB cumulative RAM, and pruned `site_deployments` to the latest 50 rows per site.
    - `src/mcp/{protocol,main-tools,site-tools}.js`: Capped MCP JSON-RPC request bodies at `256 KB` (`413`), capped custom `lslSource` MCP calls at `128 KB`, added `LIMIT 50` to `list_published_sites` and `get_record_revisions`, and deferred `hydrateSiteState` until after `resources/list`.
 
-### Required Manual Cloudflare Dashboard Steps
+### Cloudflare CLI Operational Hardening Steps (`cf`)
 
-Code-level quotas keep D1 and R2 within free-tier boundaries under normal Worker execution, **but** Cloudflare R2 does not yet offer a hard automatic billing cutoff toggle like Workers Paid Spend Management, and `caches.default` in Workers only activates behind a proxied custom domain (not `*.workers.dev`). Complete these four steps in the Cloudflare Dashboard:
+Code-level quotas keep D1 and R2 within free-tier boundaries under normal Worker execution, **but** Cloudflare R2 does not yet offer a hard automatic billing cutoff toggle like Workers Paid Spend Management, and `caches.default` in Workers only activates behind a proxied custom domain (not `*.workers.dev`). Complete these four steps via the Cloudflare CLI (`cf`):
 
-1. **Set Budget Alerts (`Manage Account` -> `Billing` -> `Billable Usage` -> `Create budget alert`):** Add alerts at **\$1/month** and **\$10/month** so any unexpected usage triggers immediate email notice (informational; does not block traffic).
-2. **Add a Free WAF Rate-Limiting Rule (requires a proxied custom zone, e.g. via your Domeneshop domain):**
-   - Rule: `(http.request.uri.path starts_with "/api/" or http.request.uri.path starts_with "/u/")` -> threshold `30 requests / 10 seconds` -> `Block` for `1 minute`. This drops floods at the edge before they count toward Workers Free `100,000 req/day` or D1 rows.
-3. **Move Public Traffic Off `*.workers.dev` Onto a Custom Domain Route:** Attach a custom hostname (e.g. `lsl.yourdomain`) so Cloudflare `caches.default` and WAF rules actually take effect in front of `/u/:handle/:slug/assets/*`.
+1. **Set Spend Policies / Alerts (`cf billing spend-policies create`):** Add notification policies at `100` and `1000` US cents (`$1` / `$10`) so any unexpected usage triggers immediate email notice (informational; does not block traffic).
+2. **Add a Free WAF Rate-Limiting Rule (`cf rulesets entrypoint replace http_ratelimit --zone <domain>`):**
+   - Expression: `(http.request.uri.path starts_with "/api/" or http.request.uri.path starts_with "/u/")` -> threshold `30 requests / 10 seconds` -> `Block` for `60 seconds`. This drops floods at the edge before they count toward Workers Free `100,000 req/day` or D1 rows.
+3. **Move Public Traffic Off `*.workers.dev` Onto a Custom Domain Route:** Attach `domains: ["lsl.yourdomain"]` in `cloudflare.config.ts` so Cloudflare `caches.default` and WAF rules actually take effect in front of `/u/:handle/:slug/assets/*`.
 4. **Optional Follow-up Hardening:** Wire frontend UI passkey step-up before calling `/api/ai/generate-*`, then enable `requireStepUp(request, env, user, "ai_generate")` in `src/edge/ai.js` and mark `step_up_grants.consumed_at` after single use (`auth.js:1015`). Also consider adding authenticated `DELETE /api/sites/:slug` and `DELETE /api/sites/:slug/assets/:id` cleanup endpoints that delete matching `r2_key` objects from R2.
 
 ---

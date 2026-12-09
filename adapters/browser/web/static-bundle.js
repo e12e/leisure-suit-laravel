@@ -818,7 +818,7 @@ jobs:
 
 function buildCloudflareWorkflowYaml(projectName) {
   const safeName = sanitizeCfProjectName(projectName);
-  return `name: Deploy Static LSL Site to Cloudflare Pages
+  return `name: Deploy Static LSL Site to Cloudflare
 
 on:
   push:
@@ -831,16 +831,18 @@ permissions:
 jobs:
   deploy-cloudflare:
     runs-on: ubuntu-latest
+    env:
+      CF_SEND_TELEMETRY: "false"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - name: Deploy to Cloudflare Pages
+      - name: Deploy to Cloudflare via cf CLI
         env:
           CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 pages deploy . --project-name=${safeName}
+        run: npx --yes cf@1 deploy . --message "Deploy ${safeName}"
 `;
 }
 

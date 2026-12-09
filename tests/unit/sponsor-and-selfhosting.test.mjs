@@ -125,21 +125,22 @@ test("SSR renderPublicSiteHtml and renderPublicArticleHtml support configurable 
   assert.equal(bundleUnsafeSponsor.files["index.html"].includes("javascript:alert"), false);
 });
 
-test("Self-hosting artifacts, FUNDING.yml, wrangler.example.toml, and portable Racket launcher exist and are clean", () => {
+test("Self-hosting artifacts, FUNDING.yml, cloudflare.config.example.ts, and portable Racket launcher exist and are clean", () => {
   const funding = fs.readFileSync(path.join(repoRoot, ".github/FUNDING.yml"), "utf8");
   assert.ok(funding.includes("github: [e12e]"));
 
-  const wranglerExample = fs.readFileSync(
-    path.join(repoRoot, "adapters/edge/cloudflare/wrangler.example.toml"),
+  const cfConfigExample = fs.readFileSync(
+    path.join(repoRoot, "adapters/edge/cloudflare/cloudflare.config.example.ts"),
     "utf8",
   );
-  assert.ok(wranglerExample.includes("REPLACE_WITH_YOUR_D1_DATABASE_ID"));
-  assert.ok(wranglerExample.includes('SPONSOR_URL = ""'));
-  assert.equal(wranglerExample.includes("f2f89094-83c5-4f66-81a8-d7c4672baf33"), false);
+  assert.ok(cfConfigExample.includes("REPLACE_WITH_YOUR_D1_DATABASE_ID"));
+  assert.ok(cfConfigExample.includes('SPONSOR_URL: bindings.text("")'));
+  assert.equal(cfConfigExample.includes("f2f89094-83c5-4f66-81a8-d7c4672baf33"), false);
 
   const selfHostingDoc = fs.readFileSync(path.join(repoRoot, "docs/SELF_HOSTING.md"), "utf8");
   assert.ok(selfHostingDoc.includes("IndexedDB"));
-  assert.ok(selfHostingDoc.includes("wrangler.example.toml"));
+  assert.ok(selfHostingDoc.includes("cloudflare.config.example.ts"));
+  assert.ok(selfHostingDoc.includes("cf deploy"));
 
   const dockerfile = fs.readFileSync(path.join(repoRoot, "Dockerfile"), "utf8");
   assert.ok(dockerfile.includes("adapters/server/main.rkt"));

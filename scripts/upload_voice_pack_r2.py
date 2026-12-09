@@ -7,6 +7,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,14 +21,17 @@ DEFAULT_BUCKET = "lsl-site-assets"
 DEFAULT_PREFIX = "voice"
 
 
-def resolve_npx_bin() -> str:
-    which_npx = shutil.which("npx")
-    if which_npx:
-        return which_npx
-    mise_npx = Path.home() / ".local" / "share" / "mise" / "shims" / "npx"
-    if mise_npx.is_file():
-        return str(mise_npx)
-    raise RuntimeError("Could not locate npx binary")
+def resolve_cf_bin(repo_root: Path) -> str:
+    local_bin = repo_root / "adapters" / "edge" / "cloudflare" / "node_modules" / ".bin" / "cf"
+    if local_bin.is_file():
+        return str(local_bin)
+    which_cf = shutil.which("cf")
+    if which_cf:
+        return which_cf
+    raise RuntimeError(
+        "Could not locate `cf` binary. Run `npm --prefix adapters/edge/cloudflare ci` "
+        "or `npm install --global cf@latest`."
+    )
 
 
 def sha256_file(path: Path) -> str:
@@ -42,35 +46,33 @@ def sha256_file(path: Path) -> str:
 
 
 def put_r2_object(
-    npx_bin: str,
+    cf_bin: str,
     repo_root: Path,
     bucket: str,
     object_key: str,
     file_path: Path,
     content_type: str,
-    cache_control: str,
 ) -> None:
+    edge_dir = repo_root / "adapters" / "edge" / "cloudflare"
     cmd = [
-        npx_bin,
-        "--prefix",
-        "adapters/edge/cloudflare",
-        "wrangler",
+        cf_bin,
         "r2",
-        "object",
+        "objects",
         "put",
-        f"{bucket}/{object_key}",
+        object_key,
+        "--bucket-name",
+        bucket,
         "--file",
         str(file_path),
         "--content-type",
         content_type,
-        "--cache-control",
-        cache_control,
-        "--remote",
     ]
-    res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True)
+    env = dict(os.environ)
+    env.setdefault("CF_SEND_TELEMETRY", "false")
+    res = subprocess.run(cmd, cwd=edge_dir, env=env, capture_output=True, text=True)
     if res.returncode != 0:
         detail = (res.stderr or res.stdout or "").strip()[-400:]
-        raise RuntimeError(f"wrangler r2 put failed for {object_key}: {detail}")
+        raise RuntimeError(f"cf r2 objects put failed for {object_key}: {detail}")
 
 
 def save_json_atomic(path: Path, payload: dict[str, Any]) -> None:
@@ -120,7 +122,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--workers",
         type=int,
         default=8,
-        help="Concurrent wrangler upload workers (default: 8).",
+        help="Concurrent `cf r2 objects put` upload workers (default: 8).",
     )
     parser.add_argument(
         "--force",
@@ -202,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    npx_bin = resolve_npx_bin()
+    cf_bin = resolve_cf_bin(repo_root)
     state_lock = threading.Lock()
     uploaded_count = 0
     total = len(pending)
@@ -213,13 +215,12 @@ def main(argv: list[str] | None = None) -> int:
             futures = {
                 pool.submit(
                     put_r2_object,
-                    npx_bin,
+                    cf_bin,
                     repo_root,
                     args.bucket,
                     f"{prefix}/{filename}",
                     clip_path,
                     mime,
-                    "public, max-age=31536000, immutable",
                 ): (filename, digest)
                 for filename, (clip_path, mime, digest) in pending
             }
@@ -235,13 +236,12 @@ def main(argv: list[str] | None = None) -> int:
 
     save_json_atomic(state_path, uploaded_state)
     put_r2_object(
-        npx_bin,
+        cf_bin,
         repo_root,
         args.bucket,
         f"{prefix}/voice-manifest.json",
         manifest_path,
         "application/json; charset=utf-8",
-        "public, max-age=300",
     )
     print(
         f"Uploaded {uploaded_count} clip(s) + {prefix}/voice-manifest.json to r2://{args.bucket}/{prefix}/"

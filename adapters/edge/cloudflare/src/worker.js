@@ -474,8 +474,12 @@ async function routeEdgeRequest(request, env, ctx = null) {
       return jsonResponse({ ok: false, status: 404, error: "Voice asset not found." }, 404);
     }
 
-    if (pathname === "/api/votes" && method === "GET") {
-      return handleListVotes(request, env);
+    if (pathname === "/api/votes" && (method === "GET" || method === "HEAD")) {
+      const res = await handleListVotes(request, env);
+      if (method === "HEAD") {
+        return new Response(null, { status: res.status, headers: res.headers });
+      }
+      return res;
     }
     if (pathname === "/api/votes" && method === "POST") {
       return handleCreateVote(request, env);

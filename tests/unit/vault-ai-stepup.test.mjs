@@ -149,11 +149,10 @@ async function seedGrant(db, { userId, sessionId, credId, scope = "vault_write",
   return token;
 }
 
-test("wrangler.toml configures R2 SITE_ASSETS (lsl-site-assets)", () => {
-  const wrangler = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/wrangler.toml"), "utf8");
-  assert.match(wrangler, /\[\[r2_buckets\]\]/);
-  assert.match(wrangler, /binding\s*=\s*"SITE_ASSETS"/);
-  assert.match(wrangler, /bucket_name\s*=\s*"lsl-site-assets"/);
+test("cloudflare.config.ts configures R2 SITE_ASSETS (lsl-site-assets)", () => {
+  const cfConfig = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/cloudflare.config.ts"), "utf8");
+  assert.match(cfConfig, /SITE_ASSETS\s*:\s*bindings\.r2\s*\(/);
+  assert.match(cfConfig, /name\s*:\s*"lsl-site-assets"/);
 });
 
 test("schema.sql is idempotent and defines Track C tables, indexes, and step_up CHECK", async () => {

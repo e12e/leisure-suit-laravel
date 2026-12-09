@@ -14,15 +14,15 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const EDGE_DIR = path.join(REPO_ROOT, "adapters/edge/cloudflare");
-const WRANGLER_TOML = fs.readFileSync(path.join(EDGE_DIR, "wrangler.toml"), "utf8");
+const EDGE_CONFIG_TS = fs.readFileSync(path.join(EDGE_DIR, "cloudflare.config.ts"), "utf8");
 const SCHEMA_SQL = fs.readFileSync(path.join(EDGE_DIR, "schema.sql"), "utf8");
 
-function parseWranglerCompatibility(tomlText) {
-  const dateMatch = tomlText.match(/^\s*compatibility_date\s*=\s*"([^"]+)"/m);
-  const flagsMatch = tomlText.match(/^\s*compatibility_flags\s*=\s*\[([^\]]*)\]/m);
+function parseEdgeConfigCompatibility(configText) {
+  const dateMatch = configText.match(/\bcompatibilityDate\s*:\s*["']([^"']+)["']/);
+  const flagsMatch = configText.match(/\bcompatibilityFlags\s*:\s*\[([^\]]*)\]/);
   const compatibilityDate = dateMatch ? dateMatch[1] : "2025-04-01";
   const compatibilityFlags = flagsMatch
-    ? Array.from(flagsMatch[1].matchAll(/"([^"]+)"/g), (m) => m[1])
+    ? Array.from(flagsMatch[1].matchAll(/["']([^"']+)["']/g), (m) => m[1])
     : ["nodejs_compat"];
   return { compatibilityDate, compatibilityFlags };
 }
@@ -88,7 +88,7 @@ test(
       const { port } = server.address();
       const script = await bundleWorkerForWorkerd();
       const scriptPath = path.join(EDGE_DIR, "src/worker.js");
-      const { compatibilityDate, compatibilityFlags } = parseWranglerCompatibility(WRANGLER_TOML);
+      const { compatibilityDate, compatibilityFlags } = parseEdgeConfigCompatibility(EDGE_CONFIG_TS);
 
       mfOk = new Miniflare(
         convertV4MiniflareOptions({

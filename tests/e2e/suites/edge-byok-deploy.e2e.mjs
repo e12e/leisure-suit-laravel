@@ -2014,11 +2014,11 @@ The player starts authenticated.
     id: "F22-T1-01",
     feature: 22,
     tier: 1,
-    title: "wrangler.toml configures R2 SITE_ASSETS (lsl-site-assets) & schema.sql defines site_assets",
+    title: "cloudflare.config.ts configures R2 SITE_ASSETS (lsl-site-assets) & schema.sql defines site_assets",
     async fn() {
-      const wrangler = edge.readEdgeWranglerToml();
-      assert.match(wrangler, /binding\s*=\s*"SITE_ASSETS"/);
-      assert.match(wrangler, /bucket_name\s*=\s*"lsl-site-assets"/);
+      const cfConfig = edge.readEdgeCloudflareConfig();
+      assert.match(cfConfig, /SITE_ASSETS\s*:\s*bindings\.r2\s*\(/);
+      assert.match(cfConfig, /name\s*:\s*"lsl-site-assets"/);
 
       const schema = edge.readEdgeSchemaSql();
       assert.ok(schema.includes("site_assets"), "schema.sql must define site_assets");

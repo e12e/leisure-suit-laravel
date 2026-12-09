@@ -10,7 +10,7 @@ This chapter maps standard PHP Laravel (`laravel.com/docs/authentication`, `auth
 | Authorization Rules | `Gate::define` / `Policy` classes and `can:` middleware | `Before` and `Check` `refuse 401`/`403` + Edge `owner_user_id` ownership check |
 | Credential Storage | `users` password hashes / Sanctum `personal_access_tokens` | `passkey_credentials` (WebAuthn public key + counter) in Cloudflare D1 |
 | Static / Local Deploy | Local `php artisan serve` | Native `artisan serve` or static GitHub Pages (`dist/` + `IndexedDB`) |
-| Cloud Production Deploy | Laravel Forge / Laravel Cloud | Cloudflare Workers + D1 (`adapters/edge/cloudflare/wrangler.toml`) |
+| Cloud Production Deploy | Laravel Forge / Laravel Cloud | Cloudflare Workers + D1 (`adapters/edge/cloudflare/cloudflare.config.ts`) |
 
 ## World-Level Authentication and Authorization
 
@@ -69,23 +69,24 @@ Because `build_browser.py` forbids root-absolute asset URLs, `dist/` works direc
 
 ## Deploying Same-Origin Edge Runtime to Your Own Cloudflare Account
 
-`adapters/edge/cloudflare/wrangler.toml` in this repository is bound to the demo deployment's D1 database (`f2f89094-83c5-4f66-81a8-d7c4672baf33`) and R2 bucket (`lsl-site-assets`), plus an hourly cleanup cron (`[triggers] crons = ["15 * * * *"]`). To self-host on your own Cloudflare account:
+`adapters/edge/cloudflare/cloudflare.config.ts` in this repository is bound to the demo deployment's D1 database (`f2f89094-83c5-4f66-81a8-d7c4672baf33`) and R2 bucket (`lsl-site-assets`), plus an hourly cleanup cron (`triggers.scheduled({ schedule: "15 * * * *" })`). To self-host on your own Cloudflare account via the GA Cloudflare CLI (`cf`):
 
-1. Start from `adapters/edge/cloudflare/wrangler.example.toml` (`cp adapters/edge/cloudflare/wrangler.example.toml adapters/edge/cloudflare/wrangler.toml`).
-2. Create your own D1 database (`wrangler d1 create`) and R2 bucket (`wrangler r2 bucket create`), set your `database_id` in `wrangler.toml`, and keep public `r2.dev` bucket access disabled (`wrangler r2 bucket dev-url get <bucket>`).
+1. Start from `adapters/edge/cloudflare/cloudflare.config.example.ts` (`cp adapters/edge/cloudflare/cloudflare.config.example.ts adapters/edge/cloudflare/cloudflare.config.ts`).
+2. Create your own D1 database (`cf d1 create --name <name>`) and R2 bucket (`cf r2 buckets create --name <name>`), set your `id` in `cloudflare.config.ts`, and keep public `r2.dev` bucket access disabled (`cf r2 buckets domains managed get <bucket>`).
 3. Run the build, install dependencies, apply `schema.sql`, and optionally configure `BYOK_MASTER_KEY` and `SPONSOR_URL`:
 
 ```text
 python3 scripts/build_browser.py
 npm --prefix adapters/edge/cloudflare ci
-npx --prefix adapters/edge/cloudflare wrangler d1 execute my-lsl-edge-db --remote --file adapters/edge/cloudflare/schema.sql
-npx --prefix adapters/edge/cloudflare wrangler secret put BYOK_MASTER_KEY
-npx --prefix adapters/edge/cloudflare wrangler deploy
+python3 scripts/apply_d1_schema.py --database-id <YOUR_D1_DATABASE_ID>
+npx --prefix adapters/edge/cloudflare cf workers secrets update BYOK_MASTER_KEY --worker my-lsl-edge
+npx --prefix adapters/edge/cloudflare cf build
+npx --prefix adapters/edge/cloudflare cf deploy --prebuilt
 ```
 
-4. For Cloudflare WAF rate limiting and Worker `caches.default` caching, attach a custom domain (`routes = [{ pattern = "lsl.example.com", custom_domain = true }]`, `workers_dev = false`) as documented in [docs/SELF_HOSTING.md](../SELF_HOSTING.md).
+4. For Cloudflare WAF rate limiting and Worker `caches.default` caching, attach a custom domain (`domains: ["lsl.example.com"]`, `workersDev: false`) as documented in [docs/SELF_HOSTING.md](../SELF_HOSTING.md).
 
-Never commit `.env`, `.dev.vars`, or `.wrangler/` state directories; `scripts/check_repo_hygiene.py` flags them automatically.
+Never commit `.env`, `.dev.vars`, `.cloudflare/`, or `.wrangler/` state directories; `scripts/check_repo_hygiene.py` flags them automatically.
 
 ## Step 6 (Build-Along): Auth-Guarded Publishing Flow
 

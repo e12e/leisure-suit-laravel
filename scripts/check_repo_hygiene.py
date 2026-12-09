@@ -48,7 +48,7 @@ FORBIDDEN_EXTENSIONS: tuple[str, ...] = (
 )
 
 FORBIDDEN_DIRS: frozenset[str] = frozenset(
-    {".wrangler", "models", "dist", "js-build", "compiled"}
+    {".cloudflare", ".wrangler", "models", "dist", "js-build", "compiled"}
 )
 
 # Built dynamically so this script does not contain literal host path segments.

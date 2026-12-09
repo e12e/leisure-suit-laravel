@@ -34,7 +34,7 @@ If you want to help cover upstream hosting, domain, CI/CD, and AI tooling costs 
 
 - **GitHub Sponsors:** <https://github.com/sponsors/e12e> (also configured in [`.github/FUNDING.yml`](.github/FUNDING.yml))
 
-When deployed via `adapters/edge/cloudflare/` (`wrangler.toml`, `schema.sql`, `src/worker.js`, `src/edge/*`, `src/mcp/*`), the Cloudflare Worker serves the same `dist/` static assets alongside same-origin `@simplewebauthn/server` WebAuthn passkey registration/login (`/api/auth/*`), salted zero-plaintext email verification and recovery (`/api/auth/email/*`, `/api/auth/recovery/email/*`), `HttpOnly; Secure; SameSite=Lax` D1 sessions, `super_admin` moderation (`/api/admin/*`), optional BYOK Gemini neural TTS (`POST /api/ai/tts`, while `POST /api/ai/generate-audio` returns `404`), multi-tenant site persistence with normalized `site_records`/`site_relations`/`site_revisions` and optimistic `version` `409` checks (`/api/sites/*`, `/api/sites/public/:handle/:slug`), and interactive published pages (`/u/:handle/:slug`, `/u/:handle/:slug/p/:record-slug`).
+When deployed via `adapters/edge/cloudflare/` (`cloudflare.config.ts`, `vite.config.ts`, `schema.sql`, `src/worker.js`, `src/edge/*`, `src/mcp/*`), the Cloudflare Worker serves the same `dist/` static assets alongside same-origin `@simplewebauthn/server` WebAuthn passkey registration/login (`/api/auth/*`), salted zero-plaintext email verification and recovery (`/api/auth/email/*`, `/api/auth/recovery/email/*`), `HttpOnly; Secure; SameSite=Lax` D1 sessions, `super_admin` moderation (`/api/admin/*`), optional BYOK Gemini neural TTS (`POST /api/ai/tts`, while `POST /api/ai/generate-audio` returns `404`), multi-tenant site persistence with normalized `site_records`/`site_relations`/`site_revisions` and optimistic `version` `409` checks (`/api/sites/*`, `/api/sites/public/:handle/:slug`), and interactive published pages (`/u/:handle/:slug`, `/u/:handle/:slug/p/:record-slug`).
 
 When running locally via `mise run serve` (`adapters/server/main.rkt`), the browser UI connects to the native Racket HTTP + SQLite FTS5 server (`GET /api/search`, `GET /api/sitemap`, `--world <file.lsl>`, `--admin-token` / `LSL_ADMIN_TOKEN`, `--cors-origin` / `LSL_CORS_ORIGIN`, `--super-admin-emails`), supports bridging voice input to Ollama (`/api/intent`, `/api/voice`), and exposes local neural TTS on `POST /api/tts` (`edge-tts`, `piper`, and macOS `say` via `adapters/ai/tts.rkt`).
 
@@ -67,7 +67,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
 - [`docs/security/PRE_LAUNCH_SECURITY_REVIEW.md`](docs/security/PRE_LAUNCH_SECURITY_REVIEW.md) — Pre-launch security, abuse, and cost-exhaustion review
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0022)
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0024)
 - [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — Apache-2.0 licensing, copyright status disclosure, and third-party dependency attributions
 
 ## Quickstart & Local Toolchain

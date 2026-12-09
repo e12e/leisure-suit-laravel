@@ -16,6 +16,7 @@ Do not install duplicate Homebrew Racket binaries unless explicitly requested; u
 - **TTS (initial baseline):** `/usr/bin/say` (macOS native)
 - **Ollama:** `/opt/homebrew/bin/ollama` (start daemon with `ollama serve` when testing AI intent parsing; local manifests observed: `gemma4:e4b`, `qwen3:4b`, `llama3.2:latest`, `devstral:latest`).
 - **Node / Python:** Managed via `mise` (`/Users/e12e/.local/share/mise/shims/node`, `/Users/e12e/.local/share/mise/shims/python3`).
+- **Cloudflare CLI (`cf` 1.0):** Use `cf` (`adapters/edge/cloudflare/node_modules/.bin/cf` or global `cf`) for all Cloudflare operations (`cf auth login`, `cf dev`, `cf build`, `cf deploy`, `cf d1`, `cf r2`, `cf workers secrets`, `cf rulesets`, `cf billing spend-policies`, `cf cli search`, `cf schema`) rather than Wrangler or the Cloudflare web dashboard.
 
 ## 2. Architectural Invariants
 
