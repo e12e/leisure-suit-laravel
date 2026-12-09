@@ -10,6 +10,10 @@
          "../../core/format.rkt"
          "../../core/tracker.rkt"
          "../../core/lsl-compiler.rkt"
+         "../../core/tal-html-parse.rkt"
+         "../../core/tal-metal.rkt"
+         "../../core/tal-context.rkt"
+         "../../core/tal-builtins.rkt"
          (prefix-in bar: "../../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../../examples/blog-wiki.lsl")
          (prefix-in linkedin: "../../examples/tiny-linkedin.lsl")
@@ -44,7 +48,12 @@
  reconcileStateFixtures
  setSessionContext
  markdownExcerpt
- markdownToc)
+ markdownToc
+ evaluateTales
+ renderTalMetalTemplate
+ renderSiteWithTalMetal
+ buildTalMetalContext
+ markdownToHtml)
 
 ;; ---------------------------------------------------------------------------
 ;; Compile-Time .lsl Source Embedding (Zero Runtime FS Dependencies)
@@ -520,6 +529,8 @@
    [design (js-string (world-spec-design spec))]
    [deploySurface (js-string (or (world-spec-deploy-surface spec) "hybrid"))]
    [template (js-string (or (world-spec-template spec) ""))]
+   [slotOverrides (rkt->js (or (world-spec-slot-overrides spec) (hash)))]
+   [layoutBindings (rkt->js (or (world-spec-layout-bindings spec) (hash)))]
    [companionPrompt (js-string (world-spec-companion-prompt spec))]
    [soundtrack (if (string=? st-str "") $/null (js-string st-str))]
    [mapTheme (rkt->js (build-map-theme-data spec))]
@@ -978,3 +989,209 @@
             [text $/null]
             [errors (compile-errors->js errs)]
             [error (js-string err-msg)])))]))
+
+;; ---------------------------------------------------------------------------
+;; Zope TAL/METAL, Markdown->HTML, and Fusebox Context Exports (ADR 0026)
+;; ---------------------------------------------------------------------------
+
+(define (tal-js->rkt v)
+  (cond
+    [(not ($/defined? v)) 'undef]
+    [($/null? v) 'null]
+    [($/typeof v "boolean") v]
+    [($/typeof v "number") v]
+    [($/typeof v "string") (js-string->string v)]
+    [(js-array? v)
+     (define len ($ v 'length))
+     (define i 0)
+     (define acc '())
+     (run-iterative
+      (lambda () (< i len))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 16) (< i len))
+            (define elem (tal-js->rkt ($ v i)))
+            (set! acc (cons (if (eq? elem 'undef) 'null elem) acc))
+            (set! i (+ i 1))
+            (inner (+ k 1))))))
+     (safe-reverse acc)]
+    [(js-object? v)
+     (define keys (($ ($ 'Object) 'keys) v))
+     (define len ($ keys 'length))
+     (define i 0)
+     (define acc (hash))
+     (run-iterative
+      (lambda () (< i len))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 16) (< i len))
+            (define jk ($ keys i))
+            (define rk (js-string->string jk))
+            (unless (or (string=? rk "__proto__")
+                        (string=? rk "constructor")
+                        (string=? rk "prototype"))
+              (define rv (tal-js->rkt ($ v jk)))
+              (unless (eq? rv 'undef)
+                (set! acc (hash-set acc rk rv))))
+            (set! i (+ i 1))
+            (inner (+ k 1))))))
+     acc]
+    [else v]))
+
+(define (tal-rkt->js v)
+  (cond
+    [(eq? v 'null) $/null]
+    [(eq? v 'undef) $/undefined]
+    [(boolean? v) v]
+    [(number? v) v]
+    [(symbol? v) (js-string (symbol->string v))]
+    [(string? v) (js-string v)]
+    [(hash? v)
+     (define obj ($/obj))
+     (define pairs (hash-map v cons))
+     (safe-for-each
+      (lambda (pair)
+        (define key-str
+          (if (symbol? (car pair))
+              (symbol->string (car pair))
+              (format "~a" (car pair))))
+        (unless (or (string=? key-str "__proto__")
+                    (string=? key-str "constructor")
+                    (string=? key-str "prototype"))
+          ($/:= ($ obj (js-string key-str)) (tal-rkt->js (cdr pair)))))
+      pairs)
+     obj]
+    [(list? v)
+     (define arr ($/array))
+     (safe-for-each (lambda (item) ($$ arr.push (tal-rkt->js item))) v)
+     arr]
+    [(or (void? v) (not v)) $/null]
+    [else (js-string (format "~a" v))]))
+
+(define (parse-extra-templates-hash raw-templates allow-scripts?)
+  (define src (if (and raw-templates (not ($/null? raw-templates)) ($/defined? raw-templates) (js-object? raw-templates))
+                  (tal-js->rkt raw-templates)
+                  (hash)))
+  (if (not (hash? src))
+      (hash)
+      (for/fold ([acc (hash)])
+                ([pair (in-list (hash-map src cons))])
+        (define k-str (if (symbol? (car pair)) (symbol->string (car pair)) (format "~a" (car pair))))
+        (define v (cdr pair))
+        (if (string? v)
+            (hash-set acc k-str (parse-html->sxml v #:allow-scripts? allow-scripts?))
+            acc))))
+
+(define (markdownToHtml md [all-things #f])
+  (define s (js-strict-str->rkt md))
+  (define recs
+    (if (and all-things (not ($/null? all-things)) ($/defined? all-things))
+        (let ([decoded (tal-js->rkt all-things)])
+          (if (list? decoded) decoded '()))
+        '()))
+  (js-string (markdown->html (or s "") recs)))
+
+(define (evaluateTales raw-expr [raw-scope #f])
+  (define expr (or (js-strict-str->rkt raw-expr) ""))
+  (define raw-rkt (if (and raw-scope (not ($/null? raw-scope)) ($/defined? raw-scope))
+                      (tal-js->rkt raw-scope)
+                      (hash)))
+  (define scope (if (hash? raw-rkt) raw-rkt (hash)))
+  (define-values (ex? val) (evaluate-tales-with-presence expr scope))
+  (cond
+    [(not ex?) $/undefined]
+    [(not (tal-rkt-present-sentinel? val)) (tal-rkt->js val)]
+    [else $/undefined]))
+
+(define (tal-rkt-present-sentinel? v)
+  (and (not (boolean? v))
+       (not (number? v))
+       (not (string? v))
+       (not (symbol? v))
+       (not (list? v))
+       (not (hash? v))))
+
+(define (renderTalMetalTemplate raw-html [raw-context #f] [raw-opts #f])
+  (define html (or (js-strict-str->rkt raw-html) ""))
+  (define ctx-rkt
+    (if (and raw-context (not ($/null? raw-context)) ($/defined? raw-context))
+        (let ([v (tal-js->rkt raw-context)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (define opts-obj (if (and raw-opts (not ($/null? raw-opts)) ($/defined? raw-opts) (js-object? raw-opts))
+                       raw-opts
+                       #f))
+  (define allow-scripts?
+    (if opts-obj
+        (eq? ($ opts-obj 'allowScripts) #t)
+        #f))
+  (define templates-raw (if opts-obj ($ opts-obj 'templates) #f))
+  (define extra-sxml (parse-extra-templates-hash templates-raw allow-scripts?))
+  (define slot-overrides-raw (if opts-obj ($ opts-obj 'slotOverrides) #f))
+  (define slot-overrides
+    (if (and slot-overrides-raw (not ($/null? slot-overrides-raw)) ($/defined? slot-overrides-raw))
+        (let ([v (tal-js->rkt slot-overrides-raw)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (define doc-sxml (parse-html->sxml html #:allow-scripts? allow-scripts?))
+  (define out-sxml
+    (render-tal-metal-sxml doc-sxml ctx-rkt
+                           #:templates-sxml extra-sxml
+                           #:slot-overrides slot-overrides
+                           #:allow-scripts? allow-scripts?))
+  (js-string (sxml->html-string out-sxml)))
+
+(define (buildTalMetalContext raw-opts)
+  (define rkt-opts
+    (if (and raw-opts (not ($/null? raw-opts)) ($/defined? raw-opts))
+        (let ([v (tal-js->rkt raw-opts)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (tal-rkt->js (build-tal-context rkt-opts)))
+
+(define (renderSiteWithTalMetal raw-opts)
+  (define opts-obj (if (and raw-opts (not ($/null? raw-opts)) ($/defined? raw-opts) (js-object? raw-opts))
+                       raw-opts
+                       #f))
+  (define tname (if opts-obj (or (js-strict-str->rkt ($ opts-obj 'templateName)) "") ""))
+  (define custom-html (if opts-obj (str-trim (or (js-strict-str->rkt ($ opts-obj 'customTemplateHtml)) "")) ""))
+  (define dkey (if opts-obj (or (js-strict-str->rkt ($ opts-obj 'designKey)) "") ""))
+  (define lname (if opts-obj (or (js-strict-str->rkt ($ opts-obj 'layoutName)) "") ""))
+  (define allow-scripts?
+    (if opts-obj (eq? ($ opts-obj 'allowScripts) #t) #f))
+  (define ctx-raw (if opts-obj ($ opts-obj 'context) #f))
+  (define ctx-rkt
+    (if (and ctx-raw (not ($/null? ctx-raw)) ($/defined? ctx-raw))
+        (let ([v (tal-js->rkt ctx-raw)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (define layout-bindings-raw (if opts-obj ($ opts-obj 'layoutBindings) #f))
+  (define layout-bindings
+    (if (and layout-bindings-raw (not ($/null? layout-bindings-raw)) ($/defined? layout-bindings-raw))
+        (let ([v (tal-js->rkt layout-bindings-raw)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (define slot-overrides-raw (if opts-obj ($ opts-obj 'slotOverrides) #f))
+  (define slot-overrides
+    (if (and slot-overrides-raw (not ($/null? slot-overrides-raw)) ($/defined? slot-overrides-raw))
+        (let ([v (tal-js->rkt slot-overrides-raw)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (define extra-sxml (parse-extra-templates-hash (if opts-obj ($ opts-obj 'extraTemplates) #f) allow-scripts?))
+  (define merged-sxml
+    (for/fold ([acc builtin-tal-templates])
+              ([pair (in-list (hash-map extra-sxml cons))])
+      (hash-set acc (car pair) (cdr pair))))
+  (define resolved-key (resolve-template-key tname dkey lname layout-bindings))
+  (define target-sxml
+    (if (not (string=? custom-html ""))
+        (parse-html->sxml custom-html #:allow-scripts? allow-scripts?)
+        (or (hash-ref merged-sxml resolved-key #f)
+            (hash-ref merged-sxml "corporate-page.html" #f)
+            '(*TOP*))))
+  (define out-sxml
+    (render-tal-metal-sxml target-sxml ctx-rkt
+                           #:templates-sxml merged-sxml
+                           #:slot-overrides slot-overrides
+                           #:allow-scripts? allow-scripts?))
+  (js-string (sxml->html-string out-sxml)))

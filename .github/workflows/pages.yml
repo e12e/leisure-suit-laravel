@@ -45,6 +45,9 @@ jobs:
           if ! raco pkg show --user | grep -q 'racketscript-compiler'; then
             raco pkg install --auto --batch racketscript-compiler
           fi
+          if ! raco pkg show --user | grep -q 'html-parsing'; then
+            raco pkg install --auto --batch html-parsing
+          fi
 
       - name: Link local lsl package
         run: |
@@ -59,7 +62,7 @@ jobs:
           node-version: '24'
 
       - name: Build static browser bundle
-        run: python3 scripts/build_browser.py
+        run: racket scripts/build-browser.rkt
 
       - name: Smoke test browser bundle
         run: node scripts/smoke_browser_bundle.mjs

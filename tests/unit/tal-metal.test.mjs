@@ -4,8 +4,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { evaluateTales, renderTalMetalTemplate } from "../../adapters/browser/web/tal-metal.js";
-import { BUILTIN_TEMPLATES, renderSiteWithTalMetal, resolveTemplateKey } from "../../adapters/browser/web/templates/builtins.js";
+import {
+  evaluateTales,
+  markdownToHtml,
+  renderSiteWithTalMetal,
+  renderTalMetalTemplate,
+} from "../../dist/js-entry.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..", "..");
@@ -117,20 +121,18 @@ test("TAL/METAL enforces strict XSS sanitization, prototype-pollution guard, and
   assert.equal(evaluateTales("constructor/prototype", { constructor: {} }), undefined);
 });
 
-test("Built-in standalone HTML5 templates match builtins.js byte-for-byte and render cleanly", () => {
+test("Compiled Racket built-in standalone HTML5 templates render cleanly and disk files stay script-free", () => {
   for (const name of ["corporate-shell.html", "corporate-page.html", "wiki-handbook.html"]) {
     const diskHtml = fs.readFileSync(path.join(TEMPLATES_DIR, name), "utf8");
-    assert.equal(
-      BUILTIN_TEMPLATES[name],
-      diskHtml,
-      `${name} out of sync with builtins.js (run scripts/sync_builtin_templates.py)`,
-    );
     assert.match(diskHtml, /^<!doctype html>/i);
     assert.doesNotMatch(diskHtml, /<script/i);
   }
 
-  assert.equal(resolveTemplateKey("", "corporate-wiki", "sidebar-toc"), "wiki-handbook.html");
-  assert.equal(resolveTemplateKey("corporate-page", "", "landing"), "corporate-page.html");
+  const mdHtml = markdownToHtml("# Heading\n\nSee [[Overview]].", [
+    { id: "overview", kind: "WikiPage", name: "Overview", properties: { slug: "overview", title: "Overview" } },
+  ]);
+  assert.match(mdHtml, /<h1 id="heading">Heading<\/h1>/);
+  assert.match(mdHtml, /href="#wiki\/overview"/);
 
   const rendered = renderSiteWithTalMetal({
     templateName: "wiki-handbook",

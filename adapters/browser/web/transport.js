@@ -880,6 +880,12 @@ export class LocalRacketScriptTransport {
   async ensureLoaded() {
     if (!this.mod) {
       this.mod = await this.entryLoader();
+      if (typeof this.mod?.renderSiteWithTalMetal === "function") {
+        globalThis.__lslTalMetalRenderer = this.mod.renderSiteWithTalMetal;
+      }
+      if (typeof this.mod?.buildTalMetalContext === "function") {
+        globalThis.__lslTalMetalContextBuilder = this.mod.buildTalMetalContext;
+      }
     }
     if (!this.worldId || this.worldId === DEFAULT_WORLD_ID) {
       const worlds = this.mod.listWorlds();

@@ -50,6 +50,14 @@ function resolvePresentationOptions(publishState, scene, blueprint, snapshot = n
   const customDomain = publishState?.customDomain || stateMeta.customDomain || "";
   const heroImageUrl = publishState?.heroImageUrl || stateMeta.heroImageUrl || "";
   const design = publishState?.design || stateMeta.design || scene?.design || blueprint?.design || "";
+  const customTemplateHtml =
+    typeof publishState?.customTemplateHtml === "string"
+      ? publishState.customTemplateHtml
+      : typeof stateMeta.customTemplateHtml === "string"
+        ? stateMeta.customTemplateHtml
+        : typeof stateMeta.templates?.page === "string"
+          ? stateMeta.templates.page
+          : "";
   if (themePreset) fields.themePreset = String(themePreset).trim();
   if (brandAccent) fields.brandAccent = String(brandAccent).trim();
   if (contactEmail) fields.contactEmail = String(contactEmail).trim();
@@ -59,6 +67,7 @@ function resolvePresentationOptions(publishState, scene, blueprint, snapshot = n
   if (customDomain) fields.customDomain = String(customDomain).trim();
   if (heroImageUrl) fields.heroImageUrl = String(heroImageUrl).trim();
   if (design) fields.design = String(design).trim();
+  if (customTemplateHtml.trim()) fields.customTemplateHtml = customTemplateHtml;
   return fields;
 }
 
@@ -281,6 +290,7 @@ export function renderWizardPublishSlotView(ctx) {
           "ctaUrl",
           "copyrightName",
           "customDomain",
+          "customTemplateHtml",
         ]) {
           if (presOpts[key]) {
             nextStateJson[key] = presOpts[key];
@@ -345,8 +355,12 @@ export function renderWizardPublishSlotView(ctx) {
     app?.getWorldId?.() ||
     app?.getWorlds?.()?.[0]?.id ||
     "custom";
+  if (typeof publishState.customTemplateHtml !== "string") {
+    publishState.customTemplateHtml = "";
+  }
   const { changed } = syncWorldContext(activeWorldId);
   if (changed) {
+    publishState.customTemplateHtml = "";
     renderAuthSlot();
   }
 
@@ -747,6 +761,9 @@ export function renderWizardPublishSlotView(ctx) {
       subtitle: curScene.subtitle || curBp.subtitle || "",
       intro: curScene.intro || curBp.intro || "",
       ...pres,
+      customTemplateHtml: publishState.customTemplateHtml || "",
+      renderSiteWithTalMetal: globalThis.__lslTalMetalRenderer,
+      buildTalMetalContext: globalThis.__lslTalMetalContextBuilder,
       scene: curScene,
       blueprint: curBp,
       markdownExcerpt: app?.markdownExcerpt,
@@ -763,6 +780,68 @@ export function renderWizardPublishSlotView(ctx) {
     frame.srcdoc = safeSrcdoc;
     previewContainer.replaceChildren(frame);
   };
+
+  const customTemplateDrawer = doc.createElement("details");
+  customTemplateDrawer.className = "pub-drawer wizard-custom-template-drawer";
+  const customTemplateSummary = doc.createElement("summary");
+  customTemplateSummary.textContent = "Custom HTML5 TAL/METAL Template";
+
+  const customTemplateBody = doc.createElement("div");
+  customTemplateBody.className = "wizard-publish-field";
+
+  const customTemplateFileLabel = doc.createElement("label");
+  customTemplateFileLabel.htmlFor = "wizard-custom-template-file";
+  customTemplateFileLabel.textContent = "Upload HTML5 template (.html)";
+  const customTemplateFileInput = doc.createElement("input");
+  customTemplateFileInput.type = "file";
+  customTemplateFileInput.id = "wizard-custom-template-file";
+  customTemplateFileInput.accept = ".html,text/html";
+
+  const customTemplateTextLabel = doc.createElement("label");
+  customTemplateTextLabel.htmlFor = "wizard-custom-template-html";
+  customTemplateTextLabel.textContent = "Template HTML (TAL/METAL)";
+  const customTemplateTextarea = doc.createElement("textarea");
+  customTemplateTextarea.id = "wizard-custom-template-html";
+  customTemplateTextarea.rows = 6;
+  customTemplateTextarea.placeholder = "Paste standalone <!doctype html> TAL/METAL template...";
+  customTemplateTextarea.value = publishState.customTemplateHtml || "";
+
+  const applyCustomTemplateHtml = (nextHtml) => {
+    publishState.customTemplateHtml = String(nextHtml || "");
+    if (customTemplateTextarea.value !== publishState.customTemplateHtml) {
+      customTemplateTextarea.value = publishState.customTemplateHtml;
+    }
+    if (publishState.previewOpen) {
+      renderIframePreview();
+    }
+  };
+
+  customTemplateFileInput.addEventListener("change", async () => {
+    const file = customTemplateFileInput.files?.[0];
+    if (!file) return;
+    if (typeof file.text === "function") {
+      applyCustomTemplateHtml(await file.text());
+    } else if (typeof globalThis.FileReader === "function") {
+      const reader = new globalThis.FileReader();
+      reader.onload = () => applyCustomTemplateHtml(reader.result);
+      reader.readAsText(file);
+    }
+  });
+
+  customTemplateTextarea.addEventListener("input", () => {
+    publishState.customTemplateHtml = customTemplateTextarea.value;
+    if (publishState.previewOpen) {
+      renderIframePreview();
+    }
+  });
+
+  customTemplateBody.append(
+    customTemplateFileLabel,
+    customTemplateFileInput,
+    customTemplateTextLabel,
+    customTemplateTextarea,
+  );
+  customTemplateDrawer.append(customTemplateSummary, customTemplateBody);
 
   previewToggleBtn.addEventListener("click", () => {
     publishState.previewOpen = !publishState.previewOpen;
@@ -794,7 +873,14 @@ export function renderWizardPublishSlotView(ctx) {
     renderIframePreview();
   }
 
-  brandDetails.append(brandSummary, brandGrid, contrastNote, previewToolbar, previewContainer);
+  brandDetails.append(
+    brandSummary,
+    brandGrid,
+    contrastNote,
+    customTemplateDrawer,
+    previewToolbar,
+    previewContainer,
+  );
   form.append(brandDetails);
 
   const isExisting = publishState.sites.some(
@@ -1156,6 +1242,7 @@ export async function publishSiteAction(ctx) {
       "ctaUrl",
       "copyrightName",
       "customDomain",
+      "customTemplateHtml",
     ]) {
       if (presOpts[key]) {
         nextStateJson[key] = presOpts[key];
@@ -1425,6 +1512,12 @@ export async function loadPublishedSiteAction(ctx, slug) {
     typeof site.state?.copyrightName === "string" ? site.state.copyrightName : "";
   publishState.customDomain =
     typeof site.state?.customDomain === "string" ? site.state.customDomain : "";
+  publishState.customTemplateHtml =
+    typeof site.state?.customTemplateHtml === "string"
+      ? site.state.customTemplateHtml
+      : typeof site.state?.templates?.page === "string"
+        ? site.state.templates.page
+        : "";
   publishState.publishedUrl = site.published
     ? buildPublicSiteRelativeUrl(activeHandle || getSessionState().user?.handle, site.slug)
     : "";

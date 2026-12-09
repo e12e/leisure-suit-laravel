@@ -529,6 +529,8 @@
         "design" (world-spec-design spec)
         "deploySurface" (or (world-spec-deploy-surface spec) "hybrid")
         "template" (or (world-spec-template spec) "")
+        "slotOverrides" (sym-hash->str-hash (or (world-spec-slot-overrides spec) (hash)))
+        "layoutBindings" (sym-hash->str-hash (or (world-spec-layout-bindings spec) (hash)))
         "designInfo" (let ([d (str-trim (world-spec-design spec))])
                        (if (string=? d "") #f (design-preset-info d)))
         "companionPrompt" (world-spec-companion-prompt spec)

@@ -5,7 +5,12 @@
  * revisions summary, and strict CSP (external /pub-audio.js + /pub-wiki.js).
  */
 
-import { markdownExcerpt, markdownToc } from "../../../../../dist/js-entry.js";
+import {
+  buildTalMetalContext as coreBuildTalMetalContext,
+  markdownExcerpt,
+  markdownToc,
+  renderSiteWithTalMetal,
+} from "../../../../../dist/js-entry.js";
 import { computeBacklinks, normalizeLookupKey, renderMarkdown } from "../../../../browser/web/modes/markdown.js";
 import { isSafeHttpUrl, isSafeMailto } from "../../../../browser/web/modes/helpers.js";
 import { escapeHtml, safeDecodeURIComponent } from "./security.js";
@@ -17,7 +22,6 @@ import {
   renderWikiDesignPageHtml,
   resolveDesignKey,
 } from "./render-wiki-design.js";
-import { renderSiteWithTalMetal } from "../../../../browser/web/templates/builtins.js";
 
 function resolveEffectiveSiteDesign(explicitDesign, worldTemplate, state, blueprint) {
   const raw =
@@ -422,162 +426,37 @@ function buildTalMetalContext({
   sponsorLabel = "Sponsor Hosting",
   isHome = false,
 }) {
-  const homeHref = baseSitePath;
-  const pageHref = (item) =>
-    `${baseSitePath}/p/${safeRecordPathSegment(recordSlugFor(item), item?.id || "record")}`;
-  const siteParam = `@${handle}/${slug}`;
-  const routesList = Array.isArray(blueprint?.routes) ? blueprint.routes : [];
-  const routeLayoutByKey = new Map(
-    routesList
-      .filter((r) => r && r.id)
-      .map((r) => [String(r.id).trim().toLowerCase(), { layout: r.layout || "", name: r.name || r.id, route: r.route || "" }]),
-  );
-
-  const sectionBuckets = new Map();
-  for (const rm of filterRooms) {
-    const key = String(rm.key || "").toLowerCase();
-    if (!key) continue;
-    sectionBuckets.set(key, { key, label: rm.name || key, route: rm.route || "", items: [] });
-  }
-  for (const item of things) {
-    const rk = String(item?.roomId || "general").trim().toLowerCase();
-    if (!sectionBuckets.has(rk)) {
-      sectionBuckets.set(rk, {
-        key: rk,
-        label: roomNameByKey.get(rk) || item?.roomId || "Pages",
-        route: "",
-        items: [],
-      });
-    }
-    sectionBuckets.get(rk).items.push({
-      id: String(item.id || ""),
-      slug: recordSlugFor(item),
-      title: recordTitleFor(item),
-      href: pageHref(item),
-      ariaCurrent: !isHome && record?.id === item.id ? "page" : null,
-    });
-  }
-  const sections = Array.from(sectionBuckets.values()).filter((g) => g.items.length > 0);
-
-  const primary = [
-    {
-      label: "Home",
-      href: homeHref,
-      ariaCurrent: isHome ? "page" : null,
-    },
-    ...sections.slice(0, 6).map((g) => ({
-      label: g.label,
-      href: g.items[0]?.href || homeHref,
-      ariaCurrent:
-        !isHome && record && String(record.roomId || "").trim().toLowerCase() === g.key ? "page" : null,
-    })),
-  ];
-
-  const target = isHome ? null : record;
-  const targetRoomKey = target ? String(target.roomId || "").trim().toLowerCase() : "";
-  const sectionMeta = targetRoomKey ? routeLayoutByKey.get(targetRoomKey) : null;
-  const sectionName = target
-    ? sectionMeta?.name || roomNameByKey.get(targetRoomKey) || (target.roomId ? String(target.roomId) : "")
-    : "";
-
-  const homeLead = isHome
-    ? things.find((t) => {
-        const s = recordSlugFor(t).toLowerCase();
-        return s === "home" || s === "overview" || s === "welcome" || s === "index";
-      }) || null
-    : null;
-  const rawBody = target
-    ? String(target?.properties?.body || target?.properties?.summary || target?.description || "")
-    : homeLead
-      ? String(homeLead?.properties?.body || homeLead?.properties?.summary || homeLead?.description || "")
-      : String(intro || "");
-  const renderedMd = rawBody
-    ? rewriteWikiHrefs(renderMarkdown(rawBody, allThings), baseSitePath, allThings)
-    : `<p>${escapeHtml(String(intro || "Published documentation."))}</p>`;
-
-  const tocRaw = (markdownToc(rawBody) || []).filter(
-    (entry) => entry && entry.level >= 1 && entry.level <= 3,
-  );
-  const toc = tocRaw.map((entry) => ({
-    level: Number(entry.level) || 2,
-    text: String(entry.text || ""),
-    anchor: String(entry.anchor || ""),
-  }));
-
-  const backlinksMap = computeBacklinks(allThings);
-  const inbound = target ? backlinksMap.get(target.id) || [] : [];
-  const backlinks = inbound.map((ref) => ({
-    title: String(ref.title || ref.name || ref.id || "Page"),
-    href: `${baseSitePath}/p/${safeRecordPathSegment(ref.slug || ref.id, ref.id)}`,
-  }));
-
-  const cards = things.map((item) => {
-    const props = item?.properties && typeof item.properties === "object" ? item.properties : {};
-    const prose = String(props.body || props.summary || props.notes || item?.description || "");
-    const itemTitle = recordTitleFor(item);
-    return {
-      title: itemTitle,
-      titleLower: itemTitle.toLowerCase(),
-      roomId: String(item?.roomId || "").trim().toLowerCase(),
-      href: pageHref(item),
-      excerpt: prose ? markdownExcerpt(prose, 150) : "",
-    };
+  const routes = Array.isArray(blueprint?.routes)
+    ? blueprint.routes
+    : filterRooms.map((rm) => ({ id: rm.key, name: rm.name, route: rm.route || "", layout: "" }));
+  const built = coreBuildTalMetalContext({
+    title: String(title || "Documentation"),
+    subtitle: String(subtitle || ""),
+    intro: String(intro || ""),
+    baseSitePath,
+    siteParam: `@${handle}/${slug}`,
+    things,
+    allThings,
+    routes,
+    record,
+    revisions,
+    siteVersion: Number(siteVersion || 1),
+    updatedAt: String(updatedAt || ""),
+    sponsorUrl: String(sponsorUrl || ""),
+    sponsorLabel: String(sponsorLabel || "Sponsor Hosting"),
+    staticMode: false,
+    isHome: Boolean(isHome),
   });
-
-  const revList = Array.isArray(revisions) ? revisions : [];
-  const formattedRevisions = revList
-    .slice(-12)
-    .map((rev, idx) => ({
-      versionLabel: `v${String(rev?.version ?? idx + 1)}`,
-      summary: String(rev?.summary || rev?.reason || "Updated revision"),
-      timestamp: rev?.timestamp ? String(rev.timestamp) : "",
-    }))
-    .reverse();
-
-  const currentRevNum = revList.length > 0
-    ? Number(revList[revList.length - 1]?.version ?? revList.length)
-    : Math.max(1, Number(siteVersion || 1));
-
-  const cleanSponsor = isSafeHttpUrl(String(sponsorUrl || "").trim()) ? String(sponsorUrl).trim() : "";
-
+  const ctx = built?.context || {};
+  if (ctx.nav && Array.isArray(ctx.nav.primary)) {
+    ctx.nav.primary = ctx.nav.primary.map((item) => ({
+      ...item,
+      ...(item.ariaCurrent ? {} : { ariaCurrent: null }),
+    }));
+  }
   return {
-    layoutName: sectionMeta?.layout || (isHome ? "landing" : "sidebar-toc"),
-    context: {
-      site: {
-        title: String(title || "Documentation"),
-        subtitle: String(subtitle || ""),
-        footerNote: updatedAt ? `Updated ${updatedAt}` : "Public documentation",
-        homeHref,
-      },
-      nav: {
-        primary,
-        sections,
-      },
-      page: {
-        docTitle: isHome ? String(title || "Documentation") : `${recordTitleFor(target)} — ${title}`,
-        title: isHome ? String(title || "Documentation") : recordTitleFor(target),
-        sectionName,
-        bodyHtml: renderedMd,
-        versionLabel: `v${currentRevNum}`,
-        updatedLabel: updatedAt ? `Updated ${updatedAt}` : "",
-        showSearch: isHome || sections.length > 0,
-        hasCards: isHome && cards.length > 0,
-        cards,
-        hasBacklinks: !isHome && backlinks.length > 0,
-        backlinks,
-        hasToc: toc.length > 0,
-        toc,
-        hasRevisions: !isHome && formattedRevisions.length > 0,
-        revisionCount: formattedRevisions.length,
-        revisions: formattedRevisions,
-      },
-      xfa: {
-        signIn: `/?site=${encodeURIComponent(siteParam)}&mode=wizard`,
-        edit: "",
-        sponsor: cleanSponsor,
-        sponsorLabel: sponsorLabel || "Sponsor Hosting",
-      },
-    },
+    layoutName: built?.layoutName || (isHome ? "landing" : "sidebar-toc"),
+    context: ctx,
   };
 }
 

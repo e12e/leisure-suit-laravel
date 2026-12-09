@@ -861,12 +861,12 @@ export function registerTests(suite) {
         const art = await cli.runArtisanOnSource(src, ["route:list"]);
         assert.equal(art.status, 0, `${ex.file} artisan route:list failed:\n${art.stderr}`);
       }
-      const assetsRes = await cli.runRepoScript("scripts/check_assets.py");
-      assert.equal(assetsRes.status, 0, `check_assets.py failed:\n${assetsRes.stdout}\n${assetsRes.stderr}`);
-      const snipRes = await cli.runRepoScript("scripts/check_tutorial_snippets.py");
-      assert.equal(snipRes.status, 0, `check_tutorial_snippets.py failed:\n${snipRes.stdout}\n${snipRes.stderr}`);
-      const hygRes = await cli.runRepoScript("scripts/check_repo_hygiene.py");
-      assert.equal(hygRes.status, 0, `check_repo_hygiene.py failed:\n${hygRes.stdout}\n${hygRes.stderr}`);
+      const assetsRes = await cli.runRepoScript("scripts/check-assets.rkt");
+      assert.equal(assetsRes.status, 0, `check-assets.rkt failed:\n${assetsRes.stdout}\n${assetsRes.stderr}`);
+      const snipRes = await cli.runRepoScript("scripts/check-tutorial-snippets.rkt");
+      assert.equal(snipRes.status, 0, `check-tutorial-snippets.rkt failed:\n${snipRes.stdout}\n${snipRes.stderr}`);
+      const hygRes = await cli.runRepoScript("scripts/check-hygiene.rkt");
+      assert.equal(hygRes.status, 0, `check-hygiene.rkt failed:\n${hygRes.stdout}\n${hygRes.stderr}`);
 
       assert.equal(cli.repoFileExists("PLAN.html"), false, "Dangling PLAN.html must be removed");
       const adr16 = cli.readRepoFile("docs/adr/0016-passkey-bound-byok-ai-and-permanent-deployment.md");

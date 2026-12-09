@@ -4,10 +4,15 @@
          racket/file
          racket/path
          racket/runtime-path
+         racket/string
          "../core/world.rkt"
          "../core/actions.rkt"
          "../core/rulebooks.rkt"
          "../core/lsl-compiler.rkt"
+         "../core/tal-html-parse.rkt"
+         "../core/tal-metal.rkt"
+         "../core/tal-context.rkt"
+         "../core/tal-builtins.rkt"
          (prefix-in lsl: "../lang/reader.rkt")
          (prefix-in bar: "../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../examples/blog-wiki.lsl")
@@ -41,7 +46,9 @@
         (map thing-inst-visual-prompt (world-spec-initial-things s))
         (length (world-spec-rules s))
         (world-spec-initial-room s)
-        (world-spec-initial-flags s)))
+        (world-spec-initial-flags s)
+        (world-spec-slot-overrides s)
+        (world-spec-layout-bindings s)))
 
 (test-case "Runtime compiler matches compile-time expander on all 7 examples/*.lsl"
   (for ([pair (list (cons "leftys-crud-bar.lsl" bar:world-spec)
@@ -1085,3 +1092,194 @@
   (check-true (lsl-compile-result-ok? game-res))
   (check-equal? (world-spec-deploy-surface (lsl-compile-result-spec game-res)) "game")
   (check-equal? (world-spec-default-mode (lsl-compile-result-spec game-res)) "adventure"))
+
+(test-case "Wave B: stdlib includes (corporate-site, blog, passkey-auth), implicit Home, Layout, Slot, hooks, and compile errors"
+  ;; 1. Implicit Home section + corporate-site + blog + passkey-auth includes
+  (define corp-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Alder Systems\".\n"
+     "Deploy as web only with design \"corporate-swiss\".\n"
+     "Include \"corporate-site\".\n"
+     "Include \"blog\".\n"
+     "Include \"passkey-auth\".\n"
+     "Overview is a Page in Home with title \"Overview\" and slug \"overview\" and body \"Welcome.\" and published true.\n"
+     "Consulting is a Service in Home with title \"Advisory\" and slug \"advisory\" and summary \"Review\" and price-note \"Fixed\" and published true.\n"
+     "Launch Post is a Post in Home with title \"Launch\" and slug \"launch\" and body \"Live.\" and published-on \"2026-12-09\" and published true.\n"))
+  (define corp-res (compile-lsl-source corp-src))
+  (check-true (lsl-compile-result-ok? corp-res)
+              (format "Wave B includes/implicit Home failed: ~a" (lsl-compile-result-errors corp-res)))
+  (define corp-spec (lsl-compile-result-spec corp-res))
+  (check-equal? (world-spec-initial-room corp-spec) 'home)
+  (check-equal? (length (world-spec-rooms corp-spec)) 1)
+  (define synth-home (world-room corp-spec 'home))
+  (check-equal? synth-home
+                (room-def 'home "Home" "/" "" "" (hasheq) (hasheq) #f #f (hasheq) "landing" #t))
+  (check-true (world-kind-is-content? corp-spec 'page))
+  (check-true (world-kind-is-content? corp-spec 'service))
+  (check-true (world-kind-is-content? corp-spec 'post))
+  (check-false (hash-ref (world-spec-initial-flags corp-spec) 'authenticated #t))
+
+  ;; 2. Layout + Slot + runtime TAL/METAL rendering + scene data + reader round-trip
+  (define slot-layout-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Slot & Layout Test\".\n"
+     "Deploy as web only.\n"
+     "Include \"corporate-site\".\n"
+     "Layout \"landing\" uses \"corporate-page\".\n"
+     "Slot \"footer-extra\" is \"\"\"\n<p>Footer Note</p>\n\"\"\".\n"
+     "Home is a section at \"/\" using landing layout.\n"
+     "About is a Page in Home with title \"About\" and slug \"about\" and body \"Hello.\" and published true.\n"))
+  (define sl-res (compile-lsl-source slot-layout-src))
+  (check-true (lsl-compile-result-ok? sl-res)
+              (format "Layout/Slot compile failed: ~a" (lsl-compile-result-errors sl-res)))
+  (define sl-spec (lsl-compile-result-spec sl-res))
+  (check-equal? (hash-ref (world-spec-layout-bindings sl-spec) "landing" #f) "corporate-page")
+  (check-equal? (hash-ref (world-spec-slot-overrides sl-spec) "footer-extra" #f) "<p>Footer Note</p>")
+
+  (define sl-scene (build-scene-data (make-initial-state sl-spec)))
+  (check-equal? (hash-ref (hash-ref sl-scene "layoutBindings") "landing") "corporate-page")
+  (check-equal? (hash-ref (hash-ref sl-scene "slotOverrides") "footer-extra") "<p>Footer Note</p>")
+
+  (define built-ctx
+    (build-tal-context
+     (hasheq 'title (world-spec-title sl-spec)
+             'routes (world-rooms-list sl-spec)
+             'things (world-spec-initial-things sl-spec)
+             'slot-overrides (world-spec-slot-overrides sl-spec)
+             'layout-bindings (world-spec-layout-bindings sl-spec)
+             'is-home? #t)))
+  (check-equal? (hash-ref built-ctx 'layoutName) "landing")
+  (define resolved-tkey
+    (resolve-template-key "" "" (hash-ref built-ctx 'layoutName) (hash-ref built-ctx 'layoutBindings)))
+  (check-equal? resolved-tkey "corporate-page.html")
+  (define rendered-html
+    (sxml->html-string
+     (render-tal-metal-sxml
+      (hash-ref builtin-tal-templates resolved-tkey)
+      (hash-ref built-ctx 'context)
+      #:templates-sxml builtin-tal-templates
+      #:slot-overrides (hash-ref built-ctx 'slotOverrides))))
+  (check-true (string-contains? rendered-html "<p>Footer Note</p>"))
+  (check-false (string-contains? rendered-html "metal:"))
+
+  ;; Reader round-trip preserves slot-overrides and layout-bindings as equal? hashes
+  (define rt-stx (lsl:read-syntax 'slot-layout-test (open-input-string slot-layout-src)))
+  (define parent-ns (current-namespace))
+  (define ns (make-base-namespace))
+  (define rt-spec
+    (parameterize ([current-namespace ns])
+      (namespace-attach-module parent-ns "../core/world.rkt")
+      (eval rt-stx)
+      (dynamic-require ''lsl-world 'world-spec)))
+  (check-equal? (hash-ref (world-spec-layout-bindings rt-spec) (string-append "lan" "ding") #f)
+                "corporate-page")
+  (check-equal? (hash-ref (world-spec-slot-overrides rt-spec) (string-append "footer-" "extra") #f)
+                "<p>Footer Note</p>")
+
+  ;; 3. Compile-time validation errors with line/column reporting
+  (define bad-tmpl (compile-lsl-source "Title is \"Bad\".\nTemplate is \"nonexistent\".\nHome is a room.\n"))
+  (check-false (lsl-compile-result-ok? bad-tmpl))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-tmpl))) 2)
+
+  (define bad-layout-target (compile-lsl-source "Title is \"Bad\".\nLayout \"landing\" uses \"missing-tmpl\".\nHome is a room.\n"))
+  (check-false (lsl-compile-result-ok? bad-layout-target))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-layout-target))) 2)
+
+  (define bad-slot (compile-lsl-source "Title is \"Bad\".\nSlot \"sidebar-magic\" is \"<p>x</p>\".\nHome is a room.\n"))
+  (check-false (lsl-compile-result-ok? bad-slot))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-slot))) 2)
+
+  (define bad-sec-layout (compile-lsl-source "Title is \"Bad\".\nHome is a section at \"/\" using bogus-layout layout.\n"))
+  (check-false (lsl-compile-result-ok? bad-sec-layout))
+  (check-equal? (lsl-compile-error-line (car (lsl-compile-result-errors bad-sec-layout))) 2)
+
+  ;; Custom Layout declaration makes Section using that layout valid
+  (define custom-sec-layout
+    (compile-lsl-source
+     "Title is \"Good\".\nLayout \"editorial-grid\" uses \"corporate-page\".\nHome is a section at \"/\" using editorial-grid layout.\n"))
+  (check-true (lsl-compile-result-ok? custom-sec-layout)
+              (format "Custom layout binding failed: ~a" (lsl-compile-result-errors custom-sec-layout)))
+
+  ;; 4. Before rendering & After saving hooks + runtime execution on create/update
+  (define hooks-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Lifecycle Hooks\".\n"
+     "Deploy as web only.\n"
+     "Include \"corporate-site\".\n"
+     "Overview is a Page in Home with title \"Overview\" and slug \"overview\" and body \"Init\" and published false.\n"
+     "Before rendering a Page when target's published is false: say \"Draft preview.\".\n"
+     "After saving a Page: set published of target to true and say \"Hooked save for [title of target].\".\n"))
+  (define hooks-res (compile-lsl-source hooks-src))
+  (check-true (lsl-compile-result-ok? hooks-res)
+              (format "Hooks compile failed: ~a" (lsl-compile-result-errors hooks-res)))
+  (define hooks-spec (lsl-compile-result-spec hooks-res))
+  (check-true (ormap (lambda (r)
+                       (and (eq? (rule-def-phase r) 'before-render)
+                            (eq? (rule-def-verb r) 'render)
+                            (equal? (rule-def-target-spec r) '(kind page))))
+                     (world-spec-rules hooks-spec)))
+  (check-true (ormap (lambda (r)
+                       (and (eq? (rule-def-phase r) 'after-save)
+                            (eq? (rule-def-verb r) 'save)
+                            (equal? (rule-def-target-spec r) '(kind page))))
+                     (world-spec-rules hooks-spec)))
+
+  (define st-h0 (make-initial-state hooks-spec))
+  ;; Create a Page -> After saving runs against newly created Page id before Report
+  (define create-res
+    (execute-action st-h0
+                    (action 'create 'page #f (hasheq 'title "New Policy" 'slug "new-policy" 'published #f))))
+  (check-true (action-result-ok? create-res))
+  (check-true (ormap (lambda (m) (string-contains? m "Hooked save for New Policy."))
+                     (action-result-messages create-res)))
+  (define created-page (world-get-thing (action-result-state create-res) 'page-1))
+  (check-not-false created-page)
+  (check-true (hash-ref (thing-inst-properties created-page) 'published #f))
+
+  ;; Update existing Page -> After saving runs against 'overview
+  (define update-res
+    (execute-action (action-result-state create-res)
+                    (action 'update 'overview #f (hasheq 'body "Updated body"))))
+  (check-true (action-result-ok? update-res))
+  (check-true (ormap (lambda (m) (string-contains? m "Hooked save for Overview."))
+                     (action-result-messages update-res)))
+  (define updated-ov (world-get-thing (action-result-state update-res) 'overview))
+  (check-true (hash-ref (thing-inst-properties updated-ov) 'published #f))
+
+  ;; 5. Formatter idempotence across Layout, Slot, Before rendering, After saving, and corporate-site.lsl
+  (define messy-waveb
+    (string-append
+     "#lang lsl\n"
+     "title is \"Wave B Format\" .\n"
+     "deploy as web only .\n"
+     "include \"corporate-site\" .\n"
+     "layout \"landing\" uses template \"corporate-page\" .\n"
+     "slot \"footer-extra\" is \"\"\"\n<p>Footer Note</p>\n\"\"\" .\n"
+     "before rendering a Page when target's published is false : say \"Draft.\" .\n"
+     "after saving a Page : set published of target to true and say \"Saved.\" .\n"))
+  (define f1 (format-lsl-source messy-waveb))
+  (check-true (lsl-format-result-ok? f1) (format "Wave B format failed: ~a" (lsl-format-result-errors f1)))
+  (define f2 (format-lsl-source (lsl-format-result-text f1)))
+  (check-true (lsl-format-result-ok? f2))
+  (check-equal? (lsl-format-result-text f2) (lsl-format-result-text f1))
+  (define c-raw-wb (compile-lsl-source messy-waveb))
+  (define c-fmt-wb (compile-lsl-source (lsl-format-result-text f1)))
+  (check-true (lsl-compile-result-ok? c-raw-wb))
+  (check-true (lsl-compile-result-ok? c-fmt-wb))
+  (check-equal? (spec->comparable (lsl-compile-result-spec c-fmt-wb))
+                (spec->comparable (lsl-compile-result-spec c-raw-wb)))
+
+  ;; Verify examples/corporate-site.lsl compiles and formats idempotently
+  (define corp-site-path (build-path examples-dir "corporate-site.lsl"))
+  (when (file-exists? corp-site-path)
+    (define cs-raw (file->string corp-site-path))
+    (define cs-comp (compile-lsl-source cs-raw))
+    (check-true (lsl-compile-result-ok? cs-comp)
+                (format "corporate-site.lsl failed: ~a" (lsl-compile-result-errors cs-comp)))
+    (define cs-f1 (format-lsl-source cs-raw))
+    (check-true (lsl-format-result-ok? cs-f1))
+    (define cs-f2 (format-lsl-source (lsl-format-result-text cs-f1)))
+    (check-equal? (lsl-format-result-text cs-f2) (lsl-format-result-text cs-f1))))

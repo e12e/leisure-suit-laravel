@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { renderPublicArticleHtml, renderPublicSiteHtml } from "../../adapters/edge/cloudflare/src/edge/render.js";
 import { compileStaticBundle } from "../../adapters/browser/web/static-bundle.js";
+import { buildTalMetalContext, renderSiteWithTalMetal } from "../../dist/js-entry.js";
 
 function makeFixture() {
   const blueprint = {
@@ -166,6 +167,8 @@ test("compileStaticBundle emits versioned TAL/METAL handbook pages for corporate
     template: "wiki-handbook",
     blueprint,
     state,
+    buildTalMetalContext,
+    renderSiteWithTalMetal,
     scene: {
       title: blueprint.title,
       deploySurface: "web",

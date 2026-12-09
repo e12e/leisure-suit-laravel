@@ -1,0 +1,202 @@
+#lang racket/base
+
+(require rackunit
+         db
+         net/url
+         racket/file
+         racket/path
+         racket/promise
+         racket/runtime-path
+         racket/string
+         web-server/http
+         (submod "../lang/tal.rkt" parse-impl)
+         "../core/tal-html-parse.rkt"
+         "../core/tal-metal.rkt"
+         "../core/tal-context.rkt"
+         "../core/tal-builtins.rkt"
+         "../core/format.rkt"
+         "../core/world.rkt"
+         (only-in "../examples/corporate-wiki.lsl" [world-spec corp-wiki-spec])
+         "../adapters/server/db.rkt"
+         "../adapters/server/http.rkt"
+         "../adapters/cli/artisan.rkt")
+
+(define-runtime-path templates-dir "../adapters/browser/web/templates")
+
+(define (make-http-get path-str [headers '()])
+  (make-request #"GET"
+                (string->url path-str)
+                headers
+                (delay '())
+                #f
+                "127.0.0.1"
+                8080
+                "127.0.0.1"))
+
+(define (http-resp-text resp)
+  (define out (open-output-bytes))
+  ((response-output resp) out)
+  (bytes->string/utf-8 (get-output-bytes out)))
+
+(test-case "core/tal-html-parse.rkt matches html-parsing compile-time SXML on all built-in templates and edge cases"
+  (for ([fname (in-list '("corporate-shell.html" "corporate-page.html" "wiki-handbook.html"))])
+    (define raw-html (file->string (build-path templates-dir fname)))
+    (define sxml-community (parse-tal-html-string->sxml raw-html))
+    (define sxml-runtime (parse-html->sxml raw-html))
+    (define rendered-community (sxml->html-string sxml-community))
+    (define rendered-runtime (sxml->html-string sxml-runtime))
+    (check-equal? (hash-ref builtin-tal-templates fname #f) sxml-community)
+    (if (string=? fname "corporate-shell.html")
+        (begin
+          (check-true (string-contains? rendered-runtime "<footer class=\"site-footer\">")
+                      (format "~a runtime parse must preserve footer" fname))
+          (check-true (string-contains? rendered-community "<footer class=\"site-footer\">")
+                      (format "~a community parse must preserve footer" fname)))
+        (begin
+          (check-true (string-contains? rendered-runtime "metal:fill-slot=\"main\"")
+                      (format "~a runtime parse must preserve fill-slot" fname))
+          (check-true (string-contains? rendered-community "metal:fill-slot=\"main\"")
+                      (format "~a community parse must preserve fill-slot" fname))))
+    (check-false (string-contains? (string-downcase rendered-runtime) "<script")
+                 (format "~a must contain zero <script> tags" fname)))
+
+  (define edge-html
+    "<!doctype html><html><body><input disabled checked type=\"checkbox\"><p>Tom &amp; Jerry</p><script>alert(1)</script></body></html>")
+  (define parsed-edge (parse-html->sxml edge-html))
+  (define rendered-edge (sxml->html-string parsed-edge))
+  (check-true (string-contains? rendered-edge "disabled"))
+  (check-true (string-contains? rendered-edge "checked"))
+  (check-false (string-contains? (string-downcase rendered-edge) "<script")))
+
+(test-case "#lang lsl/tal reader compiles programmatic template modules to pure SXML"
+  (define tmp-dir (make-temporary-directory "lsl-tal-mod-~a"))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define mod-path (build-path tmp-dir "sample-tal.rkt"))
+      (call-with-output-file mod-path
+        #:exists 'replace
+        (lambda (p)
+          (display
+           "#lang lsl/tal\n<!doctype html><html><body><h1 tal:content=\"page/title\">Mock</h1></body></html>\n"
+           p)))
+      (define tmpl-sxml (dynamic-require mod-path 'template-sxml))
+      (define out (sxml->html-string
+                   (render-tal-metal-sxml tmpl-sxml (hasheq 'page (hasheq 'title "Compiled TAL")))))
+      (check-true (string-contains? out "<h1>Compiled TAL</h1>"))
+      (check-false (string-contains? out "tal:content")))
+    (lambda ()
+      (delete-directory/files tmp-dir))))
+
+(test-case "METAL macro expansion, strict TAL precedence, TALES evaluation, and XSS guards"
+  (define rendered
+    (sxml->html-string
+     (render-tal-metal-sxml
+      (hash-ref builtin-tal-templates "wiki-handbook.html")
+      (hasheq 'site (hasheq 'title "Northwind"
+                            'subtitle "Handbook"
+                            'footerNote "Public docs"
+                            'homeHref "/index.html")
+              'nav (hasheq 'primary (list (hasheq 'label "Home" 'href "/index.html" 'ariaCurrent "page"))
+                           'sections (list (hasheq 'label "Architecture"
+                                                   'items (list (hasheq 'title "Topology"
+                                                                        'href "/p/topology"
+                                                                        'ariaCurrent #f)))))
+              'page (hasheq 'docTitle "Topology — Northwind"
+                            'title "Topology"
+                            'sectionName "Architecture"
+                            'bodyHtml "<p onclick=\"alert(1)\">Verified HTML</p><script>evil()</script><a href=\"javascript:void(0)\">bad</a>"
+                            'versionLabel "v2"
+                            'updatedLabel "Updated 2026-12-09"
+                            'showSearch #t
+                            'hasCards #f
+                            'cards '()
+                            'hasBacklinks #f
+                            'backlinks '()
+                            'hasToc #t
+                            'toc (list (hasheq 'level 2 'anchor "overview" 'text "Overview"))
+                            'hasRevisions #t
+                            'revisionCount 1
+                            'revisions (list (hasheq 'versionLabel "v2" 'summary "Updated" 'timestamp "2026-12-09")))
+              'xfa (hasheq 'signIn "/?mode=wizard" 'edit "" 'sponsor "" 'sponsorLabel ""))
+      #:templates-sxml builtin-tal-templates)))
+  (check-true (string-contains? rendered "<h1>Topology</h1>"))
+  (check-true (string-contains? rendered "<span class=\"version-pill\">v2</span>"))
+  (check-true (string-contains? rendered "Author Sign In"))
+  (check-false (string-contains? rendered "tal:"))
+  (check-false (string-contains? rendered "metal:"))
+  (check-false (string-contains? (string-downcase rendered) "<script"))
+  (check-false (string-contains? (string-downcase rendered) "onclick"))
+  (check-false (string-contains? (string-downcase rendered) "javascript:"))
+  (check-true (string-contains? rendered "href=\"#blocked\""))
+
+  (check-false (evaluate-tales "__proto__/polluted" (hash)))
+  (check-equal? (evaluate-tales "string:Rev ${n}" (hasheq 'n 4)) "Rev 4")
+  (check-equal? (evaluate-tales "missing | fallback" (hasheq 'fallback "Okay")) "Okay"))
+
+(test-case "core/format.rkt markdown->html and compute-backlinks work consistently with core/tal-context.rkt"
+  (define rec-a (hasheq 'id "overview" 'kind "WikiPage" 'name "Overview" 'roomId "home"
+                        'properties (hasheq 'slug "overview" 'title "Overview" 'body "# Overview\n\nSee [[Deployment]].")))
+  (define rec-b (hasheq 'id "deployment" 'kind "WikiPage" 'name "Deployment" 'roomId "arch"
+                        'properties (hasheq 'slug "deployment" 'title "Deployment" 'body "## Nodes\n\nRuns cleanly.")))
+  (define html-a (markdown->html "# Overview\n\nSee [[Deployment]]." (list rec-a rec-b)))
+  (check-true (string-contains? html-a "<h1 id=\"overview\">Overview</h1>"))
+  (check-true (string-contains? html-a "href=\"#wiki/deployment\""))
+  (define backlinks (compute-backlinks (list rec-a rec-b)))
+  (check-true (pair? (hash-ref backlinks 'deployment (hash-ref backlinks "deployment" '()))))
+
+  (define ctx-built
+    (build-tal-context
+     (hasheq 'title "Northwind"
+             'baseSitePath "/u/nw/docs"
+             'things (list rec-a rec-b)
+             'allThings (list rec-a rec-b)
+             'routes (list (hasheq 'id "home" 'name "Home" 'route "/" 'layout "landing")
+                           (hasheq 'id "arch" 'name "Architecture" 'route "/arch" 'layout "sidebar-toc"))
+             'record rec-b
+             'revisions (list (hasheq 'version 1 'summary "Init" 'timestamp "2026-12-09"))
+             'staticMode #f
+             'isHome #f)))
+  (check-equal? (hash-ref ctx-built 'layoutName) "sidebar-toc")
+  (define page (hash-ref (hash-ref ctx-built 'context) 'page))
+  (check-equal? (hash-ref page 'versionLabel) "v1")
+  (check-true (hash-ref page 'hasBacklinks)))
+
+(test-case "Native Racket HTTP server and artisan render:site produce TAL/METAL HTML5"
+  (define tmp-dir (make-temporary-directory "lsl-native-ssr-~a"))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define conn (open-world-db ":memory:" corp-wiki-spec))
+      (dynamic-wind
+        void
+        (lambda ()
+          (migrate-world-db! conn corp-wiki-spec #:fresh? #t)
+          (save-world-state! conn (make-initial-state corp-wiki-spec))
+          (define handler (make-lsl-handler corp-wiki-spec conn))
+          (define home-resp (handler (make-http-get "/?format=html")))
+          (check-equal? (response-code home-resp) 200)
+          (define home-body (http-resp-text home-resp))
+          (check-true (string-contains? home-body "Northwind Engineering Handbook"))
+          (check-true (string-contains? home-body "class=\"handbook-shell\""))
+          (define page-resp (handler (make-http-get "/p/overview")))
+          (check-equal? (response-code page-resp) 200)
+          (define page-body (http-resp-text page-resp))
+          (check-true (string-contains? page-body "href=\"/p/runtime-topology\"")))
+        (lambda ()
+          (disconnect conn)))
+
+      (define out-dir (build-path tmp-dir "site-out"))
+      (define out-str (open-output-string))
+      (define err-str (open-output-string))
+      (define code (run-artisan (list "render:site" "--out" (path->string out-dir))
+                                #:spec corp-wiki-spec
+                                #:out out-str
+                                #:err err-str))
+      (check-equal? code 0 (get-output-string err-str))
+      (check-true (file-exists? (build-path out-dir "index.html")))
+      (check-true (file-exists? (build-path out-dir "p" "overview.html")))
+      (check-true (string-contains? (file->string (build-path out-dir "p" "overview.html"))
+                                    "href=\"./runtime-topology.html\"")))
+    (lambda ()
+      (delete-directory/files tmp-dir))))

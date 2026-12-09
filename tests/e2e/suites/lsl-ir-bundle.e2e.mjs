@@ -2680,11 +2680,11 @@ The player starts in Hub.
     id: "F25-T1-05",
     feature: 25,
     tier: 1,
-    title: "scripts/check_repo_hygiene.py passes cleanly",
+    title: "scripts/check-hygiene.rkt passes cleanly",
     tags: ["release", "hygiene"],
     fn: async ({ assert, cli }) => {
-      const res = await cli.runRepoScript("scripts/check_repo_hygiene.py");
-      assert.assert.equal(res.status, 0, `check_repo_hygiene.py failed:\n${res.stdout}\n${res.stderr}`);
+      const res = await cli.runRepoScript("scripts/check-hygiene.rkt");
+      assert.assert.equal(res.status, 0, `check-hygiene.rkt failed:\n${res.stdout}\n${res.stderr}`);
     },
   });
 
@@ -2692,11 +2692,11 @@ The player starts in Hub.
     id: "F25-T2-01",
     feature: 25,
     tier: 2,
-    title: "scripts/check_repo_hygiene.py --all-history passes cleanly",
+    title: "scripts/check-hygiene.rkt --all-history passes cleanly",
     tags: ["release", "hygiene"],
     fn: async ({ assert, cli }) => {
-      const res = await cli.runRepoScript("scripts/check_repo_hygiene.py", ["--all-history"]);
-      assert.assert.equal(res.status, 0, `check_repo_hygiene.py --all-history failed:\n${res.stdout}\n${res.stderr}`);
+      const res = await cli.runRepoScript("scripts/check-hygiene.rkt", ["--all-history"]);
+      assert.assert.equal(res.status, 0, `check-hygiene.rkt --all-history failed:\n${res.stdout}\n${res.stderr}`);
     },
   });
 
@@ -2704,11 +2704,11 @@ The player starts in Hub.
     id: "F25-T2-02",
     feature: 25,
     tier: 2,
-    title: "scripts/check_assets.py passes cleanly",
+    title: "scripts/check-assets.rkt passes cleanly",
     tags: ["release", "assets"],
     fn: async ({ assert, cli }) => {
-      const res = await cli.runRepoScript("scripts/check_assets.py");
-      assert.assert.equal(res.status, 0, `check_assets.py failed:\n${res.stdout}\n${res.stderr}`);
+      const res = await cli.runRepoScript("scripts/check-assets.rkt");
+      assert.assert.equal(res.status, 0, `check-assets.rkt failed:\n${res.stdout}\n${res.stderr}`);
     },
   });
 
@@ -2716,11 +2716,11 @@ The player starts in Hub.
     id: "F25-T2-03",
     feature: 25,
     tier: 2,
-    title: "scripts/check_tutorial_snippets.py passes cleanly",
+    title: "scripts/check-tutorial-snippets.rkt passes cleanly",
     tags: ["release", "tutorial"],
     fn: async ({ assert, cli }) => {
-      const res = await cli.runRepoScript("scripts/check_tutorial_snippets.py");
-      assert.assert.equal(res.status, 0, `check_tutorial_snippets.py failed:\n${res.stdout}\n${res.stderr}`);
+      const res = await cli.runRepoScript("scripts/check-tutorial-snippets.rkt");
+      assert.assert.equal(res.status, 0, `check-tutorial-snippets.rkt failed:\n${res.stdout}\n${res.stderr}`);
     },
   });
 

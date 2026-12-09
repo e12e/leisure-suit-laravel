@@ -40,4 +40,4 @@ Do not install duplicate Homebrew Racket binaries unless explicitly requested; u
 - Keep [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) in sync with merged PRs and major design or implementation waves.
 - **When to refresh:** Regenerate the transcript after merging feature or fix PRs, or at the end of a wave or coding session.
 - **Command:** Run `mise run export-transcript -- --transcript <appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (using a portable placeholder path; never commit local `/Users/...` or `/home/...` paths).
-- **Verification gate:** `scripts/export_transcript.py` executes built-in sanitization and leak verification (`verify_output`). Also run `mise run check-hygiene` before committing or opening a PR so no secrets, tokens, emails, UUIDs, or local host paths are committed.
+- **Verification gate:** `scripts/export-transcript.rkt` executes built-in sanitization and leak verification (`verify_output`). Also run `mise run check-hygiene` before committing or opening a PR so no secrets, tokens, emails, UUIDs, or local host paths are committed.

@@ -17,18 +17,18 @@ Welcome to the Northwind engineering handbook.
 
 - Read [[Runtime Topology]] for edge and static deployment targets.
 - Follow [[Incident Response]] during production on-call rotations.
-""".
+""" and published true.
 
 Runtime Topology is a WikiPage in Architecture with slug "runtime-topology" and title "Runtime Topology" and body """
 # Runtime Topology
 
 All public handbooks compile from pure `#lang lsl` specifications into deterministic IR.
 Edge SSR renders versioned HTML5 pages bound with [[Overview]] navigation.
-""".
+""" and published true.
 
 Incident Response is a WikiPage in Runbooks with slug "incident-response" and title "Incident Response" and body """
 # Incident Response
 
 1. Verify edge health metrics before mutating routing rules.
 2. Link postmortems back to [[Runtime Topology]].
-""".
+""" and published true.

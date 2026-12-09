@@ -1691,12 +1691,12 @@ export function registerTests(suite) {
       assert.match(adrReadme, /\|\s*\[0016\][^\n]*\|\s*Accepted\s*\|/);
       assert.match(adrReadme, /\|\s*\[0017\][^\n]*\|\s*Accepted\s*\|/);
 
-      const hyg = await cli.runRepoScript("scripts/check_repo_hygiene.py", ["--all-history"]);
-      assert.equal(hyg.status, 0, `check_repo_hygiene.py --all-history failed:\n${hyg.stdout}\n${hyg.stderr}`);
-      const assets = await cli.runRepoScript("scripts/check_assets.py");
-      assert.equal(assets.status, 0, `check_assets.py failed:\n${assets.stdout}\n${assets.stderr}`);
-      const snips = await cli.runRepoScript("scripts/check_tutorial_snippets.py");
-      assert.equal(snips.status, 0, `check_tutorial_snippets.py failed:\n${snips.stdout}\n${snips.stderr}`);
+      const hyg = await cli.runRepoScript("scripts/check-hygiene.rkt", ["--all-history"]);
+      assert.equal(hyg.status, 0, `check-hygiene.rkt --all-history failed:\n${hyg.stdout}\n${hyg.stderr}`);
+      const assets = await cli.runRepoScript("scripts/check-assets.rkt");
+      assert.equal(assets.status, 0, `check-assets.rkt failed:\n${assets.stdout}\n${assets.stderr}`);
+      const snips = await cli.runRepoScript("scripts/check-tutorial-snippets.rkt");
+      assert.equal(snips.status, 0, `check-tutorial-snippets.rkt failed:\n${snips.stdout}\n${snips.stderr}`);
 
       assert.equal(cli.repoFileExists("docs/provenance/TRANSCRIPT.md"), true);
       const transcript = cli.readRepoFile("docs/provenance/TRANSCRIPT.md");

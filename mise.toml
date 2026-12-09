@@ -4,31 +4,31 @@ _.file = { path = ".env", redact = true }
 [tasks.check-tools]
 description = "Verify local Racket, RacketScript, Whisper.cpp, and Ollama tooling"
 run = [
-  'python3 scripts/run_racket.py racket --version',
-  'python3 scripts/run_racket.py raco pkg show --user',
+  'sh scripts/run-racket.sh racket --version',
+  'sh scripts/run-racket.sh raco pkg show --user',
   'which whisper-cli || true',
   'which ollama || true',
 ]
 
 [tasks.setup-pkg]
 description = "Link local leisure-suit-laravel directory as the lsl Racket collection"
-run = 'python3 scripts/run_racket.py raco pkg install --link --auto --batch --name leisure-suit-laravel "{{config_root}}"'
+run = 'sh scripts/run-racket.sh raco pkg install --link --auto --batch --name leisure-suit-laravel "{{config_root}}"'
 
 [tasks.test]
 description = "Run all rackunit tests"
-run = 'python3 scripts/run_racket.py raco test -j 4 tests/'
+run = 'sh scripts/run-racket.sh raco test -j 4 tests/'
 
 [tasks.serve]
 description = "Start the native Racket HTTP + SQLite server for Leftys CRUD Bar"
-run = 'python3 scripts/run_racket.py racket adapters/server/main.rkt'
+run = 'sh scripts/run-racket.sh racket adapters/server/main.rkt'
 
 [tasks.artisan]
 description = "Run Laravel artisan-style CLI (route:list, migrate, tinker, serve)"
-run = 'python3 scripts/run_racket.py racket adapters/cli/artisan.rkt'
+run = 'sh scripts/run-racket.sh racket adapters/cli/artisan.rkt'
 
 [tasks.build-browser]
 description = "Compile core and browser entry with RacketScript into dist/"
-run = 'python3 scripts/build_browser.py'
+run = 'sh scripts/run-racket.sh racket scripts/build-browser.rkt'
 
 [tasks.smoke-browser]
 description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
@@ -44,7 +44,7 @@ run = 'npm --prefix adapters/edge/cloudflare run build'
 
 [tasks.apply-d1-schema]
 description = "Apply adapters/edge/cloudflare/schema.sql to Cloudflare D1 via Cloudflare CLI (`cf d1`)"
-run = 'python3 scripts/apply_d1_schema.py'
+run = 'sh scripts/run-racket.sh racket scripts/apply-d1-schema.rkt'
 
 [tasks.test-edge]
 description = "Run offline Node 24 Cloudflare Worker, WebAuthn, and D1 tests"
@@ -56,11 +56,11 @@ run = 'python3 scripts/download_whisper_model.py'
 
 [tasks.check-hygiene]
 description = "Scan tracked files, workflows, and full Git history for secrets and hygiene issues"
-run = 'python3 scripts/check_repo_hygiene.py --all-history'
+run = 'sh scripts/run-racket.sh racket scripts/check-hygiene.rkt --all-history'
 
 [tasks.voice-smoke]
 description = "Run local voice/NL smoke test (use -- --audio <wav> or --text <str> --no-llm)"
-run = 'python3 scripts/run_racket.py racket scripts/voice_smoke.rkt'
+run = 'sh scripts/run-racket.sh racket scripts/voice_smoke.rkt'
 
 [tasks.generate-voice-pack]
 description = "Generate hash-addressed Gemini/edge-tts voice packs into git-ignored assets/voice/"
@@ -68,11 +68,11 @@ run = 'python3 scripts/generate_voice_pack.py --world all'
 
 [tasks.repl]
 description = "Start Racket REPL"
-run = 'python3 scripts/run_racket.py racket'
+run = 'sh scripts/run-racket.sh racket'
 
 [tasks.export-transcript]
 description = "Export sanitized provenance transcript with merged PR links (pass -- --transcript <path>)"
-run = 'python3 scripts/export_transcript.py --fetch-prs --out docs/provenance/TRANSCRIPT.md'
+run = 'sh scripts/run-racket.sh racket scripts/export-transcript.rkt --fetch-prs --out docs/provenance/TRANSCRIPT.md'
 
 [tasks.mcp-stdio]
 description = "Run stdio MCP JSON-RPC 2.0 server (pass -- --url <endpoint> for remote Edge/site MCP)"
@@ -92,4 +92,4 @@ run = 'node tests/e2e/runner.mjs'
 
 [tasks.ci-fast]
 description = "Run full local CI in parallel (hygiene, Racket/RacketScript, Node tests, and E2E)"
-run = 'python3 scripts/run_ci_parallel.py'
+run = 'sh scripts/run-racket.sh racket scripts/run-ci.rkt'

@@ -96,7 +96,8 @@
 
 (struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags
                     subtitle default-mode default-scope theme map-title soundtrack status-kinds
-                    understand-rules design companion-prompt deploy-surface template)
+                    understand-rules design companion-prompt deploy-surface template
+                    slot-overrides layout-bindings)
   #:transparent
   #:constructor-name make-world-spec-raw)
 
@@ -112,10 +113,13 @@
                          [design ""]
                          [companion-prompt ""]
                          [deploy-surface "hybrid"]
-                         [template ""])
+                         [template ""]
+                         [slot-overrides (hasheq)]
+                         [layout-bindings (hasheq)])
   (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
                        subtitle default-mode default-scope theme map-title soundtrack status-kinds
-                       understand-rules design companion-prompt deploy-surface template))
+                       understand-rules design companion-prompt deploy-surface template
+                       slot-overrides layout-bindings))
 
 (struct world-state (spec current-room things relations flags next-id log) #:transparent)
 

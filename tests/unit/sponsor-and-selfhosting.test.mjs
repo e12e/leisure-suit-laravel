@@ -152,8 +152,8 @@ test("Self-hosting artifacts, FUNDING.yml, cloudflare.config.example.ts, and por
       const stubPath = path.join(tmpBinDir, "racket");
       fs.writeFileSync(stubPath, "#!/bin/sh\necho 'Welcome to Racket stub.'\n", { mode: 0o755 });
       const versionOut = execFileSync(
-        "python3",
-        [path.join(repoRoot, "scripts/run_racket.py"), "racket", "--version"],
+        "sh",
+        [path.join(repoRoot, "scripts/run-racket.sh"), "racket", "--version"],
         { encoding: "utf8", env: { ...process.env, RACKET_BIN_DIR: tmpBinDir } },
       );
       assert.ok(versionOut.includes("Racket"));
@@ -162,8 +162,8 @@ test("Self-hosting artifacts, FUNDING.yml, cloudflare.config.example.ts, and por
     }
   } else {
     const versionOut = execFileSync(
-      "python3",
-      [path.join(repoRoot, "scripts/run_racket.py"), "racket", "--version"],
+      "sh",
+      [path.join(repoRoot, "scripts/run-racket.sh"), "racket", "--version"],
       { encoding: "utf8" },
     );
     assert.ok(versionOut.includes("Racket"));

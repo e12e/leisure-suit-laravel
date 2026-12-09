@@ -23,11 +23,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set up Racket
+        uses: Bogdanp/setup-racket@8889db76ff6cdc86df8aa09fdd1729cd090b7144 # v1.16
+        with:
+          architecture: 'x64'
+          distribution: 'full'
+          variant: 'CS'
+          version: 'stable'
+
       - name: Run repository security and hygiene check
-        run: python3 scripts/check_repo_hygiene.py --all-history
+        run: racket scripts/check-hygiene.rkt --all-history
 
       - name: Validate raster assets and manifest
-        run: python3 scripts/check_assets.py
+        run: racket scripts/check-assets.rkt
 
   racket-build-and-test:
     runs-on: ubuntu-latest
@@ -59,6 +67,9 @@ jobs:
           if ! raco pkg show --user | grep -q 'racketscript-compiler'; then
             raco pkg install --auto --batch racketscript-compiler
           fi
+          if ! raco pkg show --user | grep -q 'html-parsing'; then
+            raco pkg install --auto --batch html-parsing
+          fi
 
       - name: Link local lsl package
         run: |
@@ -68,18 +79,19 @@ jobs:
           raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
 
       - name: Verify portable Racket launcher
-        run: python3 scripts/run_racket.py racket --version
+        run: sh scripts/run-racket.sh racket --version
 
       - name: Run rackunit tests in parallel
         run: raco test -j 4 tests/
 
-      - name: Verify RacketScript core portability and tutorial snippets
+      - name: Verify RacketScript core portability, tutorial snippets, and D1 dry-run
         run: |
-          racket scripts/check_racks.rkt core/tracker.rkt core/design.rkt core/lsl-compiler.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl examples/client-homepage.lsl examples/webapp-tutorial.lsl
-          python3 scripts/check_tutorial_snippets.py
+          racket scripts/check_racks.rkt core/tracker.rkt core/design.rkt core/lsl-compiler.rkt core/tal-html-parse.rkt core/tal-metal.rkt core/tal-context.rkt core/tal-builtins.rkt core/format.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl examples/client-homepage.lsl examples/webapp-tutorial.lsl examples/corporate-wiki.lsl examples/corporate-site.lsl
+          racket scripts/check-tutorial-snippets.rkt
+          racket scripts/apply-d1-schema.rkt --dry-run
 
       - name: Build browser ES6 bundle
-        run: python3 scripts/build_browser.py
+        run: racket scripts/build-browser.rkt
 
       - name: Upload built dist bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -128,4 +140,4 @@ jobs:
       - name: Run Node 24 smoke, unit, Gherkin, and Edge tests in parallel
         env:
           LSL_CI_NODE_ONLY: "1"
-        run: python3 scripts/run_ci_parallel.py --node-only --skip-e2e
+        run: node scripts/run_ci_node.mjs --skip-e2e

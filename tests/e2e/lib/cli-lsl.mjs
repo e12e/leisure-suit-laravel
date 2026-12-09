@@ -248,7 +248,7 @@ export function repoFileExists(relPath) {
 export async function loadJsEntry() {
   const entryPath = path.join(REPO_ROOT, "dist", "js-entry.js");
   if (!fs.existsSync(entryPath)) {
-    throw new Error("dist/js-entry.js not found; run scripts/build_browser.py first");
+    throw new Error("dist/js-entry.js not found; run scripts/build-browser.rkt first");
   }
   return import(pathToFileURL(entryPath).href);
 }
@@ -630,9 +630,23 @@ export async function compileLslRacketScript(source) {
 
 export async function runRepoScript(relScriptPath, args = []) {
   const scriptPath = path.join(REPO_ROOT, relScriptPath);
-  const pythonBin = process.env.PYTHON_BIN || "python3";
+  let cmd;
+  let cmdArgs;
+  if (relScriptPath.endsWith(".rkt")) {
+    cmd = findRacketExe();
+    cmdArgs = [scriptPath, ...args];
+  } else if (relScriptPath.endsWith(".mjs")) {
+    cmd = process.execPath;
+    cmdArgs = [scriptPath, ...args];
+  } else if (relScriptPath.endsWith(".sh")) {
+    cmd = "sh";
+    cmdArgs = [scriptPath, ...args];
+  } else {
+    cmd = process.env.PYTHON_BIN || "python3";
+    cmdArgs = [scriptPath, ...args];
+  }
   try {
-    const { stdout, stderr } = await execFileAsync(pythonBin, [scriptPath, ...args], {
+    const { stdout, stderr } = await execFileAsync(cmd, cmdArgs, {
       cwd: REPO_ROOT,
       maxBuffer: 10 * 1024 * 1024,
     });

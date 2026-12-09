@@ -10,7 +10,12 @@
  */
 
 import { buildStaticBundle } from "../../../../browser/web/static-bundle.js";
-import { markdownExcerpt, markdownToc } from "../../../../../dist/js-entry.js";
+import {
+  buildTalMetalContext,
+  markdownExcerpt,
+  markdownToc,
+  renderSiteWithTalMetal,
+} from "../../../../../dist/js-entry.js";
 import { assertSameOrigin, ensureTrackCSchema, getSessionUser, requireStepUp } from "./auth.js";
 import {
   assertAllowedUpstreamUrl,
@@ -725,6 +730,10 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
     sitemap: publicHydrated.sitemap || null,
     publicOnly: true,
     sponsorUrl: siteState.sponsorUrl || "",
+    markdownExcerpt,
+    markdownToc,
+    buildTalMetalContext,
+    renderSiteWithTalMetal,
     ...(resolvedPresentation ? { sitePresentation: resolvedPresentation } : {}),
     ...(siteState.themePreset ? { themePreset: siteState.themePreset } : {}),
     ...(siteState.brandAccent ? { brandAccent: siteState.brandAccent } : {}),

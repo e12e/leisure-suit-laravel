@@ -65,7 +65,7 @@ export async function loadEdgeWorker() {
   if (!cachedWorkerPromise) {
     cachedWorkerPromise = (async () => {
       if (!fs.existsSync(DIST_JS_ENTRY_PATH)) {
-        throw new Error("dist/js-entry.js not found; run scripts/build_browser.py before invoking Edge worker");
+        throw new Error("dist/js-entry.js not found; run scripts/build-browser.rkt before invoking Edge worker");
       }
       if (!fs.existsSync(EDGE_WORKER_PATH)) {
         throw new Error(`Edge worker entrypoint not found at ${EDGE_WORKER_PATH}`);

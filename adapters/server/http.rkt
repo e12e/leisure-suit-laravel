@@ -15,6 +15,10 @@
          "../../core/parser.rkt"
          "../../core/search.rkt"
          "../../core/lsl-compiler.rkt"
+         "../../core/tal-html-parse.rkt"
+         "../../core/tal-metal.rkt"
+         "../../core/tal-context.rkt"
+         "../../core/tal-builtins.rkt"
          "db.rkt"
          "telemetry.rkt")
 
@@ -295,6 +299,85 @@
                  extra-headers
                  (list (world-rss-xml spec state))))
 
+(define (request-wants-tal-html? spec req)
+  (define q (url-query (request-uri req)))
+  (define fmt-pair (assq 'format q))
+  (define fmt (and fmt-pair (string? (cdr fmt-pair)) (string-downcase (string-trim (cdr fmt-pair)))))
+  (cond
+    [(equal? fmt "html") #t]
+    [(equal? fmt "json") #f]
+    [else
+     (define accept-hdr
+       (for/or ([h (in-list (request-headers/raw req))])
+         (and (string=? (string-downcase (bytes->string/utf-8 (header-field h))) "accept")
+              (string-downcase (bytes->string/utf-8 (header-value h))))))
+     (and accept-hdr
+          (string-contains? accept-hdr "text/html")
+          (or (string=? (world-spec-deploy-surface spec) "web")
+              (member (string-downcase (or (world-spec-design spec) ""))
+                      '("corporate-wiki" "docs-handbook"))
+              (not (string=? (string-trim (or (world-spec-template spec) "")) ""))))]))
+
+(define (visible-public-things spec state)
+  (define gstate (guest-filtered-state state))
+  (for/list ([th (in-list (world-things-list gstate))]
+             #:when (and (not (comment-thing? th))
+                         (not (eq? (hash-ref (thing-inst-properties th) 'published #t) #f))))
+    th))
+
+(define (find-public-record things slug-or-id)
+  (define needle (string-downcase (string-trim slug-or-id)))
+  (for/or ([th (in-list things)])
+    (define props (thing-inst-properties th))
+    (define slug (string-downcase (format "~a" (hash-ref props 'slug ""))))
+    (define id-str (string-downcase (symbol->string (thing-inst-id th))))
+    (and (or (string=? slug needle) (string=? id-str needle)) th)))
+
+(define (render-tal-html-response spec state #:record [rec #f] #:is-home? [home? #t] #:extra-headers [extra-headers '()])
+  (define gstate (guest-filtered-state state))
+  (define all-list (for/list ([th (in-list (world-things-list gstate))]
+                              #:when (not (eq? (hash-ref (thing-inst-properties th) 'published #t) #f)))
+                     th))
+  (define pub-things (visible-public-things spec state))
+  (define built
+    (build-tal-context
+     (hasheq 'title (world-spec-title spec)
+             'subtitle (world-spec-subtitle spec)
+             'intro (world-spec-intro spec)
+             'base-site-path ""
+             'site-param "local"
+             'things pub-things
+             'all-things all-list
+             'routes (world-rooms-list spec)
+             'record rec
+             'revisions '()
+             'site-version 1
+             'updated-at ""
+             'slot-overrides (world-spec-slot-overrides spec)
+             'layout-bindings (world-spec-layout-bindings spec)
+             'static-mode? #f
+             'is-home? home?)))
+  (define layout-name (hash-ref built 'layoutName (if home? "landing" "sidebar-toc")))
+  (define slot-overrides (hash-ref built 'slotOverrides (world-spec-slot-overrides spec)))
+  (define layout-bindings (hash-ref built 'layoutBindings (world-spec-layout-bindings spec)))
+  (define ctx (hash-ref built 'context (hash)))
+  (define tmpl-key (resolve-template-key (world-spec-template spec)
+                                         (world-spec-design spec)
+                                         layout-name
+                                         layout-bindings))
+  (define target-sxml (hash-ref builtin-tal-templates tmpl-key
+                                (hash-ref builtin-tal-templates "corporate-page.html")))
+  (define out-sxml (render-tal-metal-sxml target-sxml ctx
+                                          #:templates-sxml builtin-tal-templates
+                                          #:slot-overrides slot-overrides))
+  (define html-str (sxml->html-string out-sxml))
+  (response/full 200
+                 #"OK"
+                 (current-seconds)
+                 #"text/html; charset=utf-8"
+                 extra-headers
+                 (list (string->bytes/utf-8 html-str))))
+
 (define (empty-response status [extra-headers '()])
   (response/full status
                  (status->reason-bytes status)
@@ -369,7 +452,7 @@
   (cond
     [(null? segs) #t] ; "/" -> index.html
     [(ormap unsafe-segment? segs) #t] ; caught as 403 inside serve-static-file
-    [(member (car segs) '("assets" "js" "auth" "modes" "stage" "styles")) (pair? (cdr segs))]
+    [(member (car segs) '("assets" "js" "auth" "modes" "stage" "styles" "templates")) (pair? (cdr segs))]
     [(null? (cdr segs)) (allowed-root-static-file? (car segs))]
     [else #f]))
 
@@ -1337,16 +1420,30 @@
                   (string=? path-str "/rss.xml")))
          (rss-response spec (session-state) '())]
 
+        [(and (string=? method-str "GET")
+              (= (length segs) 2)
+              (string=? (car segs) "p"))
+         (define state (session-state))
+         (define pub-things (visible-public-things spec state))
+         (define matched (find-public-record pub-things (cadr segs)))
+         (if matched
+             (render-tal-html-response spec state #:record matched #:is-home? #f #:extra-headers resp-headers)
+             (error-with-scene 404 (string-append "Page not found: " path-str) state resp-headers))]
+
         [(and (string=? method-str "GET") (string=? path-str "/"))
          (define state (session-state))
-         (define rdef (world-room spec (world-state-current-room state)))
-         (define route (if rdef (room-def-route rdef) "/"))
-         (json-response 200
-                        (hasheq 'title (world-spec-title spec)
-                                'route route
-                                'scene (->jsexpr (scene-data-for-request state))
-                                'vocabulary (->jsexpr (vocabulary-for-request state)))
-                        '())]
+         (cond
+           [(request-wants-tal-html? spec req)
+            (render-tal-html-response spec state #:is-home? #t #:extra-headers resp-headers)]
+           [else
+            (define rdef (world-room spec (world-state-current-room state)))
+            (define route (if rdef (room-def-route rdef) "/"))
+            (json-response 200
+                           (hasheq 'title (world-spec-title spec)
+                                   'route route
+                                   'scene (->jsexpr (scene-data-for-request state))
+                                   'vocabulary (->jsexpr (vocabulary-for-request state)))
+                           '())])]
 
         ;; World Resource & Room Intent Dispatch
         [else

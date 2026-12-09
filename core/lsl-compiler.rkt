@@ -111,6 +111,8 @@
     [(or (string=? s "publishing") (string=? s "publish")) 'publish]
     [(or (string=? s "unpublishing") (string=? s "unpublish")) 'unpublish]
     [(or (string=? s "archiving") (string=? s "archive")) 'archive]
+    [(or (string=? s "rendering") (string=? s "render")) 'render]
+    [(or (string=? s "saving") (string=? s "save")) 'save]
     [(or (string=? s "searching") (string=? s "search")) 'search]
     [(or (string=? s "traveling") (string=? s "travelling") (string=? s "travel")) 'travel]
     [(or (string=? s "helping") (string=? s "help")) 'help]
@@ -149,6 +151,7 @@
     [(string=? w "Title") (tok 'TITLE w line col)]
     [(string=? w "Intro") (tok 'INTRO w line col)]
     [(string=? w "Before") (tok 'BEFORE w line col)]
+    [(string=? w "After") (tok 'AFTER w line col)]
     [(string=? w "Check") (tok 'CHECK w line col)]
     [(string=? w "Instead") (tok 'INSTEAD w line col)]
     [(string=? w "Carry") (tok 'CARRY w line col)]
@@ -738,12 +741,12 @@
   (safe-reverse acc))
 
 (define hl-unambiguous-headers
-  '("title" "subtitle" "intro" "default" "deploy" "template" "theme" "design" "companion" "map" "soundtrack" "status"
-    "include" "understand" "every" "allow" "before" "check" "instead" "carry" "report"))
+  '("title" "subtitle" "intro" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
+    "include" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"))
 
 (define hl-stmt-starters
-  '("title" "subtitle" "intro" "default" "deploy" "template" "theme" "design" "companion" "map" "soundtrack" "status"
-    "include" "understand" "every" "allow" "before" "check" "instead" "carry" "report"
+  '("title" "subtitle" "intro" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
+    "include" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"
     "to" "a" "an" "the"))
 
 (define hl-exit-dirs-list
@@ -1676,6 +1679,14 @@
                     (string=? lw1 "is"))
                (push-out! "control" raw-w rline rcol)
                (set! i (+ i 1))]
+              [(and (string=? lw "layout") (eq? (kind-at n1) 'STRING))
+               (push-out! "control" raw-w rline rcol)
+               (set! stmt-kind 'layout-stmt)
+               (set! i (+ i 1))]
+              [(and (string=? lw "slot") (eq? (kind-at n1) 'STRING))
+               (push-out! "control" raw-w rline rcol)
+               (set! stmt-kind 'slot-stmt)
+               (set! i (+ i 1))]
               [(and (string=? lw "deploy") (string=? lw1 "as"))
                (push-out! "control" raw-w rline rcol)
                (set! force-next-count 1)
@@ -1722,7 +1733,7 @@
                (push-out! "control" raw-w rline rcol)
                (set! stmt-kind 'to-header)
                (set! i (+ i 1))]
-              [(and (member lw '("before" "check" "instead" "carry" "report"))
+              [(and (member lw '("before" "after" "check" "instead" "carry" "report"))
                     (not (member lw1 '("is" "relates"))))
                (push-out! "control" raw-w rline rcol)
                (set! stmt-kind 'rule-header)
@@ -1754,6 +1765,20 @@
                (set! i (+ i 1))]
               [else
                (set! i (classify-general-word! i))])
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'layout-stmt)
+            (define lw (str-downcase raw-w))
+            (if (member lw '("uses" "template"))
+                (push-out! "control" raw-w rline rcol)
+                (push-out! "identifier" raw-w rline rcol))
+            (set! i (+ i 1))
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'slot-stmt)
+            (define lw (str-downcase raw-w))
+            (if (string=? lw "is")
+                (push-out! "control" raw-w rline rcol)
+                (push-out! "identifier" raw-w rline rcol))
+            (set! i (+ i 1))
             (outer (+ step 1))]
            ;; Allow clause states
            [(eq? stmt-kind 'allow-roles)
@@ -1928,6 +1953,18 @@
 ;; Deterministic Compile-Time Standard Library Fragments (Zero Runtime IO)
 ;; ---------------------------------------------------------------------------
 
+(define registered-builtin-templates
+  '("corporate-shell" "corporate-shell.html"
+    "corporate-page" "corporate-page.html"
+    "wiki-handbook" "wiki-handbook.html"
+    "handbook" "docs-handbook" "corporate" "custom"))
+
+(define registered-slots
+  '("main" "head-extra" "footer-extra"))
+
+(define registered-builtin-layouts
+  '("landing" "sidebar-toc" "sidebar" "directory-grid" "corporate-page" "handbook" ""))
+
 (define stdlib-include-fragments
   (append
    (list
@@ -1938,6 +1975,25 @@
            "Carry out creating a WikiPage: create a WikiPage and say \"Added a new WikiPage to the archive.\".\n"
            "Carry out updating a WikiPage: record revision and say \"Saved new revision of [title of target].\".\n"
            "Carry out deleting a WikiPage: delete target and say \"Removed WikiPage from the archive.\".\n"))
+    (cons "corporate-site"
+          (string-append
+           "A Page is a kind of content.\n"
+           "A Page has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
+           "Carry out creating a Page: create a Page and say \"Added a new Page.\".\n"
+           "Carry out updating a Page: record revision and say \"Saved new revision of [title of target].\".\n"
+           "Carry out deleting a Page: delete target and say \"Removed Page.\".\n"
+           "A Service is a kind of content.\n"
+           "A Service has a text called title and a unique slug called slug and a text called summary and a text called price-note and a boolean called published.\n"
+           "Carry out creating a Service: create a Service and say \"Added a new Service.\".\n"
+           "Carry out updating a Service: record revision and say \"Saved new revision of [title of target].\".\n"
+           "Carry out deleting a Service: delete target and say \"Removed Service.\".\n"))
+    (cons "blog"
+          (string-append
+           "A Post is a kind of content.\n"
+           "A Post has a text called title and a unique slug called slug and a markdown called body and a date called published-on and a boolean called published.\n"
+           "Carry out creating a Post: create a Post and say \"Published a new Post.\".\n"
+           "Carry out updating a Post: record revision and say \"Saved new revision of [title of target].\".\n"
+           "Carry out deleting a Post: delete target and say \"Removed Post.\".\n"))
     (cons "directory"
           (string-append
            "A Contact is a kind of person.\n"
@@ -1958,6 +2014,11 @@
            "A Clue has a text called summary.\n"
            "Instead of using a KeyItem: set authenticated to true and say \"You use [name of target]. Access is now unlocked.\".\n"))
     (cons "auth"
+          (string-append
+           "The player starts not authenticated.\n"
+           "To sign in: set authenticated to true and say \"Session authenticated.\".\n"
+           "To sign out: set authenticated to false and say \"Signed out.\".\n"))
+    (cons "passkey-auth"
           (string-append
            "The player starts not authenticated.\n"
            "To sign in: set authenticated to true and say \"Session authenticated.\".\n"
@@ -2311,6 +2372,48 @@
              (and (expect! 'DOT "Expected '.' after Status shows statement.")
                   (list 'status-shows-stmt st-tok (list k1))))))
 
+  (define (parse-layout-stmt!)
+    (define st-tok (consume!)) ; Layout
+    (define ltok (expect! 'STRING "Expected quoted layout name after 'Layout'."))
+    (and ltok
+         (if (peek-word-ci? 0 "uses")
+             (consume!)
+             (fail-at (peek) "Expected 'uses' after layout name."))
+         (begin
+           (when (peek-word-ci? 0 "template")
+             (consume!))
+           (let ([ttok (expect! 'STRING "Expected quoted template name after 'uses'.")])
+             (and ttok
+                  (let ([lname (str-downcase (str-trim (tok-val ltok)))]
+                        [tname (str-downcase (str-trim (tok-val ttok)))])
+                    (and (or (not (string=? lname ""))
+                             (fail-at ltok "Layout name cannot be empty."))
+                         (or (member tname registered-builtin-templates)
+                             (fail-at ttok
+                                      (string-append "Unknown template \"" (tok-val ttok)
+                                                     "\" (expected one of: "
+                                                     (str-join registered-builtin-templates ", ")
+                                                     ").")))
+                         (expect! 'DOT "Expected '.' after Layout statement.")
+                         (list 'layout-stmt st-tok lname tname))))))))
+
+  (define (parse-slot-stmt!)
+    (define st-tok (consume!)) ; Slot
+    (define ntok (expect! 'STRING "Expected quoted slot name after 'Slot'."))
+    (and ntok
+         (let ([sname (str-downcase (str-trim (tok-val ntok)))])
+           (and (or (member sname registered-slots)
+                    (fail-at ntok
+                             (string-append "Unknown slot \"" (tok-val ntok)
+                                            "\" (expected one of: "
+                                            (str-join registered-slots ", ")
+                                            ").")))
+                (expect! 'IS "Expected 'is' after slot name.")
+                (let ([ctok (expect! 'STRING "Expected quoted HTML or text content after 'is'.")])
+                  (and ctok
+                       (expect! 'DOT "Expected '.' after Slot statement.")
+                       (list 'slot-stmt st-tok sname (tok-val ctok))))))))
+
   (define (parse-include-stmt!)
     (define st-tok (consume!))
     (define str-tok (expect! 'STRING "Expected quoted library name after 'Include'."))
@@ -2322,7 +2425,7 @@
                (fail-at str-tok
                         (string-append "Unknown Include library \""
                                        inc-name
-                                       "\" (expected \"wiki\", \"directory\", \"adventure\", \"auth\", \"crud\", \"publishing\", or \"design/<preset>\")."))
+                                       "\" (expected \"wiki\", \"corporate-site\", \"blog\", \"directory\", \"adventure\", \"auth\", \"passkey-auth\", \"crud\", \"publishing\", or \"design/<preset>\")."))
                (if (member inc-name seen-includes)
                    (list 'include-stmt st-tok inc-name '())
                    (let* ([_mark (set! seen-includes (cons inc-name seen-includes))]
@@ -3351,10 +3454,11 @@
   (define (parse-rule-stmt!)
     (define ptok (consume!))
     (define ptype (tok-type ptok))
-    (define phase
+    (define base-phase
       (let ([lw (if (eq? ptype 'WORD) (str-downcase (tok-val ptok)) "")])
         (cond
           [(or (eq? ptype 'BEFORE) (string=? lw "before")) 'before]
+          [(or (eq? ptype 'AFTER) (string=? lw "after")) 'after]
           [(or (eq? ptype 'CHECK) (string=? lw "check")) 'check]
           [(or (eq? ptype 'INSTEAD) (string=? lw "instead"))
            (when (or (peek-is? 'OF) (peek-word-ci? 0 "of")) (consume!))
@@ -3365,45 +3469,55 @@
                (fail-at (peek) "Expected 'out' after 'Carry'."))]
           [(or (eq? ptype 'REPORT) (string=? lw "report")) 'report]
           [else #f])))
-    (and phase
+    (and base-phase
          (let ([vtok (expect! 'WORD "Expected action verb after rule phase.")])
            (and vtok
-                (let ([verb-raw (tok-val vtok)])
-                  (define action-target
-                    (let ([prev-t in-rule-target?])
-                      (set! in-rule-target? #t)
-                      (define res
+                (let* ([verb-raw (tok-val vtok)]
+                       [verb-norm (normalize-verb-gerund verb-raw)]
+                       [phase
                         (cond
-                          [(or (peek-is? 'WHEN) (peek-is? 'COLON)) 'any]
-                          [(peek-is? 'CARDINAL) (list 'cardinal (tok-val (consume!)))]
-                          [(peek-is? 'TO)
-                           (consume!)
-                           (parse-rule-target-spec!)]
-                          [else
-                           (parse-rule-target-spec!)]))
-                      (set! in-rule-target? prev-t)
-                      res))
-                  (define indirect-target
-                    (cond
-                      [(not action-target) 'err]
-                      [(and (not (eq? action-target 'any)) (peek-rule-prep?))
-                       (consume!)
-                       (or (parse-rule-target-spec!) 'err)]
-                      [else #f]))
-                  (and action-target
-                       (not (eq? indirect-target 'err))
-                       (let ([cond-atoms
-                              (if (peek-is? 'WHEN)
-                                  (begin
-                                    (consume!)
-                                    (let ([ce (parse-cond-expr!)])
-                                      (and ce (list ce))))
-                                  '())])
-                         (and cond-atoms
-                              (expect! 'COLON "Expected ':' before rule effects.")
-                              (let ([effects (parse-effect-list!)])
-                                (and effects
-                                     (list 'rule-stmt ptok phase verb-raw action-target cond-atoms effects indirect-target)))))))))))
+                          [(and (eq? base-phase 'before) (eq? verb-norm 'render)) 'before-render]
+                          [(and (eq? base-phase 'after) (eq? verb-norm 'save)) 'after-save]
+                          [(eq? base-phase 'after)
+                           (fail-at vtok "After rules only support 'After saving ...'.")]
+                          [else base-phase])])
+                  (and phase
+                       (let ()
+                         (define action-target
+                           (let ([prev-t in-rule-target?])
+                             (set! in-rule-target? #t)
+                             (define res
+                               (cond
+                                 [(or (peek-is? 'WHEN) (peek-is? 'COLON)) 'any]
+                                 [(peek-is? 'CARDINAL) (list 'cardinal (tok-val (consume!)))]
+                                 [(peek-is? 'TO)
+                                  (consume!)
+                                  (parse-rule-target-spec!)]
+                                 [else
+                                  (parse-rule-target-spec!)]))
+                             (set! in-rule-target? prev-t)
+                             res))
+                         (define indirect-target
+                           (cond
+                             [(not action-target) 'err]
+                             [(and (not (eq? action-target 'any)) (peek-rule-prep?))
+                              (consume!)
+                              (or (parse-rule-target-spec!) 'err)]
+                             [else #f]))
+                         (and action-target
+                              (not (eq? indirect-target 'err))
+                              (let ([cond-atoms
+                                     (if (peek-is? 'WHEN)
+                                         (begin
+                                           (consume!)
+                                           (let ([ce (parse-cond-expr!)])
+                                             (and ce (list ce))))
+                                         '())])
+                                (and cond-atoms
+                                     (expect! 'COLON "Expected ':' before rule effects.")
+                                     (let ([effects (parse-effect-list!)])
+                                       (and effects
+                                            (list 'rule-stmt ptok phase verb-raw action-target cond-atoms effects indirect-target)))))))))))))
 
   (define (parse-every-turn-stmt!)
     (define ptok (consume!)) ; Every
@@ -3723,7 +3837,28 @@
             (not (peek-is? 'A 2))
             (not (peek-is? 'AN 2))
             (not (peek-is? 'CARDINAL 2)))
-       (parse-string-stmt! 'template-stmt "Template")]
+       (let ([parsed (parse-string-stmt! 'template-stmt "Template")])
+         (and parsed
+              (let* ([st-tok (list-ref parsed 1)]
+                     [raw-t (list-ref parsed 2)]
+                     [norm-t (str-downcase (str-trim raw-t))])
+                (if (member norm-t registered-builtin-templates)
+                    (list 'template-stmt st-tok norm-t)
+                    (fail-at st-tok
+                             (string-append "Unknown template \"" raw-t
+                                            "\" (expected one of: "
+                                            (str-join registered-builtin-templates ", ")
+                                            ")."))))))]
+      [(and (peek-word-ci? 0 "layout")
+            (not (peek-is? 'IS 1))
+            (not (peek-is? 'RELATES 1))
+            (or (peek-is? 'STRING 1) (peek-word-ci? 1 "uses")))
+       (parse-layout-stmt!)]
+      [(and (peek-word-ci? 0 "slot")
+            (not (peek-is? 'IS 1))
+            (not (peek-is? 'RELATES 1))
+            (or (peek-is? 'STRING 1) (peek-is? 'IS 2)))
+       (parse-slot-stmt!)]
       [(and (peek-word-ci? 0 "deploy") (peek-word-ci? 1 "as"))
        (parse-deploy-stmt!)]
       [(and (peek-word-ci? 0 "companion") (peek-word-ci? 1 "prompt"))
@@ -3750,9 +3885,9 @@
             (not (peek-is? 'IS 1))
             (not (peek-is? 'RELATES 1)))
        (parse-to-decl!)]
-      [(or (memq (tok-type t0) '(BEFORE CHECK INSTEAD CARRY REPORT))
+      [(or (memq (tok-type t0) '(BEFORE AFTER CHECK INSTEAD CARRY REPORT))
            (and (eq? (tok-type t0) 'WORD)
-                (member (str-downcase (tok-val t0)) '("before" "check" "instead" "report"))
+                (member (str-downcase (tok-val t0)) '("before" "after" "check" "instead" "report"))
                 (not (peek-is? 'IS 1))
                 (not (peek-is? 'RELATES 1)))
            (and (peek-word-ci? 0 "carry")
@@ -3879,6 +4014,8 @@
   (define companion-prompt-val "")
   (define deploy-surface-val "hybrid")
   (define template-val "")
+  (define slot-overrides-val (hash))
+  (define layout-bindings-val (hash))
   (define status-kinds-raw #f)
   (define user-set-subtitle? #f)
   (define user-set-default-mode? #f)
@@ -4005,6 +4142,16 @@
               (when (or (not in-include?) (not user-set-template?))
                 (set! template-val (list-ref stmt 2))
                 (unless in-include? (set! user-set-template? #t)))]
+             [(eq? tag 'layout-stmt)
+              (define lname (list-ref stmt 2))
+              (define tname (list-ref stmt 3))
+              (when (or (not in-include?) (not (hash-has-key? layout-bindings-val lname)))
+                (set! layout-bindings-val (hash-set layout-bindings-val lname tname)))]
+             [(eq? tag 'slot-stmt)
+              (define sname (list-ref stmt 2))
+              (define scontent (list-ref stmt 3))
+              (when (or (not in-include?) (not (hash-has-key? slot-overrides-val sname)))
+                (set! slot-overrides-val (hash-set slot-overrides-val sname scontent)))]
              [(eq? tag 'deploy-stmt)
               (define surf (list-ref stmt 2))
               (define d-canon (and (> (length stmt) 3) (list-ref stmt 3)))
@@ -4133,6 +4280,15 @@
 
   (walk-includes! stmts)
   (define pass1-ok? (walk-stmts! stmts #f))
+  ;; Synthesize implicit Home section for web-only worlds with zero explicit rooms/sections
+  (when (and pass1-ok?
+             (null? room-order-rev)
+             (string=? deploy-surface-val "web"))
+    (set! room-order-rev (list 'home))
+    (set! rooms-hash
+          (hash-set rooms-hash
+                    'home
+                    (vector "Home" "/" "" "" '() '() #f #f #f '() "landing" #t))))
   (define kind-order (safe-reverse kind-order-rev))
   (define relations-raw (safe-reverse relations-raw-rev))
   (define room-order (safe-reverse room-order-rev))
@@ -4549,7 +4705,13 @@
                      (begin (fail-tok ptok "Room visual prompt must be text.") (set! ok? #f)))]
                 [(eq? key-sym 'layout)
                  (if (string? val)
-                     (begin (vector-set! vec 10 (str-downcase (str-trim val))) (inner (+ k 1)))
+                     (let ([norm-l (str-downcase (str-trim val))])
+                       (if (or (member norm-l registered-builtin-layouts)
+                               (hash-has-key? layout-bindings-val norm-l))
+                           (begin (vector-set! vec 10 norm-l) (inner (+ k 1)))
+                           (begin
+                             (fail-tok ptok (string-append "Unknown layout \"" val "\" on room/section '" (symbol->string tid) "'."))
+                             (set! ok? #f))))
                      (begin (fail-tok ptok "Room layout must be text.") (set! ok? #f)))]
                 [else
                  (fail-tok ptok (string-append "Unknown room property: "
@@ -5582,6 +5744,22 @@
                     (set! ok? #f)))])))))
     (and ok? (safe-reverse acc)))
 
+  (define (validate-room-layouts!)
+    (define l-ok? #t)
+    (for-each
+     (lambda (rid)
+       (when l-ok?
+         (define rvec (hash-ref rooms-hash rid))
+         (define rlayout (vector-ref rvec 10))
+         (define norm-l (str-downcase (str-trim (if (string? rlayout) rlayout ""))))
+         (unless (or (member norm-l registered-builtin-layouts)
+                     (hash-has-key? layout-bindings-val norm-l))
+           (fail-tok (vector-ref rvec 6)
+                     (string-append "Unknown layout \"" rlayout "\" on room/section '" (symbol->string rid) "'."))
+           (set! l-ok? #f))))
+     room-order)
+    l-ok?)
+
   (define traits-ok? (and pass1-ok? (apply-trait-defaults!)))
   (define phrases-ok? (and traits-ok? (build-and-validate-phrases!)))
   (define kind-defs (and phrases-ok? (pass-2-kinds!)))
@@ -5590,7 +5768,8 @@
          (world-spec title-val intro-val kind-defs '() '() '() '() #f (hasheq))))
   (define rel-defs (and compile-spec (pass-3-relations!)))
   (define pa-ok? (and rel-defs (pass-4-prop-assigns! compile-spec)))
-  (define eh-ok? (and pa-ok? (pass-5-exits-and-hotspots!)))
+  (define layouts-ok? (and pa-ok? (validate-room-layouts!)))
+  (define eh-ok? (and layouts-ok? (pass-5-exits-and-hotspots!)))
   (define thing-insts (and eh-ok? (pass-6-things! compile-spec)))
   (define rule-defs (and thing-insts (pass-7-rules! compile-spec)))
   (define understand-defs (and rule-defs (pass-8-understand!)))
@@ -5670,7 +5849,9 @@
                    design-val
                    companion-prompt-val
                    deploy-surface-val
-                   template-val)))
+                   template-val
+                   slot-overrides-val
+                   layout-bindings-val)))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -5905,6 +6086,10 @@
             (string=? (w-at 1) "is")
             (eq? (k-at 2) 'STRING))
        'meta-str]
+      [(and (string=? lw0 "layout") (eq? (k-at 1) 'STRING) (string=? lw2 "uses"))
+       'layout-stmt]
+      [(and (string=? lw0 "slot") (eq? (k-at 1) 'STRING) (string=? lw2 "is"))
+       'slot-stmt]
       [(and (string=? lw0 "deploy") (string=? lw1 "as"))
        'meta-two]
       [(and (string=? lw0 "default") (member lw1 '("mode" "scope")) (string=? (w-at 2) "is"))
@@ -5925,7 +6110,7 @@
        'allow]
       [(and (string=? lw0 "to") (not (member (w-at 1) '("is" "relates"))))
        'to]
-      [(and (member lw0 '("before" "check" "instead" "carry" "report"))
+      [(and (member lw0 '("before" "after" "check" "instead" "carry" "report"))
             (not (member (w-at 1) '("is" "relates"))))
        'rule]
       [(member (w-at 0) '("A" "An" "a" "an"))
@@ -6163,6 +6348,13 @@
                    [else txt])]
                 ;; meta-str / meta-two / include / status-shows
                 [(eq? stmt-cat 'meta-str) txt]
+                [(eq? stmt-cat 'layout-stmt)
+                 (cond
+                   [(and (= idx 2) (string=? lw "uses")) "uses"]
+                   [(and (= idx 3) (string=? lw "template")) "template"]
+                   [else txt])]
+                [(eq? stmt-cat 'slot-stmt)
+                 (if (and (= idx 2) (string=? lw "is")) "is" txt)]
                 [(eq? stmt-cat 'meta-two)
                  (if (and (= idx 1) (member lw '("mode" "scope" "title" "prompt"))) lw txt)]
                 [(eq? stmt-cat 'status-shows)

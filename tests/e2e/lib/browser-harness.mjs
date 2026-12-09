@@ -172,7 +172,7 @@ export async function startStaticServer(opts = {}) {
 
   const entryPath = path.join(DIST_DIR, "js-entry.js");
   if (!fs.existsSync(entryPath)) {
-    throw new Error("dist/js-entry.js is missing; run python3 scripts/build_browser.py first");
+    throw new Error("dist/js-entry.js is missing; run racket scripts/build-browser.rkt first");
   }
   if (rootMode !== "overlay" && rootMode !== "dist") {
     throw new Error(`Invalid rootMode '${rootMode}' (expected 'overlay' or 'dist')`);

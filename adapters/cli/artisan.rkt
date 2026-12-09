@@ -3,9 +3,11 @@
 (require racket/cmdline
          racket/file
          racket/path
+         racket/port
          racket/string
          racket/format
          racket/runtime-path
+         setup/dirs
          json
          db
          (except-in "../../core/world.rkt" world-spec)
@@ -14,6 +16,10 @@
          "../../core/parser.rkt"
          "../../core/format.rkt"
          "../../core/lsl-compiler.rkt"
+         "../../core/tal-html-parse.rkt"
+         "../../core/tal-metal.rkt"
+         "../../core/tal-context.rkt"
+         "../../core/tal-builtins.rkt"
          "../server/db.rkt"
          (rename-in "../../examples/leftys-crud-bar.lsl"
                     [world-spec default-world-spec]))
@@ -631,6 +637,78 @@
            0])])]))
 
 ;; ---------------------------------------------------------------------------
+;; TAL/METAL Site HTML Rendering (artisan render:site)
+;; ---------------------------------------------------------------------------
+
+(define (cmd-render-site args spec out _err)
+  (define out-dir #f)
+  (let loop ([rest args])
+    (when (pair? rest)
+      (define a (car rest))
+      (cond
+        [(or (string=? a "--out") (string=? a "-o"))
+         (when (null? (cdr rest))
+           (raise-user-error 'render:site "Missing directory path for --out."))
+         (set! out-dir (cadr rest))
+         (loop (cddr rest))]
+        [else
+         (raise-user-error 'render:site "Unknown option for render:site: ~a" a)])))
+  (define st (make-initial-state spec))
+  (define pub-things
+    (for/list ([th (in-list (world-things-list st))]
+               #:when (and (not (eq? (thing-inst-kind th) 'comment))
+                           (not (eq? (hash-ref (thing-inst-properties th) 'published #t) #f))))
+      th))
+  (define (render-one rec home?)
+    (define built
+      (build-tal-context
+       (hasheq 'title (world-spec-title spec)
+               'subtitle (world-spec-subtitle spec)
+               'intro (world-spec-intro spec)
+               'things pub-things
+               'all-things pub-things
+               'routes (world-rooms-list spec)
+               'record rec
+               'revisions '()
+               'site-version 1
+               'slot-overrides (world-spec-slot-overrides spec)
+               'layout-bindings (world-spec-layout-bindings spec)
+               'static-mode? #t
+               'is-home? home?)))
+    (define lname (hash-ref built 'layoutName (if home? "landing" "sidebar-toc")))
+    (define slot-overrides (hash-ref built 'slotOverrides (world-spec-slot-overrides spec)))
+    (define layout-bindings (hash-ref built 'layoutBindings (world-spec-layout-bindings spec)))
+    (define ctx (hash-ref built 'context (hash)))
+    (define tkey (resolve-template-key (world-spec-template spec)
+                                       (world-spec-design spec)
+                                       lname
+                                       layout-bindings))
+    (define tmpl-sxml (hash-ref builtin-tal-templates tkey (hash-ref builtin-tal-templates "corporate-page.html")))
+    (sxml->html-string (render-tal-metal-sxml tmpl-sxml ctx
+                                              #:templates-sxml builtin-tal-templates
+                                              #:slot-overrides slot-overrides)))
+  (define index-html (render-one #f #t))
+  (cond
+    [(not out-dir)
+     (display index-html out)
+     0]
+    [else
+     (make-directory* (build-path out-dir "p"))
+     (call-with-output-file (build-path out-dir "index.html")
+       #:exists 'replace
+       (lambda (p) (display index-html p)))
+     (for ([th (in-list pub-things)])
+       (define props (thing-inst-properties th))
+       (define raw-slug (format "~a" (or (hash-ref props 'slug #f) (thing-inst-id th))))
+       (define seg (safe-record-path-segment raw-slug (symbol->string (thing-inst-id th))))
+       (define page-html (render-one th #f))
+       (call-with-output-file (build-path out-dir "p" (string-append seg ".html"))
+         #:exists 'replace
+         (lambda (p) (display page-html p))))
+     (fprintf out "Rendered site index and ~a page(s) into ~a.~n" (length pub-things) out-dir)
+     0]))
+
+;; ---------------------------------------------------------------------------
 ;; CLI Entry Point
 ;; ---------------------------------------------------------------------------
 
@@ -645,7 +723,42 @@
   (displayln "  export [--db path] [--out json] Export SQLite world state as portable JSON" out)
   (displayln "  tinker [--db path] [--eval cmd] Evaluate commands against SQLite world state" out)
   (displayln "  serve [--port 8080] [--db path] Start native HTTP server" out)
-  (displayln "  format [<file.lsl>] [--check] [--write] Deterministically format #lang lsl source" out))
+  (displayln "  render:site [--out dir]         Render static TAL/METAL HTML5 pages via Racket core" out)
+  (displayln "  format [<file.lsl>] [--check] [--write] Deterministically format #lang lsl source" out)
+  (displayln "  d1:migrate [options]            Apply schema.sql to Cloudflare D1 via cf CLI" out)
+  (displayln "  edge:reset-passkeys [options]   Reset Edge WebAuthn passkeys and sessions in D1" out))
+
+(define (find-racket-exe)
+  (define env-bin (getenv "RACKET_BIN"))
+  (define console-bin
+    (let ([d (find-console-bin-dir)])
+      (and d (build-path d "racket"))))
+  (define mac-bin (string->path "/Applications/Racket v9.3/bin/racket"))
+  (cond
+    [(and env-bin (not (string=? env-bin "")) (file-exists? env-bin)) env-bin]
+    [(and console-bin (file-exists? console-bin)) (path->string console-bin)]
+    [(file-exists? mac-bin) (path->string mac-bin)]
+    [(find-executable-path "racket") => path->string]
+    [else #f]))
+
+(define (run-delegated-script script-rel-path args out err)
+  (define script-path (simple-form-path (build-path repo-root script-rel-path)))
+  (unless (file-exists? script-path)
+    (raise-user-error 'artisan "Delegated script not found: ~a" script-rel-path))
+  (define racket-exe (find-racket-exe))
+  (unless racket-exe
+    (raise-user-error 'artisan "Could not locate racket executable to run ~a" script-rel-path))
+  (define-values (proc stdout-in stdin-out stderr-in)
+    (apply subprocess #f #f #f racket-exe (path->string script-path) args))
+  (close-output-port stdin-out)
+  (define t-out (thread (lambda () (copy-port stdout-in out))))
+  (define t-err (thread (lambda () (copy-port stderr-in err))))
+  (thread-wait t-out)
+  (thread-wait t-err)
+  (close-input-port stdout-in)
+  (close-input-port stderr-in)
+  (subprocess-wait proc)
+  (subprocess-status proc))
 
 (define (extract-world-arg args)
   (let loop ([rest args] [world-path #f] [kept-rev '()])
@@ -688,6 +801,10 @@
          0]
         [(string=? (car clean-args) "format")
          (cmd-format (cdr clean-args) world-path out err)]
+        [(string=? (car clean-args) "d1:migrate")
+         (run-delegated-script "scripts/apply-d1-schema.rkt" (cdr clean-args) out err)]
+        [(string=? (car clean-args) "edge:reset-passkeys")
+         (run-delegated-script "scripts/reset-edge-passkeys.rkt" (cdr clean-args) out err)]
         [else
          (define active-spec
            (if world-path
@@ -702,6 +819,7 @@
            [(string=? cmd "export") (cmd-export sub-args active-spec out err)]
            [(string=? cmd "tinker") (cmd-tinker sub-args active-spec out err)]
            [(string=? cmd "serve") (cmd-serve sub-args active-spec out err serve-fn)]
+           [(string=? cmd "render:site") (cmd-render-site sub-args active-spec out err)]
            [else
             (fprintf err "Unknown artisan command: ~a~n" cmd)
             (print-usage err)

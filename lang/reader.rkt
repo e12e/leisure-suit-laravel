@@ -92,7 +92,9 @@
                        ,(value->ctor-datum (world-spec-design v))
                        ,(value->ctor-datum (world-spec-companion-prompt v))
                        ,(value->ctor-datum (world-spec-deploy-surface v))
-                       ,(value->ctor-datum (world-spec-template v)))]
+                       ,(value->ctor-datum (world-spec-template v))
+                       ,(value->ctor-datum (world-spec-slot-overrides v))
+                       ,(value->ctor-datum (world-spec-layout-bindings v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)
@@ -106,7 +108,12 @@
                (loop (cdr ps)
                      (cons (value->ctor-datum (cdr kv))
                            (cons (value->ctor-datum (car kv)) acc)))))))
-     `(hasheq ,@flat-args)]
+     (define ctor-sym
+       (cond
+         [(hash-eq? v) 'hasheq]
+         [(hash-eqv? v) 'hasheqv]
+         [else 'hash]))
+     `(,ctor-sym ,@flat-args)]
     [(list? v)
      `(list ,@(map value->ctor-datum v))]
     [(pair? v)

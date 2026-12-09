@@ -64,7 +64,7 @@ test("GitHub Actions workflows and static bundle generator deploy through cf CLI
   assert.equal(/\bwrangler\b/.test(deployEdgeYml), false, "deploy-edge.yml must not invoke wrangler");
   assert.ok(deployEdgeYml.includes("npx cf build"));
   assert.ok(deployEdgeYml.includes("npx cf deploy --prebuilt --dry-run"));
-  assert.ok(deployEdgeYml.includes("python3 scripts/apply_d1_schema.py"));
+  assert.ok(deployEdgeYml.includes("racket scripts/apply-d1-schema.rkt"));
   assert.ok(deployEdgeYml.includes("npx cf deploy --prebuilt"));
 
   assert.ok(ciYml.includes("npx cf build"));
@@ -85,20 +85,31 @@ test("GitHub Actions workflows and static bundle generator deploy through cf CLI
 
 test("Operator scripts use cf CLI and dry-run cleanly", () => {
   for (const relPath of [
-    "scripts/apply_d1_schema.py",
+    "scripts/apply-d1-schema.rkt",
     "scripts/upload_voice_pack_r2.py",
-    "scripts/reset_edge_passkeys.py",
+    "scripts/reset-edge-passkeys.rkt",
   ]) {
     const src = fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
     assert.equal(/\bwrangler\b/.test(src), false, `${relPath} must not reference wrangler`);
   }
 
-  const d1DryRun = execFileSync("python3", [path.join(REPO_ROOT, "scripts/apply_d1_schema.py"), "--dry-run"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  });
-  assert.ok(d1DryRun.includes("database_id=f2f89094-83c5-4f66-81a8-d7c4672baf33"));
-  assert.ok(d1DryRun.includes("d1 query f2f89094-83c5-4f66-81a8-d7c4672baf33 --sql"));
+  if (process.env.LSL_CI_NODE_ONLY !== "1") {
+    const d1DryRun = execFileSync(
+      "sh",
+      [
+        path.join(REPO_ROOT, "scripts/run-racket.sh"),
+        "racket",
+        path.join(REPO_ROOT, "scripts/apply-d1-schema.rkt"),
+        "--dry-run",
+      ],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+      },
+    );
+    assert.ok(d1DryRun.includes("database_id=f2f89094-83c5-4f66-81a8-d7c4672baf33"));
+    assert.ok(d1DryRun.includes("d1 query f2f89094-83c5-4f66-81a8-d7c4672baf33 --sql"));
+  }
 });
 
 test("GET and HEAD /api/votes both return 200 with empty body on HEAD", async () => {

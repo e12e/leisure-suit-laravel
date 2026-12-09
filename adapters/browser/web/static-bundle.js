@@ -14,7 +14,6 @@ import {
   normalizeLookupKey,
   renderMarkdown,
 } from "./modes/markdown.js";
-import { renderSiteWithTalMetal } from "./templates/builtins.js";
 
 const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Static LSL Site">
   <rect width="512" height="512" rx="88" fill="#0b0c15"/>
@@ -1880,15 +1879,30 @@ export function compileStaticBundle(options = {}) {
   const customTemplateHtml = String(
     opts.customTemplateHtml || rawSnapshot.customTemplateHtml || rawSnapshot.templates?.page || "",
   ).trim();
+  const talRenderFn =
+    typeof opts.renderSiteWithTalMetal === "function"
+      ? opts.renderSiteWithTalMetal
+      : typeof globalThis.__lslTalMetalRenderer === "function"
+        ? globalThis.__lslTalMetalRenderer
+        : null;
+  const talContextFn =
+    typeof opts.buildTalMetalContext === "function"
+      ? opts.buildTalMetalContext
+      : typeof globalThis.__lslTalMetalContextBuilder === "function"
+        ? globalThis.__lslTalMetalContextBuilder
+        : null;
   const isStandardWeb = opts.sitePresentation === "standard-web";
-  const useTalMetal =
+  const wantsTalMetal =
     !isStandardWeb &&
     (Boolean(customTemplateHtml) ||
       Boolean(templateName) ||
       rawDesign === "corporate-wiki" ||
       rawDesign === "docs-handbook" ||
       (deploySurface === "web" && !wikiDesignKey));
-  const defaultTitle = isStandardWeb ? "Website" : wikiDesignKey || useTalMetal ? "Wiki" : "LSL Static Site";
+  const useTalMetal = Boolean(wantsTalMetal && talRenderFn);
+  const effectiveStaticWikiDesign =
+    wikiDesignKey || (wantsTalMetal && !talRenderFn ? "dokuwiki" : "");
+  const defaultTitle = isStandardWeb ? "Website" : effectiveStaticWikiDesign || useTalMetal ? "Wiki" : "LSL Static Site";
 
   const title = scrubHostAndSecrets(
     String(opts.title || opts.siteTitle || scene.title || blueprint.title || rawSnapshot.title || defaultTitle),
@@ -2180,46 +2194,73 @@ export function compileStaticBundle(options = {}) {
         ? rawSnapshot.revisions[entry.rec.id]
         : [];
     const talPageData = useTalMetal
-      ? buildStaticTalContext({
-          title,
-          subtitle,
-          intro,
-          pageEntries,
-          blueprint,
-          targetEntry: entry,
-          bodyHtml: `${entryPhotoHtml}${bodyHtml || `<p>${escapeHtml(fallbackDesc)}</p>`}`,
-          tocItems,
-          backlinksList: blList.map((b) => {
-            const srcEntry = entryById.get(b.id);
-            const targetSlug =
-              srcEntry?.slug ||
-              slugByTargetKey.get(normalizeLookupKey(b.slug || b.id)) ||
-              normalizeLookupKey(b.slug || b.id);
-            return {
-              id: b.id,
-              slug: targetSlug,
-              title: srcEntry ? srcEntry.title : b.title || b.name || targetSlug,
-            };
-          }),
-          revisions: recRevisions,
-          siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
-          safeSponsorUrl,
-          knownSecrets,
-          isHome: false,
-        })
+      ? talContextFn
+        ? talContextFn({
+            title,
+            subtitle,
+            intro,
+            things: pageEntries.map((pe) => ({
+              id: pe.safeId,
+              slug: pe.slug,
+              name: pe.title,
+              roomId: pe.rec?.roomId || "general",
+              kind: pe.rec?.kind || "WikiPage",
+              properties: {
+                ...(pe.rec?.properties || {}),
+                slug: pe.slug,
+                title: pe.title,
+                body: pe.body,
+              },
+            })),
+            allThings: safeRecords,
+            routes: Array.isArray(blueprint?.routes) ? blueprint.routes : [],
+            record: matchedSafeRec || entry.rec,
+            revisions: recRevisions,
+            siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
+            sponsorUrl: safeSponsorUrl,
+            staticMode: true,
+            isHome: false,
+          })
+        : buildStaticTalContext({
+            title,
+            subtitle,
+            intro,
+            pageEntries,
+            blueprint,
+            targetEntry: entry,
+            bodyHtml: `${entryPhotoHtml}${bodyHtml || `<p>${escapeHtml(fallbackDesc)}</p>`}`,
+            tocItems,
+            backlinksList: blList.map((b) => {
+              const srcEntry = entryById.get(b.id);
+              const targetSlug =
+                srcEntry?.slug ||
+                slugByTargetKey.get(normalizeLookupKey(b.slug || b.id)) ||
+                normalizeLookupKey(b.slug || b.id);
+              return {
+                id: b.id,
+                slug: targetSlug,
+                title: srcEntry ? srcEntry.title : b.title || b.name || targetSlug,
+              };
+            }),
+            revisions: recRevisions,
+            siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
+            safeSponsorUrl,
+            knownSecrets,
+            isHome: false,
+          })
       : null;
 
     const pageHtml = useTalMetal
-      ? renderSiteWithTalMetal({
+      ? talRenderFn({
           templateName,
           customTemplateHtml,
           designKey: rawDesign,
-          layoutName: talPageData.layoutName,
-          context: talPageData.context,
+          layoutName: talPageData?.layoutName || "sidebar-toc",
+          context: talPageData?.context || {},
         })
-      : wikiDesignKey
+      : effectiveStaticWikiDesign
         ? renderWikiDesignStaticHtml({
-          designKey: wikiDesignKey,
+          designKey: effectiveStaticWikiDesign,
           title,
           subtitle,
           intro,
@@ -2287,7 +2328,7 @@ export function compileStaticBundle(options = {}) {
   const homeEntry =
     pageEntries.find((e) => e.slug === "home" || e.slug === "welcome") || pageEntries[0] || null;
   const homeBodyHtml =
-    (wikiDesignKey || useTalMetal) && homeEntry
+    (effectiveStaticWikiDesign || useTalMetal) && homeEntry
       ? renderMarkdown(homeEntry.body, safeRecords).replace(
           /href="#wiki\/([^"]+)"/gi,
           (_m, rawTarget) => {
@@ -2299,35 +2340,61 @@ export function compileStaticBundle(options = {}) {
       : "";
 
   const talHomeData = useTalMetal
-    ? buildStaticTalContext({
-        title,
-        subtitle,
-        intro,
-        pageEntries,
-        blueprint,
-        targetEntry: homeEntry,
-        bodyHtml: homeBodyHtml || (intro ? `<p>${escapeHtml(intro)}</p>` : ""),
-        tocItems: homeEntry ? tocFn(homeEntry.body) : [],
-        backlinksList: [],
-        revisions: [],
-        siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
-        safeSponsorUrl,
-        knownSecrets,
-        isHome: true,
-      })
+    ? talContextFn
+      ? talContextFn({
+          title,
+          subtitle,
+          intro,
+          things: pageEntries.map((pe) => ({
+            id: pe.safeId,
+            slug: pe.slug,
+            name: pe.title,
+            roomId: pe.rec?.roomId || "general",
+            kind: pe.rec?.kind || "WikiPage",
+            properties: {
+              ...(pe.rec?.properties || {}),
+              slug: pe.slug,
+              title: pe.title,
+              body: pe.body,
+            },
+          })),
+          allThings: safeRecords,
+          routes: Array.isArray(blueprint?.routes) ? blueprint.routes : [],
+          revisions: [],
+          siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
+          sponsorUrl: safeSponsorUrl,
+          staticMode: true,
+          isHome: true,
+        })
+      : buildStaticTalContext({
+          title,
+          subtitle,
+          intro,
+          pageEntries,
+          blueprint,
+          targetEntry: homeEntry,
+          bodyHtml: homeBodyHtml || (intro ? `<p>${escapeHtml(intro)}</p>` : ""),
+          tocItems: homeEntry ? tocFn(homeEntry.body) : [],
+          backlinksList: [],
+          revisions: [],
+          siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
+          safeSponsorUrl,
+          knownSecrets,
+          isHome: true,
+        })
     : null;
 
   const indexHtml = useTalMetal
-    ? renderSiteWithTalMetal({
+    ? talRenderFn({
         templateName,
         customTemplateHtml,
         designKey: rawDesign,
-        layoutName: talHomeData.layoutName,
-        context: talHomeData.context,
+        layoutName: talHomeData?.layoutName || "landing",
+        context: talHomeData?.context || {},
       })
-    : wikiDesignKey
+    : effectiveStaticWikiDesign
       ? renderWikiDesignStaticHtml({
-        designKey: wikiDesignKey,
+        designKey: effectiveStaticWikiDesign,
         title,
         subtitle,
         intro,

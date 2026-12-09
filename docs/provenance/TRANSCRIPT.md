@@ -6,7 +6,7 @@ Sanitized engineering transcript for [`e12e/leisure-suit-laravel`](https://githu
 
 - Internal system wrappers, raw command logs (`GENERIC` tool stdout), tokens, credentials, email addresses, 32-hex account identifiers, UUIDs, SSH fingerprints, and local filesystem prefixes are stripped or redacted.
 - Local repository file links and `PR #N` references are rewritten to canonical GitHub links.
-- Regenerate via `/opt/homebrew/bin/mise x -- python3 scripts/export_transcript.py --transcript <path-to-transcript.jsonl> --fetch-prs --out docs/provenance/TRANSCRIPT.md`.
+- Regenerate via `racket scripts/export-transcript.rkt --transcript <path-to-transcript.jsonl> --fetch-prs --out docs/provenance/TRANSCRIPT.md`.
 
 ## Merged Pull Request Provenance
 
@@ -9544,4 +9544,372 @@ All 212 Racket tests passed. Running `scripts/build_browser.py` now and waiting 
 
 _Tools invoked: `update_focus`, `run_command`_
 
-_Tools invoked: `update_focus` x3, `run_command` x4_
+#### Assistant (2026-12-09 15:20 UTC)
+
+Local test suites, browser bundle build, and Cloudflare dry-run passed, and `docs/provenance/TRANSCRIPT.md` has been refreshed. Waiting for `check-hygiene --all-history` to finish before committing.
+
+_Tools invoked: `update_focus` x3, `run_command` x6_
+
+#### Assistant (2026-12-09 15:20 UTC)
+
+Committed and pushed `a638a2c` to `origin main`. Scheduled a 90-second timer to check GitHub Actions (`CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages Demo`).
+
+_Tools invoked: `update_steps`, `update_focus` x3, `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-09 15:20 UTC)
+
+Pushed commit `a638a2c` to `main`. Waiting 90 seconds before checking GitHub Actions CI and deploy status.
+
+#### Assistant (2026-12-09 15:22 UTC)
+
+`Deploy Cloudflare Edge Worker` and `Deploy GitHub Pages Demo` passed, and live Cloudflare assets verified (`tal-metal.js`, `corporate-shell.html`, `wiki-handbook.html`, and `sw.js` `lsl-shell-v24`). Scheduled a 120-second timer to check the `CI` workflow completion.
+
+_Tools invoked: `run_command` x7, `update_focus`, `schedule`_
+
+#### Assistant (2026-12-09 15:22 UTC)
+
+Deployments succeeded and live Cloudflare endpoints returned HTTP 200. Waiting 120 seconds for the `CI` workflow to complete.
+
+#### Assistant (2026-12-09 15:25 UTC)
+
+`CI` workflow for `a638a2c` is at 4m28s elapsed. Scheduled a 45-second timer before re-checking status.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `run_command`, `schedule`_
+
+#### Assistant (2026-12-09 15:25 UTC)
+
+`CI` is still running at ~4m28s. Waiting 45 seconds before re-checking status.
+
+#### Assistant (2026-12-09 15:26 UTC)
+
+GitHub Actions (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages Demo`) all succeeded for commit `a638a2c`. Synthesizing the `en-GB-SoniaNeural` audio summary now. Waiting for completion.
+
+_Tools invoked: `run_command` x2, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-09 15:27 UTC)
+
+Audio summary: [lsl-surfaces-tal-metal-2026-12-09.mp3](https://drive.google.com/file/d/1ansPd6RUsorwDKpWS47JwzOdTJblTMk7/view?usp=drivesdk) (`mp3`, 24000 Hz, mono, 87.5 s, 524,736 bytes, 48 kbps; `en-GB-SoniaNeural`, uploaded privately to Drive).
+
+Milestones 1 and 2 of [ADR 0025](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0025-deployment-surfaces-fusebox-layouts-and-tal-metal-templates.md) have been implemented, verified, and deployed on `main` at commit `a638a2c`.
+
+### Implemented Changes
+
+1. **Deployment Surface Stripping (`web`, `game`, `hybrid`)**
+   - Extended `#lang lsl` compiler grammar, IR structs, design presets, reader serialization, scene/sitemap payloads, and JS entry exports ([core/world.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt), [core/design.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/design.rkt), [core/lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt), [core/actions.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt), [lang/reader.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/reader.rkt), [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)) with `Deploy as web only|game only|hybrid [with|using design|layout "<preset>"].` and `"corporate-wiki"` / `"docs-handbook"` presets.
+   - Updated Edge SSR ([adapters/edge/cloudflare/src/edge/render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js), [adapters/edge/cloudflare/src/edge/render-wiki-design.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-wiki-design.js), [adapters/edge/cloudflare/src/edge/sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js)), the static bundle exporter ([adapters/browser/web/static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js)), and Browser SPA mode policies ([adapters/browser/web/modes/helpers.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/helpers.js), [adapters/browser/web/modes.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js), [adapters/browser/web/app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), [adapters/browser/web/styles/modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css)) to omit game/builder chrome on `web` surfaces and launch cleanly into Adventure mode on `game` surfaces (`?surface=web|game|hybrid|studio`).
+
+2. **Subtle Footer UX & Page Versioning**
+   - Placed the `Listen / Read Aloud` disclosure (`<details class="footer-audio-disclosure">` wrapping `#pub-read-btn`, `#pub-stop-btn`, `#pub-describe-btn`, `#pub-rate-select`, `#pub-voice-select`, `#pub-voice-btn`, `#pub-install-btn`, `#pub-audio-status`), current revision badge (`vN`), revision history drawer, and author sign-in link in the page footer while removing the top `.audio-bar` and game/reader action buttons on `web` surfaces.
+
+3. **Fusebox Sections, Triple-Quoted Prose Strings & Zope TAL/METAL Engine**
+   - Added `<Name> is a section [at "/path"] [using <layout> layout].`, `Template is "<name>".`, and multi-line `"""..."""` strings in the compiler, illustrated by [examples/corporate-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/corporate-wiki.lsl).
+   - Implemented the pure-JS zero-dependency TAL/METAL renderer in [adapters/browser/web/tal-metal.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tal-metal.js) with standalone working HTML5 templates ([corporate-shell.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-shell.html), [corporate-page.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-page.html), [wiki-handbook.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/wiki-handbook.html)) synced into [builtins.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/builtins.js) via [scripts/sync_builtin_templates.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/sync_builtin_templates.py).
+   - Registered new assets in [scripts/build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py) and bumped service worker caches to `lsl-shell-v24` / `lsl-pages-v24` in [adapters/browser/web/sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js).
+
+### Verification
+
+- `"/Applications/Racket v9.3/bin/racket" scripts/check_racks.rkt core/world.rkt core/design.rkt core/lsl-compiler.rkt examples/corporate-wiki.lsl`: exited 0.
+- `"/Applications/Racket v9.3/bin/raco" test -j 4 tests/`: 212 tests passed.
+- `<local-home> --test tests/unit/tal-metal.test.mjs tests/unit/deploy-surfaces.test.mjs tests/unit/no-world-special-cases.test.mjs tests/unit/pub-ssr-wiki.test.mjs tests/unit/sponsor-and-selfhosting.test.mjs`: 31 passed, 0 failed.
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py`: exited 0.
+- `/opt/homebrew/bin/mise x -- python3 scripts/build_browser.py`: exited 0 (precache=189 files).
+- `npm --prefix adapters/edge/cloudflare run build` and `deploy:dry-run`: both exited 0 (1201 assets).
+- `/opt/homebrew/bin/mise x -- python3 scripts/run_ci_parallel.py --node-only --skip-e2e`: all 7 stages passed in 5.52s.
+- Refreshed [docs/provenance/TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (9547 lines, 34 PRs, 0 findings) and passed `check-hygiene --all-history` (0 issues across 353 tracked files / 142 commits).
+- GitHub Actions (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages Demo`) succeeded for `a638a2c`, and live endpoints (`https://lsl.updraft.work/tal-metal.js`, `https://lsl.updraft.work/templates/corporate-shell.html`, `https://lsl.updraft.work/templates/wiki-handbook.html`, `https://lsl.updraft.work/sw.js`) returned HTTP 200 (after Cloudflare's `.html` redirect on templates) with `lsl-shell-v24`.
+
+_Tools invoked: `run_command` x3, `read_file`, `update_steps`_
+
+### Turn 161 — User (2026-12-09 16:18 UTC)
+
+Great. All pendling plans implemented? Could you sum up changes and how tal/metal was implemented and how it fits with the rest of the system?
+
+#### Assistant (2026-12-09 16:19 UTC)
+
+Synthesizing the audio summary for this response (`edge-tts` `en-GB-SoniaNeural`). Waiting for completion.
+
+_Tools invoked: `read_file` x3, `exit_plan_mode`, `update_focus` x2, `write_file`, `run_command`_
+
+#### Assistant (2026-12-09 16:20 UTC)
+
+Audio summary: [lsl-tal-metal-explainer-2026-12-09.mp3](https://drive.google.com/file/d/1zkwnAWmxk43Z9J86-d8sqY0rLuQHEY_8/view?usp=drivesdk) (`mp3`, 24000 Hz, mono, 173.6 s, 1,041,552 bytes, 48 kbps; `en-GB-SoniaNeural`, uploaded privately to Drive).
+
+Milestones 1 and 2 of the architecture roadmap ([lsl-architecture-research-2026-12-09.md](<local-artifact>), formalized in [ADR 0025](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0025-deployment-surfaces-fusebox-layouts-and-tal-metal-templates.md)) are implemented and live on `main` (`a638a2c`), along with two early items from Milestones 3 and 4 (`"""..."""` multi-line Markdown strings and [examples/corporate-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/corporate-wiki.lsl)). Four items from Milestones 3 and 4 remain unimplemented.
+
+### 1. Roadmap Status (Completed vs. Pending)
+
+- **Completed:**
+  - Deployment surface stripping (`web`, `game`, `hybrid`) across compiler, Edge SSR, Static HTML/ZIP export, and Browser SPA.
+  - `corporate-wiki` / `docs-handbook` presets, subtle footer (`<details class="footer-audio-disclosure">` Read Aloud drawer, page version pill `vN`, author sign-in link, zero top audio bar), and expandable page revision history.
+  - Fusebox `Section` declarations (`<Name> is a section [at "/path"] [using <layout> layout].`), `Template is "<name>".`, triple-quoted `"""..."""` prose blocks, Zope TAL/METAL template rendering, and [examples/corporate-wiki.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/corporate-wiki.lsl).
+- **Still Pending (Milestones 3 and 4 remainder):**
+  1. **Expanded library bundles:** `Include the Standard Wiki Library and Passkey Auth`, `Corporate Site`, `Blog`, and `Directory` presets with automatic default `Home` sections when an author omits explicit room/section blocks.
+  2. **Declarative layout and lifecycle hooks:** `Before rendering ...`, `After saving ...`, and section-scoped `prefuseaction`/`postfuseaction` rules.
+  3. **Browser Studio template editor/uploader:** UI controls in Wizard/Build mode so authors can inspect or upload custom `.html` TAL/METAL templates interactively (the renderer and snapshot schema already accept `state.customTemplateHtml` and `state.templates.page`).
+  4. **Remaining Milestone 4 examples and docs:** `examples/corporate-site.lsl` and updating [docs/tutorial/00-quickstart-wiki.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/00-quickstart-wiki.md) with a side-by-side Laravel/Fusebox comparison.
+
+### 2. Summary of Shipped Changes (`a638a2c`)
+
+- **Core Compiler & IR:** Added `deploy-surface` and `template` to `world-spec` and `layout` / `section?` to `room-def` in [core/world.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt), added corporate presets in [core/design.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/design.rkt), parsed `Deploy as ...`, `Template is ...`, `Section ... using ... layout.`, and `"""..."""` strings in [core/lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt), and propagated them through [lang/reader.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/reader.rkt), [core/actions.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt), and [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt).
+- **Edge SSR & Sites Routing:** [adapters/edge/cloudflare/src/edge/render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js), [adapters/edge/cloudflare/src/edge/render-wiki-design.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-wiki-design.js), and [adapters/edge/cloudflare/src/edge/sites.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/sites.js) dispatch `game`, `web`, `corporate-wiki`, `docs-handbook`, and custom TAL/METAL templates while supporting `?surface=` and `?template=` query parameters.
+- **Static Export & Browser SPA:** [adapters/browser/web/static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js) emits TAL/METAL HTML5 archives for `corporate-wiki` and `web` surfaces; [adapters/browser/web/modes.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js), [adapters/browser/web/modes/helpers.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/helpers.js), [adapters/browser/web/app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js), and [adapters/browser/web/styles/modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css) enforce `applySurfacePolicy` (`html[data-surface="web|game"]`); [adapters/browser/web/sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) bumps cache versions to `lsl-shell-v24` / `lsl-pages-v24`.
+
+### 3. How Zope TAL/METAL Was Implemented
+
+- **Zero-Dependency Runtime ([adapters/browser/web/tal-metal.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tal-metal.js)):** Implements its own recursive HTML element parser/serializer (`parseHtmlNodes`, `serializeNodes`) with no DOM dependency, `eval()`, `Function()`, or `python:` evaluation, so identical code runs in Cloudflare `workerd`, browsers, static bundling, and Node.
+- **Pass 1 — METAL Macro Composition:** `extractMetalMacros` indexes `metal:define-macro` roots across referenced templates, and `expandMetalNodes` resolves `metal:use-macro` (e.g., `corporate-shell.html/macros/shell`), swapping `metal:define-slot` regions with the caller's `metal:fill-slot` elements (`head-extra`, `main`, `footer-extra`).
+- **Pass 2 — Strict Zope TAL Order:** `evaluateTalElement` and `evaluateTalElementAfterRepeat` evaluate attributes in Zope order: `tal:define` -> `tal:condition` -> `tal:repeat` (with `repeat/<var>/index|number|even|odd|start|end|length`) -> `tal:replace` -> `tal:attributes` -> `tal:content` -> `tal:omit-tag`.
+- **TALES & Mockup Preservation:** `evaluateTales` resolves slash-separated paths (`page/versionLabel`), `string:`, `not:`, `exists:`, `path:`, pipe alternatives (`page/docTitle | site/title`), `nothing`, and `default` (leaving placeholder mockup DOM intact when a binding returns `default`).
+- **XSS & Prototype Safety:** `FORBIDDEN_PATH_KEYS` blocks `__proto__`, `constructor`, and `prototype`; text bindings HTML-escape via `escapeHtmlText`; `structure` bindings pass through `sanitizeStructureHtml` (stripping `<script>` and `on*` attributes unless explicitly opted in); `isSafeTemplateUrl` filters `href`/`src`/`action`/`formaction` to reject `javascript:`, `vbscript:`, and `data:text/html`.
+- **Working HTML5 Sample Templates:** [corporate-shell.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-shell.html), [corporate-page.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-page.html), and [wiki-handbook.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/wiki-handbook.html) are standalone valid HTML5 documents that open directly in any browser as previews. Because Workers and browsers lack local filesystem reads inside `compileStaticBundle`, [scripts/sync_builtin_templates.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/sync_builtin_templates.py) embeds exact byte-for-byte copies into [builtins.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/builtins.js), verified by [tests/unit/tal-metal.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/tal-metal.test.mjs).
+
+### 4. How It Fits With the Rest of the System
+
+- **Pure Compiler Core Separation:** `core/` never generates HTML or CSS. Authors write natural-language sections, layouts, and content in `.lsl`, which compile to portable IR structs shared across Racket CS and `racketscript-compiler`.
+- **Normalized View Context Adapter:** Edge SSR (`buildTalMetalContext` in [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js)) and Static Export (`buildStaticTalContext` in [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js)) project pure world state, Fusebox routes (`nav.primary`, `nav.sections`), Markdown HTML (`page.bodyHtml`), headings (`page.toc`), incoming links (`page.backlinks`), page revisions (`page.versionLabel`, `page.revisions`), and target-agnostic links (`xfa.signIn`, `xfa.sponsor`) into a plain JSON context passed to `renderSiteWithTalMetal`.
+- **Non-Breaking Coexistence:** Existing `hybrid` adventure worlds, `standard-web` layouts, and legacy wiki themes (`wikipedia`, `dokuwiki`, `c2wiki`, `vintage-web-1996`, `vintage-crt`) retain their existing rendering paths, while `web only`, `corporate-wiki`, `docs-handbook`, explicit `Template is "..."`, or user-supplied HTML5 templates route through TAL/METAL with progressive-enhancement scripts (`/pub-audio.js`, `/pub-wiki.js`) appended outside the sanitized template tree.
+
+_Tools invoked: `run_command` x3_
+
+### Turn 162 — User (2026-12-09 17:15 UTC)
+
+I've been a little quick to implement. We're still in a planning phase. For the Sotl metal templates we already have a very good language for defining languages, namely Racket. We should probably implement them in Racket as a lang and then possibly compile that to JavaScript or define it in JavaScript directly. Does that make sense?
+
+_Tools invoked: `run_command`, `exit_plan_mode`_
+
+### Turn 163 — User (2026-12-09 17:18 UTC)
+
+You've been a little quick to implement. We're still in a planning phase. For the talk/metal templates we already have a very good language for defining languages, namely Racket. We should probably implement them in Racket as a lang and then possibly compile that to JavaScript or define it in JavaScript directly. Does that make sense?
+That might also affect how lsl lang interact with templates. I would avoid depending on even more languages - like python - if we already have rkt available for build automation?
+
+#### Assistant (2026-12-09 17:19 UTC)
+
+Synthesizing the audio summary for this response (`edge-tts` `en-GB-SoniaNeural`). Waiting for completion.
+
+_Tools invoked: `run_command` x2, `exit_plan_mode`, `update_focus` x2, `write_file`_
+
+#### Assistant (2026-12-09 17:20 UTC)
+
+Google Drive returned `403 RATE_LIMIT_EXCEEDED`. Scheduled a 25-second timer before retrying the upload.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-09 17:20 UTC)
+
+Google Drive returned `403 RATE_LIMIT_EXCEEDED`. Waiting 25 seconds before retrying the upload.
+
+#### Assistant (2026-12-09 17:21 UTC)
+
+Audio summary: [lsl-racket-lang-build-plan-2026-12-09.mp3](https://drive.google.com/file/d/17tE6gygkeaLFrSueT-8cH1b9LKSbuJyJ/view?usp=drivesdk) (`mp3`, 24000 Hz, mono, 171.5 s, 1,028,736 bytes, 48 kbps; `en-GB-SoniaNeural`, uploaded privately to Drive).
+
+Understood. No repository files are being modified; we remain in planning until you approve a direction.
+
+Yes, implementing TAL/METAL in Racket compiled to JavaScript via `racketscript-compiler` makes strong architectural sense, and consolidating build automation onto `.rkt` removes Python from the core toolchain.
+
+### 1. Implementing TAL/METAL in Racket (`core/tal-metal.rkt` + Macro/`#lang`)
+
+- **Closes the native Racket vs. JS gap:** Right now [adapters/browser/web/tal-metal.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tal-metal.js) only runs in Cloudflare Workers, the browser SPA, and Node. Native Racket adapters ([adapters/server/http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt) and [adapters/cli/artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt)) cannot render TAL/METAL templates without shelling out to Node or duplicating the parser. Moving the parser, METAL expander, TALES evaluator, and sanitizer into pure `racket/base` inside `core/tal-metal.rkt` compiles identically for Racket CS and ES6 JS (`dist/js-entry.js`).
+- **Preserves standalone `.html` mockups without `#lang` on line 1:** If an HTML template starts with `#lang ...`, opening it directly in a browser displays that header line above `<!doctype html>`. Two clean Racket patterns avoid this:
+  - **Compile-time template macro / `#lang` wrapper:** Keep the mockup files themselves pure HTML5 (`corporate-shell.html`, `corporate-page.html`, `wiki-handbook.html`) and compile them at Racket build time via a macro `(define-tal-template ... "templates/wiki-handbook.html")` or a tiny wrapper `#lang lsl/tal` module. Both eliminate runtime template re-parsing for built-ins AND delete [scripts/sync_builtin_templates.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/sync_builtin_templates.py).
+  - **Hybrid runtime export for user overrides:** Export `renderTalMetal` from `core/tal-metal.rkt` via [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt) so custom HTML uploaded by an end user in D1 still evaluates safely inside Workers and browsers without invoking `raco`.
+- **Constraint to budget for:** `core/tal-metal.rkt` must stay within the `racket/base` subset accepted by `racketscript-compiler` and gated by [scripts/check_racks.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_racks.rkt) (no `xml` library, `net/url`, or `ffi/unsafe`).
+
+### 2. How Moving TAL/METAL to Racket Changes `#lang lsl` Interaction
+
+- **Compile-time contract checking:** Because both `#lang lsl` ([core/lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt)) and TAL/METAL live in Racket, compiling a `.lsl` file can verify at build time that `Template is "..."`, `Section ... using <layout> layout.`, and referenced METAL slots actually exist rather than failing or silently falling back at runtime.
+- **Direct macro/slot binding:** Instead of treating template names and layout names as decoupled strings matched only in JS adapters, a section declaration in `.lsl` can bind directly to a compiled macro/slot signature.
+- **Single shared view-context builder in `core/`:** Grouping Fusebox sections (`nav.sections`), Markdown HTML, tables of contents, backlinks, and revision histories (`vN`) currently has parallel logic in [adapters/edge/cloudflare/src/edge/render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js) (`buildTalMetalContext`) and [adapters/browser/web/static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js) (`buildStaticTalContext`). Putting that normalization in `core/` makes SSR, Static HTML/ZIP, native Racket HTTP, and CLI output identical by construction.
+
+### 3. Consolidating Build Automation on Racket (Dropping Python)
+
+- Currently [scripts/](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts) has **17 Python scripts**, **5 Node scripts**, and **3 Racket scripts** ([scripts/check_racks.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check_racks.rkt), [scripts/generate_demo_mod.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_demo_mod.rkt), [scripts/voice_smoke.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/voice_smoke.rkt)).
+- Moving TAL/METAL into Racket removes `sync_builtin_templates.py` immediately. Standard Racket libraries (`racket/file`, `racket/system`, `racket/place`, `json`, `file/zip`, `net/http-client`) also cover [scripts/build_browser.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build_browser.py), `check_assets.py`, `check_repo_hygiene.py`, `check_tutorial_snippets.py`, `run_ci_parallel.py`, `run_racket.py`, `apply_d1_schema.py`, `reset_edge_passkeys.py`, and `export_transcript.py`.
+- That reduces the required build/CI toolchain to **Racket (`racket`/`raco`) + Node/Cloudflare** (leaving only optional offline media generation scripts if `edge-tts`/Pillow stay Python).
+
+### Proposed Next Planning Step
+
+If this direction matches what you want, I can write a concise design plan covering:
+1. The exact `core/tal-metal.rkt` module boundary, compile-time `#lang` / macro form for standalone `.html` files, and `#lang lsl` slot-binding check.
+2. The phased migration plan for `scripts/*.py` -> `scripts/*.rkt` (and what replaces `adapters/browser/web/tal-metal.js` once compiled via [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)).
+
+Should I draft that architecture plan for review next, without modifying code yet?
+
+_Tools invoked: `run_command` x2_
+
+### Turn 164 — User (2026-12-09 17:32 UTC)
+
+Yes that sounds good. Also be sure to check if there are already solid Racket modules for HTML, Tal, or Metal that we can reuse. It's fine that we can write our own if we have to but if we don't have to then it's better to use projects supported by the community.
+
+#### Assistant (2026-12-09 17:35 UTC)
+
+Synthesizing the audio summary for the architecture plan (`edge-tts` `en-GB-SoniaNeural`). Waiting for completion.
+
+_Tools invoked: `update_focus` x3, `search_web` x6, `run_command` x4, `exit_plan_mode`, `write_file` x2_
+
+#### Assistant (2026-12-09 17:35 UTC)
+
+Uploaded the MP3 to Drive (`1XTevcnoiGYh_6hqqDBb2_Je6CbtLcjzD`); `gdrive readonly url` hit `403 RATE_LIMIT_EXCEEDED`. Scheduled a 25-second timer before retrying.
+
+_Tools invoked: `run_command` x3, `schedule`_
+
+#### Assistant (2026-12-09 17:35 UTC)
+
+Uploaded the audio file (`1XTevcnoiGYh_6hqqDBb2_Je6CbtLcjzD`); waiting 25 seconds after a Drive API rate limit before fetching its link.
+
+#### Assistant (2026-12-09 17:36 UTC)
+
+Audio summary: [lsl-racket-tal-community-plan-2026-12-09.mp3](https://drive.google.com/file/d/1XTevcnoiGYh_6hqqDBb2_Je6CbtLcjzD/view?usp=drivesdk) (`mp3`, 24000 Hz, mono, 96.1 s, 576,576 bytes, 48 kbps; `en-GB-SoniaNeural`, uploaded privately to Drive).
+
+The community package findings, Racket-native TAL/METAL architecture, `#lang lsl` integration, and Python-to-Racket build script consolidation plan have been written for review without modifying any repository files:
+
+- [lsl-racket-tal-build-plan-2026-12-09.md](<local-artifact>)
+
+No community Zope TAL/METAL package exists on `pkgs.racket-lang.org`; Neil Van Dyke's `html-parsing` (`html->xexp`) and `html-writing` are the established community HTML5 libraries, alongside Racket's bundled `web-server/templates` (`include-template`) compile-time macro pattern. Because `html-parsing` relies on native ports and regexes, it runs cleanly in Racket CS at compile time (`lang/tal.rkt`) while `core/tal-metal.rkt` stays in pure `racket/base` for `racketscript-compiler` portability.
+
+### Open Decisions Needed Before Implementation
+
+1. **Community `html-parsing` dependency:** Approve adding `html-parsing` (for compile-time `lang/tal.rkt` HTML5 parsing and test cross-checks) to Racket package dependencies and CI setup?
+2. **Dynamic user-uploaded `.html` templates:** Choose **Option 1** (add a ~180-line pure `racket/base` HTML5->SXML parser in `core/` cross-tested against `html-parsing`, removing [tal-metal.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tal-metal.js)) or **Option 2** (keep a thin JS tokenizer in `adapters/` solely for user-uploaded templates while moving evaluation and built-ins into `core/tal-metal.rkt`)?
+3. **Implementation sequence:** Proceed first with `lang/tal.rkt` + `core/tal-metal.rkt`, second with Wave 1–2 Python-to-Racket build/CI script consolidation, and third with Milestone 3 library bundles (`Include`) and hooks?
+
+_Tools invoked: `run_command`_
+
+### Turn 165 — User (2026-12-09 18:57 UTC)
+
+/grill-me
+
+#### Assistant (2026-12-09 19:02 UTC)
+
+Synthesizing the audio summary for the finalized architecture plan (`edge-tts` `en-GB-SoniaNeural`). Waiting for completion.
+
+_Tools invoked: `read_file` x3, `ask_question` x7, `run_command` x4, `exit_plan_mode`, `update_focus` x2, `write_file` x2_
+
+#### Assistant (2026-12-09 19:03 UTC)
+
+Audio summary: [lsl-final-grill-plan-2026-12-09.mp3](https://drive.google.com/file/d/1QzVIv9g8VzQfeEy-LBopCeGsH-aU3Zyq/view?usp=drivesdk) (`mp3`, 24000 Hz, mono, 84.9 s, 509,616 bytes, 48 kbps; `en-GB-SoniaNeural`, uploaded privately to Drive).
+
+All 7 architectural decisions from our `/grill-me` session are recorded in the finalized three-wave plan, with no repository changes made:
+
+- [lsl-racket-tal-build-plan-2026-12-09.md](<local-artifact>)
+
+Please review the plan above (click **Proceed** on the artifact or reply directly) when you want to start **Wave A** (Racket TAL/METAL, `html-parsing` compile-time macros, `#lang lsl/tal`, pure `racket/base` runtime HTML parser/evaluator, and unified `core/` Markdown/Fusebox rendering).
+
+_Tools invoked: `run_command` x3_
+
+### Turn 166 — User (2026-12-09 19:22 UTC)
+
+/teamwork: start building!
+
+#### Assistant (2026-12-09 19:25 UTC)
+
+Wave A preparation (`html-parsing` installation, `info.rkt`, workflows, and ADR 0026) is complete. Waiting for the three parallel Wave A specialist subagents (`core/tal-html-parse.rkt` + `core/tal-metal.rkt`, `core/format.rkt` + `core/tal-context.rkt`, and `lang/tal.rkt` + `core/tal-builtins.rkt`) to finish.
+
+_Tools invoked: `update_focus` x3, `read_file` x17, `exit_plan_mode`, `update_steps` x2, `run_command` x6, `edit_file` x5, `write_file`, `define_subagent`, `invoke_subagent` x3, `manage_subagents`_
+
+#### Assistant (2026-12-09 19:29 UTC)
+
+Lang TAL and Builtins Specialist completed `lang/tal.rkt`, `tal/lang/reader.rkt`, and `core/tal-builtins.rkt`, passing `raco make`, `check_racks.rkt`, and `#lang lsl/tal` compilation checks. Waiting for the remaining two specialists (`core/tal-html-parse.rkt` + `core/tal-metal.rkt` and `core/format.rkt` + `core/tal-context.rkt`).
+
+#### Assistant (2026-12-09 19:30 UTC)
+
+TAL Parser and Engine Specialist completed `core/tal-html-parse.rkt` and `core/tal-metal.rkt`, passing `raco make`, `check_racks.rkt`, and RackUnit tests. Waiting for the Core Markdown and Context Specialist (`core/format.rkt` and `core/tal-context.rkt`) to finish.
+
+#### Assistant (2026-12-09 19:37 UTC)
+
+`build_browser.py --force` passed `check_racks.rkt` and is compiling the browser ES6 bundle (`dist/js-entry.js`). Waiting for completion.
+
+_Tools invoked: `update_steps` x3, `update_focus` x7, `read_file` x31, `run_command` x23, `edit_file` x42, `enter_plan_mode` x2, `exit_plan_mode` x2, `write_file` x2_
+
+#### Assistant (2026-12-09 19:38 UTC)
+
+All 44 Node tests against `dist/js-entry.js` passed. `raco test -j 4 tests/` hit a stale `.zo` dependency in `adapters/server/main.rkt`; waiting for the remaining parallel workers to finish so we can recompile `adapters/server/main.rkt` and re-run cleanly.
+
+_Tools invoked: `update_focus` x2, `run_command` x2_
+
+#### Assistant (2026-12-09 19:41 UTC)
+
+Cloudflare `build` (`733.91 kB` gzipped), `deploy:dry-run`, and `run_ci_parallel.py --node-only --skip-e2e` (all 7 stages in 6.23 s) passed. Waiting for the recompiled `raco test -j 4 tests/` suite (`task-15691`) to finish.
+
+_Tools invoked: `update_focus`, `run_command` x5_
+
+#### Assistant (2026-12-09 19:44 UTC)
+
+Wave B specialists (`Wave B Compiler and Rulebook Specialist` and `Wave B Studio UI and Docs Specialist`) are running in parallel. Waiting for their completion.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x2, `read_file` x7, `exit_plan_mode`, `update_steps`, `update_focus`, `invoke_subagent` x2_
+
+#### Assistant (2026-12-09 19:46 UTC)
+
+Wave B Studio UI and Docs Specialist completed `adapters/browser/web/auth/publish.js`, `examples/corporate-site.lsl`, and `docs/tutorial/00-quickstart-wiki.md`, with all Node unit checks and `check_tutorial_snippets.py` (22/22 snippets) passing. Waiting for the Wave B Compiler and Rulebook Specialist (`B1`) to finish.
+
+#### Assistant (2026-12-09 19:51 UTC)
+
+`raco make` and `check_racks.rkt` passed across all Wave B modules and examples (`corporate-wiki.lsl`, `corporate-site.lsl`). Waiting for `check_tutorial_snippets.py` (`task-15732`) to finish.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-09 19:52 UTC)
+
+`check_tutorial_snippets.py` verified 22/22 `#lang lsl` snippets across 12 tutorial files. Waiting for `build_browser.py --force` (`task-15737`) to finish.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-09 19:52 UTC)
+
+`cf build` (`739.89 kB` gzipped), `deploy:dry-run`, and `run_ci_parallel.py --node-only --skip-e2e` (all 7 stages in 6.75 s) passed for Wave B. Waiting for `raco test -j 4 tests/` (`task-15741`) to finish.
+
+_Tools invoked: `run_command` x4_
+
+#### Assistant (2026-12-09 19:57 UTC)
+
+I have launched three parallel Wave C workers to migrate the build, verification, hygiene, asset, transcript, and Cloudflare D1 tooling to Racket and update CI workflows, `mise.toml`, and tests. Waiting for all three workers to finish.
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x3, `read_file` x11, `run_command` x2, `exit_plan_mode`, `update_steps`, `define_subagent`, `invoke_subagent` x3_
+
+#### Assistant (2026-12-09 20:00 UTC)
+
+Worker C3 completed (`apply-d1-schema.rkt`, `reset-edge-passkeys.rkt`, `artisan.rkt`, CI workflows, `mise.toml`, `AGENTS.md`, and unit/E2E test updates). Waiting for Workers C1 and C2.
+
+#### Assistant (2026-12-09 20:01 UTC)
+
+Worker C2 completed (`check-assets.rkt`, `check-hygiene.rkt`, and `export-transcript.rkt`), with all self-checks exiting 0. Waiting for Worker C1.
+
+#### Assistant (2026-12-09 20:04 UTC)
+
+All three Wave C workers completed and the nine migrated Python scripts (`build_browser.py`, `check_assets.py`, `check_repo_hygiene.py`, `check_tutorial_snippets.py`, `run_ci_parallel.py`, `apply_d1_schema.py`, `reset_edge_passkeys.py`, `export_transcript.py`, and `run_racket.py`) have been removed. Now compiling Racket modules and running the full verification gate.
+
+_Tools invoked: `update_steps` x2, `update_focus` x2, `run_command` x3_
+
+#### Assistant (2026-12-09 20:04 UTC)
+
+Asset validation and the D1 schema dry-run exited 0. Waiting for tutorial snippet verification and `raco test -j 4 tests/` to finish.
+
+_Tools invoked: `run_command` x4_
+
+#### Assistant (2026-12-09 20:05 UTC)
+
+`scripts/check-tutorial-snippets.rkt` exited 0 (22/22 snippets verified). Waiting for `raco test -j 4 tests/` to complete.
+
+#### Assistant (2026-12-09 20:05 UTC)
+
+`test-racketscript-runtime.rkt` is still running under `raco test -j 4 tests/` (1m20s elapsed). Waiting for completion.
+
+_Tools invoked: `manage_task`, `read_file`, `run_command`_
+
+#### Assistant (2026-12-09 20:06 UTC)
+
+`raco test -j 4 tests/` exited 0 (218 tests passed). Rebuilding the browser bundle via `scripts/build-browser.rkt --force`.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-09 20:07 UTC)
+
+Waiting for `scripts/build-browser.rkt --force` to complete.
+
+#### Assistant (2026-12-09 20:07 UTC)
+
+`scripts/build-browser.rkt --force` exited 0 (`precache=192 files`). Running Cloudflare Worker build and Node CI verification.
+
+_Tools invoked: `run_command` x2_
+
+_Tools invoked: `run_command` x3_

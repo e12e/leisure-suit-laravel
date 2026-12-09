@@ -45,6 +45,9 @@ jobs:
           if ! raco pkg show --user | grep -q 'racketscript-compiler'; then
             raco pkg install --auto --batch racketscript-compiler
           fi
+          if ! raco pkg show --user | grep -q 'html-parsing'; then
+            raco pkg install --auto --batch html-parsing
+          fi
 
       - name: Link local lsl package
         run: |
@@ -61,7 +64,7 @@ jobs:
           cache-dependency-path: adapters/edge/cloudflare/package-lock.json
 
       - name: Build browser ES6 bundle
-        run: python3 scripts/build_browser.py
+        run: racket scripts/build-browser.rkt
 
       - name: Smoke test browser bundle
         run: node scripts/smoke_browser_bundle.mjs
@@ -85,7 +88,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            python3 scripts/apply_d1_schema.py
+            racket scripts/apply-d1-schema.rkt
           else
             echo "Skipping D1 schema migrations: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set."
           fi

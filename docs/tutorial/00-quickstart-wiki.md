@@ -104,7 +104,66 @@ Carry out updating a WikiPage: record revision and say "Saved wiki revision.".
 
 ---
 
-## 3. Running Locally or in Live Spec Studio
+## 3. One-Page Corporate Handbook & TAL/METAL Templates
+
+For documentation portals and corporate sites that never need an interactive game canvas, `#lang lsl` provides compact section, layout, and TAL/METAL template declarations:
+
+| `#lang lsl` Declaration | Laravel / Fusebox Equivalent | Role |
+|---|---|---|
+| `Deploy as web only with design "corporate-wiki".` | Web-only route group + theme | Omits the adventure stage/canvas and compiles directly for Edge SSR and static web bundles. |
+| `Architecture is a section at "/architecture" using sidebar-toc layout.` | Fusebox circuit / Laravel route group + layout | Binds a URL prefix and layout (`landing`, `sidebar-toc`) without separate router or controller files. |
+| `Template is "wiki-handbook".` | Blade view / Zope Page Template (TAL/METAL) | Selects a standalone HTML5 template using `tal:*` and `metal:*` attributes. |
+| `body """..."""` | Inline Markdown view fixture | Embeds multi-line Markdown prose verbatim without `\n` escape sequences. |
+
+Save the following module (also in `examples/corporate-wiki.lsl`):
+
+```lsl
+#lang lsl
+
+Title is "Northwind Engineering Handbook".
+Subtitle is "Architecture decisions, platform standards, and operational runbooks".
+Deploy as web only with design "corporate-wiki".
+Template is "wiki-handbook".
+Include "wiki".
+
+Home is a section at "/" using landing layout.
+Architecture is a section at "/architecture" using sidebar-toc layout.
+Runbooks is a section at "/runbooks" using sidebar-toc layout.
+
+Overview is a WikiPage in Home with slug "overview" and title "Overview" and body """
+# Engineering Handbook
+
+Welcome to the Northwind engineering handbook.
+
+- Read [[Runtime Topology]] for edge and static deployment targets.
+- Follow [[Incident Response]] during production on-call rotations.
+""" and published true.
+
+Runtime Topology is a WikiPage in Architecture with slug "runtime-topology" and title "Runtime Topology" and body """
+# Runtime Topology
+
+All public handbooks compile from pure `#lang lsl` specifications into deterministic IR.
+Edge SSR renders versioned HTML5 pages bound with [[Overview]] navigation.
+""" and published true.
+
+Incident Response is a WikiPage in Runbooks with slug "incident-response" and title "Incident Response" and body """
+# Incident Response
+
+1. Verify edge health metrics before mutating routing rules.
+2. Link postmortems back to [[Runtime Topology]].
+""" and published true.
+```
+
+Built-in templates live as plain, browser-previewable HTML5 documents with sample placeholder content:
+- `adapters/browser/web/templates/corporate-shell.html` — shared header, navigation, and footer macro (`metal:define-macro="shell"`).
+- `adapters/browser/web/templates/corporate-page.html` — corporate overview/page template filling the `main` slot.
+- `adapters/browser/web/templates/wiki-handbook.html` — handbook layout with section sidebar, search input, article body, and right-hand TOC.
+
+To supply your own markup without modifying `core/`, open **Website Presentation & Branding -> Custom HTML5 TAL/METAL Template** in the Publish UI and upload or paste a standalone `<!doctype html>` TAL/METAL file.
+
+---
+
+## 4. Running Locally or in Live Spec Studio
 
 Run your `.lsl` file directly with the CLI or native server without editing `adapters/browser/entry.rkt`:
 

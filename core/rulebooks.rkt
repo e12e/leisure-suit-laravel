@@ -167,6 +167,33 @@
             (refuse-unchanged initial-state et-status et-msgs act meta)
             (finalize-ok initial-state et-state et-status et-msgs et-diffs meta)))))
 
+(define (extract-saved-target-id act diffs)
+  (let loop ([ds diffs] [fallback #f])
+    (cond
+      [(null? ds) (or fallback (action-direct act))]
+      [else
+       (define d (car ds))
+       (define dtype (and (hash? d) (hash-ref d "type" #f)))
+       (define did (and (hash? d) (hash-ref d "id" #f)))
+       (cond
+         [(and (equal? dtype "create") (string? did) (not (string=? did "")))
+          (string->symbol did)]
+         [(and (not fallback) (equal? dtype "update") (string? did) (not (string=? did "")))
+          (loop (cdr ds) (string->symbol did))]
+         [else (loop (cdr ds) fallback)])])))
+
+(define (run-after-save-rules state act status messages diffs)
+  (define spec (world-state-spec state))
+  (define as-rules (phase-rules spec 'after-save))
+  (if (or (null? as-rules)
+          (not (memq (action-verb act) '(create update))))
+      (values #t status state messages diffs)
+      (let* ([target-id (extract-saved-target-id act diffs)]
+             [save-act (action 'save target-id (action-indirect act) (action-payload act))])
+        (define-values (as-ok? as-status as-state as-msgs as-diffs _as-matched?)
+          (run-matching-rules as-rules state save-act status messages diffs))
+        (values as-ok? as-status as-state as-msgs as-diffs))))
+
 (define (execute-action state act)
   (define spec (world-state-spec state))
   ;; Phase 1: Before
@@ -219,13 +246,17 @@
                              (values #t co-status co-state co-msgs co-diffs (hasheq))))
                        (if (not eff-ok?)
                            (refuse-unchanged state eff-status eff-msgs act eff-meta)
-                           ;; Phase 5: Report (after custom carry-out)
-                           (let-values ([(r-ok? r-status r-state r-msgs r-diffs _r-matched?)
-                                         (run-matching-rules (phase-rules spec 'report)
-                                                             eff-state act eff-status eff-msgs eff-diffs)])
-                             (if (not r-ok?)
-                                 (refuse-unchanged state r-status r-msgs act eff-meta)
-                                 (finish-with-every-turn state r-state act r-status r-msgs r-diffs eff-meta))))]
+                           (let-values ([(as-ok? as-status as-state as-msgs as-diffs)
+                                         (run-after-save-rules eff-state act eff-status eff-msgs eff-diffs)])
+                             (if (not as-ok?)
+                                 (refuse-unchanged state as-status as-msgs act eff-meta)
+                                 ;; Phase 5: Report (after custom carry-out)
+                                 (let-values ([(r-ok? r-status r-state r-msgs r-diffs _r-matched?)
+                                               (run-matching-rules (phase-rules spec 'report)
+                                                                   as-state act as-status as-msgs as-diffs)])
+                                   (if (not r-ok?)
+                                       (refuse-unchanged state r-status r-msgs act eff-meta)
+                                       (finish-with-every-turn state r-state act r-status r-msgs r-diffs eff-meta))))))]
                       [else
                        (let* ([def-res (default-carry-out c-state act room-lock-status search-hit-auth-status)]
                               [def-meta (action-result-meta def-res)]
@@ -239,16 +270,24 @@
                                                (append c-msgs (action-result-messages def-res))
                                                hint-act
                                                clean-meta)
-                             (let-values ([(r-ok? r-status r-state r-msgs r-diffs _r-matched?)
-                                           (run-matching-rules (phase-rules spec 'report)
-                                                               (action-result-state def-res)
-                                                               act
-                                                               (action-result-status def-res)
-                                                               (append c-msgs (action-result-messages def-res))
-                                                               (append c-diffs (action-result-diffs def-res)))])
-                               (if (not r-ok?)
-                                   (refuse-unchanged state r-status r-msgs act clean-meta)
-                                   (finish-with-every-turn state r-state act r-status r-msgs r-diffs clean-meta)))))]))))))))
+                             (let-values ([(as-ok? as-status as-state as-msgs as-diffs)
+                                           (run-after-save-rules (action-result-state def-res)
+                                                                 act
+                                                                 (action-result-status def-res)
+                                                                 (append c-msgs (action-result-messages def-res))
+                                                                 (append c-diffs (action-result-diffs def-res)))])
+                               (if (not as-ok?)
+                                   (refuse-unchanged state as-status as-msgs act clean-meta)
+                                   (let-values ([(r-ok? r-status r-state r-msgs r-diffs _r-matched?)
+                                                 (run-matching-rules (phase-rules spec 'report)
+                                                                     as-state
+                                                                     act
+                                                                     as-status
+                                                                     as-msgs
+                                                                     as-diffs)])
+                                     (if (not r-ok?)
+                                         (refuse-unchanged state r-status r-msgs act clean-meta)
+                                         (finish-with-every-turn state r-state act r-status r-msgs r-diffs clean-meta)))))))]))))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Teleport Room Arrival (Browser Portal Landing Only)
