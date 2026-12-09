@@ -1665,3 +1665,16 @@ dialog::backdrop {
     color: HighlightText;
   }
 }
+
+html[data-surface="web"] .mode-switcher,
+html[data-surface="web"] #world-select,
+html[data-surface="web"] #vote-board-btn,
+html[data-surface="web"] #adventure-view,
+html[data-surface="web"] #wizard-view,
+html[data-surface="game"] .mode-switcher,
+html[data-surface="game"] #world-select,
+html[data-surface="game"] #vote-board-btn,
+html[data-surface="game"] #browse-view,
+html[data-surface="game"] #wizard-view {
+  display: none !important;
+}

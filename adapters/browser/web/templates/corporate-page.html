@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" metal:use-macro="corporate-shell.html/macros/shell">
+<head>
+  <meta charset="utf-8" />
+  <title tal:content="page/docTitle | site/title">Company Overview — Northwind Engineering</title>
+</head>
+<body>
+  <main id="site-main" class="site-main" metal:fill-slot="main">
+    <div class="corporate-article-wrap">
+      <nav class="page-breadcrumb" aria-label="Breadcrumb" tal:condition="page/sectionName">
+        <a href="./index.html" tal:attributes="href site/homeHref" tal:content="site/title">Home</a>
+        <span>/</span>
+        <span tal:content="page/sectionName">Company</span>
+      </nav>
+      <div class="page-header-row">
+        <h1 tal:content="page/title | site/title">Company Overview</h1>
+        <span class="version-pill" tal:condition="page/versionLabel" tal:content="page/versionLabel">v1</span>
+      </div>
+      <p class="site-subtitle" tal:condition="page/updatedLabel" tal:content="page/updatedLabel">Updated 2026-12-09</p>
+
+      <article class="prose" tal:content="structure page/bodyHtml">
+        <p>Northwind builds deterministic publishing systems and operational software for distributed engineering teams.</p>
+      </article>
+
+      <section class="page-meta-section" tal:condition="page/hasCards">
+        <h2>Pages</h2>
+        <div class="card-grid">
+          <article class="card" tal:repeat="card page/cards">
+            <h3><a href="./index.html" tal:attributes="href card/href" tal:content="card/title">Architecture</a></h3>
+            <p tal:condition="card/excerpt" tal:content="card/excerpt">System design notes and runtime topology.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="page-meta-section" tal:condition="page/hasBacklinks">
+        <h2>Referenced By</h2>
+        <ul class="backlinks-list">
+          <li tal:repeat="bl page/backlinks">
+            <a href="./index.html" tal:attributes="href bl/href" tal:content="bl/title">Related Document</a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="page-meta-section" tal:condition="page/hasRevisions">
+        <details class="revision-history">
+          <summary tal:content="string:Revision History (${page/revisionCount})">Revision History (1)</summary>
+          <ul class="revision-list">
+            <li class="revision-item" tal:repeat="rev page/revisions">
+              <strong tal:content="rev/versionLabel">v1</strong>
+              <span> · </span>
+              <span tal:content="rev/summary">Initial published draft</span>
+              <span tal:condition="rev/timestamp" tal:content="string: (${rev/timestamp})"> (2026-12-09)</span>
+            </li>
+          </ul>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

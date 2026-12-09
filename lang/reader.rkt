@@ -45,7 +45,9 @@
                 ,(value->ctor-datum (room-def-hotspots v))
                 ,(value->ctor-datum (room-def-soundtrack v))
                 ,(value->ctor-datum (room-def-visual-prompt v))
-                ,(value->ctor-datum (room-def-exit-hotspots v)))]
+                ,(value->ctor-datum (room-def-exit-hotspots v))
+                ,(value->ctor-datum (room-def-layout v))
+                ,(value->ctor-datum (room-def-section? v)))]
     [(thing-inst? v)
      `(thing-inst ,(value->ctor-datum (thing-inst-id v))
                   ,(value->ctor-datum (thing-inst-kind v))
@@ -88,7 +90,9 @@
                        ,(value->ctor-datum (world-spec-status-kinds v))
                        ,(value->ctor-datum (world-spec-understand-rules v))
                        ,(value->ctor-datum (world-spec-design v))
-                       ,(value->ctor-datum (world-spec-companion-prompt v)))]
+                       ,(value->ctor-datum (world-spec-companion-prompt v))
+                       ,(value->ctor-datum (world-spec-deploy-surface v))
+                       ,(value->ctor-datum (world-spec-template v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)

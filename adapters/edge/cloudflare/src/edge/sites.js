@@ -1226,6 +1226,8 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
   const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
 
   const designParam = String(url.searchParams.get("design") || "").trim().toLowerCase();
+  const surfaceParam = String(url.searchParams.get("surface") || "").trim().toLowerCase();
+  const templateParam = String(url.searchParams.get("template") || "").trim();
   const htmlRes = withPublicCacheHeaders(
     htmlResponse(
       renderPublicSiteHtml({
@@ -1241,6 +1243,9 @@ export async function handlePublicUserSite(request, env, rawHandle, rawSlug) {
         blueprint,
         specSource,
         design: designParam,
+        deploySurface: surfaceParam,
+        template: templateParam,
+        siteVersion: Number(row.version ?? 1),
         sponsorUrl: resolvedSponsorUrl,
         sponsorLabel: resolvedSponsorLabel,
       }),
@@ -1287,6 +1292,8 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
   const resolvedSponsorLabel = siteSponsor ? "Support This Project" : "Sponsor Hosting";
   const url = new URL(request.url);
   const designParam = String(url.searchParams.get("design") || "").trim().toLowerCase();
+  const surfaceParam = String(url.searchParams.get("surface") || "").trim().toLowerCase();
+  const templateParam = String(url.searchParams.get("template") || "").trim();
 
   const articleRes = withPublicCacheHeaders(
     htmlResponse(
@@ -1300,6 +1307,9 @@ export async function handlePublicUserArticle(request, env, rawHandle, rawSlug, 
         blueprint,
         specSource,
         design: designParam,
+        deploySurface: surfaceParam,
+        template: templateParam,
+        siteVersion: Number(row.version ?? 1),
         record,
         allThings: things,
         revisions,

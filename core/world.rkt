@@ -71,14 +71,15 @@
 (struct relation-def (name from-kind to-kind cardinality) #:transparent)
 (struct hotspot-def (x y w h) #:transparent)
 (struct room-def (id name route description backdrop exits hotspots
-                  soundtrack visual-prompt exit-hotspots)
+                  soundtrack visual-prompt exit-hotspots layout section?)
   #:transparent
   #:constructor-name make-room-def-raw)
 
 (define (make-room-def id name route description backdrop exits hotspots
-                       [soundtrack #f] [visual-prompt #f] [exit-hotspots (hasheq)])
+                       [soundtrack #f] [visual-prompt #f] [exit-hotspots (hasheq)]
+                       [layout ""] [section? #f])
   (make-room-def-raw id name route description backdrop exits hotspots
-                     soundtrack visual-prompt exit-hotspots))
+                     soundtrack visual-prompt exit-hotspots layout section?))
 
 (struct thing-inst (id kind name room-id owner-id properties description portable?
                     visual-prompt)
@@ -95,7 +96,7 @@
 
 (struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags
                     subtitle default-mode default-scope theme map-title soundtrack status-kinds
-                    understand-rules design companion-prompt)
+                    understand-rules design companion-prompt deploy-surface template)
   #:transparent
   #:constructor-name make-world-spec-raw)
 
@@ -109,10 +110,12 @@
                          [status-kinds '()]
                          [understand-rules '()]
                          [design ""]
-                         [companion-prompt ""])
+                         [companion-prompt ""]
+                         [deploy-surface "hybrid"]
+                         [template ""])
   (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
                        subtitle default-mode default-scope theme map-title soundtrack status-kinds
-                       understand-rules design companion-prompt))
+                       understand-rules design companion-prompt deploy-surface template))
 
 (struct world-state (spec current-room things relations flags next-id log) #:transparent)
 

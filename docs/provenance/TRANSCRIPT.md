@@ -9312,4 +9312,236 @@ Running the Racket test suite across `tests/`; once it finishes, I will refresh 
 
 _Tools invoked: `enter_plan_mode`, `update_focus` x7, `run_command` x35, `read_file` x41, `exit_plan_mode`, `update_steps` x5, `edit_file` x15, `manage_task`_
 
+#### Assistant (2026-12-09 03:07 UTC)
+
+Waiting for the repository hygiene check (`check-hygiene`) to finish before staging and committing the changes.
+
+_Tools invoked: `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-09 03:08 UTC)
+
+Pushed commit `3f52372` to `main`. GitHub Actions workflows (`48218481823`, `48218481860`, `48218481783`) are in progress, and `edge-tts` is synthesizing the MP3 audio summary.
+
+_Tools invoked: `update_steps`, `update_focus` x2, `run_command` x6, `enter_plan_mode`, `exit_plan_mode`, `read_file`, `write_file`_
+
+#### Assistant (2026-12-09 03:09 UTC)
+
+`Deploy Cloudflare Edge Worker` (`48218481860`) and `Deploy GitHub Pages Demo` (`48218481783`) completed with `success`, and `https://lsl.updraft.work/media-capture.js`, `speech.js`, and `sw.js` return `HTTP/2 200`. Waiting 90 seconds for `CI` (`48218481823`) to finish.
+
+_Tools invoked: `update_focus`, `run_command` x9, `update_steps` x2, `schedule`_
+
+#### Assistant (2026-12-09 03:11 UTC)
+
+`CI` (`48218481823`) passed `racket-build-and-test` and `hygiene-and-assets`; waiting 90 seconds for `node-tests-and-smoke` to finish.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-09 03:13 UTC)
+
+[Audio Summary (Google Drive, private `en-GB-SoniaNeural`)](https://drive.google.com/file/d/1llV3K00_akBuOKPjnp2lBky0LJqAQSLe/view?usp=drivesdk) — `mp3`, `24000` Hz, mono, `123.312`s, `739872` bytes (`48000` bps).
+
+Four completed waves are merged and live on `main` (`3f52372`).
+
+### 1. Mac Voiceover Recording & Android Microphone Fixes (`3f52372`)
+
+- **Mac no-audio fix (`stopRecordingGracefully()`):** Clicking **Stop Recording** (and the 90-second auto-stop timer) previously called `stopActiveStreams()`, which stopped `MediaStreamTrack`s synchronously before asynchronous `MediaRecorder.ondataavailable` / `onstop` events could flush final chunks. [`media-capture.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js) now separates `stopRecordingGracefully()` (keeps tracks open and disables the button as `"Finalizing..."` until `recorder.onstop` fires) from `stopActiveStreams()` (used only on dialog close, cancel, or error), omits timeslicing for `audio/mp4` (`recorder.start()`), and sets `preload = "auto"` on preview audio.
+- **Mac mic selection & live input diagnostics:** [`media-capture.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js) adds `listAudioInputDevices()` driving `#media-voice-device-select`, plus a live `AudioContext` + `AnalyserNode` meter (`#media-voice-level`, `#media-voice-level-text`) that reports the active `track.label` and flags muted or silent OS inputs.
+- **Android microphone capture & diagnostics:**
+  - Added `#media-voice-capture-input` (`accept="audio/*"`, `capture="user"`) labeled **Record via Device Mic** in [`media-capture.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js) alongside **Upload Audio File**, and defined `.sr-only` (matching the existing `.visually-hidden` focus/layout pattern from Modern Web Guidance) plus `.voice-device-row` and `.voice-level-meter` in [`modes.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css).
+  - Expanded `diagnoseMediaPermissionError()` to inspect `Permissions API` state, `isSecureContext`, `Permissions-Policy`, `NotReadableError` / `TrackStartError`, and Android OS-level denials (`Android Settings > Apps > [Your Browser] > Permissions > Microphone`), surfacing exact `[err.name: err.message | ...]` diagnostic details in the status line.
+  - Updated `IN_APP_BROWSER_RE`, `classifyMicError()`, and `initSpeechControls()` in [`speech.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js) and [`webauthn.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/webauthn.js) so Android `service-not-allowed` no longer shows iOS Dictation instructions, expanded WebView detection (`GSA/`, `LinkedInApp`, `Reddit`, `WhatsApp`, `Snapchat`, `TikTok`, `Slack`), and kept **Unlock Mic** retryable when `getUserMedia` exists.
+  - Added `registration.update()` on startup in [`pwa.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pwa.js), updated Service Worker caches to `lsl-shell-v23` / `lsl-pages-v23` in [`sw.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js), and added Service Worker refresh before page reload in `reloadWithServiceWorkerUpdate()`.
+
+### 2. Earlier Waves Verified in This Delivery
+
+- **Vote Board (`b69d0a0`):** Live `GET https://lsl.updraft.work/api/votes` (`HTTP/2 200`); GitHub Actions `48213465898`, `48213465852`, `48213465667` succeeded.
+- **Cloudflare CLI `cf` 1.0 Migration (`fcbd4db`):** Replaced `wrangler.toml` with [`cloudflare.config.ts`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/cloudflare.config.ts) and [`vite.config.ts`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/vite.config.ts), added `HEAD /api/votes` in [`worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js); GitHub Actions `48215307487`, `48215307542`, `48215307663` succeeded.
+- **Game View / Close-Up Poster Parity (`6982bb3`):** Added `flopperus-sign.webp`, `flopperus-sign-noir.webp`, and `os2-neon-billboard.webp`, wired `posterMounts` / `setPosterOverrides` / `getPosterCloseUpUrl`; GitHub Actions `48217124782`, `48217124723`, `48217124716` succeeded; all three WebP URLs return `HTTP/2 200` on `https://lsl.updraft.work/`.
+
+### 3. Verification & CI Results (`3f52372`)
+
+- **Local suite:**
+  - `node --test tests/unit/media-capture.test.mjs`: `10` passed, `0` failed.
+  - `node --test tests/unit/m3-ui-voice-theme.test.mjs`: `14` passed, `0` failed.
+  - `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py` & `scripts/build_browser.py`: passed (`precache=184 files`).
+  - `npm --prefix adapters/edge/cloudflare run build` & `deploy:dry-run`: passed (`1195` asset files).
+  - `/opt/homebrew/bin/mise x -- python3 scripts/run_ci_parallel.py --node-only --skip-e2e`: `7/7` stages passed (`5.41s`).
+  - `"/Applications/Racket v9.3/bin/raco" test -j 4 tests/`: `211` tests passed.
+  - `/opt/homebrew/bin/mise run export-transcript` (`0` findings in [`TRANSCRIPT.md`](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md)) & `/opt/homebrew/bin/mise run check-hygiene`: `0` findings across `353` tracked files / `141` commits.
+- **GitHub Actions on `3f52372` (`all completed` with `success`):**
+  - `CI` (`48218481823`), `Deploy Cloudflare Edge Worker` (`48218481860`), `Deploy GitHub Pages Demo` (`48218481783`).
+- **Live HTTP verification:** `https://lsl.updraft.work/`, `media-capture.js`, `speech.js`, `sw.js` (with `permissions-policy: camera=(self), microphone=(self), geolocation=(), payment=(), usb=()`) and `https://e12e.github.io/leisure-suit-laravel/media-capture.js` all return `HTTP/2 200`.
+
+Note for testing on Android and Mac: refresh once so Service Worker `lsl-shell-v23` activates; on Mac, open **Record Voiceover** to confirm the **Microphone** dropdown and live level bar respond when speaking, and on Android, if the OS denies Chrome/browser capture before prompting, check the bracketed error code in the status line or use **Record via Device Mic**.
+
+_Tools invoked: `run_command` x2, `update_steps`_
+
+### Turn 156 — User (2026-12-09 13:39 UTC)
+
+What is our goal with lsl?
+
+#### Assistant (2026-12-09 13:40 UTC)
+
+Synthesizing the audio summary with `edge-tts`; I will inspect and upload it privately once generation finishes.
+
+_Tools invoked: `read_file` x3, `run_command` x2, `exit_plan_mode`, `update_focus` x2, `write_file`_
+
+#### Assistant (2026-12-09 13:41 UTC)
+
+[Audio Summary (Google Drive, private `en-GB-SoniaNeural`)](https://drive.google.com/file/d/1YN7QNYgkOWQCieuxZHdrsbSyc3xzk5_9/view?usp=drivesdk) — `mp3`, `24000` Hz, mono, `99.408`s, `596448` bytes (`48000` bps).
+
+The goal of *Leisure Suit Laravel* (`#lang lsl`) is to turn the joke about *"Laravel on Inform 7"* (from a Hacker News thread on `laravel-cobol`) into a working literal-fiction web framework and adventure engine ([README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L5-L18)).
+
+### 1. Architecture & Technical Goal
+
+- **One source, three runtime targets:** Compile a single declarative `#lang lsl` specification through a portable Racket `core/` into ([ADR 0001](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0001-racket-lang-core-and-portable-ir.md#L12-L23)):
+  1. Native Racket HTTP + SQLite/FTS5 server (`mise run serve`) with local Whisper/Ollama/TTS support.
+  2. Offline-capable ES6 browser PWA (`dist/`, compiled via `racketscript-compiler`) with IndexedDB state and conflict sync (live static sandbox on GitHub Pages).
+  3. Cloudflare Workers + D1 + R2 passkey-authenticated Edge deployment with MCP JSON-RPC endpoints (`adapters/edge/cloudflare/`, managed via `cf`).
+- **True framework parity (zero JS per-world special cases):** Custom user-authored `.lsl` specifications compiled in the studio receive the same schema-driven CRUD, Markdown wikis, search, `401`/`403` auth policies, maps, posters, and soundtracks as the seven bundled showcase worlds ([ADR 0017](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0017-lsl-as-the-true-framework-zero-js-world-special-cases.md#L28-L68)).
+
+### 2. Product & Authoring Goal
+
+- **Three synchronized projections over one world model:**
+  - **Web:** Standard multi-page reader, wiki (`[[wikilinks]]`, redlinks, backlinks, revisions), and directories.
+  - **Game:** 1990s Sierra SCI / LucasArts SCUMM adventure interface with Canvas 2D room plates (retro color and LA Street-Noir), ProTracker `.MOD` audio, SVG quick-travel maps, and Zork-style command parsing.
+  - **Build:** Structured CRUD forms, live `#lang lsl` editor/formatter, community vote board, and static/Edge publishing.
+- **Deterministic core, optional human & AI tooling:**
+  - `Before` / `Check` rulebooks remain deterministic; optional LLMs act only as natural-language translators (`AGENTS.md` Section 2).
+  - Non-AI authoring is first-class: in-app human voiceovers override AI speech, photo/webcam capture and poster replacement work offline and online, and sites can be exported as static HTML/ZIP bundles or self-hosted ([SELF_HOSTING.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/SELF_HOSTING.md)).
+  - Accessibility & openness: blind/low-vision 3-tier audio and keyboard navigation, Apache 2.0 licensing with explicit copyright uncertainty disclosure ([NOTICE](https://github.com/e12e/leisure-suit-laravel/blob/main/NOTICE)), and a public sanitized build transcript ([TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md)).
+
+### 3. Where Things Stand
+
+The core language/compiler, seven showcase worlds, offline PWA sync, Edge passkey hosting, vote board, poster parity, and desktop/mobile audio capture tools are built and deployed. Let me know which direction you want to prioritize next: public launch polish, deeper `#lang lsl` authoring/tutorials, or expanding the playable adventure and community features.
+
+_Tools invoked: `run_command` x3_
+
+### Turn 157 — User (2026-12-09 13:50 UTC)
+
+Let's pause and do a little bit more research before going back into moving forward with the project.
+
+Currently the web view leaves a lot to be desired. It's not like I would be presenting that as my corporate website right now. The web view should be possible to deploy without build mode, and game mode viewable. For that matter it should be possible to deploy game mode without build or web mode usable.
+
+Much like with Smalltalk, there is a balance between:
+- having everything be editable all the time
+- having something that is simple to use for the end user that doesn't want to or need to change things
+- for the publisher or developer, an ability to make a real solution with our toolset
+
+
+Keeping that in mind I would like to investigate:
+- Inform 7 and other fiction languages
+- the standard quick start and tutorial for Laravel
+
+
+If there isn't an official one see if you can find a popular up-to-date one on how to build a complete small Laravel project. For example I've featured wiki. In addition to comparing that to Inform 7, I would like you to look up ColdFusion and especially the FuseBox paradigm or architecture that was used for ColdFusion. That was also ported with some success to PHP. See how that structure would fit with our system.
+
+Given that see what might be a viable way forward to have a delightful development system that allows a developer to work with natural-like texts to deploy real websites. Perhaps expand the libraries. I would like a wiki to be no more than a page of easily readable text, a few paragraphs.
+
+#### Assistant (2026-12-09 13:53 UTC)
+
+Synthesizing the audio summary for the architectural research report; I will inspect and upload it privately once `edge-tts` completes.
+
+_Tools invoked: `update_focus` x4, `read_file` x8, `search_web` x7, `exit_plan_mode`, `update_steps` x2, `write_file` x2, `run_command`_
+
+#### Assistant (2026-12-09 13:54 UTC)
+
+[Audio Summary (Google Drive, private `en-GB-SoniaNeural`)](https://drive.google.com/file/d/1q6jvXQ3Szw-C1D8gFw2kjTAURZ_n_4ow/view?usp=drivesdk) — `mp3`, `24000` Hz, mono, `93.936`s, `563616` bytes (`48000` bps).
+
+The architectural research report is in [`lsl-architecture-research-2026-12-09.md`](<local-artifact>).
+
+It examines the current leakage between Studio/Game/Web surfaces, maps Smalltalk image deployment stripping onto standalone web-only, game-only, and hybrid builds, compares Inform 7 v10, Dialog, Ink, and TADS 3 (`adv3Lite`), benchmarks modern Laravel 11–13 quickstarts (*Chirper*, *30 Days to Learn Laravel*, Breeze/Jetstream), maps ColdFusion/PHP Fusebox (`Circuits`, `Fuseactions`, `prefuseaction`/`postfuseaction`, `qry_`/`act_`/`dsp_`/`lay_` separation, `FBX_Layouts`, `XFAs`, and `FLiP`) onto `#lang lsl`, and sketches a ~25-line deployable wiki target with a four-milestone roadmap.
+
+### Open Decisions for Input
+
+1. **First milestone priority:** Whether to start with Milestone 1 (`Deploy as web only.` / `Deploy as game only.` / `Deploy as hybrid.` surface stripping across Edge SSR, static ZIP export, and standalone browser routes) and Milestone 2 (generalizing [`render-standard-web.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render-standard-web.js) + Fusebox-style `Section` layouts).
+2. **Default corporate web chrome:** Whether `web only` deployments should omit the top `.audio-bar` and adventure switcher completely, moving optional read-aloud and author sign-in to a minimal footer link unless explicitly configured.
+3. **One-page prose & circuit syntax:** Whether `Section` (`<Name> is a section at "/path" using <layout> layout.`) and triple-quoted `"""..."""` multi-line Markdown blocks match how you want to write real `#lang lsl` websites and single-page wikis.
+
+_Tools invoked: `update_steps` x2, `update_focus`, `run_command` x3_
+
+### Turn 158 — User (2026-12-09 14:33 UTC)
+
+Let's get an audio summary of the full plan.
+
+#### Assistant (2026-12-09 14:34 UTC)
+
+Synthesizing the full plan audio walkthrough with `edge-tts`; I will inspect and upload it privately to Google Drive once generation finishes.
+
+_Tools invoked: `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `write_file`, `run_command`_
+
+#### Assistant (2026-12-09 14:40 UTC)
+
+Google Drive returned `403 RATE_LIMIT_EXCEEDED`; waiting 25 seconds before retrying the private upload of `lsl-full-plan-2026-12-09.mp3`.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-09 14:41 UTC)
+
+`lsl-full-plan-2026-12-09.mp3` uploaded (`1X6x8STTZw2GFFkK_eWAW6lJ-DS3z1tWS`); waiting 25 seconds for Drive quota to reset before fetching the readonly URL.
+
+_Tools invoked: `run_command` x2, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-09 14:42 UTC)
+
+[Audio Summary — Full Plan (Google Drive, private `en-GB-SoniaNeural`)](https://drive.google.com/file/d/1X6x8STTZw2GFFkK_eWAW6lJ-DS3z1tWS/view?usp=drivesdk) — `mp3`, `24000` Hz, mono, `475.440`s, `2852640` bytes (`48000` bps).
+
+The complete architectural analysis and four-milestone plan in [`lsl-architecture-research-2026-12-09.md`](<local-artifact>) is narrated in full above, covering the current surface leakage diagnosis, Smalltalk deployment stripping (`web only` / `game only` / `hybrid`), Inform 7 / Dialog / Ink / TADS 3 lessons, Laravel 11–13 quickstart patterns, the ColdFusion/PHP Fusebox mapping (`Section`, `Before`/`Report`, `lay_`/`dsp_` composition, XFAs, FLiP), the ~25-line single-page wiki benchmark, and the four-milestone implementation sequence.
+
+Let me know your preferences on the three open decisions in [`lsl-architecture-research-2026-12-09.md`](<local-artifact>) when you are ready to proceed.
+
+_Tools invoked: `run_command`_
+
+### Turn 159 — User (2026-12-09 14:35 UTC)
+
+Plan is good but I actually meant an audio synthesis of the Markdown linked above, the full architecture research Markdown file.
+
+#### Assistant (2026-12-09 14:43 UTC)
+
+Synthesizing the complete spoken reading of `lsl-architecture-research-2026-12-09.md` via `edge-tts`; I will inspect and upload the MP3 privately to Google Drive once synthesis completes.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `read_file`, `write_file`, `run_command`_
+
+#### Assistant (2026-12-09 14:55 UTC)
+
+[Full Document Reading (Google Drive, private `en-GB-SoniaNeural`)](https://drive.google.com/file/d/12g1Sc5PrQi_YMoQwYPyMNNoZki296rv4/view?usp=drivesdk) — `mp3`, `24000` Hz, mono, `1364.352`s (22m 44s), `8186112` bytes (`48000` bps).
+
+This recording reads the entire Markdown document [`lsl-architecture-research-2026-12-09.md`](<local-artifact>) from start to finish in `en-GB-SoniaNeural`, including the Section 1 diagnosis, Section 2 Smalltalk notes, every cell of the Section 3 fiction-language comparison table, Section 4 Laravel benchmarks, all eight rows and the Mermaid flow of Section 5 Fusebox mapping, the complete Section 6 `#lang lsl` wiki code example line by line, all four Section 7 milestones, and the three Section 8 open decisions.
+
+_Tools invoked: `update_steps` x2, `update_focus`, `run_command` x3_
+
+### Turn 160 — User (2026-12-09 15:01 UTC)
+
+1. It doesn't really matter but sure, go ahead and do 1 and 2 firsIt doesn't make much difference because no site except LLS is deployed.
+
+For 2 let's be subtle and go with footer 
+
+For 3 sounds good - just make sure we implement versioning and possibility of dedicated templates.
+
+In fact as research, have a look at python metal/tal templates which allows sample working html as templates
+
+#### Assistant (2026-12-09 15:15 UTC)
+
+Running the full Racket test suite (`raco test -j 4 tests/`) after passing the unit and portability checks. Waiting for completion.
+
+_Tools invoked: `update_focus` x17, `search_web`, `read_file` x102, `run_command` x26, `exit_plan_mode` x3, `update_steps` x10, `write_file` x9, `edit_file` x55, `enter_plan_mode` x2_
+
+#### Assistant (2026-12-09 15:16 UTC)
+
+`test-racketscript-runtime.rkt` is still running (`racks` compilation and runtime verification). Waiting for the task to finish.
+
+_Tools invoked: `manage_task`, `run_command`_
+
+#### Assistant (2026-12-09 15:17 UTC)
+
+Running the full Racket test suite (`raco test -j 4 tests/`) after updating `tests/test-design.rkt`. Waiting for completion.
+
+_Tools invoked: `read_file`, `edit_file`, `run_command` x3, `update_focus`_
+
+#### Assistant (2026-12-09 15:19 UTC)
+
+All 212 Racket tests passed. Running `scripts/build_browser.py` now and waiting for completion.
+
 _Tools invoked: `update_focus`, `run_command`_
+
+_Tools invoked: `update_focus` x3, `run_command` x4_

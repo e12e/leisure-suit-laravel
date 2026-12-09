@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en" metal:define-macro="shell">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title tal:content="page/docTitle | site/title">Northwind Engineering Handbook</title>
+  <meta name="theme-color" content="#0f4c81" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f8fa;
+      --paper: #ffffff;
+      --surface: #eff2f6;
+      --ink: #17202b;
+      --muted: #526071;
+      --border: #d5dde7;
+      --accent: #0f4c81;
+      --accent-soft: #e6eef7;
+      --link: #0f4c81;
+      --redlink: #b42318;
+      --font-sans: "IBM Plex Sans", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      --radius: 0.45rem;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1318;
+        --paper: #161b22;
+        --surface: #1e2530;
+        --ink: #ecf2f8;
+        --muted: #9aa7b8;
+        --border: #2c3645;
+        --accent: #63a4ff;
+        --accent-soft: #1a293d;
+        --link: #7cb3ff;
+        --redlink: #f87171;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      overflow-wrap: break-word;
+    }
+    a { color: var(--link); }
+    a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--link);
+      outline-offset: 2px;
+    }
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+    }
+    .skip-link:focus {
+      position: static;
+      display: inline-block;
+      margin: 0.5rem 1rem;
+      padding: 0.45rem 0.85rem;
+      background: var(--accent);
+      color: #ffffff;
+      border-radius: 0.3rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .site-header {
+      background: var(--paper);
+      border-bottom: 1px solid var(--border);
+    }
+    .site-header-inner {
+      max-width: 78rem;
+      margin: 0 auto;
+      padding: 0.85rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+    }
+    .site-brand-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.1rem;
+    }
+    .site-brand {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    .site-subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .site-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 0.65rem;
+      align-items: center;
+    }
+    .site-nav a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0.25rem 0.55rem;
+      border-radius: 0.35rem;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.94rem;
+      font-weight: 500;
+    }
+    .site-nav a:hover { color: var(--ink); background: var(--surface); }
+    .site-nav a[aria-current="page"] { color: var(--accent); font-weight: 700; background: var(--accent-soft); }
+    .site-main {
+      max-width: 78rem;
+      margin: 0 auto;
+      padding: 1.75rem 1.25rem 3rem;
+    }
+    .corporate-article-wrap {
+      max-width: 52rem;
+      margin: 0 auto;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.75rem 2rem;
+    }
+    .handbook-shell {
+      display: grid;
+      grid-template-columns: 16rem minmax(0, 1fr) 14.5rem;
+      gap: 1.5rem;
+      align-items: start;
+    }
+    .handbook-sidebar, .handbook-toc {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+      font-size: 0.92rem;
+    }
+    .handbook-toc {
+      position: sticky;
+      top: 1rem;
+    }
+    .handbook-sidebar h2, .handbook-toc h2 {
+      margin: 0.85rem 0 0.4rem;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.25rem;
+    }
+    .handbook-sidebar h2:first-child, .handbook-toc h2:first-child { margin-top: 0; }
+    .handbook-search {
+      width: 100%;
+      min-height: 44px;
+      padding: 0.45rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 0.35rem;
+      background: var(--bg);
+      color: var(--ink);
+      font: inherit;
+      margin-bottom: 0.75rem;
+    }
+    .sidebar-list, .wiki-toc-list, .revision-list, .backlinks-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.25rem;
+    }
+    .sidebar-list a, .wiki-toc-list a, .backlinks-list a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      text-decoration: none;
+      color: var(--link);
+    }
+    .sidebar-list a[aria-current="page"] {
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .handbook-article {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.75rem 2rem;
+      min-width: 0;
+    }
+    .page-breadcrumb {
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      align-items: center;
+    }
+    .page-header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.65rem;
+      margin-bottom: 1.15rem;
+    }
+    .page-header-row h1 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 3.2vw, 2.25rem);
+      line-height: 1.2;
+      font-weight: 600;
+      text-wrap: balance;
+    }
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-family: var(--font-mono);
+    }
+    .prose {
+      max-inline-size: 65ch;
+      font-size: 1.02rem;
+    }
+    .prose h2, .prose h3 {
+      font-family: var(--font-serif);
+      margin-top: 1.65rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.25rem;
+    }
+    .prose pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 0.35rem;
+      padding: 0.85rem 1rem;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+    }
+    .prose code {
+      background: var(--surface);
+      padding: 0.1rem 0.35rem;
+      border-radius: 0.25rem;
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+    }
+    .prose pre code { background: transparent; padding: 0; }
+    .prose blockquote {
+      margin: 1rem 0;
+      padding: 0.45rem 1rem;
+      border-left: 3px solid var(--accent);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .wikilink-missing { color: var(--redlink); text-decoration: underline dashed var(--redlink); }
+    .card-grid {
+      margin-top: 1.5rem;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+      gap: 0.9rem;
+    }
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.9rem 1rem;
+    }
+    .card h3 { margin: 0 0 0.3rem; font-size: 1.02rem; }
+    .card p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .page-meta-section {
+      margin-top: 1.75rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+    .page-meta-section h2 {
+      margin: 0 0 0.5rem;
+      font-size: 0.92rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .revision-history summary {
+      cursor: pointer;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      font-weight: 600;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .revision-item {
+      font-size: 0.88rem;
+      color: var(--muted);
+      padding: 0.25rem 0;
+      border-bottom: 1px dashed var(--border);
+    }
+    .site-footer {
+      border-top: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .site-footer-inner {
+      max-width: 78rem;
+      margin: 0 auto;
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .site-footer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem 1.25rem;
+    }
+    .site-footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.85rem;
+    }
+    .site-footer-links a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .site-footer-links a:hover { color: var(--ink); text-decoration: underline; }
+    .footer-audio-disclosure > summary {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .footer-audio-panel {
+      margin-top: 0.5rem;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .footer-audio-panel button, .footer-audio-panel select {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0.35rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 0.35rem;
+      background: var(--paper);
+      color: var(--ink);
+      font: inherit;
+      cursor: pointer;
+    }
+    .toc-l2 { padding-inline-start: 0.65rem; }
+    .toc-l3 { padding-inline-start: 1.2rem; }
+    @media (max-width: 980px) {
+      .handbook-shell { grid-template-columns: 1fr; }
+      .handbook-toc { position: static; }
+      .handbook-article, .corporate-article-wrap { padding: 1.2rem 1rem; }
+    }
+  </style>
+  <tal:block metal:define-slot="head-extra" tal:omit-tag=""></tal:block>
+</head>
+<body>
+  <a class="skip-link" href="#site-main">Skip to main content</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <div class="site-brand-group">
+        <a class="site-brand" href="./index.html" tal:attributes="href site/homeHref" tal:content="site/title">Northwind Engineering</a>
+        <p class="site-subtitle" tal:condition="site/subtitle" tal:content="site/subtitle">Architecture decisions and operational handbooks</p>
+      </div>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./index.html" tal:repeat="item nav/primary" tal:attributes="href item/href; aria-current item/ariaCurrent" tal:content="item/label">Handbook</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="site-main" class="site-main" metal:define-slot="main">
+    <div class="corporate-article-wrap">
+      <div class="page-header-row">
+        <h1>Standalone HTML5 Template Preview</h1>
+        <span class="version-pill">v1</span>
+      </div>
+      <article class="prose">
+        <p>This template file can be opened directly in a web browser as a working HTML5 page and bound dynamically with Zope TAL and METAL directives at publish time.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="site-footer-bar">
+        <span>
+          <strong tal:content="site/title">Northwind Engineering</strong>
+          <span tal:condition="site/footerNote" tal:content="string: · ${site/footerNote}"> · Public documentation</span>
+          <span tal:condition="page/versionLabel" tal:content="string: · ${page/versionLabel}"> · v1</span>
+        </span>
+        <div class="site-footer-links">
+          <a href="#top" tal:condition="xfa/edit" tal:attributes="href xfa/edit">Edit in Studio</a>
+          <a href="#sign-in" tal:condition="xfa/signIn" tal:attributes="href xfa/signIn">Author Sign In</a>
+          <a href="#sponsor" target="_blank" rel="noopener noreferrer" tal:condition="xfa/sponsor" tal:attributes="href xfa/sponsor" tal:content="xfa/sponsorLabel">Support</a>
+        </div>
+      </div>
+      <details class="footer-audio-disclosure">
+        <summary>Listen / Read Aloud</summary>
+        <div class="footer-audio-panel" role="region" aria-label="Read aloud controls">
+          <button type="button" id="pub-read-btn" accesskey="r">Read Aloud</button>
+          <button type="button" id="pub-stop-btn">Stop</button>
+          <button type="button" id="pub-describe-btn" accesskey="d">Summary</button>
+          <label for="pub-rate-select">Rate</label>
+          <select id="pub-rate-select" aria-label="Speech speed">
+            <option value="0.85">0.85x</option>
+            <option value="1" selected="selected">1.0x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+          </select>
+          <select id="pub-voice-select" aria-label="Narrator voice">
+            <option value="auto" selected="selected">Default voice</option>
+          </select>
+          <button type="button" id="pub-voice-btn" hidden="hidden">Voice Search</button>
+          <button type="button" id="pub-install-btn" hidden="hidden">Install App</button>
+          <span id="pub-audio-status" aria-live="polite"></span>
+        </div>
+      </details>
+      <tal:block metal:define-slot="footer-extra" tal:omit-tag=""></tal:block>
+    </div>
+  </footer>
+</body>
+</html>

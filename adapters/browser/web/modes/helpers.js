@@ -81,6 +81,33 @@ export function readModeFromLocation(options = {}) {
   return allowNull ? null : "adventure";
 }
 
+export function normalizeSurface(raw) {
+  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (s === "web" || s === "web-only" || s === "web only") return "web";
+  if (s === "game" || s === "game-only" || s === "game only") return "game";
+  if (s === "hybrid" || s === "studio") return "hybrid";
+  return "";
+}
+
+export function readSurfaceFromLocation() {
+  const loc = getLocationObject();
+  if (!loc) return "";
+  if (typeof loc.search === "string" && loc.search.length > 1) {
+    const q = new URLSearchParams(loc.search).get("surface");
+    const norm = normalizeSurface(q);
+    if (norm) return norm;
+  }
+  if (typeof loc.hash === "string" && loc.hash.length > 1) {
+    const rawHash = loc.hash.replace(/^#/, "");
+    if (!rawHash.startsWith("wiki/") && !rawHash.startsWith("create/")) {
+      const h = new URLSearchParams(rawHash).get("surface");
+      const norm = normalizeSurface(h);
+      if (norm) return norm;
+    }
+  }
+  return "";
+}
+
 function safeHashParams(rawHash) {
   const clean = typeof rawHash === "string" ? rawHash.replace(/^#/, "") : "";
   if (!clean || clean.startsWith("wiki/") || clean.startsWith("create/")) {

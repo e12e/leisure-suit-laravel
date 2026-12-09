@@ -490,7 +490,9 @@
               "hotspots" (hotspots->scene-hash (room-def-hotspots rdef))
               "soundtrack" (or (room-def-soundtrack rdef) #f)
               "visualPrompt" (or (room-def-visual-prompt rdef) #f)
-              "exitHotspots" (hotspots->scene-hash (room-def-exit-hotspots rdef)))
+              "exitHotspots" (hotspots->scene-hash (room-def-exit-hotspots rdef))
+              "layout" (or (room-def-layout rdef) "")
+              "isSection" (if (room-def-section? rdef) #t #f))
         (hash "id" (symbol->string cur-room-id)
               "name" (symbol->string cur-room-id)
               "route" ""
@@ -500,7 +502,9 @@
               "hotspots" (hash)
               "soundtrack" #f
               "visualPrompt" #f
-              "exitHotspots" (hash))))
+              "exitHotspots" (hash)
+              "layout" ""
+              "isSection" #f)))
   (define room-things (sort-things-by-id (world-room-things state cur-room-id)))
   (define inv-things (sort-things-by-id (world-inventory state)))
   (define all-things (sort-things-by-id (world-things-list state)))
@@ -523,6 +527,8 @@
         "defaultScope" (world-spec-default-scope spec)
         "theme" (world-spec-theme spec)
         "design" (world-spec-design spec)
+        "deploySurface" (or (world-spec-deploy-surface spec) "hybrid")
+        "template" (or (world-spec-template spec) "")
         "designInfo" (let ([d (str-trim (world-spec-design spec))])
                        (if (string=? d "") #f (design-preset-info d)))
         "companionPrompt" (world-spec-companion-prompt spec)
@@ -977,6 +983,8 @@
                       "route" (room-def-route rdef)
                       "description" (if mask-locked? "" (room-def-description rdef))
                       "backdrop" (if mask-locked? "" (room-def-backdrop rdef))
+                      "layout" (or (room-def-layout rdef) "")
+                      "isSection" (if (room-def-section? rdef) #t #f)
                       "current" (eq? rid cur-room)
                       "entityCount" (if mask-locked? 0 (hash-ref room-counts rid 0))
                       "exits" (exits->scene-hash (room-def-exits rdef))

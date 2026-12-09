@@ -1050,3 +1050,38 @@
                               (equal? (hash-ref d "tab" #f) (cadr pair))
                               (equal? (hash-ref d "mode" #f) (caddr pair))))
                        (action-result-diffs res-x)))))
+
+(test-case "Deployment surfaces, Fusebox Section layouts, Template, and triple-quoted prose strings"
+  (define corp-src (file->string (build-path examples-dir "corporate-wiki.lsl")))
+  (define corp-res (compile-lsl-source corp-src))
+  (check-true (lsl-compile-result-ok? corp-res)
+              (format "corporate-wiki.lsl compile failed: ~a" (lsl-compile-result-errors corp-res)))
+  (define corp-spec (lsl-compile-result-spec corp-res))
+  (check-equal? (world-spec-deploy-surface corp-spec) "web")
+  (check-equal? (world-spec-design corp-spec) "corporate-wiki")
+  (check-equal? (world-spec-template corp-spec) "wiki-handbook")
+  (check-equal? (world-spec-default-mode corp-spec) "browse")
+  (check-true (>= (length (world-spec-rooms corp-spec)) 3))
+  (define home-room (car (world-spec-rooms corp-spec)))
+  (check-equal? (room-def-route home-room) "/")
+  (check-equal? (room-def-layout home-room) "landing")
+  (check-true (room-def-section? home-room))
+
+  (define corp-scene (action-result-scene (execute-action (make-initial-state corp-spec) (action 'look #f #f (hasheq)))))
+  (check-equal? (hash-ref corp-scene "deploySurface") "web")
+  (check-equal? (hash-ref corp-scene "template") "wiki-handbook")
+
+  (define corp-f1 (format-lsl-source corp-src))
+  (check-true (lsl-format-result-ok? corp-f1)
+              (format "Format failed on corporate-wiki.lsl: ~a" (lsl-format-result-errors corp-f1)))
+
+  (define game-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Standalone Arcade\".\n"
+     "Deploy as game only.\n"
+     "Lobby is a room at \"/\".\n"))
+  (define game-res (compile-lsl-source game-src))
+  (check-true (lsl-compile-result-ok? game-res))
+  (check-equal? (world-spec-deploy-surface (lsl-compile-result-spec game-res)) "game")
+  (check-equal? (world-spec-default-mode (lsl-compile-result-spec game-res)) "adventure"))

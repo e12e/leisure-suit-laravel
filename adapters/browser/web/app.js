@@ -24,7 +24,7 @@ import {
   hasManifestRoom,
   isSafeBackdropUrl,
 } from "./stage.js";
-import { createModesController, readModeFromLocation } from "./modes.js";
+import { createModesController, readModeFromLocation, readSurfaceFromLocation } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import { initAuthControls } from "./auth.js";
 import { createVaultController, generateAiImage } from "./auth/vault.js";
@@ -2716,12 +2716,23 @@ async function initApp() {
     populateWorldPicker(appState.worlds, transport, initRes?.scene || null);
     await refreshBlueprint();
 
+    const urlSurface = readSurfaceFromLocation();
+    const initialSurface =
+      urlSurface ||
+      initRes?.scene?.deploySurface ||
+      appState.blueprint?.deploySurface ||
+      "";
     const targetMode =
-      initialExplicitMode ||
-      initRes?.scene?.defaultMode ||
-      appState.blueprint?.defaultMode ||
-      "adventure";
+      initialSurface === "web"
+        ? "browse"
+        : initialSurface === "game"
+          ? "adventure"
+          : initialExplicitMode ||
+            initRes?.scene?.defaultMode ||
+            appState.blueprint?.defaultMode ||
+            "adventure";
     ensureModesController(targetMode);
+    appState.modesController?.applySurfacePolicy?.(initialSurface);
     renderScene(initRes);
     appendTranscriptEntry(`[INIT ${transport.modeLabel}]`, initRes);
     await appState.modesController?.setMode?.(targetMode, { silent: true, instant: true });
@@ -2741,12 +2752,23 @@ async function initApp() {
           baseVersion: Number(pubResp.json.site.version ?? 1),
           baseState: structuredClone(pubResp.json.site.state),
         }).catch(() => null);
+        const pubSurface =
+          urlSurface ||
+          pubResp.json.site.state?.deploySurface ||
+          appState.scene?.deploySurface ||
+          appState.blueprint?.deploySurface ||
+          "";
+        appState.modesController?.applySurfacePolicy?.(pubSurface);
         const requestedMode =
-          initialExplicitMode ||
-          readModeFromLocation({ allowNull: true }) ||
-          appState.scene?.defaultMode ||
-          appState.blueprint?.defaultMode ||
-          "adventure";
+          pubSurface === "web"
+            ? "browse"
+            : pubSurface === "game"
+              ? "adventure"
+              : initialExplicitMode ||
+                readModeFromLocation({ allowNull: true }) ||
+                appState.scene?.defaultMode ||
+                appState.blueprint?.defaultMode ||
+                "adventure";
         await appState.modesController?.setMode?.(requestedMode, { silent: true, instant: true });
       }
     } else if (initialRoomRoute && initialRoomRoute !== "/") {

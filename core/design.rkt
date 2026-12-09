@@ -195,7 +195,51 @@
                  #:nav-style "crt-command-bar")
     '())
 
-   ;; Business presets (family: "business")
+   ;; Business & Corporate Documentation presets (family: "business" / "wiki")
+   (design-preset
+    "corporate-wiki"
+    "Corporate Wiki"
+    "wiki"
+    "editorial"
+    "corporate-wiki"
+    "browse"
+    "all"
+    (make-typography SANS-STACK SANS-STACK MONO-STACK "65ch")
+    (make-tokens "#f8fafc" "#ffffff" "#f1f5f9" "#0f172a" "#475569" "#cbd5e1"
+                 "#1d4ed8" "#1d4ed8"
+                 "#111214" "#18191c" "#202226" "#f3f4f6" "#b6bcc8" "#343840"
+                 "#60a5fa" "#93c5fd")
+    (make-chrome "corporate-wiki"
+                 #:sidebar? #t
+                 #:toc? #t
+                 #:breadcrumbs? #t
+                 #:backlinks? #t
+                 #:revisions? #t
+                 #:nav-style "top-and-sidebar")
+    '())
+
+   (design-preset
+    "docs-handbook"
+    "Docs Handbook"
+    "wiki"
+    "editorial"
+    "corporate-wiki"
+    "browse"
+    "all"
+    (make-typography SANS-STACK SANS-STACK MONO-STACK "66ch")
+    (make-tokens "#f8f7f3" "#ffffff" "#f1efe9" "#1b1e23" "#525866" "#d8d4c8"
+                 "#0f766e" "#0f766e"
+                 "#111214" "#18191c" "#202226" "#f3f4f6" "#b6bcc8" "#343840"
+                 "#34d399" "#5eead4")
+    (make-chrome "docs-handbook"
+                 #:sidebar? #t
+                 #:toc? #t
+                 #:breadcrumbs? #t
+                 #:backlinks? #t
+                 #:revisions? #t
+                 #:nav-style "top-and-sidebar")
+    '())
+
    (design-preset
     "swiss-business"
     "Swiss Business"
@@ -210,7 +254,7 @@
                  "#111214" "#18191c" "#202226" "#f3f4f6" "#b6bcc8" "#343840"
                  "#60a5fa" "#93c5fd")
     (make-chrome "marketing-swiss" #:nav-style "top-bar")
-    '("clean-business"))
+    '("clean-business" "corporate-swiss"))
 
    (design-preset
     "classic-editorial"
@@ -226,7 +270,7 @@
                  "#111214" "#18191c" "#202226" "#f3f4f6" "#b6bcc8" "#343840"
                  "#34d399" "#5eead4")
     (make-chrome "marketing-editorial" #:nav-style "top-bar")
-    '("editorial"))
+    '("editorial" "corporate-editorial"))
 
    (design-preset
     "warm-craft"

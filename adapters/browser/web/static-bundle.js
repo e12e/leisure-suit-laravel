@@ -14,6 +14,7 @@ import {
   normalizeLookupKey,
   renderMarkdown,
 } from "./modes/markdown.js";
+import { renderSiteWithTalMetal } from "./templates/builtins.js";
 
 const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Static LSL Site">
   <rect width="512" height="512" rx="88" fill="#0b0c15"/>
@@ -355,6 +356,148 @@ const CUSTOM_DOMAIN_RE =
 function resolveStaticWikiDesign(raw) {
   const norm = String(raw || "").trim().toLowerCase();
   return WIKI_DESIGN_PRESETS.has(norm) ? norm : "";
+}
+
+function normalizeStaticSurface(raw) {
+  const norm = String(raw || "").trim().toLowerCase();
+  if (!norm) return "";
+  if (norm === "web" || norm === "web-only" || norm === "web only") return "web";
+  if (norm === "game" || norm === "game-only" || norm === "game only") return "game";
+  if (norm === "hybrid" || norm === "studio") return "hybrid";
+  return "";
+}
+
+function buildStaticTalContext({
+  title,
+  subtitle = "",
+  intro = "",
+  pageEntries = [],
+  blueprint = null,
+  targetEntry = null,
+  bodyHtml = "",
+  tocItems = [],
+  backlinksList = [],
+  revisions = [],
+  siteVersion = 1,
+  safeSponsorUrl = "",
+  knownSecrets = [],
+  isHome = false,
+}) {
+  const homeHref = isHome ? "./index.html" : "../index.html";
+  const pageHref = (slug) =>
+    isHome ? `./p/${encodeURIComponent(slug)}.html` : `./${encodeURIComponent(slug)}.html`;
+  const routes = Array.isArray(blueprint?.routes) ? blueprint.routes : [];
+  const routeMap = new Map(
+    routes
+      .filter((r) => r && r.id)
+      .map((r) => [String(r.id).trim().toLowerCase(), { name: r.name || r.id, route: r.route || "", layout: r.layout || "" }]),
+  );
+
+  const buckets = new Map();
+  for (const r of routes) {
+    if (!r || !r.id || r.locked === true) continue;
+    const key = String(r.id).trim().toLowerCase();
+    buckets.set(key, { key, label: String(r.name || r.id), route: String(r.route || ""), items: [] });
+  }
+  for (const entry of pageEntries) {
+    const rk = String(entry?.rec?.roomId || "general").trim().toLowerCase();
+    if (!buckets.has(rk)) {
+      buckets.set(rk, {
+        key: rk,
+        label: routeMap.get(rk)?.name || rk,
+        route: routeMap.get(rk)?.route || "",
+        items: [],
+      });
+    }
+    buckets.get(rk).items.push({
+      id: entry.safeId,
+      slug: entry.slug,
+      title: entry.title,
+      href: pageHref(entry.slug),
+      ariaCurrent: !isHome && targetEntry?.slug === entry.slug ? "page" : null,
+    });
+  }
+  const sections = Array.from(buckets.values()).filter((g) => g.items.length > 0);
+  const primary = [
+    { label: "Home", href: homeHref, ariaCurrent: isHome ? "page" : null },
+    ...sections.slice(0, 6).map((g) => ({
+      label: g.label,
+      href: g.items[0]?.href || homeHref,
+      ariaCurrent:
+        !isHome && targetEntry && String(targetEntry.rec?.roomId || "").trim().toLowerCase() === g.key
+          ? "page"
+          : null,
+    })),
+  ];
+
+  const targetRoomKey = targetEntry ? String(targetEntry.rec?.roomId || "").trim().toLowerCase() : "";
+  const sectionMeta = targetRoomKey ? routeMap.get(targetRoomKey) : null;
+  const sectionName = targetEntry ? sectionMeta?.name || targetEntry.rec?.roomId || "" : "";
+  const toc = (Array.isArray(tocItems) ? tocItems : []).map((item) => ({
+    level: Number(Array.isArray(item) ? item[0] : item.level) || 2,
+    text: String(Array.isArray(item) ? item[1] : item.text || ""),
+    anchor: String(Array.isArray(item) ? item[2] : item.anchor || ""),
+  }));
+  const backlinks = (Array.isArray(backlinksList) ? backlinksList : []).map((b) => ({
+    title: String(b.title || b.name || b.slug || "Page"),
+    href: pageHref(b.slug || b.id),
+  }));
+  const cards = pageEntries.map((entry) => ({
+    title: entry.title,
+    titleLower: entry.title.toLowerCase(),
+    roomId: String(entry.rec?.roomId || "").trim().toLowerCase(),
+    href: pageHref(entry.slug),
+    excerpt: scrubHostAndSecrets(fallbackMarkdownExcerpt(entry.body, 150), knownSecrets),
+  }));
+  const revList = Array.isArray(revisions) ? revisions : [];
+  const formattedRevisions = revList
+    .slice(-12)
+    .map((rev, idx) => ({
+      versionLabel: `v${String(rev?.version ?? idx + 1)}`,
+      summary: scrubHostAndSecrets(String(rev?.summary || rev?.reason || "Updated revision"), knownSecrets),
+      timestamp: rev?.timestamp ? String(rev.timestamp) : "",
+    }))
+    .reverse();
+  const currentRevNum = revList.length > 0
+    ? Number(revList[revList.length - 1]?.version ?? revList.length)
+    : Math.max(1, Number(siteVersion || 1));
+
+  return {
+    layoutName: sectionMeta?.layout || (isHome ? "landing" : "sidebar-toc"),
+    context: {
+      site: {
+        title,
+        subtitle,
+        footerNote: "Static offline edition",
+        homeHref,
+      },
+      nav: { primary, sections },
+      page: {
+        docTitle: isHome ? title : `${targetEntry.title} — ${title}`,
+        title: isHome ? title : targetEntry.title,
+        sectionName,
+        bodyHtml: bodyHtml || `<p>${escapeHtml(intro || "")}</p>`,
+        versionLabel: `v${currentRevNum}`,
+        updatedLabel: "",
+        showSearch: isHome || sections.length > 0,
+        hasCards: isHome && cards.length > 0,
+        cards,
+        hasBacklinks: !isHome && backlinks.length > 0,
+        backlinks,
+        hasToc: toc.length > 0,
+        toc,
+        hasRevisions: !isHome && formattedRevisions.length > 0,
+        revisionCount: formattedRevisions.length,
+        revisions: formattedRevisions,
+      },
+      xfa: {
+        signIn: "",
+        edit: "",
+        sponsor: safeSponsorUrl,
+        sponsorLabel: safeSponsorUrl ? "Support This Project" : "",
+      },
+    },
+  };
 }
 
 function resolveStaticStandardPreset(raw) {
@@ -1714,11 +1857,38 @@ export function compileStaticBundle(options = {}) {
         ? opts.state
         : {};
 
-  const wikiDesignKey = resolveStaticWikiDesign(
+  const rawDesign = String(
     opts.design || opts.themePreset || scene.design || blueprint.design || rawSnapshot.design || "",
+  )
+    .trim()
+    .toLowerCase();
+  const wikiDesignKey = resolveStaticWikiDesign(rawDesign);
+  const deploySurface = normalizeStaticSurface(
+    opts.deploySurface ||
+      scene.deploySurface ||
+      blueprint.deploySurface ||
+      rawSnapshot.deploySurface ||
+      (opts.sitePresentation === "standard-web" ||
+      rawDesign === "corporate-wiki" ||
+      rawDesign === "docs-handbook"
+        ? "web"
+        : "hybrid"),
   );
+  const templateName = String(
+    opts.template || scene.template || blueprint.template || rawSnapshot.template || "",
+  ).trim();
+  const customTemplateHtml = String(
+    opts.customTemplateHtml || rawSnapshot.customTemplateHtml || rawSnapshot.templates?.page || "",
+  ).trim();
   const isStandardWeb = opts.sitePresentation === "standard-web";
-  const defaultTitle = isStandardWeb ? "Website" : wikiDesignKey ? "Wiki" : "LSL Static Site";
+  const useTalMetal =
+    !isStandardWeb &&
+    (Boolean(customTemplateHtml) ||
+      Boolean(templateName) ||
+      rawDesign === "corporate-wiki" ||
+      rawDesign === "docs-handbook" ||
+      (deploySurface === "web" && !wikiDesignKey));
+  const defaultTitle = isStandardWeb ? "Website" : wikiDesignKey || useTalMetal ? "Wiki" : "LSL Static Site";
 
   const title = scrubHostAndSecrets(
     String(opts.title || opts.siteTitle || scene.title || blueprint.title || rawSnapshot.title || defaultTitle),
@@ -2004,8 +2174,51 @@ export function compileStaticBundle(options = {}) {
       ? `<p><img class="room-plate" src="${escapeHtml(entryPhotoSrc)}" alt="${escapeHtml(entry.title)}" style="max-inline-size:12rem;border-radius:8px"></p>`
       : "";
 
-    const pageHtml = wikiDesignKey
-      ? renderWikiDesignStaticHtml({
+    const recRevisions = Array.isArray(rawSnapshot?.revisions?.[entry.safeId])
+      ? rawSnapshot.revisions[entry.safeId]
+      : Array.isArray(rawSnapshot?.revisions?.[entry.rec.id])
+        ? rawSnapshot.revisions[entry.rec.id]
+        : [];
+    const talPageData = useTalMetal
+      ? buildStaticTalContext({
+          title,
+          subtitle,
+          intro,
+          pageEntries,
+          blueprint,
+          targetEntry: entry,
+          bodyHtml: `${entryPhotoHtml}${bodyHtml || `<p>${escapeHtml(fallbackDesc)}</p>`}`,
+          tocItems,
+          backlinksList: blList.map((b) => {
+            const srcEntry = entryById.get(b.id);
+            const targetSlug =
+              srcEntry?.slug ||
+              slugByTargetKey.get(normalizeLookupKey(b.slug || b.id)) ||
+              normalizeLookupKey(b.slug || b.id);
+            return {
+              id: b.id,
+              slug: targetSlug,
+              title: srcEntry ? srcEntry.title : b.title || b.name || targetSlug,
+            };
+          }),
+          revisions: recRevisions,
+          siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
+          safeSponsorUrl,
+          knownSecrets,
+          isHome: false,
+        })
+      : null;
+
+    const pageHtml = useTalMetal
+      ? renderSiteWithTalMetal({
+          templateName,
+          customTemplateHtml,
+          designKey: rawDesign,
+          layoutName: talPageData.layoutName,
+          context: talPageData.context,
+        })
+      : wikiDesignKey
+        ? renderWikiDesignStaticHtml({
           designKey: wikiDesignKey,
           title,
           subtitle,
@@ -2074,7 +2287,7 @@ export function compileStaticBundle(options = {}) {
   const homeEntry =
     pageEntries.find((e) => e.slug === "home" || e.slug === "welcome") || pageEntries[0] || null;
   const homeBodyHtml =
-    wikiDesignKey && homeEntry
+    (wikiDesignKey || useTalMetal) && homeEntry
       ? renderMarkdown(homeEntry.body, safeRecords).replace(
           /href="#wiki\/([^"]+)"/gi,
           (_m, rawTarget) => {
@@ -2085,8 +2298,35 @@ export function compileStaticBundle(options = {}) {
         )
       : "";
 
-  const indexHtml = wikiDesignKey
-    ? renderWikiDesignStaticHtml({
+  const talHomeData = useTalMetal
+    ? buildStaticTalContext({
+        title,
+        subtitle,
+        intro,
+        pageEntries,
+        blueprint,
+        targetEntry: homeEntry,
+        bodyHtml: homeBodyHtml || (intro ? `<p>${escapeHtml(intro)}</p>` : ""),
+        tocItems: homeEntry ? tocFn(homeEntry.body) : [],
+        backlinksList: [],
+        revisions: [],
+        siteVersion: Number(rawSnapshot?.version ?? opts.siteVersion ?? 1),
+        safeSponsorUrl,
+        knownSecrets,
+        isHome: true,
+      })
+    : null;
+
+  const indexHtml = useTalMetal
+    ? renderSiteWithTalMetal({
+        templateName,
+        customTemplateHtml,
+        designKey: rawDesign,
+        layoutName: talHomeData.layoutName,
+        context: talHomeData.context,
+      })
+    : wikiDesignKey
+      ? renderWikiDesignStaticHtml({
         designKey: wikiDesignKey,
         title,
         subtitle,

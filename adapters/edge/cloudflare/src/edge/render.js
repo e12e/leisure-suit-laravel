@@ -17,6 +17,7 @@ import {
   renderWikiDesignPageHtml,
   resolveDesignKey,
 } from "./render-wiki-design.js";
+import { renderSiteWithTalMetal } from "../../../../browser/web/templates/builtins.js";
 
 function resolveEffectiveSiteDesign(explicitDesign, worldTemplate, state, blueprint) {
   const raw =
@@ -336,6 +337,250 @@ function renderCardSafeLinks(props) {
   return links.length ? `<p class="meta">${links.join(" &middot; ")}</p>` : "";
 }
 
+function normalizeDeploySurface(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return "";
+  if (s === "web" || s === "web-only" || s === "web only") return "web";
+  if (s === "game" || s === "game-only" || s === "game only") return "game";
+  if (s === "hybrid" || s === "studio") return "hybrid";
+  return "";
+}
+
+function resolveDeploySurface({ deploySurface = "", state = null, blueprint = null, worldTemplate = "", effectiveDesign = "" } = {}) {
+  const explicit = normalizeDeploySurface(deploySurface);
+  if (explicit) return explicit;
+  const fromState = normalizeDeploySurface(state?.deploySurface);
+  if (fromState) return fromState;
+  const fromBp = normalizeDeploySurface(blueprint?.deploySurface);
+  if (fromBp) return fromBp;
+  if (isStandardWebPresentation(worldTemplate, state)) return "web";
+  if (effectiveDesign === "corporate-wiki" || effectiveDesign === "docs-handbook") return "web";
+  return "hybrid";
+}
+
+function appendDeferredScripts(html, scriptSrcs = []) {
+  const tags = scriptSrcs
+    .filter(Boolean)
+    .map((src) => `<script src="${escapeHtml(src)}" defer></script>`)
+    .join("\n  ");
+  if (!tags) return html;
+  if (/<\/body>/i.test(html)) {
+    return html.replace(/<\/body>/i, `  ${tags}\n</body>`);
+  }
+  return `${html}\n${tags}`;
+}
+
+function renderGameOnlySurfaceHtml({ handle, slug, title, intro = "", updatedAt = "" }) {
+  const siteParam = `@${handle}/${slug}`;
+  const gameHref = `/?site=${encodeURIComponent(siteParam)}&mode=adventure&surface=game`;
+  const cleanIntro = String(intro || "").trim();
+  return `<!doctype html>
+<html lang="en" data-surface="game">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0c15" />
+  <title>${escapeHtml(title)} — Interactive Game</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0c15; color: #f1f5f9; padding: 1.5rem; }
+    .game-card { max-width: 34rem; width: 100%; background: #141824; border: 1px solid #2c3448; border-radius: 0.75rem; padding: 1.75rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 1.65rem; }
+    p { margin: 0 0 1rem; color: #b7c2d6; line-height: 1.6; }
+    .launch-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0.55rem 1.25rem; border-radius: 0.45rem; background: #3b82f6; color: #ffffff; font-weight: 700; text-decoration: none; }
+    .meta { font-size: 0.85rem; color: #8c99b0; margin-top: 1.25rem; margin-bottom: 0; }
+  </style>
+</head>
+<body>
+  <main class="game-card">
+    <h1>${escapeHtml(title)}</h1>
+    ${cleanIntro ? `<p>${escapeHtml(cleanIntro)}</p>` : `<p>Standalone interactive adventure deployment.</p>`}
+    <a class="launch-btn" href="${escapeHtml(gameHref)}">Launch Game</a>
+    <p class="meta">Surface: game${updatedAt ? ` &middot; Updated ${escapeHtml(updatedAt)}` : ""}</p>
+  </main>
+</body>
+</html>`;
+}
+
+function buildTalMetalContext({
+  handle,
+  slug,
+  title,
+  subtitle = "",
+  intro = "",
+  baseSitePath,
+  things = [],
+  allThings = [],
+  filterRooms = [],
+  roomNameByKey = new Map(),
+  blueprint = null,
+  record = null,
+  revisions = [],
+  siteVersion = 1,
+  updatedAt = "",
+  sponsorUrl = "",
+  sponsorLabel = "Sponsor Hosting",
+  isHome = false,
+}) {
+  const homeHref = baseSitePath;
+  const pageHref = (item) =>
+    `${baseSitePath}/p/${safeRecordPathSegment(recordSlugFor(item), item?.id || "record")}`;
+  const siteParam = `@${handle}/${slug}`;
+  const routesList = Array.isArray(blueprint?.routes) ? blueprint.routes : [];
+  const routeLayoutByKey = new Map(
+    routesList
+      .filter((r) => r && r.id)
+      .map((r) => [String(r.id).trim().toLowerCase(), { layout: r.layout || "", name: r.name || r.id, route: r.route || "" }]),
+  );
+
+  const sectionBuckets = new Map();
+  for (const rm of filterRooms) {
+    const key = String(rm.key || "").toLowerCase();
+    if (!key) continue;
+    sectionBuckets.set(key, { key, label: rm.name || key, route: rm.route || "", items: [] });
+  }
+  for (const item of things) {
+    const rk = String(item?.roomId || "general").trim().toLowerCase();
+    if (!sectionBuckets.has(rk)) {
+      sectionBuckets.set(rk, {
+        key: rk,
+        label: roomNameByKey.get(rk) || item?.roomId || "Pages",
+        route: "",
+        items: [],
+      });
+    }
+    sectionBuckets.get(rk).items.push({
+      id: String(item.id || ""),
+      slug: recordSlugFor(item),
+      title: recordTitleFor(item),
+      href: pageHref(item),
+      ariaCurrent: !isHome && record?.id === item.id ? "page" : null,
+    });
+  }
+  const sections = Array.from(sectionBuckets.values()).filter((g) => g.items.length > 0);
+
+  const primary = [
+    {
+      label: "Home",
+      href: homeHref,
+      ariaCurrent: isHome ? "page" : null,
+    },
+    ...sections.slice(0, 6).map((g) => ({
+      label: g.label,
+      href: g.items[0]?.href || homeHref,
+      ariaCurrent:
+        !isHome && record && String(record.roomId || "").trim().toLowerCase() === g.key ? "page" : null,
+    })),
+  ];
+
+  const target = isHome ? null : record;
+  const targetRoomKey = target ? String(target.roomId || "").trim().toLowerCase() : "";
+  const sectionMeta = targetRoomKey ? routeLayoutByKey.get(targetRoomKey) : null;
+  const sectionName = target
+    ? sectionMeta?.name || roomNameByKey.get(targetRoomKey) || (target.roomId ? String(target.roomId) : "")
+    : "";
+
+  const homeLead = isHome
+    ? things.find((t) => {
+        const s = recordSlugFor(t).toLowerCase();
+        return s === "home" || s === "overview" || s === "welcome" || s === "index";
+      }) || null
+    : null;
+  const rawBody = target
+    ? String(target?.properties?.body || target?.properties?.summary || target?.description || "")
+    : homeLead
+      ? String(homeLead?.properties?.body || homeLead?.properties?.summary || homeLead?.description || "")
+      : String(intro || "");
+  const renderedMd = rawBody
+    ? rewriteWikiHrefs(renderMarkdown(rawBody, allThings), baseSitePath, allThings)
+    : `<p>${escapeHtml(String(intro || "Published documentation."))}</p>`;
+
+  const tocRaw = (markdownToc(rawBody) || []).filter(
+    (entry) => entry && entry.level >= 1 && entry.level <= 3,
+  );
+  const toc = tocRaw.map((entry) => ({
+    level: Number(entry.level) || 2,
+    text: String(entry.text || ""),
+    anchor: String(entry.anchor || ""),
+  }));
+
+  const backlinksMap = computeBacklinks(allThings);
+  const inbound = target ? backlinksMap.get(target.id) || [] : [];
+  const backlinks = inbound.map((ref) => ({
+    title: String(ref.title || ref.name || ref.id || "Page"),
+    href: `${baseSitePath}/p/${safeRecordPathSegment(ref.slug || ref.id, ref.id)}`,
+  }));
+
+  const cards = things.map((item) => {
+    const props = item?.properties && typeof item.properties === "object" ? item.properties : {};
+    const prose = String(props.body || props.summary || props.notes || item?.description || "");
+    const itemTitle = recordTitleFor(item);
+    return {
+      title: itemTitle,
+      titleLower: itemTitle.toLowerCase(),
+      roomId: String(item?.roomId || "").trim().toLowerCase(),
+      href: pageHref(item),
+      excerpt: prose ? markdownExcerpt(prose, 150) : "",
+    };
+  });
+
+  const revList = Array.isArray(revisions) ? revisions : [];
+  const formattedRevisions = revList
+    .slice(-12)
+    .map((rev, idx) => ({
+      versionLabel: `v${String(rev?.version ?? idx + 1)}`,
+      summary: String(rev?.summary || rev?.reason || "Updated revision"),
+      timestamp: rev?.timestamp ? String(rev.timestamp) : "",
+    }))
+    .reverse();
+
+  const currentRevNum = revList.length > 0
+    ? Number(revList[revList.length - 1]?.version ?? revList.length)
+    : Math.max(1, Number(siteVersion || 1));
+
+  const cleanSponsor = isSafeHttpUrl(String(sponsorUrl || "").trim()) ? String(sponsorUrl).trim() : "";
+
+  return {
+    layoutName: sectionMeta?.layout || (isHome ? "landing" : "sidebar-toc"),
+    context: {
+      site: {
+        title: String(title || "Documentation"),
+        subtitle: String(subtitle || ""),
+        footerNote: updatedAt ? `Updated ${updatedAt}` : "Public documentation",
+        homeHref,
+      },
+      nav: {
+        primary,
+        sections,
+      },
+      page: {
+        docTitle: isHome ? String(title || "Documentation") : `${recordTitleFor(target)} — ${title}`,
+        title: isHome ? String(title || "Documentation") : recordTitleFor(target),
+        sectionName,
+        bodyHtml: renderedMd,
+        versionLabel: `v${currentRevNum}`,
+        updatedLabel: updatedAt ? `Updated ${updatedAt}` : "",
+        showSearch: isHome || sections.length > 0,
+        hasCards: isHome && cards.length > 0,
+        cards,
+        hasBacklinks: !isHome && backlinks.length > 0,
+        backlinks,
+        hasToc: toc.length > 0,
+        toc,
+        hasRevisions: !isHome && formattedRevisions.length > 0,
+        revisionCount: formattedRevisions.length,
+        revisions: formattedRevisions,
+      },
+      xfa: {
+        signIn: `/?site=${encodeURIComponent(siteParam)}&mode=wizard`,
+        edit: "",
+        sponsor: cleanSponsor,
+        sponsorLabel: sponsorLabel || "Sponsor Hosting",
+      },
+    },
+  };
+}
+
 export function renderPublicSiteHtml({
   handle,
   displayName,
@@ -349,6 +594,10 @@ export function renderPublicSiteHtml({
   blueprint = null,
   specSource = "",
   design = "",
+  deploySurface = "",
+  template = "",
+  customTemplateHtml = "",
+  siteVersion = 1,
   sponsorUrl = "",
   sponsorLabel = "Sponsor Hosting",
 }) {
@@ -396,6 +645,62 @@ export function renderPublicSiteHtml({
     });
   }
   const effectiveDesign = resolveEffectiveSiteDesign(design, worldTemplate, state, blueprint);
+  const effectiveSurface = resolveDeploySurface({
+    deploySurface,
+    state,
+    blueprint,
+    worldTemplate,
+    effectiveDesign,
+  });
+  const effectiveTemplate = String(
+    template || state?.template || blueprint?.template || "",
+  ).trim();
+  const effectiveCustomTemplate = String(
+    customTemplateHtml || state?.customTemplateHtml || state?.templates?.page || "",
+  ).trim();
+  if (effectiveSurface === "game") {
+    return renderGameOnlySurfaceHtml({
+      handle,
+      slug,
+      title,
+      intro: state?.intro || blueprint?.intro || "",
+      updatedAt,
+    });
+  }
+  const useTalMetal =
+    Boolean(effectiveCustomTemplate) ||
+    Boolean(effectiveTemplate) ||
+    effectiveDesign === "corporate-wiki" ||
+    effectiveDesign === "docs-handbook" ||
+    (effectiveSurface === "web" && !isWikiOrVintageDesign(effectiveDesign));
+  if (useTalMetal) {
+    const talData = buildTalMetalContext({
+      handle,
+      slug,
+      title,
+      subtitle: state?.subtitle || blueprint?.subtitle || "",
+      intro: state?.intro || blueprint?.intro || "",
+      baseSitePath,
+      things,
+      allThings: things,
+      filterRooms,
+      roomNameByKey,
+      blueprint,
+      siteVersion,
+      updatedAt,
+      sponsorUrl,
+      sponsorLabel,
+      isHome: true,
+    });
+    const renderedHtml = renderSiteWithTalMetal({
+      templateName: effectiveTemplate,
+      customTemplateHtml: effectiveCustomTemplate,
+      designKey: effectiveDesign,
+      layoutName: talData.layoutName,
+      context: talData.context,
+    });
+    return appendDeferredScripts(renderedHtml, ["/pub-audio.js", "/pub-wiki.js"]);
+  }
   if (effectiveDesign && isWikiOrVintageDesign(effectiveDesign)) {
     return renderWikiDesignHomeHtml({
       design: effectiveDesign,
@@ -413,6 +718,7 @@ export function renderPublicSiteHtml({
       },
       allowAnonymousWrite: state?.allowAnonymousWrite === true,
       updatedAt,
+      deploySurface: effectiveSurface,
       rootRelativeLinks: false,
     });
   }
@@ -561,6 +867,10 @@ export function renderPublicArticleHtml({
   blueprint = null,
   specSource = "",
   design = "",
+  deploySurface = "",
+  template = "",
+  customTemplateHtml = "",
+  siteVersion = 1,
   record,
   allThings,
   revisions = [],
@@ -589,10 +899,72 @@ export function renderPublicArticleHtml({
     });
   }
   const effectiveDesign = resolveEffectiveSiteDesign(design, worldTemplate, state, blueprint);
+  const effectiveSurface = resolveDeploySurface({
+    deploySurface,
+    state,
+    blueprint,
+    worldTemplate,
+    effectiveDesign,
+  });
+  const effectiveTemplate = String(
+    template || state?.template || blueprint?.template || "",
+  ).trim();
+  const effectiveCustomTemplate = String(
+    customTemplateHtml || state?.customTemplateHtml || state?.templates?.page || "",
+  ).trim();
+  if (effectiveSurface === "game") {
+    return renderGameOnlySurfaceHtml({
+      handle,
+      slug,
+      title,
+      intro: state?.intro || blueprint?.intro || "",
+      updatedAt,
+    });
+  }
+  const visibleAllThings = rawAllThings.filter(
+    (t) => t && t.properties?.published !== false && t.props?.published !== false,
+  );
+  const useTalMetal =
+    Boolean(effectiveCustomTemplate) ||
+    Boolean(effectiveTemplate) ||
+    effectiveDesign === "corporate-wiki" ||
+    effectiveDesign === "docs-handbook" ||
+    (effectiveSurface === "web" && !isWikiOrVintageDesign(effectiveDesign));
+  if (useTalMetal) {
+    const publishedArticles = visibleAllThings.filter((item) => !isCommentRecord(item));
+    const filterRooms = buildFilterRooms(null, blueprint, publishedArticles);
+    const roomNameByKey = new Map(filterRooms.map((rm) => [rm.key, rm.name]));
+    const talData = buildTalMetalContext({
+      handle,
+      slug,
+      title,
+      subtitle: state?.subtitle || blueprint?.subtitle || "",
+      intro: state?.intro || blueprint?.intro || "",
+      baseSitePath,
+      things: publishedArticles,
+      allThings: visibleAllThings,
+      filterRooms,
+      roomNameByKey,
+      blueprint,
+      record,
+      revisions,
+      siteVersion,
+      updatedAt,
+      sponsorUrl,
+      sponsorLabel,
+      isHome: false,
+    });
+    const renderedHtml = renderSiteWithTalMetal({
+      templateName: effectiveTemplate,
+      customTemplateHtml: effectiveCustomTemplate,
+      designKey: effectiveDesign,
+      layoutName: talData.layoutName,
+      context: talData.context,
+    });
+    return appendDeferredScripts(renderedHtml, ["/pub-audio.js"]);
+  }
   if (effectiveDesign && isWikiOrVintageDesign(effectiveDesign)) {
-    const visibleWikiThings = rawAllThings.filter(
-      (t) => t && t.properties?.published !== false && t.props?.published !== false,
-    );
+    const visibleWikiThings = visibleAllThings;
     return renderWikiDesignPageHtml({
       design: effectiveDesign,
       title,
@@ -610,12 +982,10 @@ export function renderPublicArticleHtml({
       },
       allowAnonymousWrite: state?.allowAnonymousWrite === true,
       updatedAt,
+      deploySurface: effectiveSurface,
       rootRelativeLinks: false,
     });
   }
-  const visibleAllThings = rawAllThings.filter(
-    (t) => t && t.properties?.published !== false && t.props?.published !== false,
-  );
   const backlinksMap = computeBacklinks(visibleAllThings);
   const inbound = backlinksMap.get(record.id) || [];
   const rawBody = String(record?.properties?.body || record?.properties?.summary || record?.description || "");

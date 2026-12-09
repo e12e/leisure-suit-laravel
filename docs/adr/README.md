@@ -26,3 +26,4 @@
 | [0022](0022-generic-teleportation-ir-world-hub-and-guest-isolation.md) | Generic Teleportation IR, Default World Hub, and Guest Isolation | Accepted |
 | [0023](0023-postgres-telemetry-metrics-and-log-viewer.md) | Postgres Telemetry, Metrics Dashboard, and Log Viewer | Accepted |
 | [0024](0024-cloudflare-cli-cf-migration.md) | Migration from Wrangler and Dashboard Operations to Cloudflare CLI (`cf` 1.0) | Accepted |
+| [0025](0025-deployment-surfaces-fusebox-layouts-and-tal-metal-templates.md) | Deployment Surface Stripping, Fusebox Sections/Layouts, and Zope TAL/METAL Templates | Accepted |

@@ -426,6 +426,8 @@
           [defaultScope (js-string (world-spec-default-scope spec))]
           [theme (js-string (world-spec-theme spec))]
           [design (js-string (world-spec-design spec))]
+          [deploySurface (js-string (or (world-spec-deploy-surface spec) "hybrid"))]
+          [template (js-string (or (world-spec-template spec) ""))]
           [routeCount (safe-length (world-rooms-list spec))]
           [kinds kinds-arr])))
    world-entries)
@@ -454,7 +456,9 @@
           [hotspots (hotspots->js (room-def-hotspots r))]
           [soundtrack (if (and (string? rst) (not (string=? (str-trim rst) ""))) (js-string rst) $/null)]
           [visualPrompt (if (and (string? rvp) (not (string=? (str-trim rvp) ""))) (js-string rvp) $/null)]
-          [exitHotspots (hotspots->js (room-def-exit-hotspots r))])))
+          [exitHotspots (hotspots->js (room-def-exit-hotspots r))]
+          [layout (js-string (or (room-def-layout r) ""))]
+          [isSection (if (room-def-section? r) #t #f)])))
    (world-rooms-list spec))
 
   (define raw-kinds (world-kinds-list spec))
@@ -514,6 +518,8 @@
    [defaultScope (js-string (world-spec-default-scope spec))]
    [theme (js-string (world-spec-theme spec))]
    [design (js-string (world-spec-design spec))]
+   [deploySurface (js-string (or (world-spec-deploy-surface spec) "hybrid"))]
+   [template (js-string (or (world-spec-template spec) ""))]
    [companionPrompt (js-string (world-spec-companion-prompt spec))]
    [soundtrack (if (string=? st-str "") $/null (js-string st-str))]
    [mapTheme (rkt->js (build-map-theme-data spec))]

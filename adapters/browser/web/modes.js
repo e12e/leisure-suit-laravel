@@ -9,7 +9,9 @@ import {
   VALID_MODES,
   NIGHT_OWL_DINER_STARTER,
   normalizeMode,
+  normalizeSurface,
   readModeFromLocation,
+  readSurfaceFromLocation,
   readWikiSlugFromLocation,
   writeModeToLocation,
   writeWikiLocation,
@@ -33,7 +35,9 @@ export {
   VALID_MODES,
   NIGHT_OWL_DINER_STARTER,
   normalizeMode,
+  normalizeSurface,
   readModeFromLocation,
+  readSurfaceFromLocation,
   readWikiSlugFromLocation,
   writeModeToLocation,
   writeWikiLocation,
@@ -65,6 +69,7 @@ export function createModesController(options = {}) {
   } = options;
 
   let currentMode = normalizeMode(options.initialMode ?? readModeFromLocation());
+  let activeSurface = normalizeSurface(options.initialSurface ?? readSurfaceFromLocation());
   let programmaticTargetMode = null;
   let programmaticTimer = null;
   let programmaticRafId = null;
@@ -167,16 +172,49 @@ export function createModesController(options = {}) {
     if (typeof document !== "undefined" && document.body?.dataset) {
       document.body.dataset.mode = currentMode;
     }
-    updatePaneInert(adventureView, currentMode === "adventure");
-    updatePaneInert(browseView, currentMode === "browse");
-    updatePaneInert(wizardView, currentMode === "wizard");
+    if (typeof document !== "undefined" && document.documentElement?.dataset) {
+      if (activeSurface === "web" || activeSurface === "game") {
+        document.documentElement.dataset.surface = activeSurface;
+      } else {
+        delete document.documentElement.dataset.surface;
+      }
+    }
+    const lockedToWeb = activeSurface === "web";
+    const lockedToGame = activeSurface === "game";
+    const hideChrome = lockedToWeb || lockedToGame;
+    if (typeof document !== "undefined") {
+      const switcher = document.querySelector?.(".mode-switcher");
+      if (switcher) switcher.hidden = hideChrome;
+      const worldSel = document.getElementById?.("world-select");
+      if (worldSel) worldSel.hidden = hideChrome;
+      const voteBtn = document.getElementById?.("vote-board-btn");
+      if (voteBtn) voteBtn.hidden = hideChrome;
+    }
+    updatePaneInert(adventureView, currentMode === "adventure" && !lockedToWeb);
+    updatePaneInert(browseView, currentMode === "browse" && !lockedToGame);
+    updatePaneInert(wizardView, currentMode === "wizard" && !hideChrome);
     for (const btn of modeButtons) {
       if (!btn) continue;
       const btnMode = btn.dataset?.mode;
+      const hiddenForSurface =
+        (lockedToWeb && btnMode !== "browse") || (lockedToGame && btnMode !== "adventure");
+      btn.hidden = hiddenForSurface;
       const isSelected = btnMode === currentMode;
       btn.setAttribute("aria-selected", String(isSelected));
       btn.tabIndex = isSelected ? 0 : -1;
     }
+  }
+
+  function applySurfacePolicy(rawSurface) {
+    const norm = normalizeSurface(rawSurface);
+    activeSurface = norm === "web" || norm === "game" ? norm : "";
+    if (activeSurface === "web") {
+      currentMode = "browse";
+    } else if (activeSurface === "game") {
+      currentMode = "adventure";
+    }
+    updateModeVisibility();
+    return activeSurface || "hybrid";
   }
 
   function syncPagerScroll(mode, { instant = false } = {}) {
@@ -558,7 +596,12 @@ export function createModesController(options = {}) {
   }
 
   async function setMode(nextMode, opts = {}) {
-    const normalized = normalizeMode(nextMode);
+    let normalized = normalizeMode(nextMode);
+    if (activeSurface === "web") {
+      normalized = "browse";
+    } else if (activeSurface === "game") {
+      normalized = "adventure";
+    }
     commitModeState(normalized, opts);
     if (!opts.fromScroll) {
       const isDesktop =
@@ -810,6 +853,8 @@ export function createModesController(options = {}) {
 
   return {
     getMode: () => currentMode,
+    getSurface: () => activeSurface || "hybrid",
+    applySurfacePolicy,
     setMode,
     openArticle,
     goBackFromArticle,

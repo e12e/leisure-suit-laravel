@@ -27,9 +27,13 @@ const DESIGN_ALIASES = new Map([
   ["c2wiki", "c2wiki"],
   ["vintage-web-1996", "vintage-web-1996"],
   ["vintage-crt", "vintage-crt"],
+  ["corporate-wiki", "corporate-wiki"],
+  ["docs-handbook", "docs-handbook"],
   ["swiss-business", "swiss-business"],
+  ["corporate-swiss", "swiss-business"],
   ["clean-business", "swiss-business"],
   ["classic-editorial", "classic-editorial"],
+  ["corporate-editorial", "classic-editorial"],
   ["editorial", "classic-editorial"],
   ["warm-craft", "warm-craft"],
   ["minimal-studio", "minimal-studio"],
@@ -792,6 +796,7 @@ function renderSharedWikiView({
   activeTab = "read",
   updatedAt = "",
   rootRelativeLinks = false,
+  deploySurface = "hybrid",
   isHome = false,
 }) {
   const canonDesign = resolveDesignKey(design) || "wikipedia";

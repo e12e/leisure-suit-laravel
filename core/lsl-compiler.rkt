@@ -226,66 +226,132 @@
   (define acc '())
   (define aborted? #f)
 
-  (define (lex-string!)
+  (define (strip-triple-trailing-newline s)
+    (define n (string-length s))
+    (cond
+      [(and (>= n 2)
+            (char=? (string-ref s (- n 2)) #\return)
+            (char=? (string-ref s (- n 1)) #\newline))
+       (substring s 0 (- n 2))]
+      [(and (>= n 1) (char=? (string-ref s (- n 1)) #\newline))
+       (substring s 0 (- n 1))]
+      [else s]))
+
+  (define (lex-triple-string!)
     (define str-line line)
     (define str-col col)
-    (define j (+ i 1))
+    (define j (+ i 3))
     (define sl line)
-    (define sc (+ col 1))
+    (define sc (+ col 3))
+    (cond
+      [(and (< (+ j 1) len)
+            (char=? (string-ref src j) #\return)
+            (char=? (string-ref src (+ j 1)) #\newline))
+       (set! j (+ j 2))
+       (set! sl (+ sl 1))
+       (set! sc 1)]
+      [(and (< j len) (char=? (string-ref src j) #\newline))
+       (set! j (+ j 1))
+       (set! sl (+ sl 1))
+       (set! sc 1)])
     (define span-start j)
-    (define chunks '())
     (define str-done? #f)
     (run-iterative
      (lambda () (and (not aborted?) (not str-done?)))
      (lambda ()
-       (let sinner ([k 0])
+       (let tinner ([k 0])
          (when (and (< k 32) (not aborted?) (not str-done?))
            (cond
              [(>= j len)
-              (add-err! str-line str-col "Unterminated string literal.")
+              (add-err! str-line str-col "Unterminated triple-quoted string literal.")
               (set! aborted? #t)]
+             [(and (< (+ j 2) len)
+                   (char=? (string-ref src j) #\")
+                   (char=? (string-ref src (+ j 1)) #\")
+                   (char=? (string-ref src (+ j 2)) #\"))
+              (define raw-str (substring src span-start j))
+              (define clean-str (strip-triple-trailing-newline raw-str))
+              (set! acc (cons (tok 'STRING clean-str str-line str-col) acc))
+              (set! i (+ j 3))
+              (set! line sl)
+              (set! col (+ sc 3))
+              (set! str-done? #t)]
+             [(char=? (string-ref src j) #\newline)
+              (set! j (+ j 1))
+              (set! sl (+ sl 1))
+              (set! sc 1)
+              (tinner (+ k 1))]
              [else
-              (define c2 (string-ref src j))
+              (set! j (+ j 1))
+              (set! sc (+ sc 1))
+              (tinner (+ k 1))]))))))
+
+  (define (lex-string!)
+    (cond
+      [(and (< (+ i 2) len)
+            (char=? (string-ref src (+ i 1)) #\")
+            (char=? (string-ref src (+ i 2)) #\"))
+       (lex-triple-string!)]
+      [else
+       (define str-line line)
+       (define str-col col)
+       (define j (+ i 1))
+       (define sl line)
+       (define sc (+ col 1))
+       (define span-start j)
+       (define chunks '())
+       (define str-done? #f)
+       (run-iterative
+        (lambda () (and (not aborted?) (not str-done?)))
+        (lambda ()
+          (let sinner ([k 0])
+            (when (and (< k 32) (not aborted?) (not str-done?))
               (cond
-                [(char=? c2 #\")
-                 (when (> j span-start)
-                   (set! chunks (cons (substring src span-start j) chunks)))
-                 (define str (safe-string-append (safe-reverse chunks)))
-                 (set! acc (cons (tok 'STRING str str-line str-col) acc))
-                 (set! i (+ j 1))
-                 (set! line sl)
-                 (set! col (+ sc 1))
-                 (set! str-done? #t)]
-                [(and (char=? c2 #\\) (< (+ j 1) len))
-                 (when (> j span-start)
-                   (set! chunks (cons (substring src span-start j) chunks)))
-                 (define nxt (string-ref src (+ j 1)))
-                 (define esc-str
-                   (cond
-                     [(char=? nxt #\n) "\n"]
-                     [(char=? nxt #\r) "\r"]
-                     [(char=? nxt #\t) "\t"]
-                     [(char=? nxt #\") "\""]
-                     [(char=? nxt #\\) "\\"]
-                     [else (substring src (+ j 1) (+ j 2))]))
-                 (set! chunks (cons esc-str chunks))
-                 (if (char=? nxt #\newline)
-                     (begin
-                       (set! sl (+ sl 1))
-                       (set! sc 1))
-                     (set! sc (+ sc 2)))
-                 (set! j (+ j 2))
-                 (set! span-start j)
-                 (sinner (+ k 1))]
-                [(char=? c2 #\newline)
-                 (set! j (+ j 1))
-                 (set! sl (+ sl 1))
-                 (set! sc 1)
-                 (sinner (+ k 1))]
+                [(>= j len)
+                 (add-err! str-line str-col "Unterminated string literal.")
+                 (set! aborted? #t)]
                 [else
-                 (set! j (+ j 1))
-                 (set! sc (+ sc 1))
-                 (sinner (+ k 1))])]))))))
+                 (define c2 (string-ref src j))
+                 (cond
+                   [(char=? c2 #\")
+                    (when (> j span-start)
+                      (set! chunks (cons (substring src span-start j) chunks)))
+                    (define str (safe-string-append (safe-reverse chunks)))
+                    (set! acc (cons (tok 'STRING str str-line str-col) acc))
+                    (set! i (+ j 1))
+                    (set! line sl)
+                    (set! col (+ sc 1))
+                    (set! str-done? #t)]
+                   [(and (char=? c2 #\\) (< (+ j 1) len))
+                    (when (> j span-start)
+                      (set! chunks (cons (substring src span-start j) chunks)))
+                    (define nxt (string-ref src (+ j 1)))
+                    (define esc-str
+                      (cond
+                        [(char=? nxt #\n) "\n"]
+                        [(char=? nxt #\r) "\r"]
+                        [(char=? nxt #\t) "\t"]
+                        [(char=? nxt #\") "\""]
+                        [(char=? nxt #\\) "\\"]
+                        [else (substring src (+ j 1) (+ j 2))]))
+                    (set! chunks (cons esc-str chunks))
+                    (if (char=? nxt #\newline)
+                        (begin
+                          (set! sl (+ sl 1))
+                          (set! sc 1))
+                        (set! sc (+ sc 2)))
+                    (set! j (+ j 2))
+                    (set! span-start j)
+                    (sinner (+ k 1))]
+                   [(char=? c2 #\newline)
+                    (set! j (+ j 1))
+                    (set! sl (+ sl 1))
+                    (set! sc 1)
+                    (sinner (+ k 1))]
+                   [else
+                    (set! j (+ j 1))
+                    (set! sc (+ sc 1))
+                    (sinner (+ k 1))])])))))]))
 
   (define (advance-word-tail k0)
     (define k k0)
@@ -555,44 +621,80 @@
             (set! col (+ col 1))
             (outer (+ step 1))]
            [(char=? ch #\")
-            (define j (+ i 1))
-            (define sl line)
-            (define sc (+ col 1))
-            (define closed? #f)
-            (run-iterative
-             (lambda () (and (< j len) (not closed?)))
-             (lambda ()
-               (let inner ([m 0])
-                 (when (and (< m 32) (< j len) (not closed?))
-                   (define c2 (string-ref input j))
-                   (cond
-                     [(char=? c2 #\")
-                      (set! j (+ j 1))
-                      (set! sc (+ sc 1))
-                      (set! closed? #t)]
-                     [(and (char=? c2 #\\) (< (+ j 1) len))
-                      (define nxt (string-ref input (+ j 1)))
-                      (if (char=? nxt #\newline)
-                          (begin
-                            (set! sl (+ sl 1))
-                            (set! sc 1))
-                          (set! sc (+ sc 2)))
-                      (set! j (+ j 2))
-                      (inner (+ m 1))]
-                     [(char=? c2 #\newline)
-                      (set! j (+ j 1))
-                      (set! sl (+ sl 1))
-                      (set! sc 1)
-                      (inner (+ m 1))]
-                     [else
-                      (set! j (+ j 1))
-                      (set! sc (+ sc 1))
-                      (inner (+ m 1))])))))
-            (push-rtok! (if closed? 'STRING 'ERROR) start-i j start-line start-col closed?)
-            (set! i j)
-            (set! line sl)
-            (set! col sc)
-            (outer (+ step 1))]
+            (cond
+              [(and (< (+ i 2) len)
+                    (char=? (string-ref input (+ i 1)) #\")
+                    (char=? (string-ref input (+ i 2)) #\"))
+               (define j (+ i 3))
+               (define sl line)
+               (define sc (+ col 3))
+               (define closed? #f)
+               (run-iterative
+                (lambda () (and (< j len) (not closed?)))
+                (lambda ()
+                  (let dinner ([m 0])
+                    (when (and (< m 32) (< j len) (not closed?))
+                      (cond
+                        [(and (< (+ j 2) len)
+                              (char=? (string-ref input j) #\")
+                              (char=? (string-ref input (+ j 1)) #\")
+                              (char=? (string-ref input (+ j 2)) #\"))
+                         (set! j (+ j 3))
+                         (set! sc (+ sc 3))
+                         (set! closed? #t)]
+                        [(char=? (string-ref input j) #\newline)
+                         (set! j (+ j 1))
+                         (set! sl (+ sl 1))
+                         (set! sc 1)
+                         (dinner (+ m 1))]
+                        [else
+                         (set! j (+ j 1))
+                         (set! sc (+ sc 1))
+                         (dinner (+ m 1))])))))
+               (push-rtok! (if closed? 'STRING 'ERROR) start-i j start-line start-col closed?)
+               (set! i j)
+               (set! line sl)
+               (set! col sc)
+               (outer (+ step 1))]
+              [else
+               (define j (+ i 1))
+               (define sl line)
+               (define sc (+ col 1))
+               (define closed? #f)
+               (run-iterative
+                (lambda () (and (< j len) (not closed?)))
+                (lambda ()
+                  (let inner ([m 0])
+                    (when (and (< m 32) (< j len) (not closed?))
+                      (define c2 (string-ref input j))
+                      (cond
+                        [(char=? c2 #\")
+                         (set! j (+ j 1))
+                         (set! sc (+ sc 1))
+                         (set! closed? #t)]
+                        [(and (char=? c2 #\\) (< (+ j 1) len))
+                         (define nxt (string-ref input (+ j 1)))
+                         (if (char=? nxt #\newline)
+                             (begin
+                               (set! sl (+ sl 1))
+                               (set! sc 1))
+                             (set! sc (+ sc 2)))
+                         (set! j (+ j 2))
+                         (inner (+ m 1))]
+                        [(char=? c2 #\newline)
+                         (set! j (+ j 1))
+                         (set! sl (+ sl 1))
+                         (set! sc 1)
+                         (inner (+ m 1))]
+                        [else
+                         (set! j (+ j 1))
+                         (set! sc (+ sc 1))
+                         (inner (+ m 1))])))))
+               (push-rtok! (if closed? 'STRING 'ERROR) start-i j start-line start-col closed?)
+               (set! i j)
+               (set! line sl)
+               (set! col sc)
+               (outer (+ step 1))])]
            [(or (char-numeric? ch)
                 (and (char=? ch #\-)
                      (< (+ i 1) len)
@@ -636,11 +738,11 @@
   (safe-reverse acc))
 
 (define hl-unambiguous-headers
-  '("title" "subtitle" "intro" "default" "theme" "design" "companion" "map" "soundtrack" "status"
+  '("title" "subtitle" "intro" "default" "deploy" "template" "theme" "design" "companion" "map" "soundtrack" "status"
     "include" "understand" "every" "allow" "before" "check" "instead" "carry" "report"))
 
 (define hl-stmt-starters
-  '("title" "subtitle" "intro" "default" "theme" "design" "companion" "map" "soundtrack" "status"
+  '("title" "subtitle" "intro" "default" "deploy" "template" "theme" "design" "companion" "map" "soundtrack" "status"
     "include" "understand" "every" "allow" "before" "check" "instead" "carry" "report"
     "to" "a" "an" "the"))
 
@@ -1570,9 +1672,14 @@
             (define lw1 (lw-at n1))
             (define lw2 (lw-at n2))
             (cond
-              [(and (member lw '("title" "intro" "subtitle" "theme" "soundtrack" "design"))
+              [(and (member lw '("title" "intro" "subtitle" "theme" "soundtrack" "design" "template"))
                     (string=? lw1 "is"))
                (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(and (string=? lw "deploy") (string=? lw1 "as"))
+               (push-out! "control" raw-w rline rcol)
+               (set! force-next-count 1)
+               (set! force-next-cat "control")
                (set! i (+ i 1))]
               [(and (string=? lw "companion") (string=? lw1 "prompt"))
                (push-out! "control" raw-w rline rcol)
@@ -2428,7 +2535,8 @@
 
   (define (parse-room-decl-after-is st-tok subj-words)
     (consume!) ; A | AN
-    (consume!) ; ROOM
+    (define kind-tok (consume!)) ; ROOM | SECTION
+    (define is-section? (string=? (str-downcase (tok-val->str kind-tok)) "section"))
     (define route-val
       (if (peek-is? 'AT)
           (begin
@@ -2436,9 +2544,98 @@
             (let ([rtok (expect! 'STRING "Expected route string after 'at'.")])
               (if rtok (tok-val rtok) #f)))
           ""))
+    (define layout-val
+      (cond
+        [(not route-val) #f]
+        [(or (peek-word-ci? 0 "using") (peek-is? 'WITH))
+         (consume!)
+         (when (peek-word-ci? 0 "layout") (consume!))
+         (let ([ltok (peek)])
+           (cond
+             [(and ltok (memq (tok-type ltok) '(STRING WORD)))
+              (consume!)
+              (when (peek-word-ci? 0 "layout") (consume!))
+              (str-downcase (str-trim (if (eq? (tok-type ltok) 'STRING)
+                                          (tok-val ltok)
+                                          (tok-val->str ltok))))]
+             [else
+              (fail-at ltok "Expected layout name after 'using'.")]))]
+        [else ""]))
     (and route-val
-         (expect! 'DOT "Expected '.' after room declaration.")
-         (list 'room-decl st-tok subj-words (if (string=? route-val "") #f route-val))))
+         layout-val
+         (expect! 'DOT (if is-section?
+                           "Expected '.' after section declaration."
+                           "Expected '.' after room declaration."))
+         (list 'room-decl st-tok subj-words (if (string=? route-val "") #f route-val) layout-val is-section?)))
+
+  (define (parse-deploy-stmt!)
+    (define st-tok (consume!)) ; Deploy
+    (cond
+      [(not (peek-word-ci? 0 "as"))
+       (fail-at (peek) "Expected 'as' after 'Deploy'.")]
+      [else
+       (consume!)
+       (define surface-tok (peek))
+       (define surface-raw
+         (and surface-tok
+              (memq (tok-type surface-tok) '(WORD STRING))
+              (str-downcase (str-trim (if (eq? (tok-type surface-tok) 'STRING)
+                                          (tok-val surface-tok)
+                                          (tok-val->str surface-tok))))))
+       (define surface
+         (cond
+           [(not surface-raw)
+            (fail-at surface-tok "Expected 'web', 'game', or 'hybrid' after 'Deploy as'.")]
+           [(or (string=? surface-raw "web") (string=? surface-raw "web-only"))
+            (consume!)
+            (when (peek-word-ci? 0 "only") (consume!))
+            "web"]
+           [(or (string=? surface-raw "game") (string=? surface-raw "game-only"))
+            (consume!)
+            (when (peek-word-ci? 0 "only") (consume!))
+            "game"]
+           [(string=? surface-raw "hybrid")
+            (consume!)
+            (when (peek-word-ci? 0 "only") (consume!))
+            "hybrid"]
+           [else
+            (fail-at surface-tok
+                     (string-append "Unknown deploy surface \"" surface-raw
+                                    "\" (expected \"web\", \"game\", or \"hybrid\")."))]))
+       (define design-canon
+         (cond
+           [(not surface) 'err]
+           [(or (peek-is? 'WITH) (peek-word-ci? 0 "using"))
+            (consume!)
+            (when (or (peek-word-ci? 0 "design") (peek-word-ci? 0 "layout"))
+              (consume!))
+            (define dtok (peek))
+            (define raw-d
+              (and dtok
+                   (memq (tok-type dtok) '(STRING WORD))
+                   (str-trim (if (eq? (tok-type dtok) 'STRING)
+                                 (tok-val dtok)
+                                 (tok-val->str dtok)))))
+            (cond
+              [(not raw-d)
+               (fail-at dtok "Expected design preset string after 'with design'.")]
+              [else
+               (consume!)
+               (define canon (canonical-design-key raw-d))
+               (if canon
+                   canon
+                   (begin
+                     (fail-at dtok
+                              (string-append "Unknown Design preset \"" raw-d
+                                             "\" (expected one of: "
+                                             (str-join canonical-design-keys ", ")
+                                             ")."))
+                     'err))])]
+           [else #f]))
+       (and surface
+            (not (eq? design-canon 'err))
+            (expect! 'DOT "Expected '.' after Deploy statement.")
+            (list 'deploy-stmt st-tok surface design-canon))]))
 
   (define (parse-room-exit-subj-first st-tok subj-words)
     (define ctok (consume!)) ; exit dir token
@@ -3521,6 +3718,14 @@
                                             "\" (expected one of: "
                                             (str-join canonical-design-keys ", ")
                                             ")."))))))]
+      [(and (peek-word-ci? 0 "template")
+            (peek-is? 'IS 1)
+            (not (peek-is? 'A 2))
+            (not (peek-is? 'AN 2))
+            (not (peek-is? 'CARDINAL 2)))
+       (parse-string-stmt! 'template-stmt "Template")]
+      [(and (peek-word-ci? 0 "deploy") (peek-word-ci? 1 "as"))
+       (parse-deploy-stmt!)]
       [(and (peek-word-ci? 0 "companion") (peek-word-ci? 1 "prompt"))
        (parse-two-word-string-stmt! 'companion-prompt-stmt "Companion prompt")]
       [(and (peek-word-ci? 0 "status") (peek-word-ci? 1 "shows"))
@@ -3596,7 +3801,8 @@
                  [(or (peek-is? 'CARDINAL)
                       (and (token-exit-dir? (peek)) (peek-is? 'OF 1)))
                   (parse-room-exit-subj-first st-tok subj)]
-                 [(and (or (peek-is? 'A) (peek-is? 'AN)) (peek-is? 'ROOM 1))
+                 [(and (or (peek-is? 'A) (peek-is? 'AN))
+                       (or (peek-is? 'ROOM 1) (peek-word-ci? 1 "section")))
                   (parse-room-decl-after-is st-tok subj)]
                  [(or (peek-is? 'A) (peek-is? 'AN))
                   (parse-thing-decl-after-is st-tok subj)]
@@ -3671,6 +3877,8 @@
   (define soundtrack-val "")
   (define design-val "")
   (define companion-prompt-val "")
+  (define deploy-surface-val "hybrid")
+  (define template-val "")
   (define status-kinds-raw #f)
   (define user-set-subtitle? #f)
   (define user-set-default-mode? #f)
@@ -3680,6 +3888,8 @@
   (define user-set-soundtrack? #f)
   (define user-set-design? #f)
   (define user-set-companion-prompt? #f)
+  (define user-set-deploy-surface? #f)
+  (define user-set-template? #f)
   (define user-set-status-kinds? #f)
   (define seen-includes '())
   (define kinds-hash (hasheq))
@@ -3791,6 +4001,24 @@
               (when (or (not in-include?) (not user-set-companion-prompt?))
                 (set! companion-prompt-val (list-ref stmt 2))
                 (unless in-include? (set! user-set-companion-prompt? #t)))]
+             [(eq? tag 'template-stmt)
+              (when (or (not in-include?) (not user-set-template?))
+                (set! template-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-template? #t)))]
+             [(eq? tag 'deploy-stmt)
+              (define surf (list-ref stmt 2))
+              (define d-canon (and (> (length stmt) 3) (list-ref stmt 3)))
+              (when (or (not in-include?) (not user-set-deploy-surface?))
+                (set! deploy-surface-val surf)
+                (unless in-include? (set! user-set-deploy-surface? #t))
+                (when (and (or (not in-include?) (not user-set-default-mode?))
+                           (not user-set-default-mode?))
+                  (cond
+                    [(string=? surf "web") (set! default-mode-val "browse")]
+                    [(string=? surf "game") (set! default-mode-val "adventure")])))
+              (when (and d-canon (or (not in-include?) (not user-set-design?)))
+                (set! design-val d-canon)
+                (unless in-include? (set! user-set-design? #t)))]
              [(eq? tag 'status-shows-stmt)
               (when (or (not in-include?) (not user-set-status-kinds?))
                 (set! status-kinds-raw (list (list-ref stmt 1) (list-ref stmt 2)))
@@ -3820,10 +4048,12 @@
               (define rid (words->id (list-ref stmt 2)))
               (define rname (words->display (list-ref stmt 2)))
               (define rroute (or (list-ref stmt 3) (string-append "/" (symbol->string rid))))
+              (define rlayout (if (> (length stmt) 4) (list-ref stmt 4) ""))
+              (define rsection? (and (> (length stmt) 5) (list-ref stmt 5)))
               (unless (hash-has-key? rooms-hash rid)
                 (set! room-order-rev (cons rid room-order-rev)))
-              ;; #(name route desc backdrop exits-alist hotspots-alist tok soundtrack visual-prompt exit-hotspots-alist)
-              (set! rooms-hash (hash-set rooms-hash rid (vector rname rroute "" "" '() '() (list-ref stmt 1) #f #f '())))]
+              ;; #(name route desc backdrop exits-alist hotspots-alist tok soundtrack visual-prompt exit-hotspots-alist layout section?)
+              (set! rooms-hash (hash-set rooms-hash rid (vector rname rroute "" "" '() '() (list-ref stmt 1) #f #f '() rlayout rsection?)))]
              [(eq? tag 'room-exit-stmt)
               (define st-tok (list-ref stmt 1))
               (define w1 (words->id (list-ref stmt 2)))
@@ -4317,6 +4547,10 @@
                  (if (string? val)
                      (begin (vector-set! vec 8 val) (inner (+ k 1)))
                      (begin (fail-tok ptok "Room visual prompt must be text.") (set! ok? #f)))]
+                [(eq? key-sym 'layout)
+                 (if (string? val)
+                     (begin (vector-set! vec 10 (str-downcase (str-trim val))) (inner (+ k 1)))
+                     (begin (fail-tok ptok "Room layout must be text.") (set! ok? #f)))]
                 [else
                  (fail-tok ptok (string-append "Unknown room property: "
                                                (symbol->string key-sym)))
@@ -5373,7 +5607,9 @@
                                (alist->hasheq (vector-ref rvec 5))
                                (vector-ref rvec 7)
                                (vector-ref rvec 8)
-                               (alist->hasheq (vector-ref rvec 9))))
+                               (alist->hasheq (vector-ref rvec 9))
+                               (vector-ref rvec 10)
+                               (vector-ref rvec 11)))
                    room-order)))
   (define resolved-status-kinds
     (and room-defs
@@ -5432,7 +5668,9 @@
                    resolved-status-kinds
                    understand-defs
                    design-val
-                   companion-prompt-val)))
+                   companion-prompt-val
+                   deploy-surface-val
+                   template-val)))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -5663,10 +5901,12 @@
 
   (define stmt-cat
     (cond
-      [(and (member lw0 '("title" "intro" "subtitle" "theme" "soundtrack" "design"))
+      [(and (member lw0 '("title" "intro" "subtitle" "theme" "soundtrack" "design" "template"))
             (string=? (w-at 1) "is")
             (eq? (k-at 2) 'STRING))
        'meta-str]
+      [(and (string=? lw0 "deploy") (string=? lw1 "as"))
+       'meta-two]
       [(and (string=? lw0 "default") (member lw1 '("mode" "scope")) (string=? (w-at 2) "is"))
        'meta-two]
       [(and (string=? lw0 "map") (string=? lw1 "title") (string=? (w-at 2) "is"))
