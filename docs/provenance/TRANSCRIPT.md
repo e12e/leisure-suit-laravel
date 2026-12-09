@@ -8882,4 +8882,138 @@ Uploaded all 44 new `.ogg` and `.mp3` voice clips plus `voice/voice-manifest.jso
 
 _Tools invoked: `update_focus` x3, `read_file` x27, `run_command` x19, `exit_plan_mode`, `update_steps` x3, `edit_file` x12, `manage_task`_
 
-_Tools invoked: `update_steps`, `run_command` x4_
+#### Assistant (2026-12-08 23:28 UTC)
+
+Live R2 MP3 voice clips returned `HTTP/2 200` and `docs/provenance/TRANSCRIPT.md` refreshed. Waiting for `check-hygiene` (`task-13360`) to finish before committing and pushing.
+
+_Tools invoked: `update_steps`, `run_command` x5_
+
+#### Assistant (2026-12-08 23:29 UTC)
+
+Pushed commit `4511799` to `main`. Synthesizing the audio summary (`task-13374`) while the three GitHub Actions workflows run.
+
+_Tools invoked: `update_focus` x2, `run_command` x6, `write_file`_
+
+#### Assistant (2026-12-08 23:29 UTC)
+
+`gdrive` returned a per-minute quota `RATE_LIMIT_EXCEEDED` error. Waiting 60 seconds via `schedule` before retrying the Drive upload and checking the three GitHub Actions workflows on commit `4511799`.
+
+_Tools invoked: `run_command` x3, `schedule`_
+
+#### Assistant (2026-12-08 23:31 UTC)
+
+Uploaded the audio summary privately to Google Drive. `Deploy Cloudflare Edge Worker` (`48187091853`) and `Deploy GitHub Pages Demo` (`48187091782`) completed with `success`, and `https://lsl.updraft.work/speech.js` and `https://lsl.updraft.work/media-capture.js` returned `HTTP/2 200` with `Permissions-Policy: camera=(self), microphone=(self)`. Waiting 120 seconds for `CI` (`48187091801`) to finish.
+
+_Tools invoked: `run_command` x5, `schedule`_
+
+#### Assistant (2026-12-08 23:33 UTC)
+
+[Google Drive audio summary (`en-GB-SoniaNeural`, `mp3`, `91.2s`, `547,344 B`, `24000 Hz` mono, `48 kbps`)](https://drive.google.com/file/d/1-OHKbyA3GSl4Iqa5R_y7Ra1BdVEj4SCm/view?usp=drivesdk)
+
+Fixed both the neural voice fallback and the mobile microphone permission denial, uploaded the missing audio clips to Cloudflare R2, and pushed commit `4511799` (`45117995bb5c042b043c9eaee73f1091d4a3afb75454dea12d40830420434e64`) to `main`.
+
+### Root Causes & Changes
+
+1. **Why Neural AI Voice Fell Back to Browser Speech Synthesis**:
+   - `22` new or modified lines (Flopperus Loft, updated Back Alley description, Paul Rand OS/2 card description, and 1984 BBC Micro `Elite Status Radio`) were missing from `voice-manifest.json` and Cloudflare R2 (`410/432` synthesized beforehand).
+   - `speakResponseMessages()` in [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js#L2141-L2155) started multi-message async loops without calling `unlockSharedVoiceAudio(windowObj)` synchronously during the tap gesture, and `loadVoiceManifest()` fetched `voice-manifest.json` without `cache: "no-cache"`.
+   - **Fix**:
+     - Synthesized all `22` missing lines (`2` via `gemini-3.8-flash-lite-tts`, `4` via `gemini-2.5-flash-preview-tts`, `16` via `en-GB-SoniaNeural`/`en-GB-ThomasNeural` after Gemini Free Tier HTTP 429 rate-limit) into `.ogg` Opus + companion `.mp3` files (`432` total clips) and uploaded all `44` files + updated `voice-manifest.json` to `r2://lsl-site-assets/voice/`.
+     - Updated [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js#L527-L547) to pass `cache: "no-cache"` when loading `voice-manifest.json` and call `unlockSharedVoiceAudio(windowObj)` synchronously in [speakResponseMessages](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js#L2143-L2146). Default neural AI voice remains active for every line unless you explicitly record and save a human override for that specific line.
+
+2. **Why Mobile Rejected Microphone Access Immediately Without a Prompt**:
+   - Existing mobile tabs running under an older Service Worker shell held the pre-update `Permissions-Policy: microphone=()` header (which makes `getUserMedia()` reject synchronously with `NotAllowedError` before showing any OS/browser prompt); embedded in-app WebViews (Discord, Telegram, Instagram, etc.) also suppress `getUserMedia` dialogs.
+   - **Fix** ([media-capture.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js#L25-L95), [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L7-L8)):
+     - Added `diagnoseMediaPermissionError(kind, err, env)` to distinguish cached `Permissions-Policy` blocks (`policy-blocked` with a **Reload Page** button), in-app browsers (`in-app-browser` prompting Chrome/Safari), and browser/OS site-setting blocks.
+     - Added an **Upload / Record Audio File** control (`#media-voice-file-input`, `accept="audio/*"`, up to `10 MB`) in `openVoiceoverRecorder` so mobile users can record a voice memo or attach any audio clip directly if live `getUserMedia` is restricted, plus a bare `new MediaRecorder(stream)` fallback if `{ mimeType }` instantiation throws on mobile WebKit/Chromium.
+     - Bumped `sw.js` to `lsl-shell-v16` / `lsl-pages-v16`. Note: if an installed mobile tab already cached the old Service Worker headers, tap **Reload Page** (or pull-to-refresh once) so `lsl-shell-v16` activates with `Permissions-Policy: camera=(self), microphone=(self)`.
+
+3. **Tests & Provenance**:
+   - Extended [media-capture.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/media-capture.test.mjs#L188-L309) for `diagnoseMediaPermissionError` and `#media-voice-file-input` preview/save flow.
+   - Refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+### Verification
+
+- `/opt/homebrew/bin/mise x -- python3 scripts/generate_voice_pack.py --provider auto --format opus`: `432` total clips (`410` cached, `22` synthesized).
+- `/opt/homebrew/bin/mise x -- python3 scripts/upload_voice_pack_r2.py`: uploaded `44` clip files + `voice/voice-manifest.json` to `r2://lsl-site-assets/voice/`.
+- Live R2 check: `https://lsl.updraft.work/assets/voice/50532e7a5ce1f69a115d4da6e37b930822e8d84d51bb6f2ff0c7580dbd8fec34.mp3` and `https://lsl.updraft.work/assets/voice/0ff78a75a508bc1b9ace0e6f0b3f487a75ce7615047ad28761808051076188c0.mp3` both returned `HTTP/2 200` (`audio/mpeg`).
+- `/opt/homebrew/bin/mise x -- python3 scripts/check_assets.py`: passed.
+- `/opt/homebrew/bin/mise x -- python3 scripts/build_browser.py`: built ES6 bundle into `dist/`.
+- `/opt/homebrew/bin/mise x -- python3 scripts/run_ci_parallel.py --node-only --skip-e2e`: all 7 stages passed in `5.40s`.
+- `"/Applications/Racket v9.3/bin/raco" test -j 4 tests/`: `211 tests passed`.
+- `/opt/homebrew/bin/mise run check-hygiene`: passed (`0` secrets, `0` forbidden artifacts, `0` host-specific paths).
+- GitHub Actions on `45117995bb5c042b043c9eaee73f1091d4a3afb75454dea12d40830420434e64`: `CI` (`48187091801`), `Deploy GitHub Pages Demo` (`48187091782`), and `Deploy Cloudflare Edge Worker` (`48187091853`) all `completed` with `success`; `https://lsl.updraft.work/speech.js` and `https://lsl.updraft.work/media-capture.js` returned `HTTP/2 200` with `Permissions-Policy: camera=(self), microphone=(self)`.
+
+_Tools invoked: `run_command`, `update_steps`_
+
+### Turn 147 — User (2026-12-09 00:00 UTC)
+
+I'm going on a travel trip soon and was wondering how well the offline function works. If I start the web version and install it as an application on my laptop, can I work for a few days with the application, create some tutorials and stuff, record a voiceover, and then expect it to work when I go back online again?
+
+#### Assistant (2026-12-09 00:01 UTC)
+
+Synthesizing the audio summary for the offline readiness audit (`task-13421`).
+
+_Tools invoked: `update_focus` x2, `read_file` x8, `run_command` x5_
+
+#### Assistant (2026-12-09 00:02 UTC)
+
+Uploaded the audio summary to Google Drive; waiting 20 seconds for the Drive rate-limit window before retrieving its URL.
+
+_Tools invoked: `run_command` x3, `schedule`_
+
+#### Assistant (2026-12-09 00:03 UTC)
+
+[Google Drive audio summary (`en-GB-SoniaNeural`, `mp3`, `81.3s`, `487,728 B`, `24000 Hz` mono, `48 kbps`)](https://drive.google.com/file/d/1LlFxaKqpK9rPCAGYDmY--XaYs0wezrQw/view?usp=drivesdk)
+
+Yes, you can install `https://lsl.updraft.work/` as a desktop PWA on your laptop and work offline for several days creating worlds, tutorials, and recording voiceovers. However, an audit of the current offline code shows a few specific caveats to know before you leave.
+
+### What works reliably offline
+
+- **World building, tutorials, and CRUD edits**: The compiled `#lang lsl` compiler and runtime run completely locally in the browser and persist every change to IndexedDB (`lsl-leftys-db`, `saves` store in [storage.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/storage.js#L6-L12)).
+- **Local voiceover recording and photo capture**: On a laptop over `https://`, microphone recording and camera/file uploads save locally into IndexedDB (`user_media` store) and play back offline at Tier 0 immediately ([media-capture.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js#L133-L186)).
+- **Offline backups**: Exporting a full **Static Site ZIP** (`static-bundle.js`, including any inline photos) and clicking **Download Audio** on recorded voiceovers both work completely offline.
+- **Reconnecting and syncing site state**: Passkey sessions last 7 days (`SESSION_TTL_SECONDS = 604800` in [auth.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/auth.js#L39)). When you publish after reconnecting (or if a save is queued in the `outbox` store in [sync.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sync.js#L611-L760)), the client flushes updates and performs a 3-way merge with a conflict dialog on HTTP 409.
+
+### Current gaps and caveats before your trip
+
+1. **Offline-recorded voiceovers do not auto-upload on reconnect**:
+   - [media-capture.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/media-capture.js#L745-L772) only uploads to Cloudflare R2 at the moment you click **Save Voiceover** while signed in and online.
+   - Voiceovers recorded offline remain safely saved in your laptop's IndexedDB (`user_media`) and play locally, **but they are not queued in `sync.js`**, so when you come back online your world text/state publishes while those voiceovers stay local unless you re-save them while online (or download the audio files).
+2. **Some JS modules and stage plates are cached lazily rather than precached**:
+   - [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L11-L82) caches all visited `.js` files (including the compiled RacketScript runtime under `dist/js/`) and stage plates on first load, but `compose-modal.js`, `search-modal.js`, `static-bundle.js`, `auth/vault.js`, and the non-Flopperus raster plates (`alley-plate.webp`, `bar-plate.webp`, `vip-plate.webp`, `blog-plate.webp`, `linkedin-plate.webp`, `larry-sheet.png`) are not in `PRECACHE_REL_PATHS`.
+   - **Workaround right now**: After installing the PWA on your laptop and while still online, click through `Game`, `Browse`, and `Build` modes, visit the worlds/rooms you plan to edit, and open the Compose, Search, and Record Voiceover dialogs once so `sw.js` caches every asset.
+3. **Reloading while offline shows signed-out status until reconnect**:
+   - Because `/api/auth/` is intentionally excluded from Service Worker caching ([sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L170)), closing and reopening the PWA offline hides the cloud Publish button until you reconnect. Your local IndexedDB edits and 7-day HttpOnly session cookie remain intact, so once you are back online, reload once (or tap Passkey Sign In if >7 days passed) and publish your local work.
+4. **Uncached R2 neural voice clips and cloud AI features**:
+   - Neural voice clips from R2 are cached into browser storage as they are played; unplayed lines offline fall back to your laptop's OS voice (unless you have a local human voiceover for that line). AI chat companion and Cloudflare Pages deploys require a connection when you return.
+
+If you want before your trip, I can close the two main offline gaps in one pass:
+- Add offline voiceover (and photo) upload queueing to `sync.js` so recordings saved offline automatically upload to your hosted site when you reconnect.
+- Precache `compose-modal.js`, `search-modal.js`, `static-bundle.js`, `auth/vault.js`, the compiled RacketScript `js/` modules manifest, and all core room stage plates + sprite sheet inside `sw.js` during install.
+
+_Tools invoked: `run_command`_
+
+### Turn 148 — User (2026-12-09 00:04 UTC)
+
+Correct business name for Old Attic business Floppies"R"us
+
+#### Assistant (2026-12-09 00:07 UTC)
+
+Updated `posters/flopperus-sign.webp`, `adapters/browser/web/assets/flopperus.svg`, both `1280x720` attic stage plates (`flopperus-plate.webp`, `flopperus-plate.png`, `flopperus-noir-plate.webp`), `examples/leftys-crud-bar.lsl`, `adapters/browser/web/assets/manifest.json` (deduplicated `"flopperus-loft"` and added aliases), `adapters/browser/web/sw.js` (`v17`), and the Racket/Node tests. Running `scripts/generate_voice_pack.py` to synthesize the 7 updated voice clips and waiting for completion.
+
+_Tools invoked: `update_focus`, `run_command` x7, `exit_plan_mode`, `update_steps` x3, `invoke_subagent` x2, `edit_file` x17, `read_file` x15_
+
+#### Assistant (2026-12-09 00:08 UTC)
+
+Voice clips and updated `voice-manifest.json` uploaded to Cloudflare R2 (`14` files), and `scripts/check_assets.py` passed. Building the browser bundle with `scripts/build_browser.py` and waiting for completion.
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+#### Assistant (2026-12-09 00:09 UTC)
+
+Browser bundle built into `dist/`. Running `raco test -j 4 tests/` and waiting for completion.
+
+_Tools invoked: `run_command`_
+
+_Tools invoked: `run_command` x2_

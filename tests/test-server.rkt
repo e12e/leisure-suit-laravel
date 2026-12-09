@@ -405,7 +405,7 @@
       (check-equal? (hash-ref j-blank-q 'hits) '())
 
       ;; 3. Ranked search hit + kind filtering + infix/route parity.
-      ;; "ale" hits House Ale via FTS5 first, plus Dumpster ("stale"), Flopperus Sign ("wholesale"),
+      ;; "ale" hits House Ale via FTS5 first, plus Dumpster ("stale"), Floppies R Us Sign ("wholesale"),
       ;; and Floppy Duplicator Tower ("wholesale") via core/search infix merge.
       (define r-ale (handler (make-test-request "GET" "/api/search?q=ale")))
       (check-equal? (response-code r-ale) 200)

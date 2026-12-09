@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v16";
-const PAGES_CACHE = "lsl-pages-v16";
+const SHELL_CACHE = "lsl-shell-v17";
+const PAGES_CACHE = "lsl-pages-v17";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_REL_PATHS = [

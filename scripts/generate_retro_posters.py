@@ -147,7 +147,7 @@ FLOPPERUS_SIGN_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960
   <rect x="220" y="96" width="520" height="44" rx="22" fill="#92400e" stroke="#fbbf24" stroke-width="2"/>
   <text x="480" y="126" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="22" fill="#fef3c7" letter-spacing="2">ESTABLISHED 1991 • BULK DISKETTE DUPLICATION</text>
   <!-- Main Signboard Title -->
-  <text x="480" y="274" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="136" fill="#fbbf24" letter-spacing="6">FLOPPERUS</text>
+  <text x="480" y="274" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="108" fill="#fbbf24" letter-spacing="2">Floppies&quot;R&quot;us</text>
   <line x1="120" y1="312" x2="840" y2="312" stroke="#f59e0b" stroke-width="5"/>
   <!-- Subtitle requested by user -->
   <text x="480" y="388" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-weight="bold" font-size="40" fill="#f8fafc">"We will distribute it for you wholesale."</text>
@@ -163,7 +163,7 @@ FLOPPERUS_SIGN_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960
     <rect x="34" y="146" width="232" height="34" rx="4" fill="#dc2626"/>
     <text x="150" y="170" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="18" fill="#ffffff">1.44 MB DS/HD • WHOLESALE</text>
     <text x="150" y="216" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="22" fill="#0f172a">DISK 1 OF 24</text>
-    <text x="150" y="250" text-anchor="middle" font-family="monospace" font-size="17" fill="#334155">FLOPPERUS DIST. CO.</text>
+    <text x="150" y="250" text-anchor="middle" font-family="monospace" font-size="15" fill="#334155">FLOPPIES&quot;R&quot;US DIST. CO.</text>
     <text x="150" y="278" text-anchor="middle" font-family="monospace" font-size="15" fill="#475569">SECOND-FLOOR ATTIC LOFT</text>
   </g>
   <!-- Disused wholesale price list -->

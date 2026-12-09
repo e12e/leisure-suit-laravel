@@ -626,7 +626,9 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   // (8a) Bare .lsl room IDs resolve without backdrop or route (Reviewer Finding #1)
   const expectedAliases = {
     office: "flopperus-loft",
+    "larrys-office": "flopperus-loft",
     flopperus: "flopperus-loft",
+    "floppies-r-us": "flopperus-loft",
     "editorial-desk": "site",
     "wiki-archive": "wiki",
     "drafts-archive": "drafts",

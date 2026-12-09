@@ -358,7 +358,7 @@
    '(("thing:lefty" "thing:house-ale")
      ("thing:house-ale" "thing:velvet-martini")))
   (check-room-separation bar:world-spec 'vip-lounge)
-  (check-room-separation bar:world-spec 'flopperus-loft))
+  (check-room-separation bar:world-spec 'larrys-office))
 
 (define (has-open-screen-diff? res tab [mode #f])
   (for/or ([d (in-list (action-result-diffs res))])
@@ -366,24 +366,26 @@
          (equal? (hash-ref d "tab" #f) tab)
          (or (not mode) (equal? (hash-ref d "mode" #f) mode)))))
 
-(test-case "Flopperus Loft (Larry's Office) above The Back Alley opens self-host, Cloudflare vault, admin, and voiceover screens"
+(test-case "Larrys Office (Floppies\"R\"us loft) above The Back Alley opens self-host, Cloudflare vault, admin, and voiceover screens"
   (define s0 (bar:make-world-state))
   (define r-up (run-cmd s0 "up"))
   (check-true (action-result-ok? r-up))
   (define s-office (action-result-state r-up))
-  (check-equal? (world-state-current-room s-office) 'flopperus-loft)
+  (check-equal? (world-state-current-room s-office) 'larrys-office)
 
-  (define office-room (world-room bar:world-spec 'flopperus-loft))
+  (define office-room (world-room bar:world-spec 'larrys-office))
   (check-equal? (room-def-route office-room) "/office")
 
-  (define flop-sign (world-get-thing s-office 'flopperus-sign))
+  (define flop-sign (world-get-thing s-office 'floppies-r-us-sign))
   (check-not-false flop-sign)
-  (check-equal? (thing-inst-room-id flop-sign) 'flopperus-loft)
+  (check-equal? (thing-inst-room-id flop-sign) 'larrys-office)
   (check-equal? (hash-ref (thing-inst-properties flop-sign) 'poster #f)
                 "./assets/posters/flopperus-sign.webp")
 
-  (define r-ex-sign (run-cmd s-office "examine Flopperus Sign"))
+  (define r-ex-sign (run-cmd s-office "examine Floppies R Us Sign"))
   (check-true (action-result-ok? r-ex-sign))
+  (check-true (string-contains? (string-join (action-result-messages r-ex-sign) " ")
+                                "Floppies\"R\"us"))
   (check-true (string-contains? (string-join (action-result-messages r-ex-sign) " ")
                                 "We will distribute it for you wholesale."))
 
@@ -419,10 +421,10 @@
   (check-true (action-result-ok? r-down))
   (check-equal? (world-state-current-room (action-result-state r-down)) 'back-alley)
 
-  ;; Legacy save migration restores all 6 Flopperus Loft fixtures
+  ;; Legacy save migration restores all 6 Larrys Office fixtures
   (define pruned-things
     (for/fold ([acc (world-state-things s0)])
-              ([tid (in-list '(flopperus-sign
+              ([tid (in-list '(floppies-r-us-sign
                                self-host-desk
                                cloudflare-vault-safe
                                admin-telemetry-console
@@ -432,7 +434,7 @@
   (define legacy-state
     (struct-copy world-state s0 [things pruned-things]))
   (define reconciled (reconcile-state-fixtures legacy-state))
-  (for ([tid (in-list '(flopperus-sign
+  (for ([tid (in-list '(floppies-r-us-sign
                         self-host-desk
                         cloudflare-vault-safe
                         admin-telemetry-console
@@ -440,4 +442,4 @@
                         floppy-duplicator-tower))])
     (define inst (world-get-thing reconciled tid))
     (check-not-false inst (format "Missing reconciled fixture ~a" tid))
-    (check-equal? (thing-inst-room-id inst) 'flopperus-loft)))
+    (check-equal? (thing-inst-room-id inst) 'larrys-office)))
