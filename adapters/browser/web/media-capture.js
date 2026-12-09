@@ -90,7 +90,35 @@ function inferAudioMimeFromFile(file) {
 }
 
 /**
- * Classify microphone/camera capture failures into actionable mobile guidance.
+ * List available audio input devices without blocking capture when unsupported.
+ */
+export async function listAudioInputDevices(mediaDevices = globalThis.navigator?.mediaDevices) {
+  if (!mediaDevices || typeof mediaDevices.enumerateDevices !== "function") {
+    return [];
+  }
+  try {
+    const devices = await mediaDevices.enumerateDevices();
+    if (!Array.isArray(devices)) {
+      return [];
+    }
+    const seen = new Set();
+    const out = [];
+    for (const dev of devices) {
+      if (dev?.kind !== "audioinput") continue;
+      const deviceId = String(dev.deviceId || "").trim();
+      if (!deviceId || seen.has(deviceId)) continue;
+      seen.add(deviceId);
+      const label = String(dev.label || "").trim() || `Microphone ${out.length + 1}`;
+      out.push({ deviceId, label });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Classify microphone/camera capture failures into actionable mobile & desktop guidance.
  */
 export function diagnoseMediaPermissionError(kind = "microphone", err = null, env = {}) {
   const feature = kind === "camera" ? "camera" : "microphone";
@@ -98,18 +126,58 @@ export function diagnoseMediaPermissionError(kind = "microphone", err = null, en
   const doc = env.doc ?? (typeof document !== "undefined" ? document : null);
   const userAgent =
     env.userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  const isAndroid = /Android/i.test(userAgent);
+  const errName = String(err?.name || "").trim();
+  const errMsg = String(err?.message || "").trim();
+  const permState = String(env.permissionState || "unknown").toLowerCase();
+  const isSecureContext =
+    env.isSecureContext !== undefined
+      ? Boolean(env.isSecureContext)
+      : globalThis.isSecureContext !== false;
 
   const policyBlocked =
     doc?.permissionsPolicy?.allowsFeature?.(feature) === false ||
     doc?.featurePolicy?.allowsFeature?.(feature) === false;
+
+  const diagParts = [];
+  if (errName || errMsg) {
+    diagParts.push(errMsg ? `${errName || "Error"}: ${errMsg}` : errName);
+  }
+  if (permState && permState !== "unknown") {
+    diagParts.push(`perm=${permState}`);
+  }
+  if (policyBlocked) {
+    diagParts.push("policy=blocked");
+  }
+  if (!isSecureContext) {
+    diagParts.push("secure=false");
+  }
+  const detail = diagParts.length > 0 ? `[${diagParts.join(" | ")}]` : "";
+  const withDetail = (text) => (detail ? `${text} (${detail})` : text);
+
   if (policyBlocked) {
     return {
       reason: "policy-blocked",
       showReload: true,
-      message:
+      detail,
+      message: withDetail(
         feature === "microphone"
-          ? "This tab loaded under an older cached security policy that blocks microphone access. Tap Reload Page to activate permissions, or use Upload / Record Audio File below."
+          ? "This tab loaded under an older cached security policy that blocks microphone access. Tap Reload Page to activate permissions, or use Record via Device Mic / Upload Audio File below."
           : "This tab loaded under an older cached security policy that blocks camera access. Tap Reload Page to activate permissions, or upload an image file above.",
+      ),
+    };
+  }
+
+  if (!isSecureContext) {
+    return {
+      reason: "insecure-context",
+      showReload: false,
+      detail,
+      message: withDetail(
+        feature === "microphone"
+          ? "Live microphone capture requires HTTPS (or localhost). Open the HTTPS URL, or use Record via Device Mic / Upload / Record Audio File below."
+          : "Live camera capture requires HTTPS (or localhost). Open the HTTPS URL, or upload an image file above.",
+      ),
     };
   }
 
@@ -117,37 +185,68 @@ export function diagnoseMediaPermissionError(kind = "microphone", err = null, en
     return {
       reason: "in-app-browser",
       showReload: false,
-      message:
+      detail,
+      message: withDetail(
         feature === "microphone"
-          ? "In-app browsers block live microphone pop-ups. Open this link in Safari or Chrome for live capture, or use Upload / Record Audio File below."
+          ? "In-app browsers block live microphone pop-ups. Open this link in Safari or Chrome for live capture, or use Record via Device Mic / Upload / Record Audio File below."
           : "In-app browsers block live camera pop-ups. Open this link in Safari or Chrome for live capture, or upload an image file above.",
+      ),
     };
   }
 
-  const errName = String(err?.name || "");
   if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+    const systemDenied = /system/i.test(errMsg);
+    if (systemDenied || (isAndroid && permState === "prompt")) {
+      return {
+        reason: "denied",
+        showReload: false,
+        detail,
+        message: withDetail(
+          feature === "microphone"
+            ? "Android blocked microphone access at the OS level before showing a site prompt. Enable Microphone in Android Settings > Apps > [Your Browser] > Permissions > Microphone, close any floating screen overlays, or use Record via Device Mic / Upload / Record Audio File below."
+            : "Android blocked camera access at the OS level before showing a site prompt. Enable Camera in Android Settings > Apps > [Your Browser] > Permissions > Camera, close any floating screen overlays, or upload an image file above.",
+        ),
+      };
+    }
     return {
       reason: "denied",
       showReload: false,
-      message:
+      detail,
+      message: withDetail(
         feature === "microphone"
-          ? "Microphone permission was blocked without a pop-up. Allow Microphone in your browser site settings (address bar lock/aA icon) and OS privacy settings, or use Upload / Record Audio File below."
-          : "Camera permission was blocked without a pop-up. Allow Camera in your browser site settings (address bar lock/aA icon) and OS privacy settings, or upload an image file above.",
+          ? "Microphone permission was blocked without a pop-up. Allow Microphone in your browser site settings (address bar lock/tune/aA icon) and OS privacy settings, or use Record via Device Mic / Upload / Record Audio File below."
+          : "Camera permission was blocked without a pop-up. Allow Camera in your browser site settings (address bar lock/tune/aA icon) and OS privacy settings, or upload an image file above.",
+      ),
     };
   }
 
-  if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+  if (errName === "NotReadableError" || errName === "TrackStartError" || errName === "AbortError") {
+    return {
+      reason: "busy",
+      showReload: false,
+      detail,
+      message: withDetail(
+        feature === "microphone"
+          ? "Microphone could not start (busy in another app, headset HFP conflict, or hardware muted). Select another Microphone above or use Upload / Record Audio File below."
+          : "Camera could not start (busy in another app or hardware unavailable). Upload an image file above instead.",
+      ),
+    };
+  }
+
+  if (errName === "NotFoundError" || errName === "DevicesNotFoundError" || errName === "OverconstrainedError") {
     return {
       reason: "not-found",
       showReload: false,
-      message: `No ${feature} device was detected.`,
+      detail,
+      message: withDetail(`No ${feature} device was detected.`),
     };
   }
 
   return {
     reason: "error",
     showReload: false,
-    message: err?.message || `Could not access ${featureTitle.toLowerCase()}.`,
+    detail,
+    message: withDetail(errMsg || `Could not access ${featureTitle.toLowerCase()}.`),
   };
 }
 
@@ -785,6 +884,9 @@ export function createMediaCaptureController({
   let activeStream = null;
   let activeRecorder = null;
   let activeTimerId = null;
+  let activeFinalizeTimerId = null;
+  let activeMeterStop = null;
+  let onAbortRecording = null;
   let previewAudioEl = null;
   let previewObjectUrl = "";
 
@@ -792,6 +894,126 @@ export function createMediaCaptureController({
     if (typeof onAnnounce === "function" && msg) {
       onAnnounce(msg);
     }
+  }
+
+  async function reloadWithServiceWorkerUpdate() {
+    try {
+      const sw = globalThis.navigator?.serviceWorker;
+      if (sw && typeof sw.getRegistrations === "function") {
+        const regs = await sw.getRegistrations();
+        if (Array.isArray(regs)) {
+          await Promise.allSettled(regs.map((reg) => reg?.update?.()));
+        }
+      }
+    } catch {
+      // Ignore SW update failure before reload
+    }
+    globalThis.location?.reload?.();
+  }
+
+  function startMicLevelMonitor(doc, stream, track, onMuteDetected = null) {
+    const Ctor = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (typeof Ctor !== "function" || !stream) {
+      return () => ({ meterAvailable: false, maxRms: 0 });
+    }
+    let audioCtx = null;
+    let source = null;
+    let analyser = null;
+    let monitorId = null;
+    let closed = false;
+    let maxRms = 0;
+    let silentTicks = 0;
+
+    try {
+      audioCtx = new Ctor();
+      audioCtx.resume?.().catch?.(() => {});
+      source = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+
+      monitorId = globalThis.setInterval?.(() => {
+        if (closed || !analyser) return;
+        let rms = 0;
+        if (typeof analyser.getFloatTimeDomainData === "function") {
+          analyser.getFloatTimeDomainData(samples);
+          let sumSq = 0;
+          for (let i = 0; i < samples.length; i += 1) {
+            sumSq += samples[i] * samples[i];
+          }
+          rms = Math.sqrt(sumSq / samples.length);
+        }
+        if (rms > maxRms) {
+          maxRms = rms;
+        }
+        if (rms < 0.0015 || track?.muted) {
+          silentTicks += 1;
+        } else {
+          silentTicks = 0;
+        }
+        const levelVal = Math.min(1, Number((rms * 4).toFixed(3)));
+        const meterEl = doc?.getElementById?.("media-voice-level");
+        if (meterEl) {
+          meterEl.value = levelVal;
+        }
+        const levelTextEl = doc?.getElementById?.("media-voice-level-text");
+        if (levelTextEl) {
+          if (track?.muted) {
+            levelTextEl.textContent = "Mic muted in OS or hardware";
+          } else if (silentTicks >= 25 && maxRms < 0.0015) {
+            levelTextEl.textContent = "Mic silent — check OS Sound Input";
+          } else {
+            const pct = Math.min(100, Math.round(levelVal * 100));
+            levelTextEl.textContent = `Mic level: ${pct}%`;
+          }
+        }
+        if (track?.muted && typeof onMuteDetected === "function") {
+          onMuteDetected();
+        }
+      }, 100);
+    } catch {
+      if (monitorId) {
+        globalThis.clearInterval?.(monitorId);
+        monitorId = null;
+      }
+      try {
+        void audioCtx?.close?.()?.catch?.(() => {});
+      } catch {
+        // Ignore close failure
+      }
+      return () => ({ meterAvailable: false, maxRms: 0 });
+    }
+
+    return () => {
+      if (closed) {
+        return { meterAvailable: true, maxRms };
+      }
+      closed = true;
+      if (monitorId) {
+        globalThis.clearInterval?.(monitorId);
+        monitorId = null;
+      }
+      try {
+        source?.disconnect?.();
+      } catch {
+        // Ignore disconnect error
+      }
+      try {
+        analyser?.disconnect?.();
+      } catch {
+        // Ignore disconnect error
+      }
+      try {
+        void audioCtx?.close?.()?.catch?.(() => {});
+      } catch {
+        // Ignore close error
+      }
+      audioCtx = null;
+      source = null;
+      analyser = null;
+      return { meterAvailable: true, maxRms };
+    };
   }
 
   function cleanupAudioPreview() {
@@ -817,6 +1039,26 @@ export function createMediaCaptureController({
     if (activeTimerId) {
       globalThis.clearInterval?.(activeTimerId);
       activeTimerId = null;
+    }
+    if (activeFinalizeTimerId) {
+      globalThis.clearTimeout?.(activeFinalizeTimerId);
+      activeFinalizeTimerId = null;
+    }
+    if (activeMeterStop) {
+      try {
+        activeMeterStop();
+      } catch {
+        // Ignore meter stop error
+      }
+      activeMeterStop = null;
+    }
+    if (onAbortRecording) {
+      try {
+        onAbortRecording();
+      } catch {
+        // Ignore abort callback error
+      }
+      onAbortRecording = null;
     }
     if (activeRecorder && activeRecorder.state && activeRecorder.state !== "inactive") {
       try {
@@ -890,13 +1132,166 @@ export function createMediaCaptureController({
     let elapsedSec = 0;
     let statusText = existingVoiceover
       ? "A saved human voiceover already overrides AI speech for this text."
-      : "Press Start Recording or Upload / Record Audio File when ready.";
+      : "Press Start Recording or use Record via Device Mic / Upload Audio File below.";
     let statusOk = true;
     let lastMicDiag = null;
     let isRecording = false;
+    let isFinalizing = false;
     let chunks = [];
+    let selectedDeviceId = "";
+    let audioInputs = [];
+    let activeTrackLabel = "";
+    let trackWasMuted = false;
+    let aborted = false;
 
     titleEl.textContent = label ? `Record Voiceover — ${label}` : "Record Voiceover";
+
+    function syncDeviceSelectDom() {
+      const sel = doc.getElementById("media-voice-device-select");
+      if (!sel) return;
+      const opts = [];
+      const defaultOpt = doc.createElement("option");
+      defaultOpt.value = "";
+      defaultOpt.textContent = "Default system microphone";
+      defaultOpt.selected = !selectedDeviceId;
+      opts.push(defaultOpt);
+      for (const dev of audioInputs) {
+        const opt = doc.createElement("option");
+        opt.value = dev.deviceId;
+        opt.textContent = dev.label;
+        opt.selected = selectedDeviceId === dev.deviceId;
+        opts.push(opt);
+      }
+      sel.replaceChildren(...opts);
+      sel.value = selectedDeviceId;
+      sel.disabled = isRecording || isFinalizing;
+    }
+
+    async function refreshAudioInputs({ updateDom = false } = {}) {
+      const devices = await listAudioInputDevices(globalThis.navigator?.mediaDevices);
+      if (aborted) return;
+      audioInputs = devices;
+      if (selectedDeviceId && !devices.some((d) => d.deviceId === selectedDeviceId)) {
+        selectedDeviceId = "";
+      }
+      if (updateDom && !isRecording && !isFinalizing) {
+        syncDeviceSelectDom();
+      }
+    }
+
+    function stopRecordingGracefully() {
+      if (activeTimerId) {
+        globalThis.clearInterval?.(activeTimerId);
+        activeTimerId = null;
+      }
+      if (!activeRecorder || activeRecorder.state === "inactive") {
+        if (activeMeterStop) {
+          activeMeterStop();
+          activeMeterStop = null;
+        }
+        if (activeStream) {
+          stopMediaStream(activeStream);
+          activeStream = null;
+        }
+        activeRecorder = null;
+        isRecording = false;
+        isFinalizing = false;
+        renderRecorder();
+        return;
+      }
+
+      isFinalizing = true;
+      statusOk = true;
+      statusText = "Finalizing audio recording...";
+      const recBtn = doc.getElementById("media-voice-record-btn");
+      if (recBtn) {
+        recBtn.disabled = true;
+        recBtn.textContent = "Finalizing...";
+      }
+      const stEl = doc.getElementById("media-voice-status");
+      if (stEl) {
+        stEl.className = "wizard-status-ok";
+        stEl.textContent = statusText;
+      }
+
+      if (activeFinalizeTimerId) {
+        globalThis.clearTimeout?.(activeFinalizeTimerId);
+      }
+      const timedRecorder = activeRecorder;
+      const timedStream = activeStream;
+      activeFinalizeTimerId = globalThis.setTimeout?.(() => {
+        activeFinalizeTimerId = null;
+        if (!isFinalizing || aborted) return;
+        if (activeMeterStop) {
+          activeMeterStop();
+          activeMeterStop = null;
+        }
+        if (timedStream) {
+          stopMediaStream(timedStream);
+        }
+        if (activeStream === timedStream) activeStream = null;
+        if (activeRecorder === timedRecorder) activeRecorder = null;
+        onAbortRecording = null;
+        isFinalizing = false;
+        isRecording = false;
+        statusOk = false;
+        statusText =
+          "Recording timed out while finalizing. Select another Microphone above or use Record via Device Mic / Upload Audio File.";
+        renderRecorder();
+        announce(statusText);
+      }, 2500);
+
+      try {
+        // Let MediaRecorder flush its final dataavailable chunk before onstop stops the tracks.
+        activeRecorder.stop();
+      } catch {
+        if (activeFinalizeTimerId) {
+          globalThis.clearTimeout?.(activeFinalizeTimerId);
+          activeFinalizeTimerId = null;
+        }
+        if (activeMeterStop) {
+          activeMeterStop();
+          activeMeterStop = null;
+        }
+        if (activeStream) {
+          stopMediaStream(activeStream);
+          activeStream = null;
+        }
+        activeRecorder = null;
+        onAbortRecording = null;
+        isFinalizing = false;
+        isRecording = false;
+        statusOk = false;
+        statusText = "Microphone recording failed to stop cleanly.";
+        renderRecorder();
+      }
+    }
+
+    function handleAudioFileSelection(fileInput) {
+      const file = fileInput?.files?.[0];
+      if (!file) return;
+      if (file.size <= 0) {
+        statusOk = false;
+        statusText = "Selected audio file is empty.";
+        renderRecorder();
+        announce(statusText);
+        return;
+      }
+      if (file.size > VOICEOVER_MAX_FILE_BYTES) {
+        statusOk = false;
+        statusText = "Audio file exceeds 10 MB limit.";
+        renderRecorder();
+        announce(statusText);
+        return;
+      }
+      lastMicDiag = null;
+      recordedMime = inferAudioMimeFromFile(file);
+      recordedBlob = file;
+      statusOk = true;
+      statusText = `Loaded ${file.name || "audio clip"} (${(file.size / 1024).toFixed(1)} KB). Preview or Save Voiceover to activate.`;
+      renderRecorder();
+      announce(statusText);
+    }
 
     function renderRecorder() {
       const wrap = doc.createElement("div");
@@ -905,7 +1300,7 @@ export function createMediaCaptureController({
       const privacyNote = doc.createElement("p");
       privacyNote.className = "hint-text media-privacy-note";
       privacyNote.textContent =
-        "Microphone access runs only after you click Start Recording (or use Upload / Record Audio File on mobile). Saving only overrides this specific line; default neural AI voice continues for all other lines.";
+        "Microphone access runs only after you click Start Recording (or use Record via Device Mic / Upload Audio File on mobile). Saving only overrides this specific line; default neural AI voice continues for all other lines.";
 
       const textGroup = doc.createElement("div");
       textGroup.className = "field-group";
@@ -921,19 +1316,65 @@ export function createMediaCaptureController({
       });
       textGroup.append(textLbl, textArea);
 
+      const deviceGroup = doc.createElement("div");
+      deviceGroup.className = "field-group voice-device-row";
+      const deviceLbl = doc.createElement("label");
+      deviceLbl.htmlFor = "media-voice-device-select";
+      deviceLbl.textContent = "Microphone";
+      const deviceSelect = doc.createElement("select");
+      deviceSelect.id = "media-voice-device-select";
+      deviceSelect.disabled = isRecording || isFinalizing;
+      const defaultOpt = doc.createElement("option");
+      defaultOpt.value = "";
+      defaultOpt.textContent = "Default system microphone";
+      defaultOpt.selected = !selectedDeviceId;
+      deviceSelect.append(defaultOpt);
+      for (const dev of audioInputs) {
+        const opt = doc.createElement("option");
+        opt.value = dev.deviceId;
+        opt.textContent = dev.label;
+        opt.selected = selectedDeviceId === dev.deviceId;
+        deviceSelect.append(opt);
+      }
+      deviceSelect.value = selectedDeviceId;
+      deviceSelect.addEventListener("change", () => {
+        selectedDeviceId = String(deviceSelect.value || "");
+      });
+      deviceGroup.append(deviceLbl, deviceSelect);
+
       const meterRow = doc.createElement("div");
       meterRow.className = "voice-recorder-meter";
       const timerSpan = doc.createElement("span");
       timerSpan.id = "media-voice-timer";
       timerSpan.className = "route-pill";
-      timerSpan.textContent = isRecording
-        ? `REC ${elapsedSec}s / ${VOICEOVER_MAX_SECONDS}s`
-        : recordedBlob
-          ? `Recorded (${(recordedBlob.size / 1024).toFixed(1)} KB, ${audioExtForMime(recordedMime).toUpperCase()})`
-          : existingVoiceover
-            ? "Human voiceover active"
-            : "Ready";
+      timerSpan.textContent = isFinalizing
+        ? "Finalizing..."
+        : isRecording
+          ? `REC ${elapsedSec}s / ${VOICEOVER_MAX_SECONDS}s`
+          : recordedBlob
+            ? `Recorded (${(recordedBlob.size / 1024).toFixed(1)} KB, ${audioExtForMime(recordedMime).toUpperCase()})`
+            : existingVoiceover
+              ? "Human voiceover active"
+              : "Ready";
       meterRow.append(timerSpan);
+
+      if (isRecording) {
+        const levelWrap = doc.createElement("div");
+        levelWrap.className = "voice-level-meter";
+        const levelMeter = doc.createElement("meter");
+        levelMeter.id = "media-voice-level";
+        levelMeter.min = 0;
+        levelMeter.max = 1;
+        levelMeter.low = 0.02;
+        levelMeter.high = 0.6;
+        levelMeter.value = 0;
+        const levelText = doc.createElement("span");
+        levelText.id = "media-voice-level-text";
+        levelText.className = "hint-text";
+        levelText.textContent = activeTrackLabel ? `Listening (${activeTrackLabel})...` : "Listening...";
+        levelWrap.append(levelMeter, levelText);
+        meterRow.append(levelWrap);
+      }
 
       const controls = doc.createElement("div");
       controls.className = "media-action-row";
@@ -942,18 +1383,37 @@ export function createMediaCaptureController({
       recordBtn.type = "button";
       recordBtn.id = "media-voice-record-btn";
       recordBtn.className = isRecording ? "action-btn danger-btn" : "action-btn primary-btn";
-      recordBtn.textContent = isRecording ? "Stop Recording" : "Start Recording";
-      recordBtn.autofocus = true;
+      recordBtn.textContent = isFinalizing
+        ? "Finalizing..."
+        : isRecording
+          ? "Stop Recording"
+          : "Start Recording";
+      recordBtn.disabled = isFinalizing;
+      if (!isFinalizing) {
+        recordBtn.autofocus = true;
+      }
       recordBtn.addEventListener("click", async () => {
+        if (isFinalizing) {
+          return;
+        }
         if (isRecording) {
-          stopActiveStreams();
-          isRecording = false;
-          renderRecorder();
+          stopRecordingGracefully();
           return;
         }
         const mediaDevices = globalThis.navigator?.mediaDevices;
         if (!mediaDevices || typeof mediaDevices.getUserMedia !== "function") {
-          lastMicDiag = diagnoseMediaPermissionError("microphone", { name: "NotSupportedError", message: "Microphone capture is not available in this browser context (HTTPS or localhost required)." }, { doc });
+          lastMicDiag = diagnoseMediaPermissionError(
+            "microphone",
+            {
+              name: "NotSupportedError",
+              message: "Microphone capture is not available in this browser context (HTTPS or localhost required).",
+            },
+            {
+              doc,
+              userAgent: globalThis.navigator?.userAgent || "",
+              isSecureContext: globalThis.isSecureContext !== false,
+            },
+          );
           statusOk = false;
           statusText = lastMicDiag.message;
           renderRecorder();
@@ -963,14 +1423,43 @@ export function createMediaCaptureController({
         try {
           cleanupAudioPreview();
           lastMicDiag = null;
-          const stream = await mediaDevices.getUserMedia({ audio: true });
+          aborted = false;
+
+          // Call getUserMedia as the very first await to preserve mobile transient user activation.
+          let stream;
+          if (selectedDeviceId) {
+            try {
+              stream = await mediaDevices.getUserMedia({
+                audio: { deviceId: { exact: selectedDeviceId } },
+              });
+            } catch (devErr) {
+              if (devErr?.name === "OverconstrainedError" || devErr?.name === "NotFoundError") {
+                selectedDeviceId = "";
+                stream = await mediaDevices.getUserMedia({ audio: true });
+              } else {
+                throw devErr;
+              }
+            }
+          } else {
+            stream = await mediaDevices.getUserMedia({ audio: true });
+          }
+
           activeStream = stream;
+          const track = stream.getAudioTracks?.()?.[0] || null;
+          activeTrackLabel = String(track?.label || "").trim();
+          trackWasMuted = Boolean(track?.muted);
+          track?.addEventListener?.("mute", () => {
+            trackWasMuted = true;
+          });
+          void refreshAudioInputs({ updateDom: false });
+
           const MediaRec = globalThis.MediaRecorder;
           if (typeof MediaRec !== "function") {
             stopMediaStream(stream);
             activeStream = null;
             statusOk = false;
-            statusText = "MediaRecorder is unsupported in this browser. Use Upload / Record Audio File below.";
+            statusText =
+              "MediaRecorder is unsupported in this browser. Use Record via Device Mic / Upload Audio File below.";
             renderRecorder();
             return;
           }
@@ -991,8 +1480,18 @@ export function createMediaCaptureController({
           recordedBlob = null;
           elapsedSec = 0;
           isRecording = true;
+          isFinalizing = false;
           statusOk = true;
-          statusText = "Recording live from microphone...";
+          statusText = activeTrackLabel
+            ? `Recording live from ${activeTrackLabel}...`
+            : "Recording live from microphone...";
+
+          activeMeterStop = startMicLevelMonitor(doc, stream, track, () => {
+            trackWasMuted = true;
+          });
+          onAbortRecording = () => {
+            aborted = true;
+          };
 
           recorder.ondataavailable = (ev) => {
             if (ev?.data && ev.data.size > 0) {
@@ -1004,45 +1503,89 @@ export function createMediaCaptureController({
               globalThis.clearInterval?.(activeTimerId);
               activeTimerId = null;
             }
+            if (activeFinalizeTimerId) {
+              globalThis.clearTimeout?.(activeFinalizeTimerId);
+              activeFinalizeTimerId = null;
+            }
+            const meterRes = activeMeterStop
+              ? activeMeterStop()
+              : { meterAvailable: false, maxRms: 0 };
+            activeMeterStop = null;
+            onAbortRecording = null;
             stopMediaStream(stream);
             if (activeStream === stream) activeStream = null;
             if (activeRecorder === recorder) activeRecorder = null;
+            if (aborted) {
+              isRecording = false;
+              isFinalizing = false;
+              return;
+            }
             isRecording = false;
+            isFinalizing = false;
             const outMime = normalizeAudioMime(recorder.mimeType || picked.baseMime || "audio/webm");
             recordedMime = outMime;
             recordedBlob = new Blob(chunks, { type: outMime });
-            statusOk = recordedBlob.size > 0;
-            statusText = recordedBlob.size > 0
-              ? `Captured ${elapsedSec}s voiceover. Preview or Save Voiceover to activate.`
-              : "Recording produced no audio.";
+            const deviceSuffix = activeTrackLabel ? ` from '${activeTrackLabel}'` : "";
+            if (recordedBlob.size === 0) {
+              statusOk = false;
+              statusText = activeTrackLabel
+                ? `Recording produced 0 bytes from '${activeTrackLabel}'. Select another Microphone above, check OS Sound Input, or use Record via Device Mic / Upload Audio File.`
+                : "Recording produced no audio. Select another Microphone above, check OS Sound Input, or use Record via Device Mic / Upload Audio File.";
+            } else if (
+              trackWasMuted ||
+              (meterRes.meterAvailable && elapsedSec >= 1 && meterRes.maxRms < 0.0015)
+            ) {
+              statusOk = false;
+              statusText = `Captured ${elapsedSec}s${deviceSuffix}, but input sounded silent or muted. Check OS Sound Input or choose another Microphone above.`;
+            } else {
+              statusOk = true;
+              statusText = `Captured ${elapsedSec}s voiceover${deviceSuffix}. Preview or Save Voiceover to activate.`;
+            }
             renderRecorder();
             announce(statusText);
           };
           recorder.onerror = () => {
             stopActiveStreams();
             isRecording = false;
+            isFinalizing = false;
             statusOk = false;
             statusText = "Microphone recording encountered an error.";
             renderRecorder();
           };
-          recorder.start(250);
+          if (picked.baseMime === "audio/mp4" || !picked.mimeType) {
+            recorder.start();
+          } else {
+            recorder.start(500);
+          }
           activeTimerId = globalThis.setInterval?.(() => {
             elapsedSec += 1;
             const tEl = doc.getElementById("media-voice-timer");
             if (tEl) tEl.textContent = `REC ${elapsedSec}s / ${VOICEOVER_MAX_SECONDS}s`;
             if (elapsedSec >= VOICEOVER_MAX_SECONDS) {
-              stopActiveStreams();
+              stopRecordingGracefully();
             }
           }, 1000);
           renderRecorder();
           announce("Microphone recording started.");
         } catch (err) {
+          let permissionState = "unknown";
+          try {
+            const p = await globalThis.navigator?.permissions?.query?.({ name: "microphone" });
+            if (p && typeof p.state === "string") {
+              permissionState = p.state;
+            }
+          } catch {
+            // Safari and some browsers do not support permissions.query for microphone
+          }
           stopActiveStreams();
           isRecording = false;
+          isFinalizing = false;
           statusOk = false;
           lastMicDiag = diagnoseMediaPermissionError("microphone", err, {
             doc,
             userAgent: globalThis.navigator?.userAgent || "",
+            permissionState,
+            isSecureContext: globalThis.isSecureContext !== false,
           });
           statusText = lastMicDiag.message;
           renderRecorder();
@@ -1051,41 +1594,31 @@ export function createMediaCaptureController({
       });
       controls.append(recordBtn);
 
-      if (!isRecording) {
+      if (!isRecording && !isFinalizing) {
+        const captureLabel = doc.createElement("label");
+        captureLabel.className = "action-btn";
+        captureLabel.htmlFor = "media-voice-capture-input";
+        captureLabel.textContent = "Record via Device Mic";
+        const captureInput = doc.createElement("input");
+        captureInput.type = "file";
+        captureInput.id = "media-voice-capture-input";
+        captureInput.accept = "audio/*";
+        captureInput.setAttribute("capture", "user");
+        captureInput.className = "sr-only";
+        captureInput.addEventListener("change", () => handleAudioFileSelection(captureInput));
+        captureLabel.append(captureInput);
+        controls.append(captureLabel);
+
         const uploadLabel = doc.createElement("label");
         uploadLabel.className = "action-btn";
         uploadLabel.htmlFor = "media-voice-file-input";
-        uploadLabel.textContent = "Upload / Record Audio File";
+        uploadLabel.textContent = "Upload Audio File";
         const fileInput = doc.createElement("input");
         fileInput.type = "file";
         fileInput.id = "media-voice-file-input";
         fileInput.accept = "audio/*";
         fileInput.className = "sr-only";
-        fileInput.addEventListener("change", () => {
-          const file = fileInput.files?.[0];
-          if (!file) return;
-          if (file.size <= 0) {
-            statusOk = false;
-            statusText = "Selected audio file is empty.";
-            renderRecorder();
-            announce(statusText);
-            return;
-          }
-          if (file.size > VOICEOVER_MAX_FILE_BYTES) {
-            statusOk = false;
-            statusText = "Audio file exceeds 10 MB limit.";
-            renderRecorder();
-            announce(statusText);
-            return;
-          }
-          lastMicDiag = null;
-          recordedMime = inferAudioMimeFromFile(file);
-          recordedBlob = file;
-          statusOk = true;
-          statusText = `Loaded ${file.name || "audio clip"} (${(file.size / 1024).toFixed(1)} KB). Preview or Save Voiceover to activate.`;
-          renderRecorder();
-          announce(statusText);
-        });
+        fileInput.addEventListener("change", () => handleAudioFileSelection(fileInput));
         uploadLabel.append(fileInput);
         controls.append(uploadLabel);
       }
@@ -1097,7 +1630,7 @@ export function createMediaCaptureController({
         reloadBtn.className = "action-btn";
         reloadBtn.textContent = "Reload Page";
         reloadBtn.addEventListener("click", () => {
-          globalThis.location?.reload?.();
+          void reloadWithServiceWorkerUpdate();
         });
         controls.append(reloadBtn);
       }
@@ -1108,6 +1641,7 @@ export function createMediaCaptureController({
         audioWrap.className = "media-audio-preview-wrap";
         const audioEl = doc.createElement("audio");
         audioEl.controls = true;
+        audioEl.preload = "auto";
         audioEl.id = "media-voice-preview-audio";
         cleanupAudioPreview();
         if (typeof globalThis.URL?.createObjectURL === "function") {
@@ -1222,12 +1756,13 @@ export function createMediaCaptureController({
       statusP.setAttribute("role", "status");
       statusP.textContent = statusText;
 
-      wrap.append(privacyNote, textGroup, meterRow, controls, statusP);
+      wrap.append(privacyNote, textGroup, deviceGroup, meterRow, controls, statusP);
       bodyEl.replaceChildren(wrap);
     }
 
     renderRecorder();
     openDialog();
+    void refreshAudioInputs({ updateDom: true });
   }
 
   async function openPhotoCapture({
@@ -1331,7 +1866,18 @@ export function createMediaCaptureController({
         }
         const mediaDevices = globalThis.navigator?.mediaDevices;
         if (!mediaDevices || typeof mediaDevices.getUserMedia !== "function") {
-          lastCamDiag = diagnoseMediaPermissionError("camera", { name: "NotSupportedError", message: "Camera capture is not available in this browser context (HTTPS or localhost required)." }, { doc });
+          lastCamDiag = diagnoseMediaPermissionError(
+            "camera",
+            {
+              name: "NotSupportedError",
+              message: "Camera capture is not available in this browser context (HTTPS or localhost required).",
+            },
+            {
+              doc,
+              userAgent: globalThis.navigator?.userAgent || "",
+              isSecureContext: globalThis.isSecureContext !== false,
+            },
+          );
           statusOk = false;
           statusText = lastCamDiag.message;
           renderPhotoDialog();
@@ -1349,12 +1895,23 @@ export function createMediaCaptureController({
           statusText = "Camera active. Frame your shot and press Capture Photo.";
           renderPhotoDialog();
         } catch (err) {
+          let permissionState = "unknown";
+          try {
+            const p = await globalThis.navigator?.permissions?.query?.({ name: "camera" });
+            if (p && typeof p.state === "string") {
+              permissionState = p.state;
+            }
+          } catch {
+            // Safari and some browsers do not support permissions.query for camera
+          }
           stopActiveStreams();
           cameraActive = false;
           statusOk = false;
           lastCamDiag = diagnoseMediaPermissionError("camera", err, {
             doc,
             userAgent: globalThis.navigator?.userAgent || "",
+            permissionState,
+            isSecureContext: globalThis.isSecureContext !== false,
           });
           statusText = lastCamDiag.message;
           renderPhotoDialog();
@@ -1370,7 +1927,7 @@ export function createMediaCaptureController({
         reloadCamBtn.className = "action-btn";
         reloadCamBtn.textContent = "Reload Page";
         reloadCamBtn.addEventListener("click", () => {
-          globalThis.location?.reload?.();
+          void reloadWithServiceWorkerUpdate();
         });
         camControls.append(reloadCamBtn);
       }

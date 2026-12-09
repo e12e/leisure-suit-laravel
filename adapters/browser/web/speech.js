@@ -1727,7 +1727,7 @@ export async function generateSiteVoicePack({
 }
 
 const IN_APP_BROWSER_RE =
-  /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram)/i;
+  /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram|GSA\/|LinkedInApp|Reddit|WhatsApp|Snapchat|TikTok|Slack)/i;
 
 export function isLikelyInAppBrowser(
   userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "",
@@ -1741,9 +1741,22 @@ export function isLikelyInAppBrowser(
 export function classifyMicError(errCode, context = {}) {
   const code = String(errCode || "unknown").trim().toLowerCase();
   const isSecureContext = context.isSecureContext !== false;
-  const inAppBrowser = Boolean(context.inAppBrowser);
+  const userAgent =
+    typeof context.userAgent === "string"
+      ? context.userAgent
+      : typeof navigator !== "undefined"
+        ? navigator.userAgent || ""
+        : "";
+  const inAppBrowser =
+    context.inAppBrowser !== undefined
+      ? Boolean(context.inAppBrowser)
+      : isLikelyInAppBrowser(userAgent);
+  const isAndroid = /Android/i.test(userAgent);
+  const isIos = /(?:iPhone|iPad|iPod)/i.test(userAgent);
   const micPermissionState = String(context.micPermissionState || "unknown").toLowerCase();
   const hasGetUserMedia = Boolean(context.hasGetUserMedia);
+  const errMessage = String(context.errMessage || "").trim();
+  const errSuffix = errMessage ? ` [${code}: ${errMessage}]` : ` [${code}]`;
 
   if (!isSecureContext) {
     return {
@@ -1753,7 +1766,7 @@ export function classifyMicError(errCode, context = {}) {
     };
   }
 
-  if (inAppBrowser && (code === "not-allowed" || code === "service-not-allowed")) {
+  if (inAppBrowser && (code === "not-allowed" || code === "service-not-allowed" || code === "permission-denied")) {
     return {
       code,
       message:
@@ -1763,36 +1776,58 @@ export function classifyMicError(errCode, context = {}) {
   }
 
   if (code === "service-not-allowed") {
+    if (isAndroid) {
+      return {
+        code,
+        message: `Browser speech recognition service is unavailable on this Android browser. Use Audio > Record Voiceover or allow Google Speech Services / Microphone.${errSuffix}`,
+        showUnlock: hasGetUserMedia && micPermissionState !== "granted",
+      };
+    }
+    if (isIos) {
+      return {
+        code,
+        message: `Mic blocked by iOS speech service (enable Settings > Keyboard > Dictation and use Safari).${errSuffix}`,
+        showUnlock: hasGetUserMedia && micPermissionState !== "granted",
+      };
+    }
     return {
       code,
-      message:
-        "Mic blocked by OS speech service (on iOS, enable Settings > Keyboard > Dictation and use Safari).",
-      showUnlock: hasGetUserMedia && micPermissionState !== "denied" && micPermissionState !== "granted",
+      message: `Mic blocked by OS or browser speech service (on iOS, enable Settings > Keyboard > Dictation and use Safari).${errSuffix}`,
+      showUnlock: hasGetUserMedia && micPermissionState !== "granted",
     };
   }
 
   if (code === "not-allowed" || code === "permission-denied") {
-    if (micPermissionState === "denied") {
+    if (isAndroid) {
       return {
         code,
         message:
-          "Mic blocked in browser settings. Allow Microphone for this site in your browser settings.",
-        showUnlock: false,
+          micPermissionState === "denied"
+            ? `Mic blocked in Android browser or OS settings. Allow Microphone in site settings and Android Settings > Apps > Browser > Permissions > Microphone, then tap Unlock Mic.${errSuffix}`
+            : `Mic access denied on Android. Allow Microphone in Android Settings > Apps > Browser > Permissions > Microphone and browser site settings, then tap Unlock Mic.${errSuffix}`,
+        showUnlock: hasGetUserMedia,
+      };
+    }
+    if (micPermissionState === "denied") {
+      return {
+        code,
+        message: `Mic blocked in browser settings. Allow Microphone for this site in your browser settings, then tap Unlock Mic.${errSuffix}`,
+        showUnlock: hasGetUserMedia,
       };
     }
     return {
       code,
       message: hasGetUserMedia
-        ? "Mic access denied. Tap Unlock Mic or allow Microphone in browser site settings."
-        : "Mic access denied. Allow Microphone for this site in your browser settings.",
+        ? `Mic access denied. Tap Unlock Mic or allow Microphone in browser site settings.${errSuffix}`
+        : `Mic access denied. Allow Microphone for this site in your browser settings.${errSuffix}`,
       showUnlock: hasGetUserMedia,
     };
   }
 
-  if (code === "audio-capture") {
+  if (code === "audio-capture" || code === "notreadableerror" || code === "trackstarterror") {
     return {
       code,
-      message: "No microphone detected or mic is busy in another app.",
+      message: `No microphone detected or mic is busy in another app.${errSuffix}`,
       showUnlock: hasGetUserMedia && micPermissionState !== "granted",
     };
   }
@@ -1807,8 +1842,8 @@ export function classifyMicError(errCode, context = {}) {
 
   return {
     code,
-    message: `Mic error: ${code}`,
-    showUnlock: false,
+    message: `Mic error: ${code}${errMessage ? ` (${errMessage})` : ""}`,
+    showUnlock: hasGetUserMedia && micPermissionState !== "granted",
   };
 }
 
@@ -2357,9 +2392,11 @@ export function initSpeechControls(app, options = {}) {
             micPermissionState = permStatus.state;
             if (micPermissionState === "denied") {
               setStatus(
-                "Mic blocked in browser settings. Allow Microphone for this site.",
+                /Android/i.test(userAgent)
+                  ? "Mic blocked in Android browser or OS settings. Allow Microphone, then tap Unlock Mic."
+                  : "Mic blocked in browser settings. Allow Microphone for this site, then tap Unlock Mic.",
               );
-              unlockBtn.hidden = true;
+              unlockBtn.hidden = !hasGetUserMedia;
             }
           }
           if (typeof permStatus?.addEventListener === "function") {
@@ -2368,6 +2405,8 @@ export function initSpeechControls(app, options = {}) {
               if (micPermissionState === "granted") {
                 unlockBtn.hidden = true;
                 setStatus("Microphone allowed — tap Push to Talk");
+              } else if (micPermissionState === "denied") {
+                unlockBtn.hidden = !hasGetUserMedia;
               }
             });
           }
@@ -2401,12 +2440,16 @@ export function initSpeechControls(app, options = {}) {
       if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
         micPermissionState = "denied";
       }
-      unlockBtn.hidden = false;
-      setStatus(
-        inAppBrowser
-          ? "Mic denied in in-app browser. Open this link in Chrome or Safari and allow Microphone."
-          : "Mic permission still denied. Check browser site settings for Microphone access.",
-      );
+      const classified = classifyMicError(errName || "not-allowed", {
+        isSecureContext,
+        inAppBrowser,
+        userAgent,
+        micPermissionState,
+        hasGetUserMedia,
+        errMessage: err?.message || "",
+      });
+      unlockBtn.hidden = !classified.showUnlock;
+      setStatus(classified.message);
     }
   });
 
@@ -2523,8 +2566,10 @@ export function initSpeechControls(app, options = {}) {
       const classified = classifyMicError(err?.name || "not-allowed", {
         isSecureContext,
         inAppBrowser,
+        userAgent,
         micPermissionState,
         hasGetUserMedia,
+        errMessage: err?.message || "",
       });
       unlockBtn.hidden = !classified.showUnlock;
       setStatus(classified.message);
@@ -2571,8 +2616,10 @@ export function initSpeechControls(app, options = {}) {
       const classified = classifyMicError(event?.error, {
         isSecureContext,
         inAppBrowser,
+        userAgent,
         micPermissionState,
         hasGetUserMedia,
+        errMessage: event?.message || "",
       });
       unlockBtn.hidden = !classified.showUnlock;
       setStatus(classified.message);

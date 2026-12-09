@@ -31,6 +31,7 @@ export async function initPwaControls(syncController, options = {}) {
 
   try {
     const registration = await nav.serviceWorker.register("./sw.js", { scope: "./" });
+    void registration?.update?.()?.catch?.(() => {});
     return { registered: true, registration };
   } catch {
     return { registered: false };

@@ -1584,6 +1584,38 @@ dialog::backdrop {
   border-radius: 50%;
 }
 
+.sr-only:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  inset-block-start: 0 !important;
+  inset-inline-start: 0 !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.voice-device-row {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.voice-level-meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 12rem;
+}
+
+.voice-level-meter meter {
+  inline-size: min(10rem, 100%);
+  block-size: 0.75rem;
+}
+
 .record-card-thumb {
   inline-size: 3.25rem;
   block-size: 3.25rem;

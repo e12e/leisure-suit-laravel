@@ -8,6 +8,7 @@ import {
   diagnoseMediaPermissionError,
   encodePcmFloatToWav,
   isSafePosterDisplayUrl,
+  listAudioInputDevices,
   listCustomPostersForThing,
   parsePosterCustomizeCommand,
   pickBestAudioRecorderMime,
@@ -16,7 +17,11 @@ import {
   saveHumanVoiceover,
   stopMediaStream,
 } from "../../adapters/browser/web/media-capture.js";
-import { computeVoiceClipHash, resolveAndPlaySpeechAudio } from "../../adapters/browser/web/speech.js";
+import {
+  computeVoiceClipHash,
+  isLikelyInAppBrowser,
+  resolveAndPlaySpeechAudio,
+} from "../../adapters/browser/web/speech.js";
 import { deleteUserMedia, loadUserMedia } from "../../adapters/browser/web/storage.js";
 import { compileStaticBundle, createStoredZipBytes } from "../../adapters/browser/web/static-bundle.js";
 
@@ -364,4 +369,284 @@ test("poster customization URL validation, command parser, and IndexedDB overrid
 
   await deleteCustomPoster("leftys-crud-bar", "powerbuilder-sign", 0);
   assert.equal(await readCustomPoster("leftys-crud-bar", "powerbuilder-sign", 0), null);
+});
+
+function createVoiceTestDom() {
+  class MiniEl {
+    constructor(tag, doc) {
+      this.tagName = String(tag).toUpperCase();
+      this.children = [];
+      this.listeners = new Map();
+      this.id = "";
+      this.type = "";
+      this.accept = "";
+      this.className = "";
+      this.textContent = "";
+      this.value = "";
+      this.src = "";
+      this.href = "";
+      this.download = "";
+      this.preload = "";
+      this.disabled = false;
+      this.selected = false;
+      this.min = 0;
+      this.max = 1;
+      this.low = 0;
+      this.high = 1;
+      this.files = [];
+      this.open = false;
+      this.attributes = new Map();
+      this.ownerDocument = doc;
+    }
+    append(...nodes) {
+      for (const n of nodes) {
+        if (!n) continue;
+        n.ownerDocument = this.ownerDocument;
+        this.children.push(n);
+      }
+    }
+    replaceChildren(...nodes) {
+      this.children = [];
+      this.append(...nodes);
+    }
+    addEventListener(ev, fn) {
+      if (!this.listeners.has(ev)) this.listeners.set(ev, []);
+      this.listeners.get(ev).push(fn);
+    }
+    async dispatchEvent(ev) {
+      for (const fn of this.listeners.get(ev.type) || []) {
+        await fn(ev);
+      }
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+    }
+    getAttribute(k) {
+      return this.attributes.get(k) ?? null;
+    }
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+    }
+  }
+
+  let bodyEl = null;
+  function findById(root, id) {
+    if (!root) return null;
+    if (root.id === id) return root;
+    for (const ch of root.children || []) {
+      const hit = findById(ch, id);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  const doc = {
+    createElement(tag) {
+      return new MiniEl(tag, doc);
+    },
+    getElementById(id) {
+      return findById(bodyEl, id);
+    },
+  };
+  const dialogEl = doc.createElement("dialog");
+  const titleEl = doc.createElement("h2");
+  bodyEl = doc.createElement("div");
+  return { doc, dialogEl, titleEl, bodyEl };
+}
+
+test("stopRecordingGracefully flushes async MediaRecorder chunk before stopping tracks, populates devices, and exposes capture input", async () => {
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const prevMediaRec = globalThis.MediaRecorder;
+  const prevIsSecure = Object.getOwnPropertyDescriptor(globalThis, "isSecureContext");
+
+  let trackStoppedCount = 0;
+  let stopOrder = [];
+  let requestedConstraints = [];
+
+  class FakeMediaRecorder {
+    static isTypeSupported(mime) {
+      return mime === "audio/webm;codecs=opus";
+    }
+    constructor(_stream, opts = {}) {
+      this.mimeType = opts.mimeType || "audio/webm";
+      this.state = "inactive";
+      this.ondataavailable = null;
+      this.onstop = null;
+      this.onerror = null;
+    }
+    start(_timeslice) {
+      this.state = "recording";
+    }
+    stop() {
+      this.state = "inactive";
+      // Assert stream track has NOT been killed synchronously before async flush!
+      assert.equal(trackStoppedCount, 0, "Tracks must remain live until MediaRecorder.onstop fires");
+      stopOrder.push("recorder.stop");
+      setTimeout(() => {
+        stopOrder.push("ondataavailable");
+        this.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" }) });
+        stopOrder.push("onstop");
+        this.onstop?.();
+      }, 15);
+    }
+  }
+
+  Object.defineProperty(globalThis, "isSecureContext", {
+    value: true,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    value: {
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) Chrome/131.0.0.0 Safari/537.36",
+      mediaDevices: {
+        async enumerateDevices() {
+          return [
+            { kind: "audioinput", deviceId: "builtin-mic", label: "MacBook Pro Microphone" },
+            { kind: "videoinput", deviceId: "cam-1", label: "FaceTime Camera" },
+            { kind: "audioinput", deviceId: "usb-mic", label: "USB Headset Mic" },
+          ];
+        },
+        async getUserMedia(constraints) {
+          requestedConstraints.push(constraints);
+          return {
+            getTracks() {
+              return this.getAudioTracks();
+            },
+            getAudioTracks() {
+              return [
+                {
+                  label: "MacBook Pro Microphone",
+                  muted: false,
+                  stop() {
+                    trackStoppedCount += 1;
+                    stopOrder.push("track.stop");
+                  },
+                },
+              ];
+            },
+          };
+        },
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+  globalThis.MediaRecorder = FakeMediaRecorder;
+
+  const { doc, dialogEl, titleEl, bodyEl } = createVoiceTestDom();
+  const ctrl = createMediaCaptureController({ dialogEl, titleEl, bodyEl });
+  try {
+    const enumerated = await listAudioInputDevices(globalThis.navigator.mediaDevices);
+    assert.deepEqual(enumerated, [
+      { deviceId: "builtin-mic", label: "MacBook Pro Microphone" },
+      { deviceId: "usb-mic", label: "USB Headset Mic" },
+    ]);
+
+    await ctrl.openVoiceoverRecorder({
+      text: "Check recording flush order on macOS.",
+      speaker: "narrator",
+      label: "Mac Flush Test",
+    });
+
+    // Wait a tick for non-blocking enumerateDevices refresh
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const captureInput = doc.getElementById("media-voice-capture-input");
+    assert.ok(captureInput, "Expected #media-voice-capture-input for mobile native capture");
+    assert.equal(captureInput.accept, "audio/*");
+    assert.equal(captureInput.getAttribute("capture"), "user");
+
+    const deviceSelect = doc.getElementById("media-voice-device-select");
+    assert.ok(deviceSelect, "Expected #media-voice-device-select picker");
+    assert.equal(deviceSelect.children.length, 3);
+    deviceSelect.value = "usb-mic";
+    await deviceSelect.dispatchEvent({ type: "change" });
+
+    const startBtn = doc.getElementById("media-voice-record-btn");
+    assert.equal(startBtn.textContent, "Start Recording");
+    await startBtn.dispatchEvent({ type: "click" });
+
+    assert.deepEqual(requestedConstraints[0], { audio: { deviceId: { exact: "usb-mic" } } });
+    const stopBtn = doc.getElementById("media-voice-record-btn");
+    assert.equal(stopBtn.textContent, "Stop Recording");
+
+    await stopBtn.dispatchEvent({ type: "click" });
+    assert.equal(trackStoppedCount, 0, "Track must not stop synchronously on Stop Recording click");
+    assert.equal(doc.getElementById("media-voice-record-btn").textContent, "Finalizing...");
+    assert.equal(doc.getElementById("media-voice-record-btn").disabled, true);
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.equal(trackStoppedCount, 1, "Track should stop once MediaRecorder.onstop runs");
+    assert.deepEqual(stopOrder, ["recorder.stop", "ondataavailable", "onstop", "track.stop"]);
+    assert.ok(doc.getElementById("media-voice-preview-audio"), "Expected audio preview after async stop flush");
+    assert.ok(doc.getElementById("media-voice-save-btn"), "Expected Save Voiceover after async stop flush");
+    assert.match(doc.getElementById("media-voice-status").textContent, /MacBook Pro Microphone/);
+  } finally {
+    ctrl.close();
+    if (prevNavDesc) Object.defineProperty(globalThis, "navigator", prevNavDesc);
+    else delete globalThis.navigator;
+    if (prevMediaRec === undefined) delete globalThis.MediaRecorder;
+    else globalThis.MediaRecorder = prevMediaRec;
+    if (prevIsSecure) Object.defineProperty(globalThis, "isSecureContext", prevIsSecure);
+    else delete globalThis.isSecureContext;
+  }
+});
+
+test("diagnoseMediaPermissionError and isLikelyInAppBrowser classify Android OS denials, busy mic, and WebViews accurately", () => {
+  const androidChromeUa =
+    "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+  const androidFirefoxUa =
+    "Mozilla/5.0 (Android 15; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0";
+  const androidSamsungUa =
+    "Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/27.0 Chrome/125.0.0.0 Mobile Safari/537.36";
+
+  assert.equal(isLikelyInAppBrowser(androidChromeUa), false);
+  assert.equal(isLikelyInAppBrowser(androidFirefoxUa), false);
+  assert.equal(isLikelyInAppBrowser(androidSamsungUa), false);
+  assert.equal(isLikelyInAppBrowser("Mozilla/5.0 (Linux; Android 14) GSA/15.49.38 Mobile Safari/537.36"), true);
+  assert.equal(isLikelyInAppBrowser("Mozilla/5.0 (Linux; Android 14) WhatsApp/2.24.20 Mobile"), true);
+  assert.equal(isLikelyInAppBrowser("Mozilla/5.0 (Linux; Android 14) Reddit/Version 2024.40.0"), true);
+
+  const androidOsDenied = diagnoseMediaPermissionError(
+    "microphone",
+    { name: "NotAllowedError", message: "Permission denied by system" },
+    {
+      doc: { permissionsPolicy: { allowsFeature: () => true } },
+      userAgent: androidChromeUa,
+      permissionState: "prompt",
+      isSecureContext: true,
+    },
+  );
+  assert.equal(androidOsDenied.reason, "denied");
+  assert.match(androidOsDenied.message, /Android Settings > Apps/i);
+  assert.match(androidOsDenied.detail, /NotAllowedError: Permission denied by system/);
+
+  const busyRes = diagnoseMediaPermissionError(
+    "microphone",
+    { name: "NotReadableError", message: "Could not start audio source" },
+    {
+      doc: { permissionsPolicy: { allowsFeature: () => true } },
+      userAgent: androidChromeUa,
+      isSecureContext: true,
+    },
+  );
+  assert.equal(busyRes.reason, "busy");
+  assert.match(busyRes.message, /busy in another app/i);
+
+  const insecureRes = diagnoseMediaPermissionError(
+    "microphone",
+    { name: "NotSupportedError", message: "Secure context required" },
+    {
+      doc: { permissionsPolicy: { allowsFeature: () => true } },
+      userAgent: androidChromeUa,
+      isSecureContext: false,
+    },
+  );
+  assert.equal(insecureRes.reason, "insecure-context");
+  assert.match(insecureRes.message, /HTTPS/i);
 });

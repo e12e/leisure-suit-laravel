@@ -7,7 +7,7 @@ export const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
 
 const IN_APP_BROWSER_RE =
-  /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram)/i;
+  /(?:\bwv\)|FBAN|FBAV|Instagram|Line\/|Discord|MicroMessenger|Telegram|GSA\/|LinkedInApp|Reddit|WhatsApp|Snapchat|TikTok|Slack)/i;
 
 /**
  * Detect embedded mobile WebViews / in-app browsers that commonly restrict WebAuthn or microphone APIs.

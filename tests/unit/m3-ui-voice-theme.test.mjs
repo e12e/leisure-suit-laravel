@@ -9,6 +9,8 @@ import {
   sanitizeForSpeech,
   chunkTextBySentence,
   rankVoices,
+  classifyMicError,
+  isLikelyInAppBrowser,
   initSpeechControls,
 } from "../../adapters/browser/web/speech.js";
 import { parseWorldTeleportHref } from "../../adapters/browser/web/modes/markdown.js";
@@ -1188,4 +1190,27 @@ test("Iter5 Fix: map.js guards clampCoord against null/empty/boolean and reflows
     ],
   );
   assertZeroOverlap("mixed null/valid rooms", mixedRooms);
+});
+
+test("F18: classifyMicError gives Android-specific guidance without iOS-only wording and keeps Unlock Mic available", () => {
+  const androidUa =
+    "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+  assert.equal(isLikelyInAppBrowser(androidUa), false);
+
+  const svcErr = classifyMicError("service-not-allowed", {
+    userAgent: androidUa,
+    hasGetUserMedia: true,
+    micPermissionState: "denied",
+  });
+  assert.equal(svcErr.showUnlock, true);
+  assert.match(svcErr.message, /Android browser/i);
+  assert.equal(/iOS/i.test(svcErr.message), false);
+
+  const deniedErr = classifyMicError("not-allowed", {
+    userAgent: androidUa,
+    hasGetUserMedia: true,
+    micPermissionState: "denied",
+  });
+  assert.equal(deniedErr.showUnlock, true);
+  assert.match(deniedErr.message, /Android Settings > Apps/i);
 });
