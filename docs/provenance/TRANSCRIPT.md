@@ -9044,4 +9044,38 @@ Browser bundle rebuilt (`precache=182 files`) and all `7` Node CI stages passed 
 
 _Tools invoked: `enter_plan_mode`, `run_command` x26, `read_file` x29, `exit_plan_mode`, `update_steps` x4, `edit_file` x27_
 
+#### Assistant (2026-12-09 00:21 UTC)
+
+`211 tests passed` and `export-transcript` succeeded (`0 verification findings`). Waiting for `check-hygiene` (`--all-history`) to finish before committing and pushing.
+
+_Tools invoked: `run_command` x3_
+
+#### Assistant (2026-12-09 00:21 UTC)
+
+Committed (`9663d84`) and pushed the offline readiness fixes to `main` (prior commit `06ab3e1` passed all three workflows). Waiting 60 seconds before checking GitHub Actions completion and verifying the live endpoints.
+
+_Tools invoked: `update_steps`, `run_command` x5, `schedule`_
+
+#### Assistant (2026-12-09 00:22 UTC)
+
+All three GitHub Actions workflows for `9663d84` are still in progress (`flopperus-sign.webp` already serves `HTTP/2 200` from the `06ab3e1` deploy). Scheduling a 90-second check for workflow completion and `sw-precache-manifest.json`.
+
+_Tools invoked: `run_command` x3_
+
+### Turn 150 — User (2026-12-09 01:58 UTC)
+
+Make sure that close-up of a poster does look like Sharpie on cardboard not print on cardboard. Ruins the effect.
+
+#### Assistant (2026-12-09 02:00 UTC)
+
+Protected `powerbuilder-sign.webp` and `powerbuilder-sign-back.webp` from SVG regeneration in `scripts/generate_retro_posters.py` and bumped `adapters/browser/web/sw.js` caches to `v19`. Spawned two parallel `image-generator` subagents for the hand-lettered black-Sharpie-on-corrugated-cardboard close-ups (front and flip side) and waiting for their images.
+
+_Tools invoked: `read_file` x4, `run_command` x2, `exit_plan_mode`, `update_steps`, `invoke_subagent` x2, `write_file`, `edit_file` x3_
+
+#### Assistant (2026-12-09 02:01 UTC)
+
+Converted both Sharpie-on-cardboard signs to `960x1200` WebP (`powerbuilder-sign.webp` at 198,988 bytes, `powerbuilder-sign-back.webp` at 198,858 bytes), verified `check_assets.py`, `build_browser.py` (`precache=182 files`), and `7/7` Node CI stages. Waiting for `raco test -j 4 tests/` to finish.
+
+_Tools invoked: `read_file` x4, `update_steps` x2, `run_command` x8, `write_file`_
+
 _Tools invoked: `run_command`_

@@ -10,96 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 POSTERS_DIR = ROOT / "adapters" / "browser" / "web" / "assets" / "posters"
 
-POWERBUILDER_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1200" width="960" height="1200">
-  <defs>
-    <linearGradient id="cb-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#c69c6d"/>
-      <stop offset="50%" stop-color="#b58958"/>
-      <stop offset="100%" stop-color="#9e7244"/>
-    </linearGradient>
-    <pattern id="cb-flute" width="16" height="16" patternUnits="userSpaceOnUse">
-      <rect width="16" height="16" fill="none"/>
-      <line x1="0" y1="0" x2="16" y2="0" stroke="#855a30" stroke-opacity="0.22" stroke-width="2"/>
-      <line x1="0" y1="8" x2="16" y2="8" stroke="#e2bd91" stroke-opacity="0.14" stroke-width="1"/>
-    </pattern>
-  </defs>
-  <rect width="960" height="1200" fill="#18120c"/>
-  <!-- Outer wooden crate & brick shadow frame -->
-  <rect x="34" y="42" width="892" height="1116" rx="18" fill="#6f4c28" stroke="#422a12" stroke-width="6"/>
-  <!-- Tattered corrugated cardboard sheet -->
-  <polygon points="58,72 904,64 892,588 906,612 894,1132 68,1124 54,608 70,582" fill="url(#cb-bg)" stroke="#5c3d1e" stroke-width="5"/>
-  <polygon points="58,72 904,64 892,588 906,612 894,1132 68,1124 54,608 70,582" fill="url(#cb-flute)"/>
-  <!-- Folding crease -->
-  <line x1="62" y1="594" x2="900" y2="594" stroke="#5b3b1c" stroke-width="4" stroke-dasharray="14 8" opacity="0.65"/>
-  <!-- Duct tape strips -->
-  <polygon points="48,112 192,46 218,86 74,152" fill="#9ea6ad" opacity="0.82"/>
-  <polygon points="752,52 912,118 890,158 730,92" fill="#9ea6ad" opacity="0.82"/>
-  <!-- Hand-lettered marker box -->
-  <rect x="104" y="132" width="752" height="926" rx="12" fill="#cfa678" fill-opacity="0.45" stroke="#2c1d10" stroke-width="4"/>
-  <!-- Line 1 -->
-  <text x="480" y="232" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="48" fill="#1a120b" letter-spacing="1.2">WILL TRADE GENUINE</text>
-  <text x="480" y="294" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="52" fill="#8b1e16" letter-spacing="1">SYBASE POWERBUILDER 6.5</text>
-  <text x="480" y="356" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="48" fill="#1a120b" letter-spacing="1.2">LICENSES FOR A WARM MEAL</text>
-  <line x1="150" y1="396" x2="810" y2="396" stroke="#2c1d10" stroke-width="5" stroke-linecap="round"/>
-  <!-- Line 2 -->
-  <text x="480" y="472" text-anchor="middle" font-family="'Courier New', monospace" font-weight="bold" font-size="27" fill="#1b140d">(No DataWindows were harmed</text>
-  <text x="480" y="512" text-anchor="middle" font-family="'Courier New', monospace" font-weight="bold" font-size="27" fill="#1b140d">in the making of this sign)</text>
-  <!-- Line 3 -->
-  <rect x="132" y="628" width="696" height="196" rx="10" fill="#dfc098" fill-opacity="0.72" stroke="#3a2818" stroke-width="3"/>
-  <text x="480" y="688" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="31" fill="#18120c">Please help: My legacy client-server</text>
-  <text x="480" y="732" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="31" fill="#18120c">app didn't survive Y2K, and SAP</text>
-  <text x="480" y="776" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="31" fill="#18120c">won't return my calls.</text>
-  <!-- Bottom detail stamp & trade hint -->
-  <rect x="164" y="864" width="632" height="118" rx="8" fill="#1b1714" stroke="#d97706" stroke-width="3"/>
-  <text x="480" y="906" text-anchor="middle" font-family="'Courier New', monospace" font-weight="bold" font-size="23" fill="#fbbf24">INCLUDES 3.5" INSTALL FLOPPIES</text>
-  <text x="480" y="940" text-anchor="middle" font-family="'Courier New', monospace" font-size="21" fill="#f3efe6">OS/2 Warp + Windows for Workgroups 3.11</text>
-  <text x="480" y="970" text-anchor="middle" font-family="'Courier New', monospace" font-size="19" fill="#93c5fd">Ask Lefty inside for Hot Soup ($5) to trade</text>
-  <text x="480" y="1098" text-anchor="middle" font-family="monospace" font-size="20" fill="#1f160d">SERIAL POOL: PB65-DW95-1995-Y2K</text>
-</svg>
-"""
-
-POWERBUILDER_BACK_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1200" width="960" height="1200">
-  <defs>
-    <linearGradient id="cbb-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#bf9465"/>
-      <stop offset="50%" stop-color="#ad8050"/>
-      <stop offset="100%" stop-color="#966a3d"/>
-    </linearGradient>
-    <pattern id="cbb-flute" width="16" height="16" patternUnits="userSpaceOnUse">
-      <rect width="16" height="16" fill="none"/>
-      <line x1="0" y1="0" x2="16" y2="0" stroke="#7d5228" stroke-opacity="0.24" stroke-width="2"/>
-      <line x1="0" y1="8" x2="16" y2="8" stroke="#dfb98d" stroke-opacity="0.14" stroke-width="1"/>
-    </pattern>
-  </defs>
-  <rect width="960" height="1200" fill="#18120c"/>
-  <!-- Outer wooden crate & brick shadow frame -->
-  <rect x="34" y="42" width="892" height="1116" rx="18" fill="#6f4c28" stroke="#422a12" stroke-width="6"/>
-  <!-- Flipped corrugated cardboard sheet -->
-  <polygon points="58,68 904,74 892,592 906,616 894,1128 68,1134 54,606 70,584" fill="url(#cbb-bg)" stroke="#5c3d1e" stroke-width="5"/>
-  <polygon points="58,68 904,74 892,592 906,616 894,1128 68,1134 54,606 70,584" fill="url(#cbb-flute)"/>
-  <!-- Folding crease -->
-  <line x1="62" y1="596" x2="900" y2="596" stroke="#5b3b1c" stroke-width="4" stroke-dasharray="14 8" opacity="0.65"/>
-  <!-- Duct tape corners on back -->
-  <polygon points="52,118 188,52 212,90 78,156" fill="#9ea6ad" opacity="0.80"/>
-  <polygon points="756,56 908,120 886,158 734,94" fill="#9ea6ad" opacity="0.80"/>
-  <!-- Reverse side marker box -->
-  <rect x="104" y="136" width="752" height="920" rx="12" fill="#cfa678" fill-opacity="0.48" stroke="#2c1d10" stroke-width="4"/>
-  <text x="480" y="218" text-anchor="middle" font-family="'Courier New', monospace" font-weight="bold" font-size="26" fill="#3a2514" letter-spacing="2">FLIP SIDE — BACKUP PLAN</text>
-  <line x1="180" y1="244" x2="780" y2="244" stroke="#2c1d10" stroke-width="3" stroke-linecap="round"/>
-  <!-- Main Sharpie headline -->
-  <text x="480" y="370" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="68" fill="#1a120b" letter-spacing="1.5">WILL DEBUG YOUR</text>
-  <text x="480" y="458" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="62" fill="#8b1e16" letter-spacing="1.2">UNDOCUMENTED PBL FILES</text>
-  <text x="480" y="546" text-anchor="middle" font-family="Impact, 'Arial Black', sans-serif" font-size="72" fill="#1a120b" letter-spacing="2">FOR SOUP.</text>
-  <!-- Punchline -->
-  <rect x="148" y="652" width="664" height="132" rx="10" fill="#dfc098" fill-opacity="0.76" stroke="#3a2818" stroke-width="3"/>
-  <text x="480" y="728" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="31" fill="#18120c">(That's where the real ransom money is.)</text>
-  <!-- Bottom stamp & trade hint -->
-  <rect x="148" y="844" width="664" height="126" rx="8" fill="#1b1714" stroke="#d97706" stroke-width="3"/>
-  <text x="480" y="896" text-anchor="middle" font-family="'Courier New', monospace" font-weight="bold" font-size="21" fill="#fbbf24">PB 6.5 • PBL / PBD LIBRARIES • DATAWINDOW RESCUE</text>
-  <text x="480" y="938" text-anchor="middle" font-family="'Courier New', monospace" font-size="20" fill="#93c5fd">Ask Lefty inside for Hot Soup ($5) to trade</text>
-  <text x="480" y="1098" text-anchor="middle" font-family="monospace" font-size="20" fill="#1f160d">RANSOM RATE: ONE STEAMING BOWL</text>
-</svg>
-"""
+# NOTE: adapters/browser/web/assets/posters/powerbuilder-sign.webp and
+# adapters/browser/web/assets/posters/powerbuilder-sign-back.webp are hand-scrawled
+# Sharpie-on-cardboard raster artwork and are intentionally not overwritten by
+# this SVG generator.
 
 # NOTE: adapters/browser/web/assets/posters/os2-warp-ad.webp uses genuine 1994 Paul Rand / IBM
 # OS/2 Warp Version 3 box art sourced from Wikimedia Commons (File:OS-2_Warp_Version_3_box_art.svg)
@@ -177,8 +91,6 @@ FLOPPERUS_SIGN_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960
 """
 
 SPECS = [
-    ("powerbuilder-sign.webp", POWERBUILDER_SVG),
-    ("powerbuilder-sign-back.webp", POWERBUILDER_BACK_SVG),
     ("os2-neon-billboard.webp", OS2_NEON_SVG),
     ("flopperus-sign.webp", FLOPPERUS_SIGN_SVG),
 ]
