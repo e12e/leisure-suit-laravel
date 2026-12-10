@@ -4,6 +4,8 @@ This chapter documents the **NextStar For Workgroups 3.11 (`nsfw-lsl`)** storefr
 
 It is derived from the `nsfw-lsl/` benchmark showcase in [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (a standalone comparison fork of [`delaneyj/open-letter-web-devs`](https://github.com/delaneyj/open-letter-web-devs), inspired by <https://open-letter-web-devs.stardustdb.com/>; currently kept private pending public release with no upstream PR intended).
 
+For a seeded interactive preview inside Leisure Suit Laravel itself, see [`examples/nsfw-catalog.lsl`](../../examples/nsfw-catalog.lsl), live on Edge (<https://lsl.updraft.work/?world=nsfw-catalog>) and GitHub Pages (<https://e12e.github.io/leisure-suit-laravel/?world=nsfw-catalog>), while the full 1,008,768-SKU native SQLite WAL Docker binary runs from `e12e/open-letter-web-devs`.
+
 Without the five production patterns covered below, the naive Racket `web-server` + `connection-pool` build delivered ~12.3k req/s in a 232.1 MB container. Applying them scaled the full 1,008,768-SKU parity storefront to **72,319–73,938 req/s** on 1 ARM64 vCPU inside a **67.1 MB** container with **0.00% errors**.
 
 ---

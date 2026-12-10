@@ -1265,11 +1265,11 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F06-01",
     feature: 6,
     tier: 1,
-    title: "listWorlds() exposes all 9 worlds including chirper, client-homepage, and webapp-tutorial",
+    title: "listWorlds() exposes all 10 worlds including chirper, client-homepage, webapp-tutorial, and nsfw-catalog",
     tags: ["bundle", "chirper"],
     fn: async ({ cli }) => {
       const worlds = await cli.listWorldsJs();
-      assert.equal(worlds.length, 9, `Expected 9 bundled worlds, got ${worlds.length}`);
+      assert.equal(worlds.length, 10, `Expected 10 bundled worlds, got ${worlds.length}`);
       const chirper = worlds.find((w) => w.id === "chirper");
       assert.ok(chirper, "Missing chirper in listWorlds()");
       assert.equal(chirper.title, "Chirper");
@@ -1321,7 +1321,7 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F06-04",
     feature: 6,
     tier: 1,
-    title: "Browser #world-select includes chirper alongside all 9 worlds",
+    title: "Browser #world-select includes chirper alongside all 10 worlds",
     tags: ["browser", "chirper"],
     fn: async () => {
       await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar" }, async (page) => {
@@ -1331,12 +1331,14 @@ export function registerTests(suite) {
             text: (o.textContent || "").trim(),
           })),
         );
-        assert.equal(opts.length, 9, `Expected 9 world options, got ${JSON.stringify(opts)}`);
+        assert.equal(opts.length, 10, `Expected 10 world options, got ${JSON.stringify(opts)}`);
         const chirperOpt = opts.find((o) => o.value === "chirper");
         assert.ok(chirperOpt, "Missing <option value='chirper'>");
         assert.equal(chirperOpt.text, "Chirper");
         const workshopOpt = opts.find((o) => o.value === "webapp-tutorial");
         assert.ok(workshopOpt, "Missing <option value='webapp-tutorial'>");
+        const nsfwOpt = opts.find((o) => o.value === "nsfw-catalog");
+        assert.ok(nsfwOpt, "Missing <option value='nsfw-catalog'>");
         page.assertClean("LAUNCH-T1-F06-04");
       });
     },
@@ -1888,6 +1890,7 @@ export function registerTests(suite) {
         "examples/rss-reader.lsl",
         "examples/client-homepage.lsl",
         "examples/webapp-tutorial.lsl",
+        "examples/nsfw-catalog.lsl",
       ];
       for (const rel of files) {
         const src = cli.readRepoFile(rel);
@@ -2025,6 +2028,7 @@ export function registerTests(suite) {
         "examples/rss-reader.lsl",
         "examples/client-homepage.lsl",
         "examples/webapp-tutorial.lsl",
+        "examples/nsfw-catalog.lsl",
       ];
       for (const rel of files) {
         const src = cli.readRepoFile(rel);

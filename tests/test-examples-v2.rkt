@@ -24,6 +24,7 @@
 (define-runtime-path rss-lsl-path "../examples/rss-reader.lsl")
 (define-runtime-path client-lsl-path "../examples/client-homepage.lsl")
 (define-runtime-path workshop-lsl-path "../examples/webapp-tutorial.lsl")
+(define-runtime-path nsfw-lsl-path "../examples/nsfw-catalog.lsl")
 
 (define (run-cmd state text)
   (define parsed (parse-command state text))
@@ -526,7 +527,7 @@
 ;; 4. RacketScript (`racks`) Portability Check Across All 3 Examples
 ;; ---------------------------------------------------------------------------
 
-(test-case "all 9 .lsl examples compile cleanly via RacketScript (racks)"
+(test-case "all 10 .lsl examples compile cleanly via RacketScript (racks)"
   (define racks-exe (find-racks-exe))
   (check-not-false racks-exe "Could not locate racks executable")
   (define tmp-root (make-temporary-file "lsl-v2-racks-~a" 'directory))
@@ -541,7 +542,8 @@
                                   (list "chirper" chirper-lsl-path "chirper.lsl.js")
                                   (list "rss" rss-lsl-path "rss-reader.lsl.js")
                                   (list "client" client-lsl-path "client-homepage.lsl.js")
-                                  (list "workshop" workshop-lsl-path "webapp-tutorial.lsl.js")))])
+                                  (list "workshop" workshop-lsl-path "webapp-tutorial.lsl.js")
+                                  (list "nsfw" nsfw-lsl-path "nsfw-catalog.lsl.js")))])
         (define sub (car entry))
         (define lsl-file (cadr entry))
         (define js-name (caddr entry))

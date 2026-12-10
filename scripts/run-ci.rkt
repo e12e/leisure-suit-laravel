@@ -188,7 +188,8 @@
         "examples/oregon-trail.lsl"
         "examples/where-in-the-world-is-larry.lsl"
         "examples/corporate-wiki.lsl"
-        "examples/corporate-site.lsl"))
+        "examples/corporate-site.lsl"
+        "examples/nsfw-catalog.lsl"))
     (define stage1-tasks
       (list
        (cons "hygiene" (list racket-exe "scripts/check-hygiene.rkt" "--all-history"))

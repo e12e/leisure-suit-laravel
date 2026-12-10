@@ -65,10 +65,10 @@ function assertPlainJsValue(val, path = "root") {
 // A1. listWorlds & default/invalid world handling
 const worlds = listWorlds();
 assertPlainJsValue(worlds, "worlds");
-assert.equal(worlds.length, 9);
+assert.equal(worlds.length, 10);
 assert.deepEqual(
   worlds.map((w) => w.id),
-  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader", "client-homepage", "webapp-tutorial"]
+  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader", "client-homepage", "webapp-tutorial", "nsfw-catalog"]
 );
 for (const w of worlds) {
   assert.equal(typeof w.title, "string");
@@ -86,8 +86,8 @@ for (const arg of [undefined, null, "", "   "]) {
 assert.throws(() => initWorld("unknown-world"), /Unknown worldId/i);
 assert.throws(() => getBlueprint("unknown-world"), /Unknown worldId/i);
 
-// A2. getBlueprint across all 8 worlds
-for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage", "webapp-tutorial"]) {
+// A2. getBlueprint across all 10 worlds
+for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage", "webapp-tutorial", "nsfw-catalog"]) {
   const bp = getBlueprint(wid);
   assertPlainJsValue(bp, `blueprint.${wid}`);
   assert.equal(bp.worldId, wid);
@@ -330,9 +330,9 @@ assert.equal(getBlueprint().worldId, "leftys-bar");
   assert.deepEqual(searchWorld(barState, Object.create(null)), []);
 }
 
-// A7. M1 Iteration 2 regressions: compileLsl on all 8 examples + 25KB LSL, markdownExcerpt/markdownToc on 25KB MD & edge inputs
+// A7. M1 Iteration 2 regressions: compileLsl on all 10 examples + 25KB LSL, markdownExcerpt/markdownToc on 25KB MD & edge inputs
 {
-  for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage", "webapp-tutorial"]) {
+  for (const wid of ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "rss-reader", "chirper", "client-homepage", "webapp-tutorial", "nsfw-catalog"]) {
     const bp = getBlueprint(wid);
     const compiled = compileLsl(bp.lslSource);
     assert.equal(compiled.ok, true, `compileLsl failed for ${wid}`);
@@ -677,7 +677,7 @@ assert.equal(writeWorldIdToLocation("blog-wiki"), false);
     assert.equal(transport.getWorldId(), "tiny-linkedin");
 
     const available = await transport.listWorlds();
-    assert.equal(available.length, 9);
+    assert.equal(available.length, 10);
 
     const smLi = await transport.getSitemap();
     assert.equal(smLi.currentRoom, "networking-lobby");

@@ -198,10 +198,10 @@ assert.ok(afterRestore.scene.things.some((t) => t.name === "VIP Fizz"));
 // 10. PR 22 multi-world / sitemap / search / blueprint exports
 const worlds = listWorlds();
 assertPlainJsValue(worlds, "worlds");
-assert.equal(worlds.length, 9);
+assert.equal(worlds.length, 10);
 assert.deepEqual(
   worlds.map((w) => w.id),
-  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader", "client-homepage", "webapp-tutorial"]
+  ["leftys-bar", "blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader", "client-homepage", "webapp-tutorial", "nsfw-catalog"]
 );
 
 const sitemap = getSitemap(restored);
@@ -2807,7 +2807,7 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   assert.equal(lines.length, 4, "Notification returns no line; 4 requests return 4 JSON-RPC lines");
   assert.equal(lines[0].result.protocolVersion, "2024-11-05");
   assert.ok(lines[1].result.tools.some((t) => t.name === "run_world_command"));
-  assert.equal(lines[2].result.structuredContent.worlds.length, 9);
+  assert.equal(lines[2].result.structuredContent.worlds.length, 10);
   assert.equal(lines[3].result.structuredContent.ok, true);
   assert.equal(lines[3].result.structuredContent.blueprint.title, "Stdio Test");
 

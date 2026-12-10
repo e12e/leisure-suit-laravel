@@ -22,7 +22,8 @@
          (prefix-in chirper: "../../examples/chirper.lsl")
          (prefix-in rss: "../../examples/rss-reader.lsl")
          (prefix-in client: "../../examples/client-homepage.lsl")
-         (prefix-in workshop: "../../examples/webapp-tutorial.lsl"))
+         (prefix-in workshop: "../../examples/webapp-tutorial.lsl")
+         (prefix-in nsfw: "../../examples/nsfw-catalog.lsl"))
 
 (provide
  listWorlds
@@ -100,6 +101,7 @@
 (define rss-lsl-source (include-lsl-source "rss-reader.lsl"))
 (define client-lsl-source (include-lsl-source "client-homepage.lsl"))
 (define workshop-lsl-source (include-lsl-source "webapp-tutorial.lsl"))
+(define nsfw-lsl-source (include-lsl-source "nsfw-catalog.lsl"))
 
 ;; ---------------------------------------------------------------------------
 ;; Multi-World Registry & Opaque State Wrapper
@@ -120,7 +122,8 @@
    (world-entry "chirper" chirper:world-spec chirper:make-world-state chirper-lsl-source)
    (world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)
    (world-entry "client-homepage" client:world-spec client:make-world-state client-lsl-source)
-   (world-entry "webapp-tutorial" workshop:world-spec workshop:make-world-state workshop-lsl-source)))
+   (world-entry "webapp-tutorial" workshop:world-spec workshop:make-world-state workshop-lsl-source)
+   (world-entry "nsfw-catalog" nsfw:world-spec nsfw:make-world-state nsfw-lsl-source)))
 
 (define (find-world-entry wid)
   (let loop ([es world-entries])

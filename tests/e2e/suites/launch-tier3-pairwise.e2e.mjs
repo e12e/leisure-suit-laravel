@@ -1026,7 +1026,7 @@ export function registerTests(suite) {
     fn: async ({ cli }) => {
       const entry = await cli.loadJsEntry();
       const worlds = await cli.listWorldsJs();
-      assert.equal(worlds.length, 9, `Expected 9 bundled worlds, got ${worlds.length}`);
+      assert.equal(worlds.length, 10, `Expected 10 bundled worlds, got ${worlds.length}`);
       assert.ok(worlds.some((w) => w.id === "chirper"), "chirper must be in listWorlds()");
 
       const st0 = await cli.initWorldJs("chirper");
