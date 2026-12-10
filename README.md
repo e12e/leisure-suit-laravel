@@ -17,6 +17,12 @@ Leisure Suit Laravel traces directly to the "Laravel Multiverse" wave of ports a
 
 That remark suggested mapping Laravel's web primitives (schemas, relations, routes, middleware, controllers) onto Inform 7's natural-language world model (kinds, relations, rooms, rulebooks) and Sierra/LucasArts adventure conventions (*Leisure Suit Larry* / Lefty's Bar, SCUMM verb grid, Zork parser).
 
+## Benchmark Showcase: NextStar For Workgroups 3.11 (`nsfw-lsl`)
+
+A full 1,008,768-SKU e-commerce benchmark storefront built with `#lang lsl`, Phase-1 Zope TAL/METAL templates (`0 B` client JavaScript), SQLite WAL covering indexes, direct `racket/tcp` HTTP/1.1 wire caching, and a `67.1 MB` multi-stage `raco exe` Docker image lives in our comparison fork [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (forked from [`delaneyj/open-letter-web-devs`](https://github.com/delaneyj/open-letter-web-devs), inspired by <https://open-letter-web-devs.stardustdb.com/>; currently kept private pending public release, with no upstream PR intended).
+
+With storefront visual and payload parity enabled (product thumbnails, descriptions, related parts, inlined CSS, and `-`/`+` cart controls), `nsfw-lsl` sustains **72,319 req/s** at `c=64` (`1.00 ms` p95) and **73,189 req/s** at `c=512` (`0.00%` errors, `255 MB` peak RSS) on 1 ARM64 vCPU — compared with `66,075 req/s` (`data-faster-go`, Go 1.25), `19,182 req/s` (`datastar-js`, Bun), and `391 req/s` (Remix 3, Node 24) on the same Docker harness. See the walkthrough in [`docs/tutorial/11-nsfw-high-performance-catalog.md`](docs/tutorial/11-nsfw-high-performance-catalog.md).
+
 ## Live Demo & Deployment Targets
 
 - **Primary Edge App (WebAuthn Passkeys + Multi-Tenant Sites + MCP):** <https://lsl.updraft.work/>
@@ -62,7 +68,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — Self-hosting guide (static HTML snapshots vs. local `IndexedDB` vs. Native Racket + SQLite/Docker vs. your own Cloudflare Workers + D1 + R2 + WAF)
-- [`docs/tutorial/README.md`](docs/tutorial/README.md) — 10-chapter handbook (`00-quickstart-wiki.md` through `09-chirper.md`) mapping PHP Laravel (`laravel.com/docs` and the official *Chirper* Bootcamp) to `#lang lsl`, with a 10-minute wiki quickstart (`00-quickstart-wiki.md`), Tiny LinkedIn, RSS Reader (`08-rss-reader.md`), and Chirper (`09-chirper.md`) build guides
+- [`docs/tutorial/README.md`](docs/tutorial/README.md) — 12-chapter handbook (`00-quickstart-wiki.md` through `11-nsfw-high-performance-catalog.md`) mapping PHP Laravel (`laravel.com/docs` and the official *Chirper* Bootcamp) and the 1M-SKU `nsfw-lsl` benchmark storefront to `#lang lsl`, with a 10-minute wiki quickstart (`00-quickstart-wiki.md`), Tiny LinkedIn, RSS Reader (`08-rss-reader.md`), Chirper (`09-chirper.md`), and high-performance `nsfw-lsl` tuning (`11-nsfw-high-performance-catalog.md`)
 - [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, v3 (Waves A–E), and v4 (Waves 1–6)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit

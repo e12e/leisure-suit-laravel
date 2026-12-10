@@ -1,8 +1,8 @@
 # Tutorial: PHP Laravel to Leisure Suit Laravel
 
-This handbook documents *Leisure Suit Laravel* (`#lang lsl`) chapter by chapter alongside its conceptual counterparts in standard PHP Laravel (`laravel.com/docs` and the official Laravel Bootcamp). Chapters 01 through 07 cover the Racket v9.3 runtime, the portable `#lang racket/base` core, the browser RacketScript bundle, and the native or edge adapters alongside a progressive Tiny LinkedIn build-along. Chapters 08 and 09 walk step by step through two complete applications: an RSS Reader and a `#lang lsl` rebuild of the official PHP Laravel Bootcamp (*Chirper*).
+This handbook documents *Leisure Suit Laravel* (`#lang lsl`) chapter by chapter alongside its conceptual counterparts in standard PHP Laravel (`laravel.com/docs` and the official Laravel Bootcamp). Chapters 01 through 07 cover the Racket v9.3 runtime, the portable `#lang racket/base` core, the browser RacketScript bundle, and the native or edge adapters alongside a progressive Tiny LinkedIn build-along. Chapters 08 and 09 walk step by step through two complete applications (RSS Reader and *Chirper*), Chapter 10 covers interactive blog/wiki comment threads and RSS feeds, and Chapter 11 documents scaling `#lang lsl` + Zope TAL/METAL to a 1,008,768-SKU SQLite storefront (`nsfw-lsl`, derived from [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs)).
 
-Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` module verified by `scripts/check_tutorial_snippets.py` against both native Racket (`#lang lsl`) and `racketscript-compiler` (`racks`). For deploying outside our demo infrastructure (static hosts, Linux VPS, Docker, or your own Cloudflare account), see [docs/SELF_HOSTING.md](../SELF_HOSTING.md).
+Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` module verified by `scripts/check-tutorial-snippets.rkt` against both native Racket (`#lang lsl`) and `racketscript-compiler` (`racks`). For deploying outside our demo infrastructure (static hosts, Linux VPS, Docker, or your own Cloudflare account), see [docs/SELF_HOSTING.md](../SELF_HOSTING.md).
 
 ## Chapter Index
 
@@ -19,6 +19,7 @@ Every fenced `lsl` code block in these chapters is a standalone `#lang lsl` modu
 | [08. Step-by-Step Build: RSS Reader](08-rss-reader.md) | Complete progressive build of `examples/rss-reader.lsl` (`Feed`/`Article`, `FeedItem`, `/inbox`/`/feeds`/`/saved`, `401` Reader Pass guards) | Resourceful Routes & Policies |
 | [09. PHP Laravel Bootcamp Rebuild: Chirper](09-chirper.md) | Step-by-step `#lang lsl` port of the official PHP Laravel *Chirper* tutorial (`Author`/`Chirp`, `Authorship`, `403` owner policies, notifications) | Laravel Bootcamp (*Chirper*) |
 | [10. Interactive Blog, Wiki, Comments & RSS](10-interactive-blog-comments-rss.md) | Interactive in-game workshop (`examples/webapp-tutorial.lsl`) plus standalone blog/wiki, `Comment` threads, `/feed.xml`, and `rss-reader` wiring | Interactive Full-Stack Guide |
+| [11. High-Performance Zero-JS Storefront (`nsfw-lsl`)](11-nsfw-high-performance-catalog.md) | 1M-SKU zero-JS catalog derived from [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs): Phase-1 TAL/METAL, covering indexes, dual WAL connections, `racket/tcp` wire cache, and `raco exe` packaging | High-Concurrency Catalog & Tuning |
 
 ## Concept Crosswalk: PHP Laravel vs. Leisure Suit Laravel
 
@@ -70,7 +71,7 @@ Chapter 09 ([09. PHP Laravel Bootcamp Rebuild: Chirper](09-chirper.md)) ports PH
 mise run check-tools
 mise run setup-pkg
 mise run test
-python3 scripts/check_tutorial_snippets.py
+racket scripts/check-tutorial-snippets.rkt
 ```
 
 All commands above run from the repository root. See [01. Installation, CLI, and Structure](01-installation.md) for toolchain installation details.
