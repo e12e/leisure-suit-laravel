@@ -28,3 +28,4 @@
 | [0024](0024-cloudflare-cli-cf-migration.md) | Migration from Wrangler and Dashboard Operations to Cloudflare CLI (`cf` 1.0) | Accepted |
 | [0025](0025-deployment-surfaces-fusebox-layouts-and-tal-metal-templates.md) | Deployment Surface Stripping, Fusebox Sections/Layouts, and Zope TAL/METAL Templates | Accepted |
 | [0026](0026-racket-tal-metal-and-unified-core-rendering.md) | Racket-Native Zope TAL/METAL Templates and Unified `core/` Rendering Pipeline | Accepted |
+| [0027](0027-browser-wasm-intent-translation.md) | Tiered Browser WASM Intent Translation Over Rigid `#lang lsl` | Accepted |

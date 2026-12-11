@@ -697,3 +697,27 @@
   (check-equal? (parse-command st-fill "edit \"A\" \"Alpha\"")
                 (parse-ok (action 'update 'a #f (hasheq 'name "Alpha"))))
   (check-pred parse-error? (parse-command st-fill "x \"\"")))
+
+(test-case "Tier-0 natural English conversational wrappers, multi-word phrases, and fuzzy typo resolution"
+  (define s-alley (make-initial-state (make-parser-test-spec)))
+  (define s-bar (world-set-current-room s-alley 'bar))
+
+  ;; Conversational wrappers & multi-word phrases
+  (check-equal? (parse-command s-alley "Can I pick up the ID card?")
+                (parse-ok (action 'take 'id-card #f (hasheq))))
+  (check-equal? (parse-command s-bar "I want to talk to Lefty")
+                (parse-ok (action 'talk 'lefty #f (hasheq))))
+  (check-equal? (parse-command s-bar "Could you please look around?")
+                (parse-ok (action 'look #f #f (hasheq))))
+  (check-equal? (parse-command s-bar "Let's check inventory")
+                (parse-ok (action 'inventory #f #f (hasheq))))
+  (check-equal? (parse-command s-bar "I would like to head north")
+                (parse-ok (action 'go 'north #f (hasheq))))
+
+  ;; Levenshtein fuzzy fallback for minor typos on visible things
+  (check-equal? (parse-command s-bar "examine countr")
+                (parse-ok (action 'examine 'bar-counter #f (hasheq))))
+  (check-equal? (parse-command s-bar "talk to lefy")
+                (parse-ok (action 'talk 'lefty #f (hasheq))))
+  (check-equal? (parse-command s-bar "inspect mahogny")
+                (parse-ok (action 'examine 'bar-counter #f (hasheq)))))

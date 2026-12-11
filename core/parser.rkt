@@ -232,9 +232,16 @@
 
 (define multiword-verb-table
   '(("look" "at" . examine)
+    ("look" "around" . look)
     ("check" "out" . examine)
+    ("tell" "me" . examine)
+    ("what" "is" . examine)
+    ("whats" "the" . examine)
+    ("what's" "the" . examine)
     ("pick" "up" . take)
     ("put" "down" . drop)
+    ("set" "down" . drop)
+    ("put" "away" . drop)
     ("talk" "to" . talk)
     ("talk" "with" . talk)
     ("speak" "to" . talk)
@@ -242,14 +249,76 @@
     ("chat" "with" . talk)
     ("chat" "to" . talk)
     ("go" "to" . go)
+    ("go" "into" . go)
     ("walk" "to" . go)
+    ("walk" "into" . go)
+    ("walk" "over" . go)
     ("head" "to" . go)
+    ("head" "over" . go)
+    ("step" "into" . go)
     ("get" "in" . go)
     ("get" "out" . go)
     ("fast" "travel" . travel)
     ("travel" "to" . travel)
     ("warp" "to" . travel)
-    ("look" "up" . search)))
+    ("look" "up" . search)
+    ("search" "for" . search)
+    ("check" "inventory" . inventory)
+    ("show" "inventory" . inventory)
+    ("my" "inventory" . inventory)))
+
+(define conversational-prefixes
+  '(("i" "would" "like" "to")
+    ("go" "ahead" "and")
+    ("i" "want" "to")
+    ("i" "need" "to")
+    ("i'd" "like" "to")
+    ("id" "like" "to")
+    ("could" "you" "please")
+    ("can" "you" "please")
+    ("would" "you" "please")
+    ("can" "i")
+    ("could" "i")
+    ("may" "i")
+    ("can" "you")
+    ("could" "you")
+    ("would" "you")
+    ("let" "me")
+    ("let's")
+    ("lets")
+    ("try" "to")
+    ("please")
+    ("kindly")
+    ("just")
+    ("now")
+    ("ok")
+    ("okay")))
+
+(define (tokens-start-with? tokens prefix)
+  (let loop ([ts tokens] [ps prefix])
+    (cond
+      [(null? ps) ts]
+      [(null? ts) #f]
+      [(string=? (car ts) (car ps)) (loop (cdr ts) (cdr ps))]
+      [else #f])))
+
+(define (strip-conversational-prefix tokens)
+  (let outer ([cur tokens] [steps 0])
+    (cond
+      [(or (>= steps 4) (null? cur) (null? (cdr cur))) cur]
+      [else
+       (define matched
+         (let loop ([ps conversational-prefixes])
+           (cond
+             [(null? ps) #f]
+             [else
+              (define rem (tokens-start-with? cur (car ps)))
+              (if (and rem (pair? rem))
+                  rem
+                  (loop (cdr ps)))])))
+       (if matched
+           (outer matched (+ steps 1))
+           cur)])))
 
 (define (match-multiword-verb tokens)
   (if (or (null? tokens) (null? (cdr tokens)))
@@ -491,6 +560,63 @@
   (define combined (string-append name-lower " " id-str))
   (all-tokens-match? tokens combined words))
 
+(define (levenshtein-distance a b)
+  (define la (string-length a))
+  (define lb (string-length b))
+  (cond
+    [(= la 0) lb]
+    [(= lb 0) la]
+    [(> (abs (- la lb)) 2) 3]
+    [else
+     (define prev (make-vector (+ lb 1) 0))
+     (define curr (make-vector (+ lb 1) 0))
+     (let init ([j 0])
+       (when (<= j lb)
+         (vector-set! prev j j)
+         (init (+ j 1))))
+     (let loop-i ([i 1])
+       (when (<= i la)
+         (vector-set! curr 0 i)
+         (define ca (string-ref a (- i 1)))
+         (let loop-j ([j 1])
+           (when (<= j lb)
+             (define cost (if (char=? ca (string-ref b (- j 1))) 0 1))
+             (define del (+ (vector-ref prev j) 1))
+             (define ins (+ (vector-ref curr (- j 1)) 1))
+             (define sub (+ (vector-ref prev (- j 1)) cost))
+             (define best (if (< del ins) del ins))
+             (vector-set! curr j (if (< sub best) sub best))
+             (loop-j (+ j 1))))
+         (let copy-j ([j 0])
+           (when (<= j lb)
+             (vector-set! prev j (vector-ref curr j))
+             (copy-j (+ j 1))))
+         (loop-i (+ i 1))))
+     (vector-ref prev lb)]))
+
+(define (fuzzy-token-matches-words? tok words)
+  (define tlen (string-length tok))
+  (define max-dist (cond [(< tlen 4) 0] [(<= tlen 5) 1] [else 2]))
+  (if (= max-dist 0)
+      (if (member tok words) #t #f)
+      (let loop ([ws words])
+        (cond
+          [(null? ws) #f]
+          [(<= (levenshtein-distance tok (car ws)) max-dist) #t]
+          [else (loop (cdr ws))]))))
+
+(define (thing-fuzzy-match? t tokens)
+  (define id-str (symbol->string (thing-inst-id t)))
+  (define name-lower (str-downcase (thing-inst-name t)))
+  (define words (safe-append (split-words-for-match name-lower)
+                             (split-words-for-match id-str)))
+  (and (pair? tokens)
+       (let loop ([ts tokens])
+         (cond
+           [(null? ts) #t]
+           [(fuzzy-token-matches-words? (car ts) words) (loop (cdr ts))]
+           [else #f]))))
+
 ;; Returns (values resolved-thing-or-#f parse-err-or-ambig)
 (define (resolve-thing-inst-in-pool pool tokens)
   (define phrase (str-join tokens " "))
@@ -519,7 +645,19 @@
                                              (thing-inst-name t)))
                            partials)))]
        [else
-        (values #f #f)])]))
+        (define fuzzies
+          (safe-filter (lambda (t) (thing-fuzzy-match? t tokens)) pool))
+        (cond
+          [(and (pair? fuzzies) (null? (cdr fuzzies)))
+           (values (car fuzzies) #f)]
+          [(pair? fuzzies)
+           (values #f
+                   (ambiguous-result
+                    (safe-map (lambda (t) (cons (symbol->string (thing-inst-id t))
+                                                (thing-inst-name t)))
+                              fuzzies)))]
+          [else
+           (values #f #f)])])]))
 
 ;; Returns (values resolved-sym parse-err-or-ambig)
 (define (resolve-thing-noun-in-pool pool tokens)
@@ -1104,19 +1242,9 @@
               (hasheq 'name (car quoted-list))
               (hasheq)))
         (define raw-tokens (tokenize-unquoted unquoted))
-        (define tokens
-          (if (and (pair? raw-tokens)
-                   (string=? (car raw-tokens) "please")
-                   (pair? (cdr raw-tokens)))
-              (cdr raw-tokens)
-              raw-tokens))
+        (define tokens (strip-conversational-prefix raw-tokens))
         (define raw-marked (tokenize-unquoted marked))
-        (define marked-tokens
-          (if (and (pair? raw-marked)
-                   (string=? (car raw-marked) "please")
-                   (pair? (cdr raw-marked)))
-              (cdr raw-marked)
-              raw-marked))
+        (define marked-tokens (strip-conversational-prefix raw-marked))
         (define u-match
           (if (pair? (world-spec-understand-rules (world-state-spec state)))
               (match-understand-action state marked-tokens quoted-list)
