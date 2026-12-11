@@ -268,60 +268,16 @@
           <div id="adventure-unlock-banner" class="adventure-unlock-banner" role="status" hidden></div>
         </section>
 
-        <section aria-labelledby="transcript-heading" class="panel transcript-panel">
-          <div class="section-bar">
-            <h2 id="transcript-heading">Turn Transcript</h2>
-          </div>
-          <details id="transcript-drawer" class="transcript-drawer" open>
-            <summary class="transcript-drawer-summary">Turn Transcript History</summary>
-            <ol id="transcript" class="transcript-list"></ol>
-          </details>
-        </section>
-
         <section aria-labelledby="controls-heading" class="panel controls-panel">
-          <div class="section-bar">
-            <h2 id="controls-heading">Actions &amp; Command Input</h2>
-          </div>
-
-          <div class="sentence-bar">
-            <span id="sentence-preview" class="sentence-preview">EXAMINE ...</span>
-            <button type="button" id="execute-sentence-btn" class="action-btn primary-btn">Execute</button>
-          </div>
-
-          <div id="order-panel" class="order-panel" hidden>
-            <label for="order-drink-name">Item name</label>
-            <input id="order-drink-name" type="text" value="House Special" autocomplete="off">
-            <button type="button" id="order-submit-btn" class="action-btn primary-btn">Order</button>
-          </div>
-
-          <div class="scumm-grid">
-            <div class="verb-column">
-              <details id="mobile-verb-drawer" class="mobile-verb-drawer" open>
-                <summary class="mobile-verb-summary">SCUMM Verbs</summary>
-                <div id="verb-grid" class="verb-grid" role="group" aria-label="SCUMM Verbs"></div>
-              </details>
-            </div>
-
-            <div class="lists-column">
-              <div class="sub-panel">
-                <h3>Visible Objects</h3>
-                <ul id="room-objects-list" class="chip-list"></ul>
-              </div>
-              <div class="sub-panel">
-                <h3>Inventory</h3>
-                <ul id="inventory-list" class="chip-list"></ul>
-              </div>
-              <div class="sub-panel">
-                <h3>Exits</h3>
-                <ul id="exits-list" class="chip-list"></ul>
-              </div>
-            </div>
-          </div>
+          <h2 id="controls-heading" class="visually-hidden">Command Input &amp; Controls</h2>
 
           <form id="parser-form" class="parser-form">
-            <label for="parser-input">Command parser</label>
-            <span id="parser-hint" class="hint-text">
-              Type a command (for example: look, inventory, map, search, or go north) or use Up/Down for history.
+            <div class="parser-header-row">
+              <label for="parser-input" class="parser-prompt-label">Command</label>
+              <div id="ai-intent-slot" class="ai-intent-slot" data-slot="ai-intent"></div>
+            </div>
+            <span id="parser-hint" class="visually-hidden">
+              Type natural English or an LSL command (for example: look, inventory, map, search, or go north) or use Up/Down for history.
             </span>
             <div class="parser-row">
               <span class="prompt-glyph" aria-hidden="true">&gt;</span>
@@ -330,14 +286,64 @@
                 type="text"
                 list="parser-autocomplete"
                 aria-describedby="parser-hint"
+                placeholder="What do you want to do? (e.g. look around, take badge, go east)"
                 autocomplete="off"
                 spellcheck="false"
               >
               <button type="submit" id="parser-submit-btn" class="action-btn primary-btn">Send</button>
             </div>
+            <div id="ai-intent-feedback" class="ai-intent-feedback" role="status" aria-live="polite" hidden></div>
             <datalist id="parser-autocomplete"></datalist>
             <div id="parser-suggestions" class="parser-suggestions" data-autocomplete="true" role="group" aria-label="Command suggestions"></div>
           </form>
+
+          <div id="order-panel" class="order-panel" hidden>
+            <label for="order-drink-name">Item name</label>
+            <input id="order-drink-name" type="text" value="House Special" autocomplete="off">
+            <button type="button" id="order-submit-btn" class="action-btn primary-btn">Order</button>
+          </div>
+
+          <details id="classic-controls-drawer" class="classic-controls-drawer">
+            <summary class="classic-controls-summary">Controls, Objects &amp; Inventory</summary>
+            <div class="classic-controls-body">
+              <div class="sentence-bar">
+                <span id="sentence-preview" class="sentence-preview">EXAMINE ...</span>
+                <button type="button" id="execute-sentence-btn" class="action-btn primary-btn">Execute</button>
+              </div>
+
+              <div class="scumm-grid">
+                <div class="verb-column">
+                  <details id="mobile-verb-drawer" class="mobile-verb-drawer">
+                    <summary class="mobile-verb-summary">SCUMM Verbs</summary>
+                    <div id="verb-grid" class="verb-grid" role="group" aria-label="SCUMM Verbs"></div>
+                  </details>
+                </div>
+
+                <div class="lists-column">
+                  <div class="sub-panel">
+                    <h3>Visible Objects</h3>
+                    <ul id="room-objects-list" class="chip-list"></ul>
+                  </div>
+                  <div class="sub-panel">
+                    <h3>Inventory</h3>
+                    <ul id="inventory-list" class="chip-list"></ul>
+                  </div>
+                  <div class="sub-panel">
+                    <h3>Exits</h3>
+                    <ul id="exits-list" class="chip-list"></ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section aria-labelledby="transcript-heading" class="panel transcript-panel">
+          <h2 id="transcript-heading" class="visually-hidden">Turn Transcript</h2>
+          <details id="transcript-drawer" class="transcript-drawer">
+            <summary class="transcript-drawer-summary">Turn Transcript History</summary>
+            <ol id="transcript" class="transcript-list"></ol>
+          </details>
         </section>
       </div>
 
