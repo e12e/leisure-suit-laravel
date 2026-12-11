@@ -81,6 +81,8 @@
     "vote-board.js"
     "computer-ui.js"
     "chat-companion.js"
+    "ai-intent.js"
+    "ai-worker.js"
     "admin-observability.js"
     "styles/computer.css"
     "styles/web-archetypes.css"

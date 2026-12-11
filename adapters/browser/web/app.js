@@ -39,6 +39,7 @@ import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
 import { createComputerScreenController } from "./computer-ui.js";
 import { createChatCompanionController } from "./chat-companion.js";
+import { createBrowserIntentController } from "./ai-intent.js";
 import { createVoteBoardController, parseVoteCommand } from "./vote-board.js";
 import {
   createMediaCaptureController,
@@ -195,6 +196,8 @@ const dom = {
   parserInput: document.getElementById("parser-input"),
   parserAutocomplete: document.getElementById("parser-autocomplete"),
   parserSuggestions: document.getElementById("parser-suggestions"),
+  aiIntentSlot: document.getElementById("ai-intent-slot"),
+  aiIntentFeedback: document.getElementById("ai-intent-feedback"),
   resetBtn: document.getElementById("reset-btn"),
   exportBtn: document.getElementById("export-btn"),
   importBtn: document.getElementById("import-btn"),
@@ -1577,9 +1580,46 @@ async function executeCommandString(cmdText) {
     announce(handledRes.messages[0]);
     return handledRes;
   }
-  const res = await appState.transport.runCommand(trimmed);
+  appState.aiIntentController?.showFeedback?.("");
+  let res = await appState.transport.runCommand(trimmed);
+  let transcriptPrompt = `> ${trimmed}`;
+
+  const isParseFailure =
+    res &&
+    res.ok === false &&
+    (!res.status || res.status === 400 || res.status === 422) &&
+    !res.unlockHint;
+
+  if (
+    isParseFailure &&
+    appState.aiIntentController &&
+    appState.aiIntentController.getMode() !== "off"
+  ) {
+    const translated = await appState.aiIntentController.translate(
+      trimmed,
+      appState.vocabulary,
+    );
+    if (translated?.ok && translated.intent) {
+      if (translated.needsConfirmation) {
+        appState.aiIntentController.showFeedback(
+          `Confirm translated action (${translated.source}):`,
+          { confirmIntent: translated.intent, rawText: trimmed },
+        );
+        announce(`Confirm ${translated.canonical}`);
+        return res;
+      }
+      const { verb, direct, indirect, name } = translated.intent;
+      const payload = name ? { name } : {};
+      res = await appState.transport.runAction(verb, direct, indirect, payload);
+      transcriptPrompt = `> ${trimmed}  [-> ${translated.canonical}]`;
+      appState.aiIntentController.showFeedback(
+        `Interpreted "${trimmed}" -> ${translated.canonical} (${translated.source})`,
+      );
+    }
+  }
+
   renderScene(res);
-  appendTranscriptEntry(`> ${trimmed}`, res);
+  appendTranscriptEntry(transcriptPrompt, res);
   await refreshSitemapAndViews();
   await handleResponseSideEffects(res, { preserveMode: true });
   maybeOpenPosterFromCommand(trimmed, res);
@@ -2667,6 +2707,21 @@ async function initApp() {
       } catch {
         return "";
       }
+    },
+    onAnnounce: announce,
+  });
+
+  appState.aiIntentController = createBrowserIntentController({
+    slotEl: dom.aiIntentSlot,
+    feedbackEl: dom.aiIntentFeedback,
+    onConfirmAction: async (intent) => {
+      const payload = intent.name ? { name: intent.name } : {};
+      await executeStructuredAction(
+        intent.verb,
+        intent.direct,
+        intent.indirect,
+        payload,
+      );
     },
     onAnnounce: announce,
   });
