@@ -302,7 +302,23 @@
                  "#111214" "#18191c" "#202226" "#fafafa" "#a1a1aa" "#343840"
                  "#fafafa" "#e4e4e7")
     (make-chrome "marketing-minimal" #:nav-style "top-bar")
-    '())))
+    '())
+
+   (design-preset
+    "catalog-store"
+    "Catalog Store"
+    "business"
+    "editorial"
+    "catalog-store"
+    "browse"
+    "all"
+    (make-typography SANS-STACK SANS-STACK MONO-STACK "72ch")
+    (make-tokens "#f4f6f8" "#ffffff" "#eef2f6" "#0f172a" "#475569" "#cbd5e1"
+                 "#0f766e" "#0f766e"
+                 "#0d1117" "#161b22" "#1f2630" "#f1f5f9" "#94a3b8" "#303a48"
+                 "#2dd4bf" "#5eead4")
+    (make-chrome "storefront-grid" #:breadcrumbs? #t #:nav-style "top-bar")
+    '("workgroups-catalog" "storefront"))))
 
 (define canonical-design-keys
   (safe-map design-preset-key design-presets))

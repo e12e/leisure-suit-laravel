@@ -6,7 +6,7 @@ Intro is "Curated 12-SKU browser showcase of the NextStar For Workgroups 3.11 st
 Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
-Design is "corporate-swiss".
+Design is "catalog-store".
 Map title is "Catalog Directory".
 Soundtrack is "space-editorial".
 Status shows Product and Requisition.

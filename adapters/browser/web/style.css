@@ -2,5 +2,6 @@
 @import url("./styles/tokens.css");
 @import url("./styles/stage.css");
 @import url("./styles/modes.css");
+@import url("./styles/web-archetypes.css");
 @import url("./styles/audio-tracker.css");
 @import url("./styles/computer.css");

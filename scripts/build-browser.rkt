@@ -83,6 +83,7 @@
     "chat-companion.js"
     "admin-observability.js"
     "styles/computer.css"
+    "styles/web-archetypes.css"
     "manifest.webmanifest"
     "sw.js"
     "sw-precache-manifest.json"
