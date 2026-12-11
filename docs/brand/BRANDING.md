@@ -6,6 +6,7 @@
 
 ## Reference Mockups
 
+- Expanded alternatives, slogans, and visual boards (Directions A–D): [`docs/brand/BRAND-ALTERNATIVES.md`](BRAND-ALTERNATIVES.md)
 - Brand identity exploration sheet: [`docs/assets/brand/lsl-brand-identity-exploration-mockups.jpg`](../assets/brand/lsl-brand-identity-exploration-mockups.jpg)
 - Telefax cover sheet (`FORM LSL-FAX-01`): [`docs/assets/brand/lsl-telefax-cover-sheet-mockup.jpg`](../assets/brand/lsl-telefax-cover-sheet-mockup.jpg)
 
