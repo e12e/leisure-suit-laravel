@@ -3,7 +3,7 @@
 (require rackunit
          "../core/design.rkt")
 
-(test-case "canonical-design-keys covers all 11 design presets across wiki, vintage, and business"
+(test-case "canonical-design-keys covers all 12 design presets across wiki, vintage, and business"
   (check-equal?
    canonical-design-keys
    '("wikipedia"
@@ -16,11 +16,14 @@
      "swiss-business"
      "classic-editorial"
      "warm-craft"
-     "minimal-studio"))
+     "minimal-studio"
+     "catalog-store"))
   (check-not-false (member "clean-business" all-design-preset-keys))
   (check-not-false (member "corporate-swiss" all-design-preset-keys))
   (check-not-false (member "corporate-editorial" all-design-preset-keys))
-  (check-not-false (member "editorial" all-design-preset-keys)))
+  (check-not-false (member "editorial" all-design-preset-keys))
+  (check-not-false (member "workgroups-catalog" all-design-preset-keys))
+  (check-not-false (member "storefront" all-design-preset-keys)))
 
 (test-case "resolve-design-preset normalizes case, whitespace, and legacy aliases"
   (check-equal? (canonical-design-key "Wikipedia") "wikipedia")
@@ -41,7 +44,12 @@
   (define p-ed (resolve-design-preset "editorial"))
   (check-pred design-preset? p-ed)
   (check-equal? (design-preset-key p-ed) "classic-editorial")
-  (check-equal? (design-preset-family p-ed) "business"))
+  (check-equal? (design-preset-family p-ed) "business")
+
+  (define p-store (resolve-design-preset "workgroups-catalog"))
+  (check-pred design-preset? p-store)
+  (check-equal? (design-preset-key p-store) "catalog-store")
+  (check-equal? (design-preset-site-presentation p-store) "catalog-store"))
 
 (test-case "design-preset-info exports typography, tokens, chrome, and family for all presets"
   (for ([k (in-list canonical-design-keys)])
