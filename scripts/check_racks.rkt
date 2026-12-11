@@ -6,13 +6,25 @@
          racket/system
          setup/dirs)
 
-(define (find-racks-exe)
-  (define user-bin (find-user-console-bin-dir))
-  (define sys-bin (find-console-bin-dir))
-  (or (and user-bin (file-exists? (build-path user-bin "racks")) (build-path user-bin "racks"))
-      (and sys-bin (file-exists? (build-path sys-bin "racks")) (build-path sys-bin "racks"))
-      (find-executable-path "racks")
-      (error 'check_racks "Could not locate racks executable in user/system console bin dir or PATH")))
+(define (find-racket-exe)
+  (define exec-p (find-system-path 'exec-file))
+  (if (and (absolute-path? exec-p) (file-exists? exec-p))
+      exec-p
+      (or (find-executable-path "racket")
+          (error 'check_racks "Could not locate racket executable"))))
+
+(define (find-racks-cmd)
+  (if (eq? (system-type 'os) 'windows)
+      (cons (find-racket-exe) '("-l" "racketscript/compiler/main" "--"))
+      (let ([user-bin (find-user-console-bin-dir)]
+            [sys-bin (find-console-bin-dir)])
+        (define exe
+          (or (and user-bin (file-exists? (build-path user-bin "racks")) (build-path user-bin "racks"))
+              (and sys-bin (file-exists? (build-path sys-bin "racks")) (build-path sys-bin "racks"))
+              (find-executable-path "racks")))
+        (if exe
+            (cons exe '())
+            (cons (find-racket-exe) '("-l" "racketscript/compiler/main" "--"))))))
 
 (define (bundle-root-target? target)
   (define fname (file-name-from-path target))
@@ -41,16 +53,21 @@
       [else
        (loop (cdr rest) jobs (cons (car rest) targets))])))
 
-(define racks-exe (find-racks-exe))
+(define racks-cmd (find-racks-cmd))
+
+(define (run-racks! out-dir target)
+  (apply system* (car racks-cmd)
+         (append (cdr racks-cmd)
+                 (list "-t" "plain" "-n" "-d" out-dir target))))
 
 (define (check-one! target)
   (if (bundle-root-target? target)
-      (system* racks-exe "-t" "plain" "-n" "-d" "js-build" target)
+      (run-racks! "js-build" target)
       (let ([tmp-dir (make-temporary-directory "lsl-racks-~a")])
         (dynamic-wind
           void
           (lambda ()
-            (system* racks-exe "-t" "plain" "-n" "-d" (path->string tmp-dir) target))
+            (run-racks! (path->string tmp-dir) target))
           (lambda ()
             (when (directory-exists? tmp-dir)
               (with-handlers ([exn:fail:filesystem? void])
