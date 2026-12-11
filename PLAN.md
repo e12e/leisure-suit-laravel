@@ -738,3 +738,9 @@ All v2 priorities (P0–P6) and Waves 7–12 (PRs 17–28) are implemented:
 | 4 | Complete (`3283340`) | World-driven SCUMM verbs (`adapters/browser/web/verbs.js`), accessible `<dialog id="reader-dialog">` (`adapters/browser/web/reader-modal.js`), Archive Shelf hotspot clustering, `tests/unit/{verbs,reader-modal}.test.mjs`, Gherkin scenarios (`adventure-app-bridge`, `oregon-trail`, `where-is-larry`). |
 | 5 | Complete (`e37d832`) | Normalized D1 tables (`site_records`, `site_relations`, `site_revisions`) with optimistic `version` `409` concurrency, modular Edge `src/edge/*` & `src/mcp/*`, interactive SSR routes `/u/:handle/:slug` + `/u/:handle/:slug/p/:record-slug`, strict CSP external `/pub-audio.js`, `?site=@handle/slug&mode=browse|adventure` client hydration, `tests/unit/security-injection.test.mjs`, ADR 0013. |
 | 6 | Complete | Modular `adapters/browser/web/stage/*`, `auth/*`, and `styles/*` splits preserving public barrels; synced tutorials, `PLAN.md`, `README.md`, `AGENTS.md`, `docs/provenance/TRANSCRIPT.md`, and ADR 0014. |
+
+---
+
+## Future Investigations & Planned Work
+
+- **Brand Identity & Stationery System (Reference archived; investigate, plan, and execute):** Better visual branding for Leisure Suit Laravel should be investigated further, planned, and eventually executed toward full integration — covering refined sans-serif bitmap logo marks (pixel-grid SVGs, favicon set, 1-bit monochrome stamp), print-ready letterhead and `FORM LSL-FAX-01` telefax cover sheet templates, and consistent adoption across the web UI and `README.md`. Initial exploration notes and mockup sheets are archived for reference in [`docs/brand/BRANDING.md`](docs/brand/BRANDING.md).
