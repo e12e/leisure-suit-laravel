@@ -76,6 +76,7 @@ const SCUMM_VERBS = [
 const GRAPHICS_STORAGE_KEY = "lsl:graphics-style";
 const THEME_STORAGE_KEY = "lsl:theme";
 const MOBILE_VERB_DRAWER_KEY = "lsl:mobile-verb-drawer";
+const CLASSIC_CONTROLS_DRAWER_KEY = "lsl:classic-controls-drawer";
 
 function getActiveWorldIdFallback() {
   return appState.transport?.getWorldId?.() || appState.worlds?.[0]?.id || "default";
@@ -177,6 +178,7 @@ const dom = {
   playerMarker: document.getElementById("player-marker"),
   latestResponse: document.getElementById("latest-response"),
   adventureUnlockBanner: document.getElementById("adventure-unlock-banner"),
+  classicControlsDrawer: document.getElementById("classic-controls-drawer"),
   mobileVerbDrawer: document.getElementById("mobile-verb-drawer"),
   transcriptDrawer: document.getElementById("transcript-drawer"),
   transcript: document.getElementById("transcript"),
@@ -2494,27 +2496,48 @@ async function initApp() {
         return null;
       }
     };
+    const readSavedKey = (storageKey) => {
+      try {
+        const raw = window.localStorage?.getItem?.(storageKey);
+        if (raw === "true") return true;
+        if (raw === "false") return false;
+      } catch {
+        // Ignore storage errors
+      }
+      return null;
+    };
     const syncDrawers = () => {
+      if (dom.classicControlsDrawer) {
+        const savedClassic = readSavedKey(CLASSIC_CONTROLS_DRAWER_KEY);
+        dom.classicControlsDrawer.open = savedClassic !== null ? savedClassic : false;
+      }
       if (dom.mobileVerbDrawer) {
-        const saved = mql.matches ? readSavedDrawer() : null;
-        dom.mobileVerbDrawer.open = mql.matches ? (saved !== null ? saved : false) : true;
+        const savedVerb = readSavedKey(MOBILE_VERB_DRAWER_KEY);
+        dom.mobileVerbDrawer.open = savedVerb !== null ? savedVerb : false;
       }
       if (dom.transcriptDrawer) {
-        dom.transcriptDrawer.open = !mql.matches;
+        dom.transcriptDrawer.open = false;
       }
     };
     syncDrawers();
-    mql.addEventListener?.("change", syncDrawers);
+    dom.classicControlsDrawer?.addEventListener("toggle", () => {
+      try {
+        window.localStorage?.setItem?.(
+          CLASSIC_CONTROLS_DRAWER_KEY,
+          String(Boolean(dom.classicControlsDrawer.open)),
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    });
     dom.mobileVerbDrawer?.addEventListener("toggle", () => {
-      if (mql.matches) {
-        try {
-          window.localStorage?.setItem?.(
-            MOBILE_VERB_DRAWER_KEY,
-            String(Boolean(dom.mobileVerbDrawer.open)),
-          );
-        } catch {
-          // Ignore storage errors
-        }
+      try {
+        window.localStorage?.setItem?.(
+          MOBILE_VERB_DRAWER_KEY,
+          String(Boolean(dom.mobileVerbDrawer.open)),
+        );
+      } catch {
+        // Ignore storage errors
       }
     });
   }

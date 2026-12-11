@@ -1,15 +1,17 @@
 @layer components {
-  /* Sierra SCI / LucasArts SCUMM Game Cabinet Mode */
+  /* Clean Sierra Theater Layout — Stage + Narrative + Free-Form Prompt */
   .game-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.65rem;
     align-items: start;
+    max-inline-size: 960px;
+    margin-inline: auto;
+    inline-size: 100%;
   }
 
   .stage-panel {
-    grid-column: 1 / 2;
+    grid-column: 1 / -1;
     min-inline-size: 0;
     background: var(--bg-panel);
     border: 1px solid var(--border-subtle);
@@ -83,14 +85,14 @@
   }
 
   .transcript-panel {
-    grid-column: 2 / 3;
-    grid-row: 1 / 3;
+    grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
-    max-block-size: 760px;
+    max-block-size: 420px;
     min-inline-size: 0;
     background: var(--bg-panel);
     border: 1px solid var(--border-subtle);
+    padding-block: 0.45rem;
   }
 
   .transcript-drawer {
@@ -99,24 +101,82 @@
     min-block-size: 0;
   }
 
-  .transcript-drawer-summary {
-    display: none;
+  .transcript-drawer-summary,
+  .classic-controls-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     cursor: pointer;
     font-family: var(--font-mono);
     font-size: 0.82rem;
     font-weight: 700;
-    padding: 0.4rem 0.6rem;
-    border: 1px solid var(--border-strong);
-    border-radius: 4px;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
     background: var(--bg-elevated);
+    color: var(--text-muted);
+    min-block-size: 38px;
+    user-select: none;
+  }
+
+  .transcript-drawer[open] > .transcript-drawer-summary,
+  .classic-controls-drawer[open] > .classic-controls-summary {
     color: var(--text-primary);
-    margin-bottom: 0.45rem;
+    border-color: var(--border-strong);
+    margin-block-end: 0.55rem;
+  }
+
+  .classic-controls-body {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .parser-header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+  }
+
+  .parser-prompt-label {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .ai-intent-slot {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .ai-intent-feedback {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    padding: 0.35rem 0.55rem;
+    border-radius: 4px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  /* Avoid duplicating header audio controls on normal non-fullscreen Game view */
+  body:not([data-stage-fullscreen="true"]) #stage-audio-toolbar {
+    display: none;
   }
 
   .controls-panel {
-    grid-column: 1 / 2;
+    grid-column: 1 / -1;
     display: grid;
-    gap: 0.75rem;
+    gap: 0.65rem;
     min-inline-size: 0;
     background: var(--bg-panel);
     border: 1px solid var(--border-subtle);
