@@ -130,7 +130,15 @@
     "assets/alley.svg"
     "assets/bar.svg"
     "assets/vip.svg"
-    "assets/flopperus.svg"))
+    "assets/flopperus.svg"
+    "assets/nsfw/tool-storage.svg"
+    "assets/nsfw/hand-tools.svg"
+    "assets/nsfw/test-measurement.svg"
+    "assets/nsfw/ppe-safety.svg"
+    "assets/nsfw/fasteners-hardware.svg"
+    "assets/nsfw/power-distribution.svg"
+    "assets/nsfw/material-handling.svg"
+    "assets/nsfw/server-racks.svg"))
 
 (define HTML-ABS-RE
   #px"(?:src|href|action|poster)\\s*=\\s*[\"']/(?!/)[^\"']*[\"']")
@@ -212,6 +220,19 @@
       (fprintf out "(void (list ~a))\n" exports-list))
     #:exists 'truncate/replace))
 
+(define (link-or-copy! src dst)
+  (with-handlers ([exn:fail:filesystem?
+                   (lambda (_e)
+                     (cond
+                       [(and (eq? (system-type 'os) 'windows) (directory-exists? src))
+                        (define cmd-exe (or (find-executable-path "cmd.exe") "cmd.exe"))
+                        (define ok? (system* cmd-exe "/c" "mklink" "/J" (path->string dst) (path->string src)))
+                        (unless ok?
+                          (copy-tree! src dst))]
+                       [(directory-exists? src) (copy-tree! src dst)]
+                       [(file-exists? src) (copy-file src dst #t)]))])
+    (make-file-or-directory-link src dst)))
+
 (define (build-staged-env stage-root addon-tmp)
   (define real-addon (find-system-path 'addon-dir))
   (define real-links (find-user-links-file))
@@ -223,8 +244,8 @@
     (for ([item (in-list (directory-list real-ver-dir #:build? #f))])
       (define name (path->string item))
       (unless (equal? name "links.rktd")
-        (make-file-or-directory-link (build-path real-ver-dir item)
-                                     (build-path temp-ver-dir item)))))
+        (link-or-copy! (build-path real-ver-dir item)
+                       (build-path temp-ver-dir item)))))
   (define staged-links (build-path temp-ver-dir "links.rktd"))
   (define stage-path-str (path->string (simple-form-path stage-root)))
   (define entries
@@ -241,7 +262,14 @@
       (write updated p)
       (newline p))
     #:exists 'truncate/replace)
-  (unless (string-contains? (file->string staged-links) stage-path-str)
+  (define parsed-staged (call-with-input-file staged-links read))
+  (unless (and (list? parsed-staged)
+               (ormap (lambda (e)
+                        (and (pair? e)
+                             (equal? (car e) "lsl")
+                             (pair? (cdr e))
+                             (equal? (cadr e) (string->bytes/utf-8 stage-path-str))))
+                      parsed-staged))
     (error 'build-browser "Failed to rewrite links.rktd with stage_root"))
   (define env (environment-variables-copy (current-environment-variables)))
   (environment-variables-set! env #"PLTADDONDIR"
@@ -372,6 +400,21 @@
         string<?
         #:key path->string))
 
+(define (normalize-windows-js-imports! js-root)
+  (when (eq? (system-type 'os) 'windows)
+    (for ([p (in-list (walk-files js-root))]
+          #:when (string-suffix? (path->string p) ".js"))
+      (define src (file->string p))
+      (define fixed
+        (regexp-replace* #px"(from\\s+|import\\s+)([\"'])((?:[^\"'\\\\]|\\\\[^\"'])*\\.js)\\2"
+                         src
+                         (lambda (_all kw q spec)
+                           (string-append kw q (string-replace spec "\\" "/") q))))
+      (unless (string=? fixed src)
+        (call-with-output-file p
+          (lambda (out) (display fixed out))
+          #:exists 'truncate/replace)))))
+
 (define (run-build! force?)
   (define repo-root (simplify-path (build-path script-dir "..")))
   (define racket-exe (find-racket-exe))
@@ -416,6 +459,15 @@
             (copy-tree! staged-js-build js-build-dir))
           (lambda ()
             (when (directory-exists? td)
+              (define temp-ver-dir (build-path td "addon" (version)))
+              (when (directory-exists? temp-ver-dir)
+                (for ([item (in-list (directory-list temp-ver-dir #:build? #f))])
+                  (define p (build-path temp-ver-dir item))
+                  (when (and (eq? (system-type 'os) 'windows)
+                             (not (equal? (path->string item) "links.rktd"))
+                             (directory-exists? p))
+                    (with-handlers ([exn:fail:filesystem? void])
+                      (delete-directory p)))))
               (with-handlers ([exn:fail:filesystem? void])
                 (delete-directory/files td)))))
         (call-with-output-file hash-file
@@ -430,6 +482,7 @@
   (copy-tree! js-build-dir
               (build-path dist-dir "js")
               #:ignore? (lambda (name) (equal? name ".lsl-build-hash")))
+  (normalize-windows-js-imports! (build-path dist-dir "js"))
 
   (define modules-dir (build-path dist-dir "js" "modules"))
   (define entry-matches (find-entry-js-files modules-dir))

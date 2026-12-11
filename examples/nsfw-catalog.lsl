@@ -2,7 +2,7 @@
 
 Title is "NextStar For Workgroups 3.11".
 Subtitle is "Enterprise Industrial Supply Catalog (NSFW)".
-Intro is "Seeded browser showcase of the NextStar For Workgroups 3.11 zero-JS storefront, adapted from the 1,008,768-SKU Racket CS and SQLite WAL benchmark in e12e/open-letter-web-devs. Browse sample industrial SKUs, file a purchase requisition, inspect 4-store Docker telemetry, or switch between Web, Game, and Build modes.".
+Intro is "Curated 12-SKU browser showcase of the NextStar For Workgroups 3.11 storefront, paired with the full 1,008,768-SKU standalone Racket CS and SQLite WAL server in e12e/open-letter-web-devs (local Docker/CLI). Browse industrial supplies, log a purchase requisition, inspect 4-store Docker telemetry, or switch between Web, Game, and Build modes.".
 Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
@@ -15,7 +15,7 @@ Include "auth".
 
 # Domain Models & Properties
 A Product is a kind of content.
-A Product has a required text called title and a unique slug called slug and a text called category and a text called price and a text called summary and a markdown called body and a boolean called published.
+A Product has a required text called title and a unique slug called slug and a text called category and a text called price and a text called image and a text called summary and a markdown called body and a boolean called published.
 
 A Requisition is a kind of content.
 A Requisition has a required text called po-number and a text called cost-center and a text called status and a markdown called notes and a boolean called published.
@@ -25,7 +25,7 @@ A WorkgroupNotice has a required text called title and a unique slug called slug
 
 # Rooms & Routes
 Catalog is a room at "/catalog".
-The description of Catalog is "Main industrial supply storefront grid listing sample SKUs across Tool Storage, Hand Tools, Test & Measurement, and PPE & Safety, with exits east to Requisitions, north to Telemetry, and south to Architecture.".
+The description of Catalog is "Main industrial supply storefront grid listing 12 curated SKUs across Tool Storage, Hand Tools, Test & Measurement, PPE & Safety, Fasteners & Hardware, Power Distribution, Material Handling, and Server Racks, with exits east to Requisitions, north to Telemetry, and south to Architecture.".
 The backdrop of Catalog is "motif:office".
 The visual prompt of Catalog is "Crisp modular steel shelving in an industrial distribution showroom with catalog binders and workgroup terminal, minimalist Swiss editorial illustration.".
 The exit east of Catalog is at 87, 34 size 11 by 40.
@@ -66,25 +66,57 @@ Lighter Fluid is a thing in Catalog.
 The description of Lighter Fluid is "A tarnished lighter-fluid flask emitting a direct return portal back to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar).".
 The hotspot of Lighter Fluid is at 8, 72 size 14 by 12.
 
-Catalog Overview is a WorkgroupNotice in Catalog with title "NextStar For Workgroups 3.11 Showcase" and slug "catalog-overview" and body "## Seeded Browser Showcase vs. Native 1M-SKU Server\n\nThis interactive world runs directly inside Leisure Suit Laravel using a representative seeded sample of industrial SKUs persisted in browser IndexedDB (or Edge D1 when published).\n\nThe full 1,008,768-SKU standalone server with SQLite WAL, Phase-1 Zope TAL/METAL templates (`0 B` client JS), and HTTP/1.1 wire caching lives in [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (`nsfw-lsl/`) and is documented in Chapter 11 of the tutorial.\n\n- Review [[benchmark-telemetry|1-vCPU Docker Benchmark Telemetry]]\n- Read [[zero-js-architecture|Five Production Tuning Patterns]]\n- Check [[requisition-policy|Workgroup Requisition Policy]] or return to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar)." and published true.
-The description of Catalog Overview is "Overview contrasting this seeded browser world with the standalone 1,008,768-SKU nsfw-lsl binary.".
+Catalog Overview is a WorkgroupNotice in Catalog with title "NextStar For Workgroups 3.11 Showcase" and slug "catalog-overview" and body "## Curated Browser Showcase vs. Native 1,008,768-SKU Server\n\nThis interactive storefront runs directly inside Leisure Suit Laravel using 12 curated industrial SKUs with offline SVG illustrations persisted in browser IndexedDB (or Edge D1 when published).\n\nThe full 1,008,768-SKU standalone server with SQLite WAL, Phase-1 Zope TAL/METAL templates (`0 B` client JS), and HTTP/1.1 wire caching lives in [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (`nsfw-lsl/`, run locally via Docker or Racket CLI; see `docs/NSFW_HOSTING_INVESTIGATION.md` for hosting trade-offs).\n\n- Review [[benchmark-telemetry|1-vCPU Docker Benchmark Telemetry]]\n- Read [[zero-js-architecture|Five Production Tuning Patterns]]\n- Check [[requisition-policy|Workgroup Requisition Policy]] or return to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar)." and published true.
+The description of Catalog Overview is "Overview contrasting this 12-SKU browser storefront with the standalone 1,008,768-SKU nsfw-lsl binary.".
 The hotspot of Catalog Overview is at 12, 24 size 14 by 14.
 
-Canvas Tool Bag is a Product in Catalog with title "Heavy-Duty Canvas Zipper Tool Bag" and slug "canvas-tool-bag" and category "Tool Storage" and price "$24.50" and summary "Reinforced 24-oz cotton canvas zipper pouch with brass hardware for hand tools and calibration probes." and body "## Heavy-Duty Canvas Zipper Tool Bag\n\n- **Category:** Tool Storage\n- **Unit Price:** \$24.50\n- **Material:** 24-oz water-repellent duck canvas with gusseted base\n- **Part Reference:** Exemplar seeded item from the 1,008,768-SKU NextStar catalog.\n\nReturn to [[catalog-overview|NextStar For Workgroups 3.11 Showcase]] or inspect [[benchmark-telemetry|1-vCPU Docker Benchmark Telemetry]]." and published true.
+Canvas Tool Bag is a Product in Catalog with title "Heavy-Duty Canvas Zipper Tool Bag" and slug "canvas-tool-bag" and category "Tool Storage" and price "$24.50" and image "./assets/nsfw/tool-storage.svg" and summary "Reinforced 24-oz cotton canvas zipper pouch with brass hardware for hand tools and calibration probes." and body "## Heavy-Duty Canvas Zipper Tool Bag\n\n- **Category:** Tool Storage\n- **Unit Price:** \$24.50\n- **Material:** 24-oz water-repellent duck canvas with gusseted base\n- **Part Reference:** Exemplar fixture item from the 1,008,768-SKU NextStar catalog.\n\nReturn to [[catalog-overview|NextStar For Workgroups 3.11 Showcase]] or inspect [[benchmark-telemetry|1-vCPU Docker Benchmark Telemetry]]." and published true.
 The description of Canvas Tool Bag is "Reinforced 24-oz cotton canvas zipper tool bag ($24.50, Tool Storage).".
 The hotspot of Canvas Tool Bag is at 32, 28 size 14 by 14.
 
-Precision Torque Wrench is a Product in Catalog with title "3/8-Inch Drive Precision Torque Wrench" and slug "precision-torque-wrench" and category "Hand Tools" and price "$89.00" and summary "Dual-scale micrometer click torque wrench calibrated to +/- 3% CW accuracy (10-100 ft-lbs)." and body "## 3/8-Inch Drive Precision Torque Wrench\n\n- **Category:** Hand Tools\n- **Unit Price:** \$89.00\n- **Calibration:** NIST-traceable +/- 3% clockwise accuracy\n- **Housing:** Chrome-vanadium alloy ratchet head with knurled locking collar.\n\nInspect related catalog overview in [[catalog-overview|NextStar For Workgroups 3.11 Showcase]]." and published true.
+Modular Drawer Cabinet is a Product in Catalog with title "12-Drawer Steel Modular Parts Cabinet" and slug "modular-drawer-cabinet" and category "Tool Storage" and price "$164.00" and image "./assets/nsfw/tool-storage.svg" and summary "Powder-coated cold-rolled steel parts organizer with full-extension ball-bearing slides and label frames." and body "## 12-Drawer Steel Modular Parts Cabinet\n\n- **Category:** Tool Storage\n- **Unit Price:** \$164.00\n- **Load Rating:** 45 lbs per drawer, interlocking stack pins\n- **Finish:** Workgroups Shop Teal powder coat over 18-gauge steel." and published true.
+The description of Modular Drawer Cabinet is "12-drawer cold-rolled steel parts cabinet ($164.00, Tool Storage).".
+The hotspot of Modular Drawer Cabinet is at 24, 52 size 12 by 12.
+
+Precision Torque Wrench is a Product in Catalog with title "3/8-Inch Drive Precision Torque Wrench" and slug "precision-torque-wrench" and category "Hand Tools" and price "$89.00" and image "./assets/nsfw/hand-tools.svg" and summary "Dual-scale micrometer click torque wrench calibrated to +/- 3% CW accuracy (10-100 ft-lbs)." and body "## 3/8-Inch Drive Precision Torque Wrench\n\n- **Category:** Hand Tools\n- **Unit Price:** \$89.00\n- **Calibration:** NIST-traceable +/- 3% clockwise accuracy (ISO 6789)\n- **Housing:** Chrome-vanadium alloy ratchet head with knurled locking collar.\n\nInspect related catalog overview in [[catalog-overview|NextStar For Workgroups 3.11 Showcase]]." and published true.
 The description of Precision Torque Wrench is "Dual-scale 3/8-inch drive click torque wrench ($89.00, Hand Tools).".
 The hotspot of Precision Torque Wrench is at 52, 28 size 14 by 14.
 
-True-RMS Multimeter is a Product in Catalog with title "Industrial True-RMS Clamp Multimeter" and slug "true-rms-multimeter" and category "Test & Measurement" and price "$129.00" and summary "CAT IV 600V True-RMS digital clamp meter for AC/DC current, voltage, resistance, and continuity." and body "## Industrial True-RMS Clamp Multimeter\n\n- **Category:** Test & Measurement\n- **Unit Price:** \$129.00\n- **Safety Rating:** CAT IV 600V / CAT III 1000V\n- **Display:** Backlit 6000-count LCD with inrush capture.\n\nInspect full server architecture notes in [[zero-js-architecture|Five Production Tuning Patterns]]." and published true.
-The description of True-RMS Multimeter is "CAT IV 600V True-RMS industrial clamp multimeter ($129.00, Test & Measurement).".
-The hotspot of True-RMS Multimeter is at 32, 52 size 14 by 14.
+Insulated Driver Set is a Product in Catalog with title "VDE 1000V Insulated Precision Driver Set" and slug "insulated-driver-set" and category "Hand Tools" and price "$54.25" and image "./assets/nsfw/hand-tools.svg" and summary "8-piece IEC 60900 rated slotted, Phillips, and Torx electrical screwdrivers with ergonomic cushion grips." and body "## VDE 1000V Insulated Precision Driver Set\n\n- **Category:** Hand Tools\n- **Unit Price:** \$54.25\n- **Rating:** Individually tested to 10,000V AC / rated 1,000V AC\n- **Tips:** Black-oxide hardened chrome-molybdenum shafts." and published true.
+The description of Insulated Driver Set is "8-piece VDE 1000V insulated screwdriver set ($54.25, Hand Tools).".
+The hotspot of Insulated Driver Set is at 68, 28 size 12 by 12.
 
-Safety Goggles is a Product in Catalog with title "Anti-Fog Indirect-Vent Safety Goggles" and slug "safety-goggles" and category "PPE & Safety" and price "$14.75" and summary "Polycarbonate wrap-around lens with indirect perimeter vents and adjustable elastic strap." and body "## Anti-Fog Indirect-Vent Safety Goggles\n\n- **Category:** PPE & Safety\n- **Unit Price:** \$14.75\n- **Standard:** ANSI Z87.1 high-impact chemical splash rating\n- **Coating:** Permanent interior anti-fog treatment.\n\nReview [[requisition-policy|Workgroup Requisition Policy]] to log unit orders." and published true.
+True-RMS Multimeter is a Product in Catalog with title "Industrial True-RMS Clamp Multimeter" and slug "true-rms-multimeter" and category "Test & Measurement" and price "$129.00" and image "./assets/nsfw/test-measurement.svg" and summary "CAT IV 600V True-RMS digital clamp meter for AC/DC current, voltage, resistance, and continuity." and body "## Industrial True-RMS Clamp Multimeter\n\n- **Category:** Test & Measurement\n- **Unit Price:** \$129.00\n- **Safety Rating:** CAT IV 600V / CAT III 1000V\n- **Display:** Backlit 6000-count LCD with inrush capture.\n\nInspect full server architecture notes in [[zero-js-architecture|Five Production Tuning Patterns]]." and published true.
+The description of True-RMS Multimeter is "CAT IV 600V True-RMS industrial clamp multimeter ($129.00, Test & Measurement).".
+The hotspot of True-RMS Multimeter is at 38, 52 size 14 by 14.
+
+Digital Vernier Caliper is a Product in Catalog with title "IP67 Stainless Digital Caliper (0-150 mm)" and slug "digital-vernier-caliper" and category "Test & Measurement" and price "$74.50" and image "./assets/nsfw/test-measurement.svg" and summary "Coolant-proof hardened stainless steel digital caliper with 0.01 mm resolution and absolute origin." and body "## IP67 Stainless Digital Caliper (0-150 mm)\n\n- **Category:** Test & Measurement\n- **Unit Price:** \$74.50\n- **Protection:** IP67 sealed against shop coolant and dust\n- **Accuracy:** +/- 0.02 mm across full 150 mm travel." and published true.
+The description of Digital Vernier Caliper is "IP67 stainless 150 mm digital vernier caliper ($74.50, Test & Measurement).".
+The hotspot of Digital Vernier Caliper is at 48, 66 size 12 by 12.
+
+Safety Goggles is a Product in Catalog with title "Anti-Fog Indirect-Vent Safety Goggles" and slug "safety-goggles" and category "PPE & Safety" and price "$14.75" and image "./assets/nsfw/ppe-safety.svg" and summary "Polycarbonate wrap-around lens with indirect perimeter vents and adjustable elastic strap." and body "## Anti-Fog Indirect-Vent Safety Goggles\n\n- **Category:** PPE & Safety\n- **Unit Price:** \$14.75\n- **Standard:** ANSI Z87.1 high-impact chemical splash rating\n- **Coating:** Permanent interior anti-fog treatment.\n\nReview [[requisition-policy|Workgroup Requisition Policy]] to log unit orders." and published true.
 The description of Safety Goggles is "ANSI Z87.1 anti-fog indirect-vent safety goggles ($14.75, PPE & Safety).".
-The hotspot of Safety Goggles is at 52, 52 size 14 by 14.
+The hotspot of Safety Goggles is at 54, 52 size 14 by 14.
+
+Lockout Tagout Kit is a Product in Catalog with title "Electrical Lockout Tagout Station (24-Piece)" and slug "lockout-tagout-kit" and category "PPE & Safety" and price "$112.00" and image "./assets/nsfw/ppe-safety.svg" and summary "OSHA 1910.147 compliance wall station with keyed-different safety padlocks, hasps, and breaker clamps." and body "## Electrical Lockout Tagout Station (24-Piece)\n\n- **Category:** PPE & Safety\n- **Unit Price:** \$112.00\n- **Compliance:** OSHA 29 CFR 1910.147 energy control kit\n- **Contents:** 6 non-conductive padlocks, 2 steel hasps, 12 laminated tags, and universal circuit-breaker lockouts." and published true.
+The description of Lockout Tagout Kit is "24-piece OSHA lockout tagout safety station ($112.00, PPE & Safety).".
+The hotspot of Lockout Tagout Kit is at 72, 52 size 12 by 12.
+
+Stainless Hex Cap Screws is a Product in Catalog with title "M8 x 30 mm 316 Stainless Hex Cap Screws (Box of 100)" and slug "stainless-hex-cap-screws" and category "Fasteners & Hardware" and price "$31.80" and image "./assets/nsfw/fasteners-hardware.svg" and summary "Marine-grade A4-70 316 stainless steel ISO 4017 full-thread hex bolts for corrosive environments." and body "## M8 x 30 mm 316 Stainless Hex Cap Screws (Box of 100)\n\n- **Category:** Fasteners & Hardware\n- **Unit Price:** \$31.80\n- **Alloy:** AISI 316 / A4-70 austenitic stainless steel\n- **Standard:** ISO 4017 / DIN 933 coarse metric 1.25 mm pitch." and published true.
+The description of Stainless Hex Cap Screws is "Box of 100 M8x30 316 stainless hex cap screws ($31.80, Fasteners & Hardware).".
+The hotspot of Stainless Hex Cap Screws is at 24, 68 size 12 by 12.
+
+Metered Rack PDU is a Product in Catalog with title "1U Metered Horizontal Rack PDU (12-Outlet, 20A)" and slug "metered-rack-pdu" and category "Power Distribution" and price "$218.00" and image "./assets/nsfw/power-distribution.svg" and summary "19-inch rackmount NEMA 5-20R power distribution unit with digital RMS load meter and L5-20P twist-lock cord." and body "## 1U Metered Horizontal Rack PDU (12-Outlet, 20A)\n\n- **Category:** Power Distribution\n- **Unit Price:** \$218.00\n- **Input:** NEMA L5-20P locking plug, 10 ft 12 AWG cord\n- **Protection:** Dual-pole hydraulic-magnetic breaker with real-time LED ammeter." and published true.
+The description of Metered Rack PDU is "1U 20A metered horizontal rack PDU ($218.00, Power Distribution).".
+The hotspot of Metered Rack PDU is at 36, 68 size 12 by 12.
+
+Steel Drum Cart is a Product in Catalog with title "55-Gallon Welded Steel Drum Dolly & Cart" and slug "steel-drum-cart" and category "Material Handling" and price "$245.00" and image "./assets/nsfw/material-handling.svg" and summary "1,000-lb capacity powder-coated tubular steel drum truck with dual 10-inch polyolefin wheels and kickstands." and body "## 55-Gallon Welded Steel Drum Dolly & Cart\n\n- **Category:** Material Handling\n- **Unit Price:** \$245.00\n- **Capacity:** 1,000 lbs static and rolling load\n- **Frame:** 1.25-inch Schedule 40 welded steel with spring-loaded chime hook." and published true.
+The description of Steel Drum Cart is "1,000-lb welded steel 55-gallon drum cart ($245.00, Material Handling).".
+The hotspot of Steel Drum Cart is at 48, 28 size 12 by 12.
+
+Open Frame Server Rack is a Product in Catalog with title "42U 4-Post EIA-310 Open-Frame Server Rack" and slug "open-frame-server-rack" and category "Server Racks & Enclosures" and price "$489.00" and image "./assets/nsfw/server-racks.svg" and summary "Adjustable-depth 22 to 36 inch 4-post equipment rack with numbered square cage-nut rails and grounding lugs." and body "## 42U 4-Post EIA-310 Open-Frame Server Rack\n\n- **Category:** Server Racks & Enclosures\n- **Unit Price:** \$489.00\n- **Load Capacity:** 2,200 lbs stationary on leveling feet\n- **Hardware:** Includes 50 M6 cage nuts, screws, and vertical cable management rings." and published true.
+The description of Open Frame Server Rack is "42U 4-post EIA-310 open-frame server rack ($489.00, Server Racks & Enclosures).".
+The hotspot of Open Frame Server Rack is at 76, 68 size 12 by 12.
 
 Sample Purchase Order is a Requisition in Requisitions with po-number "PO-1995-0311" and cost-center "WORKGROUP-OPS" and status "Approved" and notes "## Requisition PO-1995-0311\n\n- **Cost Center:** WORKGROUP-OPS\n- **Status:** Approved\n- **Items:** 4x Heavy-Duty Canvas Zipper Tool Bag, 2x Industrial True-RMS Clamp Multimeter\n- **Commit Path:** In native `nsfw-lsl`, cart updates execute inside immediate SQLite WAL write transactions followed by POST/Redirect/GET with `0 B` client JS." and published true.
 The description of Sample Purchase Order is "Approved sample workgroup requisition PO-1995-0311 for WORKGROUP-OPS.".
