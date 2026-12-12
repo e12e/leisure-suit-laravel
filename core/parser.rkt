@@ -1247,7 +1247,8 @@
         (define marked-tokens (strip-conversational-prefix raw-marked))
         (define u-match
           (if (pair? (world-spec-understand-rules (world-state-spec state)))
-              (match-understand-action state marked-tokens quoted-list)
+              (or (match-understand-action state raw-marked quoted-list)
+                  (match-understand-action state marked-tokens quoted-list))
               #f))
         (cond
           [(and u-match (eq? (car u-match) 'action))
