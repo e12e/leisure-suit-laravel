@@ -19,8 +19,10 @@
          "../../core/tal-metal.rkt"
          "../../core/tal-context.rkt"
          "../../core/tal-builtins.rkt"
+         "../../core/waf.rkt"
          "db.rkt"
-         "telemetry.rkt")
+         "telemetry.rkt"
+         "waf-store.rkt")
 
 (provide
  make-lsl-handler
@@ -223,7 +225,9 @@
     [(405) #"Method Not Allowed"]
     [(409) #"Conflict"]
     [(413) #"Payload Too Large"]
+    [(414) #"URI Too Long"]
     [(422) #"Unprocessable Entity"]
+    [(431) #"Request Header Fields Too Large"]
     [(500) #"Internal Server Error"]
     [(501) #"Not Implemented"]
     [(502) #"Bad Gateway"]
@@ -1233,7 +1237,10 @@
                           #:ai-tts-fn [ai-tts-fn #f]
                           #:admin-token [admin-token #f]
                           #:cors-origin [cors-origin #f]
-                          #:super-admin-emails [super-admin-emails '()])
+                          #:super-admin-emails [super-admin-emails '()]
+                          #:waf-mode [waf-mode #f]
+                          #:waf-record-path [waf-record-path #f]
+                          #:waf-allowed-scripts [waf-allowed-scripts #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-admin-token (normalize-optional-string admin-token))
   (define resolved-cors-origin (normalize-optional-string cors-origin))
@@ -1243,6 +1250,10 @@
   (define admin-token? (and resolved-admin-token #t))
   (define db-sema (make-semaphore 1))
   (define telemetry-col (make-telemetry-collector))
+  (define waf-rt (make-waf-runtime spec
+                                   #:mode waf-mode
+                                   #:allowed-scripts waf-allowed-scripts
+                                   #:record-path waf-record-path))
   (lambda (req)
     (define req-start-ms (current-inexact-milliseconds))
     (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
@@ -1253,6 +1264,7 @@
       (define path-str (request-path-string req))
       (define is-api? (api-path? path-str))
       (define resp-headers (if is-api? active-cors-headers '()))
+      (define waf-dec (waf-runtime-evaluate-http-request! waf-rt req))
       (define (session-state)
         (apply-server-session-flags (load-world-state conn spec)
                                     admin-token?
@@ -1260,6 +1272,15 @@
                                     super-admin-configured?))
       (define res
         (cond
+        [(not (waf-decision-allow? waf-dec))
+         (json-response (waf-decision-status waf-dec)
+                        (hasheq 'ok #f
+                                'status (waf-decision-status waf-dec)
+                                'ruleId (waf-decision-rule-id waf-dec)
+                                'wafMode (waf-decision-mode waf-dec)
+                                'messages (list (waf-decision-reason waf-dec)))
+                        resp-headers)]
+
         [(string=? method-str "OPTIONS")
          (empty-response 204 active-cors-headers)]
 
@@ -1407,6 +1428,66 @@
                                                              #:limit lim-num))
                               resp-headers)))]
 
+        [(and (string=? method-str "GET") (string=? path-str "/api/admin/waf/status"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let* ([q-params (url-query (request-uri req))]
+                    [lim-pair (assq 'limit q-params)]
+                    [lim-num (or (and lim-pair (string? (cdr lim-pair)) (string->number (str-trim (cdr lim-pair)))) 50)])
+               (json-response 200
+                              (->jsexpr (waf-runtime-status-hash waf-rt #:limit lim-num))
+                              resp-headers)))]
+
+        [(and (string=? method-str "POST") (string=? path-str "/api/admin/waf/mode"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let-values ([(body err) (read-json-body req)])
+               (if err
+                   (json-response (json-body-err-status err)
+                                  (hasheq 'ok #f 'status (json-body-err-status err) 'messages (list (json-body-err-message err)))
+                                  resp-headers)
+                   (let-values ([(ok? result-or-msg) (waf-runtime-set-mode! waf-rt (hash-ref body 'mode ""))])
+                     (if ok?
+                         (json-response 200 (->jsexpr result-or-msg) resp-headers)
+                         (json-response 400 (hasheq 'ok #f 'status 400 'messages (list result-or-msg)) resp-headers))))))]
+
+        [(and (string=? method-str "POST") (string=? path-str "/api/admin/waf/approve"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let-values ([(body err) (read-json-body req)])
+               (if err
+                   (json-response (json-body-err-status err)
+                                  (hasheq 'ok #f 'status (json-body-err-status err) 'messages (list (json-body-err-message err)))
+                                  resp-headers)
+                   (let-values ([(ok? result-or-msg) (waf-runtime-approve-shape! waf-rt body)])
+                     (if ok?
+                         (json-response 200 (->jsexpr result-or-msg) resp-headers)
+                         (json-response 400 (hasheq 'ok #f 'status 400 'messages (list result-or-msg)) resp-headers))))))]
+
+        [(and (string=? method-str "POST") (string=? path-str "/api/admin/waf/dismiss"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let-values ([(body err) (read-json-body req)])
+               (if err
+                   (json-response (json-body-err-status err)
+                                  (hasheq 'ok #f 'status (json-body-err-status err) 'messages (list (json-body-err-message err)))
+                                  resp-headers)
+                   (let-values ([(ok? result-or-msg)
+                                 (waf-runtime-dismiss-fingerprint! waf-rt (hash-ref body 'fingerprint ""))])
+                     (if ok?
+                         (json-response 200 (->jsexpr result-or-msg) resp-headers)
+                         (json-response 400 (hasheq 'ok #f 'status 400 'messages (list result-or-msg)) resp-headers))))))]
+
+        [(and (string=? method-str "GET") (string=? path-str "/api/admin/waf/export"))
+         (if (and admin-token? (not bearer-ok?))
+             (unauthorized-bearer-response resp-headers)
+             (let* ([q-params (url-query (request-uri req))]
+                    [fmt-pair (assq 'format q-params)]
+                    [fmt-str (if (and fmt-pair (string? (cdr fmt-pair))) (str-trim (cdr fmt-pair)) "json")])
+               (json-response 200
+                              (->jsexpr (waf-runtime-export waf-rt fmt-str))
+                              resp-headers)))]
+
         [is-api?
          (define state (session-state))
          (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
@@ -1491,7 +1572,10 @@
                           #:ai-tts-fn [ai-tts-fn #f]
                           #:admin-token [admin-token #f]
                           #:cors-origin [cors-origin #f]
-                          #:super-admin-emails [super-admin-emails '()])
+                          #:super-admin-emails [super-admin-emails '()]
+                          #:waf-mode [waf-mode #f]
+                          #:waf-record-path [waf-record-path #f]
+                          #:waf-allowed-scripts [waf-allowed-scripts #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-listen-ip (normalize-listen-ip listen-ip))
   (define conn (open-world-db db-path spec))
@@ -1504,7 +1588,10 @@
                       #:ai-tts-fn ai-tts-fn
                       #:admin-token admin-token
                       #:cors-origin cors-origin
-                      #:super-admin-emails super-admin-emails))
+                      #:super-admin-emails super-admin-emails
+                      #:waf-mode waf-mode
+                      #:waf-record-path waf-record-path
+                      #:waf-allowed-scripts waf-allowed-scripts))
   (dynamic-wind
     void
     (lambda ()
