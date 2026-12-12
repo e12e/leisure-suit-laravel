@@ -6,13 +6,16 @@
          racket/string
          racket/system
          "tts-types.rkt"
-         "tts-edge-native.rkt")
+         "tts-edge-native.rkt"
+         "tts-sherpa.rkt")
 
 (provide
  (struct-out tts-result)
  default-say-bin
  default-edge-tts-bin
  default-edge-native-enabled?
+ default-sherpa-lib-path
+ default-sherpa-model-path
  default-piper-bin
  default-piper-model-path
  default-tts-timeout-secs
@@ -317,12 +320,14 @@
 (define (normalize-backend-sym b)
   (cond
     [(eq? b 'say) 'macos-say]
+    [(eq? b 'sherpa) 'sherpa-onnx]
     [(string? b)
      (let ([lower (string-downcase (string-trim b))])
        (cond
          [(string=? lower "say") 'macos-say]
          [(string=? lower "macos-say") 'macos-say]
          [(string=? lower "edge-native") 'edge-native]
+         [(or (string=? lower "sherpa-onnx") (string=? lower "sherpa")) 'sherpa-onnx]
          [(string=? lower "edge-tts") 'edge-tts]
          [(string=? lower "piper") 'piper]
          [(string=? lower "auto") 'auto]
@@ -333,14 +338,23 @@
                               #:edge-tts-bin edge-tts-bin
                               #:piper-bin piper-bin
                               #:piper-model piper-model
-                              #:edge-native? [edge-native? (default-edge-native-enabled?)])
+                              #:edge-native? [edge-native? (default-edge-native-enabled?)]
+                              #:sherpa-lib [sherpa-lib (default-sherpa-lib-path)]
+                              #:sherpa-model [sherpa-model (default-sherpa-model-path)]
+                              #:sherpa-tokens [sherpa-tokens (default-sherpa-tokens-path sherpa-model)]
+                              #:sherpa-generate-fn [sherpa-generate-fn #f])
   (define env-pref (non-empty-env "LSL_TTS_BACKEND"))
   (define pref-sym (and env-pref (normalize-backend-sym env-pref)))
   (cond
-    [(and pref-sym (memq pref-sym '(edge-native piper edge-tts macos-say)))
+    [(and pref-sym (memq pref-sym '(edge-native sherpa-onnx edge-tts piper macos-say)))
      pref-sym]
     [edge-native?
      'edge-native]
+    [(or sherpa-generate-fn
+         (sherpa-onnx-ready? #:lib-path sherpa-lib
+                             #:model-path sherpa-model
+                             #:tokens-path sherpa-tokens))
+     'sherpa-onnx]
     [(resolve-executable-bin edge-tts-bin)
      'edge-tts]
     [(and (resolve-executable-bin piper-bin)
@@ -363,7 +377,7 @@
 (define (backend-mime-type backend file-format)
   (case backend
     [(edge-native edge-tts) "audio/mpeg"]
-    [(piper) "audio/wav"]
+    [(sherpa-onnx piper) "audio/wav"]
     [(macos-say) (if (equal? file-format "WAVE") "audio/wav" "audio/aiff")]
     [else #f]))
 
@@ -394,6 +408,13 @@
                    #:edge-native-host [edge-native-host (default-edge-native-host)]
                    #:edge-native-port [edge-native-port (default-edge-native-port)]
                    #:edge-native-tls? [edge-native-tls? (default-edge-native-tls?)]
+                   #:sherpa-lib [sherpa-lib (default-sherpa-lib-path)]
+                   #:sherpa-model [sherpa-model (default-sherpa-model-path)]
+                   #:sherpa-tokens [sherpa-tokens (default-sherpa-tokens-path sherpa-model)]
+                   #:sherpa-data-dir [sherpa-data-dir (default-sherpa-data-dir)]
+                   #:sherpa-provider [sherpa-provider (default-sherpa-provider)]
+                   #:sherpa-num-threads [sherpa-num-threads (default-sherpa-num-threads)]
+                   #:sherpa-generate-fn [sherpa-generate-fn #f]
                    #:piper-bin [piper-bin (default-piper-bin)]
                    #:piper-model [piper-model (default-piper-model-path)]
                    #:timeout-secs [timeout-secs (default-tts-timeout-secs)]
@@ -408,12 +429,16 @@
                               #:edge-tts-bin edge-tts-bin
                               #:piper-bin piper-bin
                               #:piper-model piper-model
-                              #:edge-native? edge-native?)
+                              #:edge-native? edge-native?
+                              #:sherpa-lib sherpa-lib
+                              #:sherpa-model sherpa-model
+                              #:sherpa-tokens sherpa-tokens
+                              #:sherpa-generate-fn sherpa-generate-fn)
         req-backend))
   (cond
     [(not resolved-backend)
      (tts-result #f 'auto out-str
-                 "No local TTS backend is available (checked edge-native [opt-in], edge-tts, piper, macos-say)."
+                 "No local TTS backend is available (checked edge-native [opt-in], sherpa-onnx, edge-tts, piper, macos-say)."
                  #f #f)]
     [(contains-nul? text-str)
      (tts-result #f resolved-backend out-str "TTS text must not contain NUL bytes." #f #f)]
@@ -435,6 +460,22 @@
                                #:timeout-secs timeout-secs))
      (if (and (tts-result-ok? res) out-str (not collect-bytes?))
          (tts-result #t 'edge-native out-str #f #f #f)
+         res)]
+    [(eq? resolved-backend 'sherpa-onnx)
+     (define res
+       (sherpa-onnx-synthesize text-str
+                               #:voice voice
+                               #:rate rate
+                               #:out-file out-str
+                               #:lib-path sherpa-lib
+                               #:model-path sherpa-model
+                               #:tokens-path sherpa-tokens
+                               #:data-dir sherpa-data-dir
+                               #:provider sherpa-provider
+                               #:num-threads sherpa-num-threads
+                               #:generate-fn sherpa-generate-fn))
+     (if (and (tts-result-ok? res) out-str (not collect-bytes?))
+         (tts-result #t 'sherpa-onnx out-str #f #f #f)
          res)]
     [(memq resolved-backend '(macos-say edge-tts piper))
      (with-handlers ([exn:fail:user?
@@ -515,6 +556,13 @@
                         #:edge-native-host [edge-native-host (default-edge-native-host)]
                         #:edge-native-port [edge-native-port (default-edge-native-port)]
                         #:edge-native-tls? [edge-native-tls? (default-edge-native-tls?)]
+                        #:sherpa-lib [sherpa-lib (default-sherpa-lib-path)]
+                        #:sherpa-model [sherpa-model (default-sherpa-model-path)]
+                        #:sherpa-tokens [sherpa-tokens (default-sherpa-tokens-path sherpa-model)]
+                        #:sherpa-data-dir [sherpa-data-dir (default-sherpa-data-dir)]
+                        #:sherpa-provider [sherpa-provider (default-sherpa-provider)]
+                        #:sherpa-num-threads [sherpa-num-threads (default-sherpa-num-threads)]
+                        #:sherpa-generate-fn [sherpa-generate-fn #f]
                         #:piper-bin [piper-bin (default-piper-bin)]
                         #:piper-model [piper-model (default-piper-model-path)]
                         #:timeout-secs [timeout-secs (default-tts-timeout-secs)]
@@ -526,12 +574,16 @@
                               #:edge-tts-bin edge-tts-bin
                               #:piper-bin piper-bin
                               #:piper-model piper-model
-                              #:edge-native? edge-native?)
+                              #:edge-native? edge-native?
+                              #:sherpa-lib sherpa-lib
+                              #:sherpa-model sherpa-model
+                              #:sherpa-tokens sherpa-tokens
+                              #:sherpa-generate-fn sherpa-generate-fn)
         req-backend))
   (cond
     [(not resolved-backend)
      (tts-result #f 'auto #f
-                 "No local TTS backend is available (checked edge-native [opt-in], edge-tts, piper, macos-say)."
+                 "No local TTS backend is available (checked edge-native [opt-in], sherpa-onnx, edge-tts, piper, macos-say)."
                  #f #f)]
     [(eq? resolved-backend 'edge-native)
      (tts-speak text
@@ -542,6 +594,19 @@
                 #:edge-native-port edge-native-port
                 #:edge-native-tls? edge-native-tls?
                 #:timeout-secs timeout-secs
+                #:collect-bytes? #t)]
+    [(eq? resolved-backend 'sherpa-onnx)
+     (tts-speak text
+                #:backend 'sherpa-onnx
+                #:voice voice
+                #:rate rate
+                #:sherpa-lib sherpa-lib
+                #:sherpa-model sherpa-model
+                #:sherpa-tokens sherpa-tokens
+                #:sherpa-data-dir sherpa-data-dir
+                #:sherpa-provider sherpa-provider
+                #:sherpa-num-threads sherpa-num-threads
+                #:sherpa-generate-fn sherpa-generate-fn
                 #:collect-bytes? #t)]
     [(not (memq resolved-backend '(macos-say edge-tts piper)))
      (tts-speak text
@@ -554,6 +619,13 @@
                 #:edge-native-host edge-native-host
                 #:edge-native-port edge-native-port
                 #:edge-native-tls? edge-native-tls?
+                #:sherpa-lib sherpa-lib
+                #:sherpa-model sherpa-model
+                #:sherpa-tokens sherpa-tokens
+                #:sherpa-data-dir sherpa-data-dir
+                #:sherpa-provider sherpa-provider
+                #:sherpa-num-threads sherpa-num-threads
+                #:sherpa-generate-fn sherpa-generate-fn
                 #:piper-bin piper-bin
                 #:piper-model piper-model
                 #:timeout-secs timeout-secs
