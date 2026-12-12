@@ -11,7 +11,7 @@
 
 import path from "node:path";
 import readline from "node:readline";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -144,7 +144,7 @@ const LOCAL_TOOLS = [
 
 async function createLocalHandler(defaultWorld) {
   const entryPath = path.join(REPO_ROOT, "dist", "js-entry.js");
-  const mod = await import(entryPath);
+  const mod = await import(pathToFileURL(entryPath).href);
   const states = new Map();
 
   function getOrInitState(worldId) {

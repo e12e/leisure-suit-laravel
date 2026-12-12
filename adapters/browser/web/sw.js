@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v25";
-const PAGES_CACHE = "lsl-pages-v25";
+const SHELL_CACHE = "lsl-shell-v26";
+const PAGES_CACHE = "lsl-pages-v26";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_MANIFEST_PATH = "./sw-precache-manifest.json";
@@ -20,6 +20,7 @@ const PRECACHE_REL_PATHS = [
   "./styles/modes.css",
   "./styles/audio-tracker.css",
   "./styles/computer.css",
+  "./styles/web-archetypes.css",
   "./app.js",
   "./theme-init.js",
   "./js-entry.js",
@@ -45,6 +46,8 @@ const PRECACHE_REL_PATHS = [
   "./static-bundle.js",
   "./computer-ui.js",
   "./chat-companion.js",
+  "./ai-intent.js",
+  "./ai-worker.js",
   "./admin-observability.js",
   "./map.js",
   "./visuals.js",
@@ -104,6 +107,14 @@ const PRECACHE_REL_PATHS = [
   "./assets/blog-noir-plate.webp",
   "./assets/linkedin-plate.webp",
   "./assets/linkedin-noir-plate.webp",
+  "./assets/nsfw/tool-storage.svg",
+  "./assets/nsfw/hand-tools.svg",
+  "./assets/nsfw/test-measurement.svg",
+  "./assets/nsfw/ppe-safety.svg",
+  "./assets/nsfw/fasteners-hardware.svg",
+  "./assets/nsfw/power-distribution.svg",
+  "./assets/nsfw/material-handling.svg",
+  "./assets/nsfw/server-racks.svg",
 ];
 
 function resolveRelativeUrl(relPath) {
