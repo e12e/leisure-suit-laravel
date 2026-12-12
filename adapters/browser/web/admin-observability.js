@@ -493,7 +493,21 @@ export function renderAdminObservabilityPanel({
   });
   root.appendChild(logsContainer);
 
+  // Embedded WAF Review & Training Panel
+  const wafMount = makeEl(doc, "div", {
+    className: "admin-observability-waf-mount",
+    attrs: { "data-role": "waf-mount" },
+  });
+  root.appendChild(wafMount);
+
   setChildren(containerEl, [root]);
+
+  const wafPanel = renderAdminWafPanel({
+    containerEl: wafMount,
+    fetchImpl,
+    doc,
+    autoLoad: false,
+  });
 
   function renderKpis() {
     const totals = state.metrics?.totals || {
@@ -689,6 +703,7 @@ export function renderAdminObservabilityPanel({
     state.logs = Array.isArray(logsRes.json.logs) ? logsRes.json.logs : [];
     state.totalLogs = Number(logsRes.json.total ?? state.logs.length);
     render();
+    void wafPanel.refresh().catch(() => {});
     return { ok: true, status: 200, metrics: state.metrics, logs: state.logs };
   }
 
@@ -735,6 +750,505 @@ export function renderAdminObservabilityPanel({
     },
     getState() {
       return { ...state };
+    },
+    wafPanel,
+    destroy() {
+      wafPanel.destroy();
+      setChildren(containerEl, []);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// WAF Review & Training Panel (ADR 0029)
+// ---------------------------------------------------------------------------
+
+const WAF_MODES = ["enforce", "shadow", "learn", "off"];
+
+async function postAdminJson(fetchImpl, url, payload = {}) {
+  if (typeof fetchImpl !== "function") {
+    return { ok: false, status: 0, json: null, error: "Fetch API unavailable." };
+  }
+  try {
+    const res = await fetchImpl(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (!res.ok || !data || data.ok === false) {
+      const msg =
+        data?.error ||
+        (Array.isArray(data?.messages) ? data.messages.join(" ") : "") ||
+        `Request failed (${res.status || "error"}).`;
+      return { ok: false, status: res.status || 500, json: data, error: msg };
+    }
+    return { ok: true, status: res.status, json: data, error: "" };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      json: null,
+      error: err?.message || "Network error updating WAF.",
+    };
+  }
+}
+
+export function formatNarrowRulePreview(entry) {
+  const shape = entry?.shape || entry || {};
+  const method = String(shape.method || entry?.method || "GET").toUpperCase();
+  const route = String(shape.routeTemplate || entry?.routeTemplate || entry?.path || "/");
+  const qkeys = Array.isArray(shape.queryKeys) ? shape.queryKeys : [];
+  const fkeys = Array.isArray(shape.formKeys) ? shape.formKeys : [];
+  const scripts = Array.isArray(shape.observedScripts)
+    ? shape.observedScripts.filter((s) => s !== "Latin" && s !== "Common")
+    : [];
+  const parts = [`Allow ${method} ${route}`];
+  if (qkeys.length > 0) parts.push(`query:[${qkeys.join(", ")}]`);
+  if (fkeys.length > 0) parts.push(`fields:[${fkeys.join(", ")}]`);
+  if (scripts.length > 0) parts.push(`scripts:+[${scripts.join(", ")}]`);
+  return parts.join(" ");
+}
+
+export function renderAdminWafPanel({
+  containerEl,
+  fetchImpl = globalThis.fetch,
+  doc = containerEl?.ownerDocument || globalThis.document,
+  autoLoad = true,
+} = {}) {
+  if (!containerEl || !doc) {
+    throw new Error("renderAdminWafPanel requires containerEl and document.");
+  }
+
+  const state = {
+    mode: "enforce",
+    counts: { allowed: 0, denied: 0, shadow: 0, learned: 0 },
+    allowedScripts: ["Common", "Latin"],
+    routeCount: 0,
+    learnedRuleCount: 0,
+    deniedGroups: [],
+    learnedShapes: [],
+    selectedLearnFingerprints: new Set(),
+    exportFormat: "",
+    exportOutput: "",
+    loading: false,
+    message: "",
+    error: "",
+  };
+
+  const root = makeEl(doc, "section", {
+    className: "admin-waf-panel",
+    attrs: { "data-testid": "admin-waf-panel" },
+  });
+
+  // Header & Mode Switcher
+  const header = makeEl(doc, "div", { className: "admin-waf-header" });
+  header.appendChild(makeEl(doc, "h3", { className: "admin-waf-title", text: "WAF Review & Training" }));
+
+  const modeBar = makeEl(doc, "div", {
+    className: "admin-waf-controls",
+    attrs: { "data-role": "waf-mode-controls" },
+  });
+  const modeLabel = makeEl(doc, "label", { text: "Mode: " });
+  const modeSelect = makeEl(doc, "select", {
+    attrs: { "aria-label": "WAF enforcement mode", "data-control": "waf-mode" },
+  });
+  for (const m of WAF_MODES) {
+    const opt = makeEl(doc, "option", { text: m, attrs: { value: m } });
+    opt.value = m;
+    opt.selected = state.mode === m;
+    modeSelect.appendChild(opt);
+  }
+  modeLabel.appendChild(modeSelect);
+  modeBar.appendChild(modeLabel);
+
+  const refreshBtn = makeEl(doc, "button", {
+    className: "action-btn",
+    text: "Refresh WAF",
+    attrs: { type: "button", "data-control": "waf-refresh" },
+  });
+  modeBar.appendChild(refreshBtn);
+  header.appendChild(modeBar);
+  root.appendChild(header);
+
+  const statusLine = makeEl(doc, "p", {
+    className: "admin-waf-status",
+    text: "WAF status unloaded.",
+    attrs: { "aria-live": "polite", "data-role": "waf-status-line" },
+  });
+  root.appendChild(statusLine);
+
+  const kpiGrid = makeEl(doc, "div", {
+    className: "admin-waf-kpis",
+    attrs: { "data-role": "waf-kpi-grid" },
+  });
+  root.appendChild(kpiGrid);
+
+  // Triage Queue for Grouped Denied / Shadow Requests
+  const deniedSection = makeEl(doc, "div", {
+    className: "admin-waf-section",
+    attrs: { "data-role": "waf-denied-section" },
+  });
+  deniedSection.appendChild(makeEl(doc, "h4", { text: "Grouped Denied & Shadow Requests" }));
+  const deniedList = makeEl(doc, "div", {
+    className: "admin-waf-list",
+    attrs: { "data-role": "waf-denied-list" },
+  });
+  deniedSection.appendChild(deniedList);
+  root.appendChild(deniedSection);
+
+  // Training Mode Captured Shapes
+  const learnSection = makeEl(doc, "div", {
+    className: "admin-waf-section",
+    attrs: { "data-role": "waf-learn-section" },
+  });
+  const learnHeader = makeEl(doc, "div", { className: "admin-waf-section-header" });
+  learnHeader.appendChild(makeEl(doc, "h4", { text: "Captured Training Shapes (learn mode)" }));
+  const promoteSelectedBtn = makeEl(doc, "button", {
+    className: "action-btn",
+    text: "Promote Selected Shapes",
+    attrs: { type: "button", "data-control": "waf-promote-selected" },
+  });
+  learnHeader.appendChild(promoteSelectedBtn);
+  learnSection.appendChild(learnHeader);
+  const learnList = makeEl(doc, "div", {
+    className: "admin-waf-list",
+    attrs: { "data-role": "waf-learn-list" },
+  });
+  learnSection.appendChild(learnList);
+  root.appendChild(learnSection);
+
+  // Policy Export Controls
+  const exportSection = makeEl(doc, "div", {
+    className: "admin-waf-section",
+    attrs: { "data-role": "waf-export-section" },
+  });
+  exportSection.appendChild(makeEl(doc, "h4", { text: "Export Active WAF Policy" }));
+  const exportButtons = makeEl(doc, "div", { className: "admin-waf-export-buttons" });
+  const expJsonBtn = makeEl(doc, "button", {
+    className: "action-btn",
+    text: "Export waf-policy.json",
+    attrs: { type: "button", "data-control": "waf-export-json" },
+  });
+  const expCaddyBtn = makeEl(doc, "button", {
+    className: "action-btn",
+    text: "Export Caddyfile",
+    attrs: { type: "button", "data-control": "waf-export-caddy" },
+  });
+  const expCfBtn = makeEl(doc, "button", {
+    className: "action-btn",
+    text: "Export Cloudflare Ruleset",
+    attrs: { type: "button", "data-control": "waf-export-cf" },
+  });
+  exportButtons.appendChild(expJsonBtn);
+  exportButtons.appendChild(expCaddyBtn);
+  exportButtons.appendChild(expCfBtn);
+  exportSection.appendChild(exportButtons);
+
+  const exportPre = makeEl(doc, "pre", {
+    className: "admin-waf-export-output",
+    text: "",
+    attrs: { "data-role": "waf-export-output" },
+  });
+  exportSection.appendChild(exportPre);
+  root.appendChild(exportSection);
+
+  setChildren(containerEl, [root]);
+
+  function renderKpis() {
+    const cards = [
+      { key: "waf-mode", label: "Active Mode", value: state.mode },
+      { key: "waf-allowed", label: "Allowed", value: String(state.counts.allowed ?? 0) },
+      { key: "waf-denied", label: "Denied", value: String(state.counts.denied ?? 0) },
+      { key: "waf-shadow", label: "Shadow Hits", value: String(state.counts.shadow ?? 0) },
+      { key: "waf-learned", label: "Learned Samples", value: String(state.counts.learned ?? 0) },
+      { key: "waf-scripts", label: "Unicode Scripts", value: state.allowedScripts.join(", ") || "Latin, Common" },
+    ];
+    const nodes = cards.map((card) => {
+      const box = makeEl(doc, "div", {
+        className: "admin-kpi-card",
+        attrs: { "data-waf-kpi": card.key },
+      });
+      box.appendChild(makeEl(doc, "span", { className: "admin-kpi-label", text: card.label }));
+      box.appendChild(makeEl(doc, "strong", { className: "admin-kpi-value", text: card.value }));
+      return box;
+    });
+    setChildren(kpiGrid, nodes);
+  }
+
+  function renderDeniedGroups() {
+    if (!Array.isArray(state.deniedGroups) || state.deniedGroups.length === 0) {
+      setChildren(deniedList, [
+        makeEl(doc, "p", {
+          className: "admin-observability-empty",
+          text: "No pending denied or shadow request shapes.",
+        }),
+      ]);
+      return;
+    }
+    const items = state.deniedGroups.map((grp) => {
+      const fp = String(grp.fingerprint || "");
+      const promotable = grp.promotable !== false;
+      const preview = formatNarrowRulePreview(grp);
+      const row = makeEl(doc, "div", {
+        className: "admin-waf-row",
+        attrs: { "data-fingerprint": fp, "data-rule-id": String(grp.ruleId || "") },
+      });
+      row.appendChild(
+        makeEl(doc, "div", {
+          className: "admin-waf-row-summary",
+          text: `[${grp.ruleId || "waf"}] ${grp.method || "GET"} ${grp.routeTemplate || grp.path || "/"} (${grp.count || 1} hits) - ${grp.reason || ""}`,
+        }),
+      );
+      row.appendChild(
+        makeEl(doc, "div", {
+          className: "admin-waf-row-preview",
+          text: promotable ? `Preview: ${preview}` : "Non-promotable attack signature (cannot allowlist).",
+          attrs: { "data-role": "waf-rule-preview" },
+        }),
+      );
+      const actions = makeEl(doc, "div", { className: "admin-waf-row-actions" });
+      if (promotable) {
+        const allowBtn = makeEl(doc, "button", {
+          className: "action-btn",
+          text: "Allow This Shape",
+          attrs: { type: "button", "data-action": "approve", "data-fingerprint": fp },
+        });
+        allowBtn.addEventListener("click", () => {
+          void approveFingerprint(fp);
+        });
+        actions.appendChild(allowBtn);
+      }
+      const dismissBtn = makeEl(doc, "button", {
+        className: "action-btn",
+        text: "Dismiss",
+        attrs: { type: "button", "data-action": "dismiss", "data-fingerprint": fp },
+      });
+      dismissBtn.addEventListener("click", () => {
+        void dismissFingerprint(fp);
+      });
+      actions.appendChild(dismissBtn);
+      row.appendChild(actions);
+      return row;
+    });
+    setChildren(deniedList, items);
+  }
+
+  function renderLearnedShapes() {
+    if (!Array.isArray(state.learnedShapes) || state.learnedShapes.length === 0) {
+      setChildren(learnList, [
+        makeEl(doc, "p", {
+          className: "admin-observability-empty",
+          text: "No training shapes captured yet. Switch to learn mode to sample traffic.",
+        }),
+      ]);
+      return;
+    }
+    const items = state.learnedShapes.map((item) => {
+      const fp = String(item.fingerprint || "");
+      const promotable = item.promotable !== false;
+      const preview = formatNarrowRulePreview(item);
+      const row = makeEl(doc, "div", {
+        className: "admin-waf-learn-row",
+        attrs: { "data-learn-fingerprint": fp },
+      });
+      const label = makeEl(doc, "label", { className: "admin-waf-checkbox-label" });
+      const cb = makeEl(doc, "input", {
+        attrs: {
+          type: "checkbox",
+          "data-control": "waf-learn-select",
+          "data-fingerprint": fp,
+        },
+      });
+      cb.checked = state.selectedLearnFingerprints.has(fp);
+      cb.disabled = !promotable;
+      cb.addEventListener("change", () => {
+        if (cb.checked) state.selectedLearnFingerprints.add(fp);
+        else state.selectedLearnFingerprints.delete(fp);
+      });
+      label.appendChild(cb);
+      label.appendChild(
+        makeEl(doc, "span", {
+          text: ` ${preview} (${item.hits || 1} hits${item.wouldBlock ? ", new shape" : ""})`,
+        }),
+      );
+      row.appendChild(label);
+      return row;
+    });
+    setChildren(learnList, items);
+  }
+
+  function render() {
+    modeSelect.value = state.mode;
+    if (state.error) {
+      statusLine.textContent = state.error;
+    } else if (state.loading) {
+      statusLine.textContent = "Loading WAF status...";
+    } else if (state.message) {
+      statusLine.textContent = state.message;
+    } else {
+      statusLine.textContent = `Mode: ${state.mode} | Routes: ${state.routeCount} | Learned rules: ${state.learnedRuleCount}`;
+    }
+    renderKpis();
+    renderDeniedGroups();
+    renderLearnedShapes();
+    exportPre.textContent = state.exportOutput;
+  }
+
+  async function refresh() {
+    state.loading = true;
+    state.error = "";
+    render();
+    const res = await fetchAdminJson(fetchImpl, "./api/admin/waf/status");
+    state.loading = false;
+    if (!res.ok) {
+      state.error = res.error;
+      render();
+      return { ok: false, status: res.status, error: res.error };
+    }
+    const d = res.json || {};
+    state.mode = WAF_MODES.includes(String(d.mode || "")) ? String(d.mode) : state.mode;
+    state.counts = d.counts || state.counts;
+    state.allowedScripts = Array.isArray(d.allowedScripts) ? d.allowedScripts : state.allowedScripts;
+    state.routeCount = Number(d.routeCount ?? 0);
+    state.learnedRuleCount = Number(d.learnedRuleCount ?? 0);
+    state.deniedGroups = Array.isArray(d.deniedGroups) ? d.deniedGroups : [];
+    state.learnedShapes = Array.isArray(d.learnedShapes) ? d.learnedShapes : [];
+    render();
+    return { ok: true, status: 200, data: d };
+  }
+
+  async function setMode(nextMode) {
+    const clean = String(nextMode || "").trim().toLowerCase();
+    const res = await postAdminJson(fetchImpl, "./api/admin/waf/mode", { mode: clean });
+    if (!res.ok) {
+      state.error = res.error;
+      render();
+      return res;
+    }
+    state.error = "";
+    state.mode = String(res.json?.mode || clean);
+    state.message = `WAF mode switched to ${state.mode}.`;
+    await refresh();
+    return { ok: true, status: 200, mode: state.mode };
+  }
+
+  async function approveFingerprint(fp) {
+    const res = await postAdminJson(fetchImpl, "./api/admin/waf/approve", { fingerprint: fp });
+    if (!res.ok) {
+      state.error = res.error;
+      render();
+      return res;
+    }
+    state.error = "";
+    state.selectedLearnFingerprints.delete(fp);
+    state.message = `Approved narrow allowlist shape: ${fp}`;
+    await refresh();
+    return { ok: true, status: 200, approved: true, fingerprint: fp };
+  }
+
+  async function dismissFingerprint(fp) {
+    const res = await postAdminJson(fetchImpl, "./api/admin/waf/dismiss", { fingerprint: fp });
+    if (!res.ok) {
+      state.error = res.error;
+      render();
+      return res;
+    }
+    state.error = "";
+    state.selectedLearnFingerprints.delete(fp);
+    state.message = `Dismissed shape: ${fp}`;
+    await refresh();
+    return { ok: true, status: 200, dismissed: true, fingerprint: fp };
+  }
+
+  async function promoteSelectedShapes(explicitFingerprints = null) {
+    const targets = Array.isArray(explicitFingerprints)
+      ? explicitFingerprints
+      : Array.from(state.selectedLearnFingerprints);
+    if (targets.length === 0) {
+      state.message = "Select at least one captured shape to promote.";
+      render();
+      return { ok: false, promoted: 0 };
+    }
+    let promoted = 0;
+    for (const fp of targets) {
+      const r = await postAdminJson(fetchImpl, "./api/admin/waf/approve", { fingerprint: fp });
+      if (r.ok) {
+        promoted += 1;
+        state.selectedLearnFingerprints.delete(fp);
+      }
+    }
+    state.message = `Promoted ${promoted} captured shape(s) into active allowlist.`;
+    await refresh();
+    return { ok: promoted > 0, promoted };
+  }
+
+  async function exportPolicy(format = "json") {
+    const fmt = String(format || "json").trim().toLowerCase();
+    const res = await fetchAdminJson(fetchImpl, `./api/admin/waf/export?format=${encodeURIComponent(fmt)}`);
+    if (!res.ok) {
+      state.error = res.error;
+      render();
+      return res;
+    }
+    state.error = "";
+    state.exportFormat = fmt;
+    if (fmt === "caddy") {
+      state.exportOutput = String(res.json?.snippet || "");
+    } else if (fmt === "cf") {
+      state.exportOutput = JSON.stringify(res.json?.ruleset || res.json, null, 2);
+    } else {
+      state.exportOutput = JSON.stringify(res.json?.policy || res.json, null, 2);
+    }
+    state.message = `Exported active WAF policy (${fmt}).`;
+    render();
+    return { ok: true, format: fmt, output: state.exportOutput };
+  }
+
+  modeSelect.addEventListener("change", () => {
+    void setMode(modeSelect.value);
+  });
+  refreshBtn.addEventListener("click", () => {
+    void refresh();
+  });
+  promoteSelectedBtn.addEventListener("click", () => {
+    void promoteSelectedShapes();
+  });
+  expJsonBtn.addEventListener("click", () => {
+    void exportPolicy("json");
+  });
+  expCaddyBtn.addEventListener("click", () => {
+    void exportPolicy("caddy");
+  });
+  expCfBtn.addEventListener("click", () => {
+    void exportPolicy("cf");
+  });
+
+  const ready = autoLoad ? refresh() : Promise.resolve({ ok: true, skipped: true });
+
+  return {
+    root,
+    ready,
+    refresh,
+    setMode,
+    approveFingerprint,
+    dismissFingerprint,
+    promoteSelectedShapes,
+    exportPolicy,
+    getState() {
+      return {
+        ...state,
+        selectedLearnFingerprints: Array.from(state.selectedLearnFingerprints),
+      };
     },
     destroy() {
       setChildren(containerEl, []);

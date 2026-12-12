@@ -13,7 +13,15 @@ import {
   resolveEffectiveRoleWithEmail,
 } from "./auth.js";
 import { isEmailProviderConfigured, isEmailVerificationRequired } from "./email.js";
-import { jsonResponse, readJsonBody } from "./security.js";
+import {
+  WAF_VALID_MODES,
+  approveEdgeWafShape,
+  exportEdgeWafPolicy,
+  getEdgeWafState,
+  jsonResponse,
+  normalizeWafMode,
+  readJsonBody,
+} from "./security.js";
 
 const VALID_ROLES = new Set(["user", "admin", "super_admin"]);
 
@@ -331,4 +339,99 @@ export async function handleAdminDeleteSite(request, env, siteId) {
     slug: existing.slug,
     deletedAssets: r2Keys.length,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Super-Admin WAF Review, Mode Switching, Training Promotion & Export
+// ---------------------------------------------------------------------------
+
+export async function handleAdminWafStatus(request, env) {
+  const { errorResponse } = await requireSuperAdmin(request, env);
+  if (errorResponse) return errorResponse;
+
+  const url = new URL(request.url);
+  const limitRaw = Number.parseInt(url.searchParams.get("limit") || "50", 10);
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 200) : 50;
+  const state = getEdgeWafState(env);
+
+  const deniedGroups = Array.from(state.deniedGroups.values()).sort((a, b) => (b.count || 0) - (a.count || 0));
+  const learnedShapes = Array.from(state.learnedShapes.values()).sort((a, b) => (b.hits || 0) - (a.hits || 0));
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    worldTitle: state.worldTitle,
+    mode: state.mode,
+    validModes: [...WAF_VALID_MODES],
+    allowedScripts: [...state.allowedScripts],
+    routeCount: 7 + state.allowedCustomRoutes.size,
+    learnedRuleCount: state.learnedRules.length,
+    counts: { ...state.counts },
+    deniedGroups,
+    recentEvents: state.recentEvents.slice(0, limit),
+    learnedShapes,
+  });
+}
+
+export async function handleAdminWafMode(request, env) {
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const { errorResponse } = await requireSuperAdmin(request, env);
+  if (errorResponse) return errorResponse;
+
+  const body = await readJsonBody(request);
+  const rawMode = typeof body?.mode === "string" ? body.mode.trim().toLowerCase() : "";
+  if (!WAF_VALID_MODES.includes(rawMode)) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Invalid WAF mode. Expected one of: off, shadow, learn, enforce." },
+      400,
+    );
+  }
+  const state = getEdgeWafState(env);
+  state.mode = normalizeWafMode(rawMode, state.mode);
+  return jsonResponse({ ok: true, status: 200, mode: state.mode });
+}
+
+export async function handleAdminWafApprove(request, env) {
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const { errorResponse } = await requireSuperAdmin(request, env);
+  if (errorResponse) return errorResponse;
+
+  const body = await readJsonBody(request);
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "JSON body is required." }, 400);
+  }
+  const result = approveEdgeWafShape(env, body);
+  if (!result.ok) {
+    return jsonResponse({ ok: false, status: 400, error: result.error }, 400);
+  }
+  return jsonResponse({ ok: true, status: 200, ...result });
+}
+
+export async function handleAdminWafDismiss(request, env) {
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const { errorResponse } = await requireSuperAdmin(request, env);
+  if (errorResponse) return errorResponse;
+
+  const body = await readJsonBody(request);
+  const fp = typeof body?.fingerprint === "string" ? body.fingerprint.trim() : "";
+  if (!fp) {
+    return jsonResponse({ ok: false, status: 400, error: "Missing fingerprint to dismiss." }, 400);
+  }
+  const state = getEdgeWafState(env);
+  state.deniedGroups.delete(fp);
+  state.learnedShapes.delete(fp);
+  state.dismissedFingerprints.add(fp);
+  return jsonResponse({ ok: true, status: 200, dismissed: true, fingerprint: fp });
+}
+
+export async function handleAdminWafExport(request, env) {
+  const { errorResponse } = await requireSuperAdmin(request, env);
+  if (errorResponse) return errorResponse;
+
+  const url = new URL(request.url);
+  const fmt = url.searchParams.get("format") || "json";
+  return jsonResponse(exportEdgeWafPolicy(env, fmt));
 }
