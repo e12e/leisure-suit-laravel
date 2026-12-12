@@ -29,3 +29,4 @@
 | [0025](0025-deployment-surfaces-fusebox-layouts-and-tal-metal-templates.md) | Deployment Surface Stripping, Fusebox Sections/Layouts, and Zope TAL/METAL Templates | Accepted |
 | [0026](0026-racket-tal-metal-and-unified-core-rendering.md) | Racket-Native Zope TAL/METAL Templates and Unified `core/` Rendering Pipeline | Accepted |
 | [0027](0027-browser-wasm-intent-translation.md) | Tiered Browser WASM Intent Translation Over Rigid `#lang lsl` | Accepted |
+| [0029](0029-compiler-derived-positive-security-waf.md) | Compiler-Derived Positive-Security WAF, Training Mode, and Redacted Review | Accepted |
