@@ -4,12 +4,15 @@
          racket/path
          racket/port
          racket/string
-         racket/system)
+         racket/system
+         "tts-types.rkt"
+         "tts-edge-native.rkt")
 
 (provide
  (struct-out tts-result)
  default-say-bin
  default-edge-tts-bin
+ default-edge-native-enabled?
  default-piper-bin
  default-piper-model-path
  default-tts-timeout-secs
@@ -20,8 +23,6 @@
  default-process-runner
  tts-speak
  tts-synthesize)
-
-(struct tts-result (ok? backend output-path error audio-bytes mime-type) #:transparent)
 
 (define max-proc-output-bytes 65536)
 (define max-audio-output-bytes (* 10 1024 1024))
@@ -44,6 +45,11 @@
       (let ([p (find-executable-path "edge-tts")])
         (and p (path->string p)))
       "edge-tts"))
+
+(define (default-edge-native-enabled?)
+  (define raw (non-empty-env "LSL_EDGE_NATIVE_TTS"))
+  (and raw
+       (not (not (member (string-downcase raw) '("1" "true" "yes" "on"))))))
 
 (define (default-piper-bin)
   (or (non-empty-env "LSL_PIPER_BIN")
@@ -83,7 +89,7 @@
                      (not (char=? (string-ref trimmed 0) #\-))
                      (not (string-contains? trimmed "/"))
                      (not (string-contains? trimmed "\\"))
-                     (if (eq? backend 'edge-tts)
+                     (if (memq backend '(edge-tts edge-native))
                          (regexp-match? #px"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$" trimmed)
                          (regexp-match? #px"^[A-Za-z0-9][A-Za-z0-9 ._()_-]{0,127}$" trimmed))))))))
 
@@ -316,6 +322,7 @@
        (cond
          [(string=? lower "say") 'macos-say]
          [(string=? lower "macos-say") 'macos-say]
+         [(string=? lower "edge-native") 'edge-native]
          [(string=? lower "edge-tts") 'edge-tts]
          [(string=? lower "piper") 'piper]
          [(string=? lower "auto") 'auto]
@@ -325,18 +332,21 @@
 (define (resolve-auto-backend #:say-bin say-bin
                               #:edge-tts-bin edge-tts-bin
                               #:piper-bin piper-bin
-                              #:piper-model piper-model)
+                              #:piper-model piper-model
+                              #:edge-native? [edge-native? (default-edge-native-enabled?)])
   (define env-pref (non-empty-env "LSL_TTS_BACKEND"))
   (define pref-sym (and env-pref (normalize-backend-sym env-pref)))
   (cond
-    [(and pref-sym (memq pref-sym '(piper edge-tts macos-say)))
+    [(and pref-sym (memq pref-sym '(edge-native piper edge-tts macos-say)))
      pref-sym]
+    [edge-native?
+     'edge-native]
+    [(resolve-executable-bin edge-tts-bin)
+     'edge-tts]
     [(and (resolve-executable-bin piper-bin)
           (non-empty-str? piper-model)
           (file-exists? piper-model))
      'piper]
-    [(resolve-executable-bin edge-tts-bin)
-     'edge-tts]
     [(resolve-executable-bin say-bin)
      'macos-say]
     [else #f]))
@@ -352,7 +362,7 @@
 
 (define (backend-mime-type backend file-format)
   (case backend
-    [(edge-tts) "audio/mpeg"]
+    [(edge-native edge-tts) "audio/mpeg"]
     [(piper) "audio/wav"]
     [(macos-say) (if (equal? file-format "WAVE") "audio/wav" "audio/aiff")]
     [else #f]))
@@ -380,6 +390,10 @@
                    #:data-format [data-format #f]
                    #:say-bin [say-bin (default-say-bin)]
                    #:edge-tts-bin [edge-tts-bin (default-edge-tts-bin)]
+                   #:edge-native? [edge-native? (default-edge-native-enabled?)]
+                   #:edge-native-host [edge-native-host (default-edge-native-host)]
+                   #:edge-native-port [edge-native-port (default-edge-native-port)]
+                   #:edge-native-tls? [edge-native-tls? (default-edge-native-tls?)]
                    #:piper-bin [piper-bin (default-piper-bin)]
                    #:piper-model [piper-model (default-piper-model-path)]
                    #:timeout-secs [timeout-secs (default-tts-timeout-secs)]
@@ -393,12 +407,13 @@
         (resolve-auto-backend #:say-bin say-bin
                               #:edge-tts-bin edge-tts-bin
                               #:piper-bin piper-bin
-                              #:piper-model piper-model)
+                              #:piper-model piper-model
+                              #:edge-native? edge-native?)
         req-backend))
   (cond
     [(not resolved-backend)
      (tts-result #f 'auto out-str
-                 "No local TTS backend is available (checked piper, edge-tts, macos-say)."
+                 "No local TTS backend is available (checked edge-native [opt-in], edge-tts, piper, macos-say)."
                  #f #f)]
     [(contains-nul? text-str)
      (tts-result #f resolved-backend out-str "TTS text must not contain NUL bytes." #f #f)]
@@ -408,6 +423,19 @@
      (tts-result #f resolved-backend out-str
                  "TTS rate must be a finite number between 0.5 and 2.0."
                  #f #f)]
+    [(eq? resolved-backend 'edge-native)
+     (define res
+       (edge-native-synthesize text-str
+                               #:voice (or voice default-edge-native-voice)
+                               #:rate rate
+                               #:out-file out-str
+                               #:host edge-native-host
+                               #:port edge-native-port
+                               #:tls? edge-native-tls?
+                               #:timeout-secs timeout-secs))
+     (if (and (tts-result-ok? res) out-str (not collect-bytes?))
+         (tts-result #t 'edge-native out-str #f #f #f)
+         res)]
     [(memq resolved-backend '(macos-say edge-tts piper))
      (with-handlers ([exn:fail:user?
                       (lambda (e)
@@ -483,6 +511,10 @@
                         #:rate [rate #f]
                         #:say-bin [say-bin (default-say-bin)]
                         #:edge-tts-bin [edge-tts-bin (default-edge-tts-bin)]
+                        #:edge-native? [edge-native? (default-edge-native-enabled?)]
+                        #:edge-native-host [edge-native-host (default-edge-native-host)]
+                        #:edge-native-port [edge-native-port (default-edge-native-port)]
+                        #:edge-native-tls? [edge-native-tls? (default-edge-native-tls?)]
                         #:piper-bin [piper-bin (default-piper-bin)]
                         #:piper-model [piper-model (default-piper-model-path)]
                         #:timeout-secs [timeout-secs (default-tts-timeout-secs)]
@@ -493,13 +525,24 @@
         (resolve-auto-backend #:say-bin say-bin
                               #:edge-tts-bin edge-tts-bin
                               #:piper-bin piper-bin
-                              #:piper-model piper-model)
+                              #:piper-model piper-model
+                              #:edge-native? edge-native?)
         req-backend))
   (cond
     [(not resolved-backend)
      (tts-result #f 'auto #f
-                 "No local TTS backend is available (checked piper, edge-tts, macos-say)."
+                 "No local TTS backend is available (checked edge-native [opt-in], edge-tts, piper, macos-say)."
                  #f #f)]
+    [(eq? resolved-backend 'edge-native)
+     (tts-speak text
+                #:backend 'edge-native
+                #:voice voice
+                #:rate rate
+                #:edge-native-host edge-native-host
+                #:edge-native-port edge-native-port
+                #:edge-native-tls? edge-native-tls?
+                #:timeout-secs timeout-secs
+                #:collect-bytes? #t)]
     [(not (memq resolved-backend '(macos-say edge-tts piper)))
      (tts-speak text
                 #:backend resolved-backend
@@ -507,6 +550,10 @@
                 #:rate rate
                 #:say-bin say-bin
                 #:edge-tts-bin edge-tts-bin
+                #:edge-native? edge-native?
+                #:edge-native-host edge-native-host
+                #:edge-native-port edge-native-port
+                #:edge-native-tls? edge-native-tls?
                 #:piper-bin piper-bin
                 #:piper-model piper-model
                 #:timeout-secs timeout-secs
