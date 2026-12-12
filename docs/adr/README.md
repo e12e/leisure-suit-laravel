@@ -30,3 +30,4 @@
 | [0026](0026-racket-tal-metal-and-unified-core-rendering.md) | Racket-Native Zope TAL/METAL Templates and Unified `core/` Rendering Pipeline | Accepted |
 | [0027](0027-browser-wasm-intent-translation.md) | Tiered Browser WASM Intent Translation Over Rigid `#lang lsl` | Accepted |
 | [0028](0028-on-device-mesm-tts-consolidation.md) | Consolidate Synthetic TTS on Bundled On-Device `mesm-tts` (`Heart v3`) | Accepted |
+| [0029](0029-compiler-derived-positive-security-waf.md) | Compiler-Derived Positive-Security WAF, Training Mode, and Redacted Review | Accepted |
