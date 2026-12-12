@@ -778,7 +778,7 @@
           [else
            (error-with-scene 500 "Unexpected response from voice handler." state headers)]))))
 
-(define valid-tts-backends '("auto" "edge-native" "edge-tts" "piper" "macos-say" "say"))
+(define valid-tts-backends '("auto" "edge-native" "sherpa-onnx" "edge-tts" "piper" "macos-say" "say"))
 (define max-tts-text-chars 4096)
 
 (define (tts-error-response status msg headers)
