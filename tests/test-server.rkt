@@ -960,7 +960,17 @@
       (check-equal? (hash-ref (hash-ref j-gap13-root 'scene) 'log) '())
       (check-false (vocab-has-id? (hash-ref j-gap13-root 'vocabulary) "desk-secret-draft"))
 
-      (define r-gap13-unk (handler-blog (make-test-request "GET" "/api/unknown")))
+      ;; Default enforce WAF blocks /api/unknown with 403 (zero scene/draft leak),
+      ;; while shadow mode still reaches the 404 handler with empty log and filtered vocabulary.
+      (define r-gap13-unk-waf (handler-blog (make-test-request "GET" "/api/unknown")))
+      (check-equal? (response-code r-gap13-unk-waf) 403)
+      (define j-gap13-unk-waf (response-json r-gap13-unk-waf))
+      (check-equal? (hash-ref j-gap13-unk-waf 'ruleId) "waf-route-disallowed")
+      (check-false (hash-has-key? j-gap13-unk-waf 'scene))
+
+      (define handler-blog-shadow
+        (make-lsl-handler blog-world-spec conn-blog #:admin-token admin-secret #:waf-mode "shadow"))
+      (define r-gap13-unk (handler-blog-shadow (make-test-request "GET" "/api/unknown")))
       (check-equal? (response-code r-gap13-unk) 404)
       (define j-gap13-unk (response-json r-gap13-unk))
       (check-equal? (hash-ref (hash-ref j-gap13-unk 'scene) 'log) '())
@@ -1214,3 +1224,107 @@
       (check-false (string-contains? xml "Excluded from RSS.")))
     (lambda ()
       (disconnect conn))))
+
+(test-case "Native Racket server WAF middleware, LSL_WAF_MODE/LSL_WAF_RECORD, and /api/admin/waf/* endpoints"
+  (define conn (open-world-db ":memory:" world-spec))
+  (define admin-secret "waf-adm-tok")
+  (define auth-header
+    (list (make-header #"Authorization"
+                       (string->bytes/utf-8 (string-append "Bearer " admin-secret)))))
+  (define tmp-record (make-temporary-file "lsl-waf-rec-~a.jsonl"))
+  (dynamic-wind
+    void
+    (lambda ()
+      (define handler
+        (make-lsl-handler world-spec
+                          conn
+                          #:admin-token admin-secret
+                          #:waf-record-path (path->string tmp-record)))
+
+      ;; Unauthenticated /api/admin/waf/* returns 401
+      (check-equal? (response-code (handler (make-test-request "GET" "/api/admin/waf/status"))) 401)
+      (check-equal? (response-code (handler (make-test-request "POST" "/api/admin/waf/mode" (hasheq 'mode "shadow")))) 401)
+
+      ;; Enforce mode blocks probes, unknown routes, and bad Unicode with redacted recording
+      (define r-probe
+        (handler (make-test-request "GET" "/.env" #f
+                                    (list (make-header #"Cookie" #"sess=secret-cookie-123")))))
+      (check-equal? (response-code r-probe) 403)
+      (check-equal? (hash-ref (response-json r-probe) 'ruleId) "waf-probe-path")
+
+      (define r-unknown
+        (handler (make-test-request "GET" "/api/search?q=ale&extraKey=1")))
+      (check-equal? (response-code r-unknown) 400)
+      (check-equal? (hash-ref (response-json r-unknown) 'ruleId) "waf-query-key-disallowed")
+
+      ;; Check JSONL recording never contains Cookie or Authorization values
+      (define rec-text (file->string tmp-record))
+      (check-true (string-contains? rec-text "waf-probe-path"))
+      (check-false (string-contains? rec-text "secret-cookie-123"))
+
+      ;; Admin status shows denied groups & counts
+      (define r-status (handler (make-test-request "GET" "/api/admin/waf/status" #f auth-header)))
+      (check-equal? (response-code r-status) 200)
+      (define j-status (response-json r-status))
+      (check-equal? (hash-ref j-status 'mode) "enforce")
+      (check-true (>= (hash-ref (hash-ref j-status 'counts) 'denied) 2))
+      (check-true (pair? (hash-ref j-status 'deniedGroups)))
+
+      ;; 1-click approve narrow query key shape succeeds and unblocks /api/search?q=ale&extraKey=1
+      (define q-group
+        (for/first ([g (in-list (hash-ref j-status 'deniedGroups))]
+                    #:when (equal? (hash-ref g 'ruleId) "waf-query-key-disallowed"))
+          g))
+      (check-not-false q-group)
+      (define r-approve
+        (handler (make-test-request "POST" "/api/admin/waf/approve"
+                                    (hasheq 'fingerprint (hash-ref q-group 'fingerprint))
+                                    auth-header)))
+      (check-equal? (response-code r-approve) 200)
+      (check-true (hash-ref (response-json r-approve) 'approved))
+      (check-equal? (response-code (handler (make-test-request "GET" "/api/search?q=ale&extraKey=1"))) 200)
+
+      ;; Approving non-promotable probe shape (/.env) is refused with 400
+      (define probe-group
+        (for/first ([g (in-list (hash-ref j-status 'deniedGroups))]
+                    #:when (equal? (hash-ref g 'ruleId) "waf-probe-path"))
+          g))
+      (check-not-false probe-group)
+      (check-equal?
+       (response-code (handler (make-test-request "POST" "/api/admin/waf/approve"
+                                                  (hasheq 'fingerprint (hash-ref probe-group 'fingerprint))
+                                                  auth-header)))
+       400)
+
+      ;; Dismiss removes probe group
+      (define r-dismiss
+        (handler (make-test-request "POST" "/api/admin/waf/dismiss"
+                                    (hasheq 'fingerprint (hash-ref probe-group 'fingerprint))
+                                    auth-header)))
+      (check-equal? (response-code r-dismiss) 200)
+
+      ;; Switch mode to learn, capture traffic, and export json / caddy / cf
+      (define r-mode
+        (handler (make-test-request "POST" "/api/admin/waf/mode" (hasheq 'mode "learn") auth-header)))
+      (check-equal? (response-code r-mode) 200)
+      (check-equal? (hash-ref (response-json r-mode) 'mode) "learn")
+
+      (check-equal? (response-code (handler (make-test-request "GET" "/api/scene"))) 200)
+      (define j-learn (response-json (handler (make-test-request "GET" "/api/admin/waf/status" #f auth-header))))
+      (check-true (pair? (hash-ref j-learn 'learnedShapes)))
+
+      (define r-exp-json (handler (make-test-request "GET" "/api/admin/waf/export?format=json" #f auth-header)))
+      (check-equal? (response-code r-exp-json) 200)
+      (check-equal? (hash-ref (response-json r-exp-json) 'format) "json")
+
+      (define r-exp-caddy (handler (make-test-request "GET" "/api/admin/waf/export?format=caddy" #f auth-header)))
+      (check-equal? (response-code r-exp-caddy) 200)
+      (check-true (string-contains? (hash-ref (response-json r-exp-caddy) 'snippet) "(lsl_waf) {"))
+
+      (define r-exp-cf (handler (make-test-request "GET" "/api/admin/waf/export?format=cf" #f auth-header)))
+      (check-equal? (response-code r-exp-cf) 200)
+      (check-equal? (hash-ref (hash-ref (response-json r-exp-cf) 'ruleset) 'phase) "http_request_firewall_custom"))
+    (lambda ()
+      (disconnect conn)
+      (when (file-exists? tmp-record)
+        (delete-file tmp-record)))))

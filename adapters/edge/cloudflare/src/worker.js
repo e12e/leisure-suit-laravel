@@ -49,6 +49,11 @@ import {
   handleAdminOverview,
   handleAdminUpdateSite,
   handleAdminUpdateUserRole,
+  handleAdminWafApprove,
+  handleAdminWafDismiss,
+  handleAdminWafExport,
+  handleAdminWafMode,
+  handleAdminWafStatus,
 } from "./edge/admin.js";
 import { handleGenerateDraft, handleGenerateImage, handleGenerateTts } from "./edge/ai.js";
 import { handleAiChatTurn } from "./edge/chat-turn.js";
@@ -85,6 +90,7 @@ import {
   resolveMcpAuth,
 } from "./edge/mcp-tokens.js";
 import {
+  evaluateEdgeWafRequest,
   jsonResponse,
   safeDecodeURIComponent,
 } from "./edge/security.js";
@@ -123,6 +129,20 @@ const MCP_ENGINE_CTX = {
 };
 
 async function routeEdgeRequest(request, env, ctx = null) {
+    const wafDecision = evaluateEdgeWafRequest(request, env);
+    if (!wafDecision.allow) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: wafDecision.status,
+          ruleId: wafDecision.ruleId,
+          wafMode: wafDecision.mode,
+          error: wafDecision.reason,
+        },
+        wafDecision.status,
+      );
+    }
+
     const url = new URL(request.url);
     const { pathname } = url;
     const method = request.method.toUpperCase();
@@ -221,6 +241,21 @@ async function routeEdgeRequest(request, env, ctx = null) {
     }
     if (pathname === "/api/admin/logs" && method === "GET") {
       return handleAdminLogs(request, env);
+    }
+    if (pathname === "/api/admin/waf/status" && method === "GET") {
+      return handleAdminWafStatus(request, env);
+    }
+    if (pathname === "/api/admin/waf/mode" && method === "POST") {
+      return handleAdminWafMode(request, env);
+    }
+    if (pathname === "/api/admin/waf/approve" && method === "POST") {
+      return handleAdminWafApprove(request, env);
+    }
+    if (pathname === "/api/admin/waf/dismiss" && method === "POST") {
+      return handleAdminWafDismiss(request, env);
+    }
+    if (pathname === "/api/admin/waf/export" && method === "GET") {
+      return handleAdminWafExport(request, env);
     }
     if (pathname === "/api/admin/users" && method === "GET") {
       return handleAdminListUsers(request, env);
