@@ -21,17 +21,8 @@ function makeTinyWavBuffer() {
 }
 
 function makeBuildModeMockRoutes() {
-  const wavBuf = makeTinyWavBuffer();
   return (req, res, reqUrl) => {
     const pathname = reqUrl.pathname;
-    if (pathname === "/assets/voice/voice-manifest.json") {
-      res.writeHead(200, {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-      });
-      res.end(JSON.stringify({ version: 1, clips: {} }));
-      return true;
-    }
     if (pathname === "/api/auth/me") {
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
@@ -70,14 +61,6 @@ function makeBuildModeMockRoutes() {
       res.end(JSON.stringify({ ok: true, status: 200, tokens: [] }));
       return true;
     }
-    if (pathname === "/api/ai/tts" && req.method === "POST") {
-      res.writeHead(200, {
-        "Content-Type": "audio/wav",
-        "Cache-Control": "no-store",
-      });
-      res.end(wavBuf);
-      return true;
-    }
     return false;
   };
 }
@@ -91,7 +74,7 @@ async function exerciseBuildModeControls(page, worldId) {
       Boolean(document.querySelector("#wizard-hero-starter-select")) &&
       Boolean(document.querySelector("#wizard-contrast-status")) &&
       Boolean(document.querySelector("#wizard-live-preview-btn")) &&
-      Boolean(document.querySelector("#wizard-regen-voice-btn")),
+      Boolean(document.querySelector("#wizard-record-voice-btn")),
     { args: [worldId], timeoutMs: 8000, label: `${worldId} Build Mode controls` },
   );
 
@@ -155,16 +138,9 @@ async function exerciseBuildModeControls(page, worldId) {
     { label: "Live preview desktop viewport" },
   );
 
-  // Regenerate voice pack button completes with zero 404s or errors
-  await page.click("#wizard-regen-voice-btn", { label: "Regenerate Site Audio" });
-  await page.waitFor(
-    () => {
-      const btn = document.querySelector("#wizard-regen-voice-btn");
-      const status = document.querySelector("#wizard-publish-status")?.textContent || "";
-      return Boolean(btn && !btn.disabled && /Audio manifest refreshed/i.test(status));
-    },
-    { timeoutMs: 8000, label: "Voice pack regeneration status" },
-  );
+  // Tier 0 human voiceover record button remains available after mesm-tts consolidation
+  const hasRecordBtn = await page.eval(() => Boolean(document.querySelector("#wizard-record-voice-btn")));
+  assert.equal(hasRecordBtn, true, "Expected #wizard-record-voice-btn in Build Mode");
 }
 
 export function registerTests(suite) {
@@ -391,8 +367,8 @@ export function registerTests(suite) {
     id: "BETA-T1-03",
     feature: 19,
     tier: 1,
-    title: "blog-wiki Build Mode theme, starter hero, contrast check, live preview, and voice regen with zero voice-manifest 404s",
-    tags: ["wizard", "blog-wiki", "build-mode", "voice-pack", "tier1"],
+    title: "blog-wiki Build Mode theme, starter hero, contrast check, live preview, and human voiceover control",
+    tags: ["wizard", "blog-wiki", "build-mode", "voiceover", "tier1"],
     fn: async () => {
       await withBrowserPage(
         {
@@ -402,11 +378,6 @@ export function registerTests(suite) {
         },
         async (page) => {
           await exerciseBuildModeControls(page, "blog-wiki");
-          const diag = page.getDiagnostics();
-          const voice404s = diag.expectedProbe404s.filter((r) =>
-            String(r.url || "").includes("voice-manifest.json"),
-          );
-          assert.deepEqual(voice404s, [], "Expected zero voice-manifest.json 404s");
           page.assertClean("blog-wiki build mode");
         },
       );
@@ -417,8 +388,8 @@ export function registerTests(suite) {
     id: "BETA-T1-04",
     feature: 19,
     tier: 1,
-    title: "client-homepage Build Mode theme, starter hero, contrast check, live preview, and voice regen with zero voice-manifest 404s",
-    tags: ["wizard", "client-homepage", "build-mode", "voice-pack", "tier1"],
+    title: "client-homepage Build Mode theme, starter hero, contrast check, live preview, and human voiceover control",
+    tags: ["wizard", "client-homepage", "build-mode", "voiceover", "tier1"],
     fn: async () => {
       await withBrowserPage(
         {
@@ -428,11 +399,6 @@ export function registerTests(suite) {
         },
         async (page) => {
           await exerciseBuildModeControls(page, "client-homepage");
-          const diag = page.getDiagnostics();
-          const voice404s = diag.expectedProbe404s.filter((r) =>
-            String(r.url || "").includes("voice-manifest.json"),
-          );
-          assert.deepEqual(voice404s, [], "Expected zero voice-manifest.json 404s");
           page.assertClean("client-homepage build mode");
         },
       );

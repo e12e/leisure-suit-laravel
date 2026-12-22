@@ -13,7 +13,7 @@ Do not install duplicate Homebrew Racket binaries unless explicitly requested; u
   - `ollama` (`Bogdanp/racket-ollama`)
 - **Speech-to-text:** `/opt/homebrew/bin/whisper-cli` (`whisper.cpp` 1.9.6 via Homebrew; note `ggml` 1.1.1 and `llama.cpp` 1.1.0 are also installed). GGML `.bin` model files must be downloaded into a git-ignored `models/` directory before running inference.
 - **Audio preprocessing:** `/opt/homebrew/bin/ffmpeg`
-- **TTS (initial baseline):** `/usr/bin/say` (macOS native)
+- **TTS (bundled on-device):** `mesm-tts` `Heart v3` (`pdn v3` WASM, Apache-2.0) vendored under `adapters/browser/web/assets/tts/` (`weights/v3.pdn`, ADR 0028); human microphone voiceovers remain Tier 0 override.
 - **Ollama:** `/opt/homebrew/bin/ollama` (start daemon with `ollama serve` when testing AI intent parsing; local manifests observed: `gemma4:e4b`, `qwen3:4b`, `llama3.2:latest`, `devstral:latest`).
 - **Node / Python:** Managed via `mise` (`/Users/e12e/.local/share/mise/shims/node`, `/Users/e12e/.local/share/mise/shims/python3`).
 - **Cloudflare CLI (`cf` 1.0):** Use `cf` (`adapters/edge/cloudflare/node_modules/.bin/cf` or global `cf`) for all Cloudflare operations (`cf auth login`, `cf dev`, `cf build`, `cf deploy`, `cf d1`, `cf r2`, `cf workers secrets`, `cf rulesets`, `cf billing spend-policies`, `cf cli search`, `cf schema`) rather than Wrangler or the Cloudflare web dashboard.

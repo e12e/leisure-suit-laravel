@@ -24,12 +24,14 @@ export const MIME_TYPES = Object.freeze({
   ".woff2": "font/woff2",
   ".lsl": "text/plain; charset=utf-8",
   ".mod": "application/octet-stream",
+  ".wasm": "application/wasm",
+  ".pdn": "application/octet-stream",
+  ".plx2": "application/octet-stream",
 });
 
 export const EXPECTED_STATIC_404_PROBES = new Set([
   "/api/scene",
   "/api/auth/me",
-  "/assets/voice/voice-manifest.json",
 ]);
 
 const KEY_DEFS = {

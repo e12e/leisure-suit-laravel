@@ -42,7 +42,8 @@ test("escapeHtml neutralizes HTML tags and attribute quotes", () => {
 
 test("withSecurityHeaders attaches strict Content-Security-Policy and hardening headers", () => {
   assert.ok(CSP_HEADER.includes("default-src 'self'"));
-  assert.ok(CSP_HEADER.includes("script-src 'self'"));
+  assert.ok(CSP_HEADER.includes("script-src 'self' 'wasm-unsafe-eval'"));
+  assert.ok(CSP_HEADER.includes("worker-src 'self'"));
   assert.ok(CSP_HEADER.includes("object-src 'none'"));
   const resp = withSecurityHeaders(new Response("<h1>Hi</h1>", { status: 200 }));
   assert.equal(resp.headers.get("Content-Security-Policy"), CSP_HEADER);

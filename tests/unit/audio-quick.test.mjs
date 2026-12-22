@@ -320,18 +320,11 @@ test("Read Aloud buttons use aria-disabled=true when TTS is unavailable", () => 
   assert.equal(toggled, 0);
 });
 
-test("initSpeechControls readActiveContent adapts to browse, wizard, and adventure modes", () => {
+test("initSpeechControls readActiveContent adapts to browse, wizard, and adventure modes", async () => {
   const { windowObj } = createHarness();
   const spoken = [];
   let mode = "browse";
   let lastResp = null;
-
-  class Utterance {
-    constructor(text) {
-      this.text = text;
-    }
-  }
-  windowObj.SpeechSynthesisUtterance = Utterance;
 
   const readerTitle = { textContent: "Routing Guide" };
   const readerBody = { textContent: "Use `#slug` routes cleanly." };
@@ -378,6 +371,12 @@ test("initSpeechControls readActiveContent adapts to browse, wizard, and adventu
     },
   };
 
+  let waitResolve = null;
+  const waitNext = () =>
+    new Promise((resolve) => {
+      waitResolve = resolve;
+    });
+
   const ctrl = initSpeechControls(
     {
       getMode: () => mode,
@@ -389,34 +388,48 @@ test("initSpeechControls readActiveContent adapts to browse, wizard, and adventu
       windowObj,
       slotEl: miniSlot,
       RecognitionCtor: null,
-      synth: {
-        getVoices: () => [],
-        cancel() {},
-        speak(u) {
-          spoken.push(u.text);
-        },
+      ttsAvailable: true,
+      isWasmSimdSupported: () => true,
+      readHumanVoiceover: async () => null,
+      synthesizeSpeech: async (text) => {
+        spoken.push(text);
+        const done = waitResolve;
+        waitResolve = null;
+        done?.(text);
+        return { samples: new Float32Array([0, 0.1, -0.1, 0]), sampleRate: 24000, voice: "v3" };
       },
+      playAudio: async () => true,
     },
   );
 
+  let p = waitNext();
   ctrl.readActiveContent();
+  await p;
   assert.equal(spoken.at(-1), "Routing Guide. Use #slug routes cleanly.");
 
   activeReader = null;
+  p = waitNext();
   ctrl.readActiveContent();
+  await p;
   assert.equal(spoken.at(-1), "Blog & Wiki. All articles and notes.");
 
   mode = "wizard";
+  p = waitNext();
   ctrl.readActiveContent();
+  await p;
   assert.equal(spoken.at(-1), "Build mode: Blog & Wiki (/).");
 
   mode = "adventure";
   lastResp = { messages: ["Entered the Neon Alley."] };
+  p = waitNext();
   ctrl.readActiveContent();
+  await p;
   assert.equal(spoken.at(-1), "Entered the Neon Alley.");
 
   lastResp = null;
+  p = waitNext();
   ctrl.readActiveContent();
+  await p;
   assert.ok(spoken.at(-1).includes("Archive (route /)."));
 });
 

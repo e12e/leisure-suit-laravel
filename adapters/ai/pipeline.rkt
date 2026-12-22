@@ -7,8 +7,7 @@
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
          "stt.rkt"
-         "intent.rkt"
-         "tts.rkt")
+         "intent.rkt")
 
 (provide
  run-nl-turn
@@ -70,9 +69,7 @@
 
 (define (run-nl-turn state text
                      #:use-llm? [use-llm? #t]
-                     #:intent-fn [intent-fn #f]
-                     #:tts? [tts? #f]
-                     #:tts-fn [tts-fn #f])
+                     #:intent-fn [intent-fn #f])
   (define ires (resolve-intent state text use-llm? intent-fn))
   (cond
     [(not (intent-result-ok? ires))
@@ -80,7 +77,6 @@
              'status 400
              'intent ires
              'result #f
-             'tts #f
              'messages (list (or (intent-result-error ires) "Could not understand command."))
              'state state)]
     [else
@@ -88,25 +84,17 @@
      ;; Guaranteed deterministic gate: every action passes Before/Check/Instead/Carry out/Report.
      (define res (execute-action state act))
      (define msgs (action-result-messages res))
-     (define spoken-text (str-join msgs " "))
-     (define tts-res
-       (if (and tts? (not (string=? (str-trim spoken-text) "")))
-           ((or tts-fn tts-speak) spoken-text)
-           #f))
      (hasheq 'ok (action-result-ok? res)
              'status (action-result-status res)
              'intent ires
              'result res
-             'tts tts-res
              'messages msgs
              'state (action-result-state res))]))
 
 (define (run-voice-turn state audio-path
                         #:stt-fn [stt-fn #f]
                         #:intent-fn [intent-fn #f]
-                        #:use-llm? [use-llm? #t]
-                        #:tts? [tts? #f]
-                        #:tts-fn [tts-fn #f])
+                        #:use-llm? [use-llm? #t])
   (define sres
     (normalize-stt-result
      (if stt-fn
@@ -125,7 +113,6 @@
              'stt sres
              'intent #f
              'result #f
-             'tts #f
              'messages (list err-msg)
              'state state)]
     [else
@@ -133,9 +120,7 @@
        (run-nl-turn state
                     transcript
                     #:use-llm? use-llm?
-                    #:intent-fn intent-fn
-                    #:tts? tts?
-                    #:tts-fn tts-fn))
+                    #:intent-fn intent-fn))
      (hash-set nl-res 'stt sres)]))
 
 ;; ---------------------------------------------------------------------------
@@ -143,24 +128,18 @@
 ;; ---------------------------------------------------------------------------
 
 (define (make-server-intent-handler #:use-llm? [use-llm? #t]
-                                     #:intent-fn [intent-fn #f]
-                                     #:tts? [tts? #f]
-                                     #:tts-fn [tts-fn #f])
+                                     #:intent-fn [intent-fn #f])
   (lambda (state text)
     (define turn
       (run-nl-turn state
                    text
                    #:use-llm? use-llm?
-                   #:intent-fn intent-fn
-                   #:tts? tts?
-                   #:tts-fn tts-fn))
+                   #:intent-fn intent-fn))
     (turn->action-result state turn)))
 
 (define (make-server-voice-handler #:stt-fn [stt-fn #f]
                                     #:intent-fn [intent-fn #f]
-                                    #:use-llm? [use-llm? #t]
-                                    #:tts? [tts? #f]
-                                    #:tts-fn [tts-fn #f])
+                                    #:use-llm? [use-llm? #t])
   (lambda (state audio-bytes)
     (cond
       [(or (not audio-bytes)
@@ -185,9 +164,7 @@
                              (path->string tmp-audio)
                              #:stt-fn stt-fn
                              #:intent-fn intent-fn
-                             #:use-llm? use-llm?
-                             #:tts? tts?
-                             #:tts-fn tts-fn))
+                             #:use-llm? use-llm?))
            (turn->action-result state turn))
          (lambda ()
            (when (file-exists? tmp-audio)

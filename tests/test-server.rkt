@@ -17,8 +17,7 @@
          (only-in "../examples/blog-wiki.lsl" [world-spec blog-world-spec])
          (only-in "../core/lsl-compiler.rkt" compile-lsl-source lsl-compile-result-ok? lsl-compile-result-spec)
          "../adapters/server/db.rkt"
-         "../adapters/server/http.rkt"
-         (only-in "../adapters/server/main.rkt" make-request-tts-handler))
+         "../adapters/server/http.rkt")
 
 (define-runtime-path repo-root "..")
 (define-runtime-path real-web-dir "../adapters/browser/web")
@@ -985,129 +984,14 @@
     (lambda ()
       (disconnect conn-blog))))
 
-(test-case "POST /api/tts enforces auth, CORS, payload validation, and returns synthesized audio bytes"
+(test-case "POST /api/tts is retired and returns 404"
   (define conn (open-world-db ":memory:" world-spec))
-  (define admin-secret "tts-secret-token")
-  (define auth-header
-    (list (make-header #"Authorization"
-                       (string->bytes/utf-8 (string-append "Bearer " admin-secret)))))
   (dynamic-wind
     void
     (lambda ()
-      ;; 1. Unconfigured #:ai-tts-fn -> 501 + CORS
-      (define h-unconf (make-lsl-handler world-spec conn #:cors-origin "https://lsl.updraft.work"))
-      (define r-501 (h-unconf (make-test-request "POST" "/api/tts" (hasheq 'text "Hello"))))
-      (check-equal? (response-code r-501) 501)
-      (check-equal? (find-header-val r-501 #"Access-Control-Allow-Origin") "https://lsl.updraft.work")
-      (check-equal? (hash-ref (response-json r-501) 'messages) '("TTS pipeline not configured."))
-
-      ;; 2. Auth + validation + binary audio responses
-      (define h-tts
-        (make-lsl-handler
-         world-spec
-         conn
-         #:admin-token admin-secret
-         #:cors-origin "https://lsl.updraft.work"
-         #:ai-tts-fn (lambda (params)
-                       (define b (hash-ref params 'backend))
-                       (cond
-                         [(eq? b 'piper)
-                          (hasheq 'ok #f
-                                  'status 503
-                                  'backend "piper"
-                                  'messages (list "Piper model not found."))]
-                         [(eq? b 'edge-tts)
-                          (hasheq 'ok #t
-                                  'status 200
-                                  'backend "edge-tts"
-                                  'mimeType "audio/mpeg"
-                                  'audioBytes #"ID3-EDGE-BYTES")]
-                         [else
-                          (hasheq 'ok #t
-                                  'status 200
-                                  'backend "macos-say"
-                                  'mimeType "audio/wav"
-                                  'audioBytes #"RIFF-SAY-BYTES")]))))
-
-      ;; Missing / bad Bearer token -> 401
-      (check-equal? (response-code (h-tts (make-test-request "POST" "/api/tts" (hasheq 'text "Hi")))) 401)
-      (check-equal? (response-code (h-tts (make-test-request "POST" "/api/tts"
-                                                             (hasheq 'text "Hi")
-                                                             (list (make-header #"Authorization" #"Bearer bad")))))
-                    401)
-
-      ;; Invalid text, backend, voice, rate -> 400
-      (for ([bad-body (list (hasheq)
-                            (hasheq 'text "   ")
-                            (hasheq 'text (make-string 4097 #\a))
-                            (hasheq 'text "Hi" 'backend "kokoro")
-                            (hasheq 'text "Hi" 'voice "--evil")
-                            (hasheq 'text "Hi" 'voice "bad/voice")
-                            (hasheq 'text "Hi" 'backend "edge-tts" 'voice "Samantha (Enhanced)")
-                            (hasheq 'text "Hi" 'voice "Kore\r")
-                            (hasheq 'text "Hi" 'voice "Kore\n")
-                            (hasheq 'text "Hi" 'voice "\r")
-                            (hasheq 'text "Hi" 'voice "Kore\0")
-                            (hasheq 'text "Hi" 'rate 9.5)
-                            (hasheq 'text "Hi" 'rate "fast"))])
-        (define r-bad (h-tts (make-test-request "POST" "/api/tts" bad-body auth-header)))
-        (check-equal? (response-code r-bad) 400))
-
-      ;; Non-UTF-8 raw body -> 400 Invalid JSON body. (no uncaught contract crash)
-      (define r-bad-utf8
-        (h-tts (make-test-request "POST" "/api/tts" #"\xff\xfe\xfd" auth-header)))
-      (check-equal? (response-code r-bad-utf8) 400)
-      (check-equal? (hash-ref (response-json r-bad-utf8) 'messages) '("Invalid JSON body."))
-
-      ;; Missing Piper model file -> 503 Service Unavailable via make-request-tts-handler
-      (define h-real-tts
-        (make-lsl-handler world-spec
-                          conn
-                          #:admin-token admin-secret
-                          #:ai-tts-fn (make-request-tts-handler)))
-      (define env-copy (environment-variables-copy (current-environment-variables)))
-      (environment-variables-set! env-copy #"LSL_PIPER_MODEL" #"/nonexistent/piper-missing-model.onnx")
-      (define r-piper-missing
-        (parameterize ([current-environment-variables env-copy])
-          (h-real-tts (make-test-request "POST" "/api/tts"
-                                         (hasheq 'text "Hi" 'backend "piper")
-                                         auth-header))))
-      (check-equal? (response-code r-piper-missing) 503)
-      (check-false (hash-ref (response-json r-piper-missing) 'ok))
-
-      ;; Oversized body (> 256 KB) -> 413
-      (define big-body (string-append "{\"text\":\"" (make-string 262200 #\a) "\"}"))
-      (define r-413 (h-tts (make-test-request "POST" "/api/tts" big-body auth-header)))
-      (check-equal? (response-code r-413) 413)
-
-      ;; Unavailable backend -> 503 JSON
-      (define r-503
-        (h-tts (make-test-request "POST" "/api/tts" (hasheq 'text "Hi" 'backend "piper") auth-header)))
-      (check-equal? (response-code r-503) 503)
-      (check-false (hash-ref (response-json r-503) 'ok))
-
-      ;; Valid edge-tts -> 200 audio/mpeg + hardening headers + CORS
-      (define r-mp3
-        (h-tts (make-test-request "POST" "/api/tts"
-                                  (hasheq 'text "Show some ID." 'backend "edge-tts" 'voice "en-GB-SoniaNeural" 'rate 1.1)
-                                  auth-header)))
-      (check-equal? (response-code r-mp3) 200)
-      (check-equal? (response-mime r-mp3) #"audio/mpeg")
-      (check-equal? (response-body-bytes r-mp3) #"ID3-EDGE-BYTES")
-      (check-equal? (find-header-val r-mp3 #"Access-Control-Allow-Origin") "https://lsl.updraft.work")
-      (check-equal? (find-header-val r-mp3 #"X-Content-Type-Options") "nosniff")
-      (check-equal? (find-header-val r-mp3 #"Cache-Control") "no-store")
-      (check-equal? (find-header-val r-mp3 #"X-LSL-TTS-Backend") "edge-tts")
-
-      ;; Valid macos-say (including voice with spaces/parens) -> 200 audio/wav
-      (define r-wav
-        (h-tts (make-test-request "POST" "/api/tts"
-                                  (hasheq 'text "Show some ID." 'backend "macos-say" 'voice "Samantha (Enhanced)")
-                                  auth-header)))
-      (check-equal? (response-code r-wav) 200)
-      (check-equal? (response-mime r-wav) #"audio/wav")
-      (check-equal? (response-body-bytes r-wav) #"RIFF-SAY-BYTES")
-      (check-equal? (find-header-val r-wav #"X-LSL-TTS-Backend") "macos-say"))
+      (define h (make-lsl-handler world-spec conn))
+      (define r-404 (h (make-test-request "POST" "/api/tts" (hasheq 'text "Hello"))))
+      (check-equal? (response-code r-404) 404))
     (lambda ()
       (disconnect conn))))
 

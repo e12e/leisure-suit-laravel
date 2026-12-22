@@ -50,7 +50,7 @@ import {
   handleAdminUpdateSite,
   handleAdminUpdateUserRole,
 } from "./edge/admin.js";
-import { handleGenerateDraft, handleGenerateImage, handleGenerateTts } from "./edge/ai.js";
+import { handleGenerateDraft, handleGenerateImage } from "./edge/ai.js";
 import { handleAiChatTurn } from "./edge/chat-turn.js";
 import {
   handleDeleteSiteVoiceover,
@@ -270,9 +270,6 @@ async function routeEdgeRequest(request, env, ctx = null) {
     if (pathname === "/api/ai/generate-draft" && method === "POST") {
       return handleGenerateDraft(request, env);
     }
-    if (pathname === "/api/ai/tts" && method === "POST") {
-      return handleGenerateTts(request, env);
-    }
     if (pathname === "/api/ai/chat-turn" && method === "POST") {
       return handleAiChatTurn(request, env);
     }
@@ -425,53 +422,6 @@ async function routeEdgeRequest(request, env, ctx = null) {
     const publicSiteMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/?$/);
     if (publicSiteMatch && method === "GET") {
       return handlePublicUserSite(request, env, publicSiteMatch[1], publicSiteMatch[2]);
-    }
-
-    const voiceAssetMatch = pathname.match(/^\/assets\/voice\/([^/]+)$/);
-    if (voiceAssetMatch && (method === "GET" || method === "HEAD")) {
-      const filename = safeDecodeURIComponent(voiceAssetMatch[1]);
-      const validVoiceFile =
-        filename !== null &&
-        /^(?:voice-manifest\.json|[a-f0-9]{64}\.(?:ogg|opus|mp3|wav))$/.test(filename);
-      if (!validVoiceFile) {
-        return jsonResponse({ ok: false, status: 404, error: "Voice asset not found." }, 404);
-      }
-      if (env?.SITE_ASSETS && typeof env.SITE_ASSETS.get === "function") {
-        const obj = await env.SITE_ASSETS.get(`voice/${filename}`);
-        if (obj) {
-          const isManifest = filename === "voice-manifest.json";
-          const lower = filename.toLowerCase();
-          const contentType = isManifest
-            ? "application/json; charset=utf-8"
-            : lower.endsWith(".ogg") || lower.endsWith(".opus")
-              ? "audio/ogg"
-              : lower.endsWith(".wav")
-                ? "audio/wav"
-                : "audio/mpeg";
-          const headers = new Headers({
-            "Content-Type": obj.httpMetadata?.contentType || contentType,
-            "Cache-Control": isManifest
-              ? "public, max-age=300"
-              : "public, max-age=31536000, immutable",
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-          });
-          if (obj.etag || obj.httpEtag) {
-            headers.set("ETag", String(obj.httpEtag || obj.etag));
-          }
-          if (typeof obj.size === "number" && Number.isFinite(obj.size)) {
-            headers.set("Content-Length", String(obj.size));
-          }
-          return new Response(method === "HEAD" ? null : obj.body, {
-            status: 200,
-            headers,
-          });
-        }
-      }
-      if (env?.ASSETS && typeof env.ASSETS.fetch === "function") {
-        return env.ASSETS.fetch(request);
-      }
-      return jsonResponse({ ok: false, status: 404, error: "Voice asset not found." }, 404);
     }
 
     if (pathname === "/api/votes" && (method === "GET" || method === "HEAD")) {

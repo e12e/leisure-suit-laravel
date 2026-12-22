@@ -61,6 +61,7 @@
     "storage.js"
     "transport.js"
     "speech.js"
+    "tts-engine.js"
     "media-capture.js"
     "audio-quick.js"
     "rss-client.js"
@@ -141,7 +142,25 @@
     "assets/nsfw/fasteners-hardware.svg"
     "assets/nsfw/power-distribution.svg"
     "assets/nsfw/material-handling.svg"
-    "assets/nsfw/server-racks.svg"))
+    "assets/nsfw/server-racks.svg"
+    "assets/tts/LICENSES.md"
+    "assets/tts/MANIFEST.json"
+    "assets/tts/paradee.mjs"
+    "assets/tts/paradee-worker.mjs"
+    "assets/tts/player.mjs"
+    "assets/tts/player-worklet.js"
+    "assets/tts/engine/pdn.mjs"
+    "assets/tts/engine/pdn.wasm"
+    "assets/tts/engine/pdn_r.wasm"
+    "assets/tts/frontend/espeak_chain.mjs"
+    "assets/tts/frontend/misaki.js"
+    "assets/tts/frontend/misaki_lite.mjs"
+    "assets/tts/frontend/plx2.mjs"
+    "assets/tts/frontend/plx2_nn.wasm"
+    "assets/tts/frontend/tokenizer.mjs"
+    "assets/tts/frontend/tokenizer.json"
+    "assets/tts/frontend/us.plx2"
+    "assets/tts/weights/v3.pdn"))
 
 (define HTML-ABS-RE
   #px"(?:src|href|action|poster)\\s*=\\s*[\"']/(?!/)[^\"']*[\"']")
@@ -323,7 +342,8 @@
          "_headers"
          "NOTICE"
          "THIRD_PARTY_NOTICES.md"
-         "assets/voice/.r2-uploaded.json"))
+         "assets/tts/LICENSES.md"
+         "assets/tts/MANIFEST.json"))
   (define precache (mutable-set "./"))
 
   (for ([file-path (in-list (walk-files dist-dir))])
@@ -339,8 +359,8 @@
            (set-add! precache (string-append "./" rel)))]
         [(equal? (car parts) "assets")
          (cond
-           [(string-prefix? rel "assets/voice/")
-            (when (equal? rel "assets/voice/voice-manifest.json")
+           [(string-prefix? rel "assets/tts/")
+            (when (member ext '(".js" ".mjs" ".wasm" ".pdn" ".plx2" ".json"))
               (set-add! precache (string-append "./" rel)))]
            [(and (string-suffix? rel "-plate.png")
                  (file-exists? (build-path dist-dir
@@ -503,13 +523,9 @@
   (define precache-count
     (if (directory-exists? web-dir)
         (let ()
-          (copy-tree! web-dir dist-dir #:ignore? (lambda (name) (equal? name ".DS_Store")))
-          (define voice-manifest (build-path dist-dir "assets" "voice" "voice-manifest.json"))
-          (unless (file-exists? voice-manifest)
-            (make-directory* (path-only voice-manifest))
-            (call-with-output-file voice-manifest
-              (lambda (out) (display "{\"version\": 1, \"clips\": {}}\n" out))
-              #:exists 'truncate/replace))
+          (copy-tree! web-dir
+                      dist-dir
+                      #:ignore? (lambda (name) (or (equal? name ".DS_Store") (equal? name "voice"))))
           (for ([notice-name (in-list '("NOTICE" "THIRD_PARTY_NOTICES.md"))])
             (define notice-src (build-path repo-root notice-name))
             (when (file-exists? notice-src)

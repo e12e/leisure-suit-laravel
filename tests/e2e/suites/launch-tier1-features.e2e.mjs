@@ -796,57 +796,19 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F03-01",
     feature: 3,
     tier: 1,
-    title: "POST /api/ai/tts synthesizes audio via vaulted Gemini key without leaking secret",
-    tags: ["edge", "tts", "byok"],
+    title: "Retired POST /api/ai/tts returns HTTP 404 after on-device mesm-tts consolidation (ADR 0028)",
+    tags: ["edge", "tts", "retired"],
     fn: async () => {
       const h = edge.createEdgeHarness();
       try {
         const user = await setupEdgeGeminiUser(h);
-        const audioBytes = makeFakeMp3Bytes();
-        const audioB64 = audioBytes.toString("base64");
-        await edge.withMockedFetch(
-          async (req) => {
-            assert.equal(req.hostname, "generativelanguage.googleapis.com");
-            assert.equal(req.headers["x-goog-api-key"], TEST_KEY_GEMINI);
-            return {
-              status: 200,
-              json: {
-                candidates: [
-                  {
-                    content: {
-                      parts: [{ inlineData: { mimeType: "audio/mp3", data: audioB64 } }],
-                    },
-                  },
-                ],
-                outputs: [
-                  {
-                    type: "audio",
-                    mimeType: "audio/mp3",
-                    data: audioB64,
-                    inlineData: { mimeType: "audio/mp3", data: audioB64 },
-                  },
-                ],
-              },
-            };
-          },
-          async (mock) => {
-            const res = await h.requestRaw("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "Welcome to Lefty's Bar." },
-            });
-            assert.equal(res.status, 200, `Expected 200 from POST /api/ai/tts, got ${res.status}: ${res.text}`);
-            assert.ok(mock.calls.length >= 1, "Expected outbound call to Gemini");
-            assert.ok(!res.text.includes(TEST_KEY_GEMINI), "Response must not expose vaulted Gemini key");
-            const ctype = String(res.headers.get("content-type") || "");
-            const hasBinaryAudio = ctype.startsWith("audio/") && res.bytes.length > 0;
-            const hasJsonAudio = Boolean(
-              res.json?.ok && (res.json?.audioBase64 || res.json?.audio || res.json?.data),
-            );
-            assert.ok(hasBinaryAudio || hasJsonAudio, "Expected audio bytes or audioBase64 JSON payload");
-          },
-        );
+        const res = await h.requestRaw("/api/ai/tts", {
+          method: "POST",
+          cookie: user.cookie,
+          reqOrigin: h.origin,
+          body: { text: "Welcome to Lefty's Bar." },
+        });
+        assert.equal(res.status, 404, `Expected 404 from retired POST /api/ai/tts, got ${res.status}: ${res.text}`);
       } finally {
         h.close();
       }
@@ -857,36 +819,19 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F03-02",
     feature: 3,
     tier: 1,
-    title: "POST /api/ai/tts forwards optional voice selection to Gemini upstream",
-    tags: ["edge", "tts", "voice"],
+    title: "Retired POST /api/ai/tts with voice option returns HTTP 404",
+    tags: ["edge", "tts", "retired"],
     fn: async () => {
       const h = edge.createEdgeHarness();
       try {
         const user = await setupEdgeGeminiUser(h, { handle: "kore_user" });
-        const audioB64 = makeFakeMp3Bytes().toString("base64");
-        let capturedBody = "";
-        await edge.withMockedFetch(
-          async (req) => {
-            capturedBody = req.bodyText;
-            return {
-              status: 200,
-              json: {
-                candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: audioB64 } }] } }],
-                outputs: [{ type: "audio", mimeType: "audio/wav", data: audioB64 }],
-              },
-            };
-          },
-          async () => {
-            const res = await h.requestRaw("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "Hello world.", voice: "Kore" },
-            });
-            assert.equal(res.status, 200, `Expected 200, got ${res.status}: ${res.text}`);
-            assert.ok(capturedBody.includes("Kore"), `Expected upstream payload to include voice Kore: ${capturedBody}`);
-          },
-        );
+        const res = await h.requestRaw("/api/ai/tts", {
+          method: "POST",
+          cookie: user.cookie,
+          reqOrigin: h.origin,
+          body: { text: "Hello world.", voice: "Kore" },
+        });
+        assert.equal(res.status, 404, `Expected 404 from retired POST /api/ai/tts, got ${res.status}: ${res.text}`);
       } finally {
         h.close();
       }
@@ -922,39 +867,25 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F03-04",
     feature: 3,
     tier: 1,
-    title: "POST /api/ai/tts updates last_used_at metadata on vaulted gemini key",
+    title: "Vaulted gemini key remains masked and never leaks when hitting retired POST /api/ai/tts",
     tags: ["edge", "tts", "vault"],
     fn: async () => {
       const h = edge.createEdgeHarness();
       try {
         const user = await setupEdgeGeminiUser(h, { handle: "usage_tracker" });
-        const audioB64 = makeFakeMp3Bytes().toString("base64");
-        await edge.withMockedFetch(
-          async () => ({
-            status: 200,
-            json: {
-              candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/mp3", data: audioB64 } }] } }],
-              outputs: [{ type: "audio", mimeType: "audio/mp3", data: audioB64 }],
-            },
-          }),
-          async () => {
-            const ttsRes = await h.requestRaw("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "Track key usage." },
-            });
-            assert.equal(ttsRes.status, 200, `POST /api/ai/tts failed: ${ttsRes.text}`);
-          },
-        );
+        const ttsRes = await h.requestRaw("/api/ai/tts", {
+          method: "POST",
+          cookie: user.cookie,
+          reqOrigin: h.origin,
+          body: { text: "Track key usage." },
+        });
+        assert.equal(ttsRes.status, 404, `Expected 404 from retired POST /api/ai/tts, got ${ttsRes.status}`);
         const listRes = await h.requestJson("/api/vault/keys", { cookie: user.cookie });
         assert.equal(listRes.status, 200);
         const entry = (listRes.json?.keys || []).find((k) => k.provider === "gemini");
         assert.ok(entry, "Expected gemini key entry");
         assert.ok(!listRes.text.includes(TEST_KEY_GEMINI), "Vault listing must never leak plaintext key");
         assert.ok(String(entry.keyHint || "").endsWith("9x2a"), "Expected masked keyHint");
-        const lastUsed = entry.lastUsedAt ?? entry.last_used_at;
-        assert.ok(lastUsed !== null && lastUsed !== undefined, "Expected non-null lastUsedAt after TTS call");
       } finally {
         h.close();
       }
@@ -965,33 +896,20 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F03-05",
     feature: 3,
     tier: 1,
-    title: "POST /api/ai/tts works with PRF-capable step-up vaulted gemini key and scrubs secrets",
+    title: "PRF-capable step-up vaulted gemini key stays isolated while POST /api/ai/tts returns 404",
     tags: ["edge", "tts", "prf"],
     fn: async () => {
       const h = edge.createEdgeHarness();
       try {
         const user = await setupEdgeGeminiUser(h, { handle: "prf_user", prf: true });
-        const audioB64 = makeFakeMp3Bytes().toString("base64");
-        await edge.withMockedFetch(
-          async () => ({
-            status: 200,
-            json: {
-              candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/mp3", data: audioB64 } }] } }],
-              outputs: [{ type: "audio", mimeType: "audio/mp3", data: audioB64 }],
-            },
-          }),
-          async (mock) => {
-            const res = await h.requestRaw("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "PRF vaulted key TTS check." },
-            });
-            assert.equal(res.status, 200, `Expected 200, got ${res.status}: ${res.text}`);
-            assert.ok(!res.text.includes(TEST_KEY_GEMINI));
-            mock.assertNoSecretsLeaked([TEST_KEY_GEMINI]);
-          },
-        );
+        const res = await h.requestRaw("/api/ai/tts", {
+          method: "POST",
+          cookie: user.cookie,
+          reqOrigin: h.origin,
+          body: { text: "PRF vaulted key TTS check." },
+        });
+        assert.equal(res.status, 404, `Expected 404 from retired POST /api/ai/tts, got ${res.status}`);
+        assert.ok(!res.text.includes(TEST_KEY_GEMINI));
       } finally {
         h.close();
       }
@@ -999,31 +917,24 @@ export function registerTests(suite) {
   });
 
   // =========================================================================
-  // F04 — Tier 3 Local Server TTS & DB Search Parity
+  // F04 — Retired Local Server TTS & DB Search Parity
   // =========================================================================
 
   suite.test({
     id: "LAUNCH-T1-F04-01",
     feature: 4,
     tier: 1,
-    title: "Native Racket server POST /api/tts dispatches say backend cleanly",
-    tags: ["server", "tts"],
+    title: "Native Racket server POST /api/tts is retired (HTTP 404) after mesm-tts consolidation",
+    tags: ["server", "tts", "retired"],
     fn: async ({ cli }) => {
-      const srv = await startNativeRacketServer(cli, "examples/leftys-crud-bar.lsl", { withTtsStubs: true });
+      const srv = await startNativeRacketServer(cli, "examples/leftys-crud-bar.lsl");
       try {
         const resp = await fetch(`${srv.baseUrl}/api/tts`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: "Look around.", backend: "say" }),
         });
-        assert.equal(resp.status, 200, `Expected 200 from POST /api/tts, got ${resp.status}`);
-        const buf = Buffer.from(await resp.arrayBuffer());
-        assert.ok(buf.length > 0, "Expected non-empty TTS response");
-        const calls = srv.readInvocations();
-        assert.ok(
-          calls.some((c) => c.toolName === "say" && c.cliArgs.some((a) => a.includes("Look around."))),
-          `Expected stub say invocation with text, got: ${JSON.stringify(calls)}`,
-        );
+        assert.equal(resp.status, 404, `Expected 404 from retired POST /api/tts, got ${resp.status}`);
       } finally {
         await srv.close();
       }
@@ -1034,27 +945,17 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F04-02",
     feature: 4,
     tier: 1,
-    title: "Native Racket server POST /api/tts dispatches edge-tts with requested voice",
-    tags: ["server", "tts", "edge-tts"],
+    title: "Native Racket server POST /api/tts (edge-tts) is retired (HTTP 404)",
+    tags: ["server", "tts", "retired"],
     fn: async ({ cli }) => {
-      const srv = await startNativeRacketServer(cli, "examples/leftys-crud-bar.lsl", { withTtsStubs: true });
+      const srv = await startNativeRacketServer(cli, "examples/leftys-crud-bar.lsl");
       try {
         const resp = await fetch(`${srv.baseUrl}/api/tts`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: "Welcome.", backend: "edge-tts", voice: "en-GB-SoniaNeural" }),
         });
-        assert.equal(resp.status, 200, `Expected 200 from POST /api/tts (edge-tts), got ${resp.status}`);
-        const calls = srv.readInvocations();
-        assert.ok(
-          calls.some(
-            (c) =>
-              c.toolName === "edge-tts" &&
-              c.cliArgs.some((a) => a.includes("Welcome.")) &&
-              c.cliArgs.some((a) => a.includes("en-GB-SoniaNeural")),
-          ),
-          `Expected edge-tts invocation with SoniaNeural voice, got: ${JSON.stringify(calls)}`,
-        );
+        assert.equal(resp.status, 404, `Expected 404 from retired POST /api/tts, got ${resp.status}`);
       } finally {
         await srv.close();
       }
@@ -1065,25 +966,17 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F04-03",
     feature: 4,
     tier: 1,
-    title: "Native Racket server POST /api/tts dispatches piper backend when configured",
-    tags: ["server", "tts", "piper"],
+    title: "Native Racket server POST /api/tts (piper) is retired (HTTP 404)",
+    tags: ["server", "tts", "retired"],
     fn: async ({ cli }) => {
-      const srv = await startNativeRacketServer(cli, "examples/leftys-crud-bar.lsl", {
-        withTtsStubs: true,
-        withPiperModel: true,
-      });
+      const srv = await startNativeRacketServer(cli, "examples/leftys-crud-bar.lsl");
       try {
         const resp = await fetch(`${srv.baseUrl}/api/tts`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: "Welcome.", backend: "piper" }),
         });
-        assert.equal(resp.status, 200, `Expected 200 from POST /api/tts (piper), got ${resp.status}`);
-        const calls = srv.readInvocations();
-        assert.ok(
-          calls.some((c) => c.toolName === "piper"),
-          `Expected piper invocation, got: ${JSON.stringify(calls)}`,
-        );
+        assert.equal(resp.status, 404, `Expected 404 from retired POST /api/tts, got ${resp.status}`);
       } finally {
         await srv.close();
       }
@@ -2478,27 +2371,21 @@ export function registerTests(suite) {
   });
 
   // =========================================================================
-  // F15 — Tier 1 Browser Web Speech Overhaul
+  // F15 — On-Device mesm-tts (Heart v3) Voice Controls
   // =========================================================================
 
   suite.test({
     id: "LAUNCH-T1-F15-01",
     feature: 15,
     tier: 1,
-    title: "speech.js populates persisted Voice <select> on voiceschanged and ranks neural/enhanced voices first",
+    title: "speech.js populates persisted Voice <select> with bundled Heart v3 (mesm-tts)",
     tags: ["speech", "voices"],
     fn: async () => {
-      await withMockedSpeechBrowser({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         await page.click("#header-overflow-btn");
         await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
         const voiceSelectInfo = await page.eval(() => {
-          const sel = Array.from(document.querySelectorAll("#speech-controls-slot select")).find(
-            (s) =>
-              s.id !== "voice-rate-select" &&
-              !/rate/i.test(s.id || s.name || s.getAttribute("aria-label") || "") &&
-              (/voice/i.test(s.id || s.name || s.getAttribute("aria-label") || "") ||
-                Array.from(s.options).some((o) => /Sonia|Samantha/i.test(o.textContent || ""))),
-          );
+          const sel = document.querySelector("#voice-select");
           if (!sel) return null;
           return {
             selectedValue: sel.value,
@@ -2506,8 +2393,9 @@ export function registerTests(suite) {
             options: Array.from(sel.options).map((o) => ({ value: o.value, text: o.textContent || "" })),
           };
         });
-        assert.ok(voiceSelectInfo, "Expected Voice <select> inside #speech-controls-slot");
-        assert.match(voiceSelectInfo.selectedText, /Sonia|Natural|Enhanced/i, `Expected neural/enhanced voice ranked first, got ${voiceSelectInfo.selectedText}`);
+        assert.ok(voiceSelectInfo, "Expected #voice-select inside #speech-controls-slot");
+        assert.equal(voiceSelectInfo.selectedValue, "v3");
+        assert.match(voiceSelectInfo.selectedText, /Heart v3/i);
         page.assertClean("LAUNCH-T1-F15-01");
       });
     },
@@ -2517,34 +2405,25 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F15-02",
     feature: 15,
     tier: 1,
-    title: "Selecting a Voice persists across reload and sets utterance.voice on Describe Scene",
+    title: "Selecting a mesm-tts voice persists across reload",
     tags: ["speech", "persistence"],
     fn: async () => {
-      await withMockedSpeechBrowser({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         await page.click("#header-overflow-btn");
         await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
-        const selectedVoice = await page.eval(() => {
-          const sel = Array.from(document.querySelectorAll("#speech-controls-slot select")).find(
-            (s) =>
-              s.id !== "voice-rate-select" &&
-              !/rate/i.test(s.id || s.name || s.getAttribute("aria-label") || "") &&
-              Array.from(s.options).some((o) => /Samantha/i.test(o.textContent || "")),
-          );
+        const selected = await page.eval(() => {
+          const sel = document.querySelector("#voice-select");
           if (!sel) return false;
-          const opt = Array.from(sel.options).find((o) => /Samantha/i.test(o.textContent || ""));
-          if (!opt) return false;
-          sel.value = opt.value;
+          sel.value = "maeve";
           sel.dispatchEvent(new Event("change", { bubbles: true }));
-          return true;
+          return localStorage.getItem("lsl_speech_voice") === "maeve";
         });
-        assert.ok(selectedVoice, "Expected Voice <select> with Samantha option inside #speech-controls-slot");
+        assert.equal(selected, true, "Expected voice selection to persist in localStorage");
         await reloadBrowserPageAndWait(page);
         await page.click("#header-overflow-btn");
         await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
-        await page.clickByMatch("#speech-controls-slot button", /Describe Scene/i);
-        await page.waitFor(() => window.__mockSpeech.getSpoken().length >= 1, { label: "spoken utterance" });
-        const spoken = await page.eval(() => window.__mockSpeech.getSpoken());
-        assert.match(String(spoken[0].voiceName || ""), /Samantha/i);
+        const persistedVal = await page.eval(() => document.querySelector("#voice-select")?.value || "");
+        assert.equal(persistedVal, "maeve");
         page.assertClean("LAUNCH-T1-F15-02");
       });
     },
@@ -2557,28 +2436,11 @@ export function registerTests(suite) {
     title: "Spoken-prose sanitizer strips Markdown headings/links, HTTP prefixes, and JSON noise",
     tags: ["speech", "sanitizer"],
     fn: async () => {
-      await withMockedSpeechBrowser({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
-        await page.click("#header-overflow-btn");
-        await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
-        await page.clickByMatch("#speech-controls-slot button", /Read Aloud/i);
-        await page.eval(() => {
-          window.__mockSpeech.clearSpoken();
-          window.dispatchEvent(
-            new CustomEvent("lsl:turn", {
-              detail: {
-                label: "LOOK",
-                response: {
-                  ok: true,
-                  status: 200,
-                  messages: ['HTTP 200: ## Heading\n\nRead **bold** [[wiki-slug|Clean Link]] and {"ok":true}.'],
-                  diffs: [],
-                },
-              },
-            }),
-          );
+      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+        const text = await page.eval(async () => {
+          const { sanitizeForSpeech } = await import("/speech.js");
+          return sanitizeForSpeech('HTTP 200: ## Heading\n\nRead **bold** [[wiki-slug|Clean Link]] and {"ok":true}.');
         });
-        await page.waitFor(() => window.__mockSpeech.getSpoken().length >= 1, { label: "sanitized utterance" });
-        const text = (await page.eval(() => window.__mockSpeech.getSpoken().map((s) => s.text).join(" "))).trim();
         assert.ok(text.includes("Clean Link"), `Expected link label preserved: ${text}`);
         assert.ok(!text.includes("##"), `Markdown heading sigils leaked: ${text}`);
         assert.ok(!text.includes("[["), `Wikilink brackets leaked: ${text}`);
@@ -2593,37 +2455,22 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F15-04",
     feature: 15,
     tier: 1,
-    title: "Long multi-sentence responses chunk at sentence boundaries into sequential utterances",
+    title: "Long multi-sentence responses chunk cleanly at sentence boundaries",
     tags: ["speech", "chunking"],
     fn: async () => {
-      await withMockedSpeechBrowser({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
-        await page.click("#header-overflow-btn");
-        await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
-        await page.clickByMatch("#speech-controls-slot button", /Read Aloud/i);
-        await page.eval(() => {
-          window.__mockSpeech.clearSpoken();
+      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+        const chunks = await page.eval(async () => {
+          const { chunkTextBySentence } = await import("/speech.js");
           const longProse = [
             "Sentence one opens inside the mahogany saloon beside the brass rail.",
             "Sentence two explains the legacy client-server stack from nineteen ninety-six.",
             "Sentence three describes the rain-slick brick alley behind the container.",
             "Sentence four notes that DataWindows were carefully preserved during the migration.",
             "Sentence five wraps up the multi-chunk broadcast across the neon boulevard.",
-            "Sentence six confirms that no single chunk exceeds the browser speech cutoff.",
+            "Sentence six confirms that no single chunk exceeds the safe sentence bound.",
           ].join(" ");
-          window.dispatchEvent(
-            new CustomEvent("lsl:turn", {
-              detail: {
-                label: "EXAMINE",
-                response: { ok: true, status: 200, messages: [longProse], diffs: [] },
-              },
-            }),
-          );
+          return chunkTextBySentence(longProse, 240);
         });
-        await page.waitFor(() => window.__mockSpeech.getSpoken().length >= 2, {
-          timeoutMs: 4000,
-          label: "multiple sentence-boundary utterances",
-        });
-        const chunks = await page.eval(() => window.__mockSpeech.getSpoken().map((s) => s.text));
         assert.ok(chunks.length >= 2, `Expected >= 2 chunks, got ${chunks.length}`);
         for (const chunk of chunks) {
           assert.ok(chunk.length <= 240, `Chunk exceeded safe sentence bound (${chunk.length}): ${chunk}`);

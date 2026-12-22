@@ -86,7 +86,6 @@ test("GitHub Actions workflows and static bundle generator deploy through cf CLI
 test("Operator scripts use cf CLI and dry-run cleanly", () => {
   for (const relPath of [
     "scripts/apply-d1-schema.rkt",
-    "scripts/upload_voice_pack_r2.py",
     "scripts/reset-edge-passkeys.rkt",
   ]) {
     const src = fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");

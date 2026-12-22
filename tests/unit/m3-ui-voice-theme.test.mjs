@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import {
   sanitizeForSpeech,
   chunkTextBySentence,
-  rankVoices,
   classifyMicError,
   isLikelyInAppBrowser,
   initSpeechControls,
@@ -232,28 +231,20 @@ test("F15: speech sanitizer strips markdown/HTTP/JSON artifacts, chunks <= 240 c
   const chunks = chunkTextBySentence(longProse, 240);
   assert.ok(chunks.length >= 2);
   assert.ok(chunks.every((c) => c.length <= 240));
-
-  const ranked = rankVoices([
-    { name: "Albert", lang: "en-US", localService: true },
-    { name: "Marie (French)", lang: "fr-FR", localService: true },
-    { name: "Daniel", lang: "en-GB", localService: true },
-    { name: "Ava (Natural)", lang: "en-US", localService: false },
-  ]);
-  assert.equal(ranked[0].name, "Ava (Natural)");
-  assert.equal(ranked[ranked.length - 1].name, "Marie (French)");
 });
 
-test("F15: initSpeechControls wires #voice-select, voiceschanged, and degrades gracefully without synth", () => {
+test("F15: initSpeechControls wires #voice-select with Heart v3 and degrades gracefully without WASM SIMD", () => {
   const doc = makeMiniDom();
   const slot = doc.createElement("div");
-  const ctrlNoSynth = initSpeechControls(
+  const ctrlNoSimd = initSpeechControls(
     { announce() {} },
-    { doc, windowObj: { document: doc }, slotEl: slot, synth: null, RecognitionCtor: null },
+    { doc, windowObj: { document: doc }, slotEl: slot, ttsAvailable: false, RecognitionCtor: null },
   );
-  assert.ok(ctrlNoSynth);
+  assert.ok(ctrlNoSimd);
   const voiceSelect = slot.children.flatMap((c) => [c, ...(c.children || [])]).find((el) => el.id === "voice-select");
   assert.ok(voiceSelect, "Expected #voice-select in speech controls");
   assert.equal(voiceSelect.disabled, true);
+  assert.equal(voiceSelect.options[0].value, "v3");
 });
 
 test("F16 & F17: helpers, markdown lsl://world links, memo sprite, and lsl-editor 15 tokens + Format", () => {

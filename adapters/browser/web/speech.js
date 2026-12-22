@@ -1,15 +1,26 @@
 /**
  * Accessible Audio I/O & Voice Interface for Leisure Suit Laravel:
- * - Screen-reader-friendly TTS Read Aloud with configurable rate & Stop Speaking
- * - Describe Scene summary for blind / low-vision players
+ * - Tier 0: Human-recorded voiceovers stored locally (IndexedDB) or attached to entities
+ * - Tier 1: Bundled on-device mesm-tts (Heart v3, Apache-2.0) WebAssembly neural synthesis
  * - Web Audio synthesized earcons (audio cues for navigation, success, refusal)
  * - Automatic background tracker ducking while speaking or listening
  * - Web Speech API Push-to-Talk + Mobile Unlock Mic + localhost Whisper/AI bridge
  * - Global keyboard shortcuts: Alt+R (Read Aloud), Alt+D (Describe),
  *   Alt+V (Voice Input), Alt+C (Audio Cues), Escape (Stop Speaking)
+ *
+ * Zero dependency on browser Web Speech synthesis, server-side TTS, or edge TTS APIs.
  */
 
 import { loadUserMedia } from "./storage.js";
+import {
+  MESM_DEFAULT_VOICE,
+  MESM_UNSUPPORTED_STATUS,
+  getVoiceCatalog,
+  isWasmSimdSupported,
+  resolveMesmVoice,
+  speakWithMesmTts,
+  stopActiveSynthesis,
+} from "./tts-engine.js";
 
 const LOCAL_AI_INTENT_URL = "http://127.0.0.1:8080/api/intent";
 const LOCAL_AI_VOICE_URL = "http://127.0.0.1:8080/api/voice";
@@ -90,58 +101,11 @@ export function chunkTextBySentence(text, maxLen = 240) {
   return chunks;
 }
 
-export function rankVoices(voices) {
-  if (!Array.isArray(voices)) {
-    return [];
-  }
-  const noveltyRe = /(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph)/i;
-  const neuralRe = /(neural|natural|online|enhanced|siri|google|microsoft)/i;
-  return voices
-    .filter((v) => v && typeof v.name === "string")
-    .map((v, idx) => {
-      let score = 0;
-      const lang = String(v.lang || "").toLowerCase();
-      const name = String(v.name || "");
-      if (lang.startsWith("en")) score += 100;
-      if (/(natural|neural|online)/i.test(name)) score += 60;
-      else if (neuralRe.test(name)) score += 35;
-      if (!v.localService) score += 10;
-      if (noveltyRe.test(name)) score -= 60;
-      if (v.default) score += 5;
-      return { v, score, idx };
-    })
-    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
-    .map((item) => item.v);
-}
-
-export const VOICE_CACHE_NAME = "lsl-neural-voice-v1";
-export const VOICE_IDB_NAME = "lsl-neural-voice-db";
-export const VOICE_IDB_STORE = "clips";
-export const DEFAULT_VOICE_BASE_URL = "./assets/voice/";
-export const VOICE_FALLBACK_STATUS =
-  "Browser voice fallback — configure neural TTS or voice pack for studio audio";
-
 const DEFAULT_VOICE_PROFILES = {
-  narrator: {
-    profile: "narrator",
-    geminiVoice: "Kore",
-    edgeVoice: "en-GB-SoniaNeural",
-  },
-  merchant: {
-    profile: "merchant",
-    geminiVoice: "Charon",
-    edgeVoice: "en-GB-RyanNeural",
-  },
-  patron: {
-    profile: "patron",
-    geminiVoice: "Puck",
-    edgeVoice: "en-US-GuyNeural",
-  },
-  "narrator-alt": {
-    profile: "narrator-alt",
-    geminiVoice: "Aoede",
-    edgeVoice: "en-US-AriaNeural",
-  },
+  narrator: { profile: "narrator", voiceId: MESM_DEFAULT_VOICE },
+  merchant: { profile: "merchant", voiceId: MESM_DEFAULT_VOICE },
+  patron: { profile: "patron", voiceId: MESM_DEFAULT_VOICE },
+  "narrator-alt": { profile: "narrator-alt", voiceId: MESM_DEFAULT_VOICE },
 };
 
 const NON_SPEAKER_PREFIXES = new Set([
@@ -205,11 +169,6 @@ const ROLE_PATTERNS = [
     re: /\b(?:patron|visitor|guest|traveler|detective|inspector|attorney|guide|scout|ferryman)\b/i,
   },
 ];
-
-let moduleVoiceManifest = null;
-let moduleVoiceBaseUrl = DEFAULT_VOICE_BASE_URL;
-const manifestLoadCache = new Map();
-const inflightTtsRequests = new Map();
 
 export function normalizeSpeechText(raw) {
   return sanitizeForSpeech(raw).replace(/\s+/g, " ").trim();
@@ -430,464 +389,30 @@ export function resolveVoiceProfile(speaker = "narrator", voiceMap = null) {
     return {
       speaker: norm,
       profile: base.profile,
-      geminiVoice: override.trim(),
-      edgeVoice: override.trim(),
+      voiceId: override.trim(),
     };
   }
-  if (override && typeof override === "object") {
+  if (override && typeof override === "object" && override.voiceId) {
     return {
       speaker: norm,
       profile: base.profile,
-      geminiVoice: override.geminiVoice || override.gemini || base.geminiVoice,
-      edgeVoice: override.edgeVoice || override.edge || base.edgeVoice,
+      voiceId: String(override.voiceId).trim() || base.voiceId,
     };
   }
+  const resolved = resolveMesmVoice(norm, base.voiceId);
   return {
     speaker: norm,
-    ...base,
+    profile: base.profile,
+    voiceId: resolved.voiceId,
   };
 }
 
-function normalizeVoiceBaseUrl(baseUrl) {
-  const raw = String(baseUrl || DEFAULT_VOICE_BASE_URL).trim() || DEFAULT_VOICE_BASE_URL;
-  return raw.endsWith("/") ? raw : `${raw}/`;
-}
-
-function joinVoiceUrl(baseUrl, relPath) {
-  const cleanRel = String(relPath || "").replace(/^\.\//, "").replace(/^\/+/, "");
-  if (/^https?:\/\//i.test(cleanRel) || cleanRel.startsWith("./") || cleanRel.startsWith("../")) {
-    return cleanRel;
-  }
-  return `${normalizeVoiceBaseUrl(baseUrl)}${cleanRel}`;
-}
-
-export function setVoiceManifest(manifest, baseUrl = DEFAULT_VOICE_BASE_URL) {
-  moduleVoiceBaseUrl = normalizeVoiceBaseUrl(baseUrl);
-  moduleVoiceManifest = manifest && typeof manifest === "object" ? manifest : null;
-  manifestLoadCache.clear();
-  if (moduleVoiceManifest) {
-    manifestLoadCache.set(moduleVoiceBaseUrl, Promise.resolve(moduleVoiceManifest));
-  }
-  return moduleVoiceManifest;
-}
-
-export function getVoiceManifest() {
-  return moduleVoiceManifest;
-}
-
-function lookupManifestClip(manifest, hash) {
-  if (!manifest || typeof manifest !== "object" || !hash) {
-    return null;
-  }
-  const table = manifest.clips && typeof manifest.clips === "object" ? manifest.clips : manifest;
-  const entry = table[hash];
-  if (!entry) return null;
-  if (typeof entry === "string") {
-    return { hash, file: entry, mimeType: "audio/mpeg" };
-  }
-  if (typeof entry === "object") {
-    return entry;
-  }
-  return null;
-}
-
-const EDGE_PUBLIC_VOICE_BASE_URL = "https://lsl.updraft.work/assets/voice/";
-
-function isStaticHostedOrigin(windowObj = null) {
-  const loc = windowObj?.location || (typeof window !== "undefined" ? window.location : null);
-  if (!loc) return false;
-  const host = String(loc.hostname || "").trim().toLowerCase();
-  const proto = String(loc.protocol || "").trim().toLowerCase();
-  return (
-    proto === "file:" ||
-    host === "pages.dev" ||
-    host.endsWith(".pages.dev") ||
-    host.endsWith(".github.io")
-  );
-}
-
-export async function loadVoiceManifest(options = {}) {
-  if (options.manifest && typeof options.manifest === "object") {
-    return options.manifest;
-  }
-  const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || moduleVoiceBaseUrl);
-  if (moduleVoiceManifest && baseUrl === moduleVoiceBaseUrl && !options.forceReload) {
-    return moduleVoiceManifest;
-  }
-  if (!options.forceReload && manifestLoadCache.has(baseUrl)) {
-    return manifestLoadCache.get(baseUrl);
-  }
-  const fetchImpl = options.fetchImpl || (typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null);
-  if (!fetchImpl) {
-    return null;
-  }
-  const manifestUrl = options.voiceManifestUrl || `${baseUrl}voice-manifest.json`;
-  const promise = (async () => {
-    try {
-      const resp = await fetchImpl(manifestUrl, {
-        cache: "no-cache",
-        headers: { Accept: "application/json" },
-        signal: createTimeoutSignal(4000),
-      });
-      const parsed = resp && resp.ok ? await resp.json().catch(() => null) : null;
-      const clipCount =
-        parsed && parsed.clips && typeof parsed.clips === "object"
-          ? Object.keys(parsed.clips).length
-          : 0;
-      if (
-        clipCount === 0 &&
-        !options.voiceManifestUrl &&
-        !options.voiceBaseUrl &&
-        baseUrl !== EDGE_PUBLIC_VOICE_BASE_URL &&
-        isStaticHostedOrigin(options.windowObj)
-      ) {
-        try {
-          const fallbackResp = await fetchImpl(`${EDGE_PUBLIC_VOICE_BASE_URL}voice-manifest.json`, {
-            cache: "no-cache",
-            headers: { Accept: "application/json" },
-            signal: createTimeoutSignal(5000),
-          });
-          if (fallbackResp && fallbackResp.ok) {
-            const fallbackParsed = await fallbackResp.json().catch(() => null);
-            const fallbackCount =
-              fallbackParsed && fallbackParsed.clips && typeof fallbackParsed.clips === "object"
-                ? Object.keys(fallbackParsed.clips).length
-                : 0;
-            if (fallbackCount > 0) {
-              moduleVoiceManifest = { ...fallbackParsed, baseUrl: EDGE_PUBLIC_VOICE_BASE_URL };
-              moduleVoiceBaseUrl = EDGE_PUBLIC_VOICE_BASE_URL;
-              return moduleVoiceManifest;
-            }
-          }
-        } catch {
-          // Ignore static CDN fallback error
-        }
-      }
-      if (!parsed || typeof parsed !== "object") {
-        return null;
-      }
-      if (!options.voiceBaseUrl || normalizeVoiceBaseUrl(options.voiceBaseUrl) === moduleVoiceBaseUrl) {
-        moduleVoiceManifest = parsed;
-        moduleVoiceBaseUrl = baseUrl;
-      }
-      return parsed;
-    } catch {
-      return null;
-    }
-  })();
-  manifestLoadCache.set(baseUrl, promise);
-  return promise;
-}
-
-function buildVoiceCacheRequestKey(hash, windowObj = null) {
-  const origin = windowObj?.location?.origin;
-  if (typeof origin === "string" && /^https?:\/\//i.test(origin)) {
-    return `${origin}/__lsl_voice_v1__/${encodeURIComponent(hash)}`;
-  }
-  return `https://lsl-voice.local/v1/${encodeURIComponent(hash)}`;
-}
-
-function openVoiceIndexedDb(indexedDbImpl) {
-  if (!indexedDbImpl || typeof indexedDbImpl.open !== "function") {
-    return Promise.resolve(null);
-  }
-  return new Promise((resolve) => {
-    try {
-      const req = indexedDbImpl.open(VOICE_IDB_NAME, 1);
-      if (!req || typeof req !== "object") {
-        resolve(null);
-        return;
-      }
-      req.onupgradeneeded = () => {
-        try {
-          const db = req.result;
-          if (db && !db.objectStoreNames?.contains?.(VOICE_IDB_STORE)) {
-            db.createObjectStore(VOICE_IDB_STORE, { keyPath: "hash" });
-          }
-        } catch {
-          // Ignore upgrade errors
-        }
-      };
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-export async function readCachedVoiceClip(hash, options = {}) {
-  if (!hash) return null;
-  const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
-  const cacheStorage = options.cacheStorage ?? windowObj?.caches ?? globalThis.caches ?? null;
-  const cacheKey = buildVoiceCacheRequestKey(hash, windowObj);
-
-  if (cacheStorage && typeof cacheStorage.open === "function") {
-    try {
-      const cache = await cacheStorage.open(VOICE_CACHE_NAME);
-      const matched = await cache?.match?.(cacheKey);
-      if (matched) {
-        const mimeType = matched.headers?.get?.("content-type") || "audio/mpeg";
-        let blob = null;
-        if (typeof matched.blob === "function") {
-          blob = await matched.blob();
-        } else if (typeof matched.arrayBuffer === "function") {
-          const buf = await matched.arrayBuffer();
-          blob = typeof Blob !== "undefined" ? new Blob([buf], { type: mimeType }) : buf;
-        }
-        if (blob && (blob.size === undefined || blob.size > 0)) {
-          return { blob, mimeType, source: "cache-api" };
-        }
-      }
-    } catch {
-      // Fall through to IndexedDB
-    }
-  }
-
-  const idb = options.indexedDB ?? windowObj?.indexedDB ?? globalThis.indexedDB ?? null;
-  if (idb && typeof idb.get === "function") {
-    try {
-      const rec = await idb.get(hash);
-      if (rec && (rec.blob || rec.bytes)) {
-        const mimeType = rec.mimeType || "audio/mpeg";
-        const blob =
-          rec.blob ||
-          (typeof Blob !== "undefined" ? new Blob([rec.bytes], { type: mimeType }) : rec.bytes);
-        return { blob, mimeType, source: "indexeddb" };
-      }
-    } catch {
-      // Ignore mock IDB errors
-    }
-  } else if (idb && typeof idb.open === "function") {
-    const db = await openVoiceIndexedDb(idb);
-    if (db) {
-      try {
-        const rec = await new Promise((resolve) => {
-          const tx = db.transaction(VOICE_IDB_STORE, "readonly");
-          const store = tx.objectStore(VOICE_IDB_STORE);
-          const req = store.get(hash);
-          req.onsuccess = () => resolve(req.result || null);
-          req.onerror = () => resolve(null);
-        });
-        db.close?.();
-        if (rec && (rec.blob || rec.bytes)) {
-          const mimeType = rec.mimeType || "audio/mpeg";
-          const blob =
-            rec.blob ||
-            (typeof Blob !== "undefined" ? new Blob([rec.bytes], { type: mimeType }) : rec.bytes);
-          return { blob, mimeType, source: "indexeddb" };
-        }
-      } catch {
-        db.close?.();
-      }
-    }
-  }
-
-  return null;
-}
-
-export async function writeCachedVoiceClip(hash, blobOrBytes, mimeType = "audio/mpeg", options = {}) {
-  if (!hash || !blobOrBytes) return false;
-  const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
-  const cacheStorage = options.cacheStorage ?? windowObj?.caches ?? globalThis.caches ?? null;
-  const cacheKey = buildVoiceCacheRequestKey(hash, windowObj);
-  const safeMime = String(mimeType || "audio/mpeg").trim() || "audio/mpeg";
-  const blob =
-    typeof Blob !== "undefined" && !(blobOrBytes instanceof Blob)
-      ? new Blob([blobOrBytes], { type: safeMime })
-      : blobOrBytes;
-
-  let wrote = false;
-  if (cacheStorage && typeof cacheStorage.open === "function") {
-    try {
-      const ResponseCtor = options.ResponseCtor || globalThis.Response;
-      if (typeof ResponseCtor === "function") {
-        const cache = await cacheStorage.open(VOICE_CACHE_NAME);
-        await cache.put(
-          cacheKey,
-          new ResponseCtor(blob, {
-            status: 200,
-            headers: { "Content-Type": safeMime },
-          }),
-        );
-        wrote = true;
-      }
-    } catch {
-      // Ignore Cache API write restriction (e.g., non-HTTPS or quota)
-    }
-  }
-
-  const idb = options.indexedDB ?? windowObj?.indexedDB ?? globalThis.indexedDB ?? null;
-  if (idb && typeof idb.put === "function") {
-    try {
-      await idb.put({ hash, mimeType: safeMime, blob, createdAt: Date.now() });
-      wrote = true;
-    } catch {
-      // Ignore mock IDB write error
-    }
-  } else if (idb && typeof idb.open === "function") {
-    const db = await openVoiceIndexedDb(idb);
-    if (db) {
-      try {
-        const bytes =
-          blobOrBytes instanceof Uint8Array
-            ? blobOrBytes.slice().buffer
-            : typeof blob?.arrayBuffer === "function"
-              ? await blob.arrayBuffer()
-              : blobOrBytes;
-        await new Promise((resolve) => {
-          const tx = db.transaction(VOICE_IDB_STORE, "readwrite");
-          const store = tx.objectStore(VOICE_IDB_STORE);
-          const req = store.put({ hash, mimeType: safeMime, bytes, createdAt: Date.now() });
-          req.onsuccess = () => resolve(true);
-          req.onerror = () => resolve(false);
-        });
-        wrote = true;
-      } catch {
-        // Ignore IDB write error
-      } finally {
-        db.close?.();
-      }
-    }
-  }
-
-  return wrote;
-}
-
-function decodeBase64Bytes(b64) {
-  const clean = String(b64 || "").replace(/\s+/g, "");
-  if (!clean) return new Uint8Array(0);
-  if (typeof atob === "function") {
-    const bin = atob(clean);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) {
-      out[i] = bin.charCodeAt(i);
-    }
-    return out;
-  }
-  if (typeof Buffer !== "undefined") {
-    return new Uint8Array(Buffer.from(clean, "base64"));
-  }
-  return new Uint8Array(0);
-}
-
-function encodeBase64Bytes(bytes) {
-  if (typeof Buffer !== "undefined") {
-    return Buffer.from(bytes).toString("base64");
-  }
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    bin += String.fromCharCode(bytes[i]);
-  }
-  return btoa(bin);
-}
-
-async function fetchLiveNeuralTts({
-  hash,
-  text,
-  profile,
-  rate = 1,
-  options = {},
-  fetchImpl,
-}) {
-  if (!fetchImpl || !text) return null;
-  const existing = inflightTtsRequests.get(hash);
-  if (existing) {
-    return existing;
-  }
-  const job = (async () => {
-    const localUrl =
-      options.localTtsUrl ||
-      (options.transportMode === "server"
-        ? "./api/tts"
-        : options.bridgeEnabled
-          ? "http://127.0.0.1:8080/api/tts"
-          : "");
-    const edgeUrl =
-      options.edgeTtsUrl || (options.isAuthenticated ? "./api/ai/tts" : "");
-
-    if (localUrl) {
-      try {
-        const resp = await fetchImpl(localUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "audio/*, application/json",
-          },
-          body: JSON.stringify({
-            text,
-            backend: "auto",
-            voice: profile.edgeVoice,
-            rate,
-          }),
-          signal: createTimeoutSignal(15000),
-        });
-        if (resp && resp.ok) {
-          const ct = String(resp.headers?.get?.("content-type") || "").toLowerCase();
-          if (ct.includes("application/json")) {
-            const payload = await resp.json().catch(() => null);
-            if (payload?.audioBase64) {
-              const bytes = decodeBase64Bytes(payload.audioBase64);
-              if (bytes.byteLength > 0) {
-                return { bytes, mimeType: payload.mimeType || "audio/wav", source: "local-tts" };
-              }
-            }
-          } else if (typeof resp.arrayBuffer === "function") {
-            const buf = await resp.arrayBuffer();
-            if (buf && buf.byteLength > 0) {
-              return {
-                bytes: new Uint8Array(buf),
-                mimeType: ct.split(";")[0].trim() || "audio/wav",
-                source: "local-tts",
-              };
-            }
-          }
-        }
-      } catch {
-        // Fall through to Edge BYOK TTS if configured
-      }
-    }
-
-    if (edgeUrl) {
-      try {
-        const resp = await fetchImpl(edgeUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            text,
-            voice: profile.geminiVoice,
-            ...(options.ttsModel ? { model: options.ttsModel } : {}),
-          }),
-          signal: createTimeoutSignal(25000),
-        });
-        if (resp && resp.ok) {
-          const payload = await resp.json().catch(() => null);
-          if (payload?.ok && payload.audioBase64) {
-            const bytes = decodeBase64Bytes(payload.audioBase64);
-            if (bytes.byteLength > 0) {
-              return {
-                bytes,
-                mimeType: payload.mimeType || "audio/wav",
-                source: "edge-tts",
-              };
-            }
-          }
-        }
-      } catch {
-        // Fall through to Tier 4
-      }
-    }
-
-    return null;
-  })().finally(() => {
-    inflightTtsRequests.delete(hash);
-  });
-
-  inflightTtsRequests.set(hash, job);
-  return job;
+function inferAudioMimeFromUrl(url, explicitMime = "") {
+  if (explicitMime) return explicitMime;
+  const lower = String(url || "").toLowerCase();
+  if (lower.endsWith(".ogg") || lower.endsWith(".opus")) return "audio/ogg";
+  if (lower.endsWith(".wav")) return "audio/wav";
+  return "audio/mpeg";
 }
 
 const SILENT_WAV_DATA_URI =
@@ -909,24 +434,6 @@ function getSharedAudioState(windowObj = null) {
     sharedAudioStateByCtor.set(AudioCtor, state);
   }
   return state;
-}
-
-function canPlayOggOpus(windowObj = null) {
-  const state = getSharedAudioState(windowObj);
-  if (!state) return true;
-  try {
-    const probe = state.element || new state.AudioCtor();
-    if (!state.element) state.element = probe;
-    if (typeof probe?.canPlayType !== "function") return true;
-    const result = String(
-      probe.canPlayType('audio/ogg; codecs="opus"') || probe.canPlayType("audio/ogg") || "",
-    )
-      .trim()
-      .toLowerCase();
-    return result === "probably" || result === "maybe";
-  } catch {
-    return true;
-  }
 }
 
 export function unlockSharedVoiceAudio(windowObj = null) {
@@ -1106,225 +613,6 @@ async function playAudioSource(
   });
 }
 
-function speakWithBrowserSynthesis(cleanText, options = {}) {
-  const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
-  const synth = options.synth !== undefined ? options.synth : resolveSpeechSynthesis(windowObj);
-  const UtteranceCtor = options.UtteranceCtor || windowObj?.SpeechSynthesisUtterance;
-  if (!synth || typeof UtteranceCtor === "undefined") {
-    options.announce?.(cleanText);
-    return false;
-  }
-  const chunks = chunkTextBySentence(cleanText, 240);
-  if (chunks.length === 0) {
-    return false;
-  }
-  synth.cancel?.();
-  const ranked = (() => {
-    try {
-      return typeof synth.getVoices === "function" ? rankVoices(synth.getVoices()) : [];
-    } catch {
-      return [];
-    }
-  })();
-  const selectedVoiceKey = String(options.selectedVoiceKey || "");
-  const chosenVoice =
-    (selectedVoiceKey && ranked.find((v) => (v.voiceURI || v.name) === selectedVoiceKey)) ||
-    ranked[0] ||
-    null;
-  const rate = Number(options.rate) || 1;
-  options.setBgmDucking?.(true);
-
-  let idx = 0;
-  const speakNextChunk = () => {
-    if (options.isCancelled?.()) {
-      return;
-    }
-    if (idx >= chunks.length) {
-      options.setBgmDucking?.(false);
-      return;
-    }
-    const utterance = new UtteranceCtor(chunks[idx]);
-    idx += 1;
-    utterance.rate = rate;
-    if (chosenVoice) {
-      utterance.voice = chosenVoice;
-      utterance.lang = chosenVoice.lang || "en-US";
-    } else {
-      utterance.lang = "en-US";
-    }
-    utterance.onend = () => speakNextChunk();
-    utterance.onerror = () => {
-      if (!options.isCancelled?.()) {
-        options.setBgmDucking?.(false);
-      }
-    };
-    synth.speak(utterance);
-  };
-  speakNextChunk();
-  return true;
-}
-
-function stripRoomSummaryFraming(cleanText) {
-  let text = String(cleanText || "").trim();
-  if (!text) return "";
-  text = text.replace(/\s+(?:You see:|Exits:|Visible items:)\s.*$/i, "").trim();
-  const routeMatch = text.match(/^[^:()]{1,64}\s+\(\/[a-z0-9/_-]*\)\.\s+(.+)$/i);
-  if (routeMatch) {
-    text = routeMatch[1].trim();
-  }
-  const colonIdx = text.indexOf(":");
-  if (colonIdx > 0 && colonIdx <= 48) {
-    text = text.slice(colonIdx + 1).trim();
-  }
-  return text;
-}
-
-async function lookupByTextHashInManifest(manifest, normText) {
-  if (!manifest || typeof manifest !== "object" || !normText) return null;
-  const th = await computeTextOnlyHash(normText);
-  if (manifest.byTextHash && typeof manifest.byTextHash === "object") {
-    const mappedHash = manifest.byTextHash[th];
-    if (mappedHash) {
-      const hit = lookupManifestClip(manifest, mappedHash);
-      if (hit) return { entry: hit, hash: mappedHash };
-    }
-  }
-  const table = manifest.clips && typeof manifest.clips === "object" ? manifest.clips : manifest;
-  if (table && typeof table === "object") {
-    for (const [k, v] of Object.entries(table)) {
-      if (v && typeof v === "object" && v.textHash === th) {
-        return { entry: v, hash: v.hash || k };
-      }
-    }
-  }
-  return null;
-}
-
-function inferAudioMimeFromUrl(url, explicitMime = "") {
-  if (explicitMime) return explicitMime;
-  const lower = String(url || "").toLowerCase();
-  if (lower.endsWith(".ogg") || lower.endsWith(".opus")) return "audio/ogg";
-  if (lower.endsWith(".wav")) return "audio/wav";
-  return "audio/mpeg";
-}
-
-function buildTier1AudioCandidates(manifestEntry, matchedHash, baseUrl, windowObj = null) {
-  const primaryRel = manifestEntry.url || manifestEntry.file || `${matchedHash}.ogg`;
-  const primaryUrl = joinVoiceUrl(baseUrl, primaryRel);
-  const primaryMime = inferAudioMimeFromUrl(primaryUrl, manifestEntry.mimeType);
-
-  const mp3Rel = manifestEntry.mp3Url || manifestEntry.mp3File || "";
-  const mp3Url = mp3Rel ? joinVoiceUrl(baseUrl, mp3Rel) : "";
-  const mp3Mime = mp3Url ? inferAudioMimeFromUrl(mp3Url, manifestEntry.mp3MimeType || "audio/mpeg") : "";
-
-  const candidates = [];
-  const pushUnique = (url, mimeType) => {
-    if (!url || candidates.some((c) => c.url === url)) return;
-    candidates.push({ url, mimeType });
-  };
-
-  const prefersOpus = canPlayOggOpus(windowObj);
-  if (!prefersOpus && mp3Url) {
-    pushUnique(mp3Url, mp3Mime);
-  }
-  pushUnique(primaryUrl, primaryMime);
-  if (prefersOpus && mp3Url) {
-    pushUnique(mp3Url, mp3Mime);
-  }
-  return candidates;
-}
-
-async function findManifestEntryWithFallbacks(manifest, cleanText, primarySpeaker, primaryHash, options = {}) {
-  const direct = lookupManifestClip(manifest, primaryHash);
-  if (direct) {
-    return { entry: direct, hash: primaryHash };
-  }
-  const table = manifest?.clips && typeof manifest.clips === "object" ? manifest.clips : manifest;
-  if (!table || typeof table !== "object") {
-    return null;
-  }
-
-  const directTextHit = await lookupByTextHashInManifest(manifest, cleanText);
-  if (directTextHit) {
-    return directTextHit;
-  }
-
-  const seen = new Set([`${primarySpeaker}|${cleanText}`]);
-  const textSeen = new Set([cleanText]);
-  const candidates = [];
-  const uniqueTexts = [];
-  const pushCandidate = (txt, spk = "narrator") => {
-    const normTxt = normalizeSpeechText(txt);
-    const normSpk = normalizeSpeakerId(spk);
-    if (!normTxt) return;
-    if (!textSeen.has(normTxt)) {
-      textSeen.add(normTxt);
-      uniqueTexts.push(normTxt);
-    }
-    const key = `${normSpk}|${normTxt}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    candidates.push({ text: normTxt, speaker: normSpk });
-  };
-
-  if (primarySpeaker !== "narrator") {
-    pushCandidate(cleanText, "narrator");
-  }
-
-  const scene = options.scene && typeof options.scene === "object" ? options.scene : null;
-  if (scene?.room?.description) {
-    const roomDesc = normalizeSpeechText(scene.room.description);
-    if (roomDesc && cleanText.includes(roomDesc)) {
-      pushCandidate(roomDesc, "narrator");
-    }
-  }
-  if (scene?.intro) {
-    const introText = normalizeSpeechText(scene.intro);
-    if (introText && cleanText.includes(introText)) {
-      pushCandidate(introText, "narrator");
-    }
-  }
-
-  const stripped = stripRoomSummaryFraming(cleanText);
-  if (stripped && stripped !== cleanText) {
-    pushCandidate(stripped, primarySpeaker);
-    if (primarySpeaker !== "narrator") {
-      pushCandidate(stripped, "narrator");
-    }
-  }
-
-  const sceneThings = [
-    ...(Array.isArray(scene?.things) ? scene.things : []),
-    ...(Array.isArray(scene?.inventory) ? scene.inventory : []),
-  ];
-  for (const t of sceneThings) {
-    if (!t?.description) continue;
-    const descNorm = normalizeSpeechText(t.description);
-    if (descNorm && cleanText.includes(descNorm)) {
-      const entitySpeaker = detectSpeakerFromLine(t.description, { entity: t });
-      pushCandidate(descNorm, entitySpeaker);
-      if (entitySpeaker !== "narrator") {
-        pushCandidate(descNorm, "narrator");
-      }
-    }
-  }
-
-  for (const cand of candidates) {
-    const candHash = await computeVoiceClipHash(cand.text, cand.speaker);
-    const hit = lookupManifestClip(manifest, candHash);
-    if (hit) {
-      return { entry: hit, hash: candHash };
-    }
-  }
-  for (const candText of uniqueTexts) {
-    const textHit = await lookupByTextHashInManifest(manifest, candText);
-    if (textHit) {
-      return textHit;
-    }
-  }
-  return null;
-}
-
 export async function resolveAndPlaySpeechAudio(text, options = {}) {
   const cleanText = normalizeSpeechText(text);
   if (!cleanText) {
@@ -1334,12 +622,6 @@ export async function resolveAndPlaySpeechAudio(text, options = {}) {
   const profile = resolveVoiceProfile(speaker, options.voiceMap);
   const hash = await computeVoiceClipHash(cleanText, speaker);
   const windowObj = options.windowObj || (typeof window !== "undefined" ? window : null);
-  const fetchImpl =
-    options.fetchImpl !== undefined
-      ? options.fetchImpl
-      : typeof globalThis.fetch === "function"
-        ? globalThis.fetch.bind(globalThis)
-        : null;
   const onStatus = typeof options.onStatus === "function" ? options.onStatus : null;
   const rate = Number(options.rate) || 1;
 
@@ -1427,302 +709,44 @@ export async function resolveAndPlaySpeechAudio(text, options = {}) {
     }
   }
 
-  // Tier 1: Static pre-generated voice pack manifest (Opus with Safari/iOS MP3 fallback)
-  const manifest = await loadVoiceManifest({ ...options, fetchImpl, windowObj });
-  const manifestMatch = await findManifestEntryWithFallbacks(manifest, cleanText, speaker, hash, options);
-  if (manifestMatch?.entry) {
-    const manifestEntry = manifestMatch.entry;
-    const matchedHash = manifestMatch.hash || hash;
-    const baseUrl = normalizeVoiceBaseUrl(options.voiceBaseUrl || manifest?.baseUrl || moduleVoiceBaseUrl);
-    const clipCandidates = buildTier1AudioCandidates(manifestEntry, matchedHash, baseUrl, windowObj);
-    for (const candidate of clipCandidates) {
-      if (options.isCancelled?.()) {
-        return { ok: false, tier: 1, cancelled: true, hash: matchedHash, speaker, profile: profile.profile, text: cleanText };
-      }
-      const codecLabel = candidate.mimeType.includes("ogg") || candidate.mimeType.includes("opus") ? "Opus" : "MP3";
-      onStatus?.(`Neural ${codecLabel} (${profile.profile})`);
-      const played = await playSource(candidate.url, {
-        tier: 1,
-        hash: matchedHash,
-        mimeType: candidate.mimeType,
-        url: candidate.url,
-      });
-      if (played) {
-        return {
-          ok: true,
-          tier: 1,
-          hash: matchedHash,
-          speaker,
-          profile: profile.profile,
-          text: cleanText,
-          url: candidate.url,
-          mimeType: candidate.mimeType,
-        };
-      }
-    }
-  }
-
-  // Tier 2: Browser Cache API / IndexedDB blob cache
-  const cached = await readCachedVoiceClip(hash, { ...options, windowObj });
-  if (cached && cached.blob) {
-    if (options.isCancelled?.()) {
-      return { ok: false, tier: 2, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
-    }
-    onStatus?.(`Neural audio cache (${profile.profile})`);
-    const played = await playSource(cached.blob, {
-      tier: 2,
-      mimeType: cached.mimeType,
-      source: cached.source,
-    });
-    if (played) {
-      return {
-        ok: true,
-        tier: 2,
-        source: cached.source,
-        hash,
-        speaker,
-        profile: profile.profile,
-        text: cleanText,
-        mimeType: cached.mimeType,
-      };
-    }
-  }
-
-  // Tier 3: Single-shot live neural TTS fetch (local /api/tts or Edge BYOK /api/ai/tts)
-  const liveAudio = await fetchLiveNeuralTts({
-    hash,
-    text: cleanText,
-    profile,
+  // Tier 1: On-device mesm-tts WASM synthesis (Heart v3 bundled + optional cached voices)
+  const engine = options.ttsEngine || null;
+  const speakFn = typeof engine?.speakWithMesmTts === "function" ? engine.speakWithMesmTts : speakWithMesmTts;
+  const synthRes = await speakFn(cleanText, {
+    speaker,
+    selectedVoiceKey: options.selectedVoiceKey || profile.voiceId || MESM_DEFAULT_VOICE,
     rate,
-    options,
-    fetchImpl,
+    windowObj,
+    ttsBaseUrl: options.ttsBaseUrl,
+    useWorker: options.useWorker,
+    cacheStorage: options.cacheStorage,
+    isWasmSimdSupported: options.isWasmSimdSupported || engine?.isWasmSimdSupported,
+    synthesizeSpeech: options.synthesizeSpeech || engine?.synthesizeSpeech,
+    playAudio: typeof options.playAudio === "function"
+      ? (wavBytes, meta) => options.playAudio(wavBytes, { ...meta, hash, speaker, profile, rate })
+      : null,
+    playWavBlob: (wavBytes, meta) =>
+      playAudioSource(wavBytes, {
+        rate: meta?.rate || 1,
+        mimeType: meta?.mimeType || "audio/wav",
+        windowObj,
+        isCancelled: options.isCancelled,
+        onRegisterStop: options.onRegisterStop,
+        setBgmDucking: options.setBgmDucking,
+      }),
+    isCancelled: options.isCancelled,
+    onRegisterStop: options.onRegisterStop,
+    setBgmDucking: options.setBgmDucking,
+    onStatus,
   });
-  if (liveAudio && liveAudio.bytes) {
-    const blob =
-      typeof Blob !== "undefined"
-        ? new Blob([liveAudio.bytes], { type: liveAudio.mimeType })
-        : liveAudio.bytes;
-    await writeCachedVoiceClip(hash, blob, liveAudio.mimeType, { ...options, windowObj });
-    if (options.isCancelled?.()) {
-      return { ok: false, tier: 3, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
-    }
-    onStatus?.(`Neural TTS (${profile.profile})`);
-    const played = await playSource(blob, {
-      tier: 3,
-      mimeType: liveAudio.mimeType,
-      source: liveAudio.source,
-    });
-    if (played) {
-      return {
-        ok: true,
-        tier: 3,
-        source: liveAudio.source,
-        cached: true,
-        hash,
-        speaker,
-        profile: profile.profile,
-        text: cleanText,
-        mimeType: liveAudio.mimeType,
-      };
-    }
-  }
 
-  // Tier 4: Offline window.speechSynthesis fallback strictly as last resort
-  if (options.isCancelled?.()) {
-    return { ok: false, tier: 4, cancelled: true, hash, speaker, profile: profile.profile, text: cleanText };
-  }
-  onStatus?.(VOICE_FALLBACK_STATUS);
-  const spoke = speakWithBrowserSynthesis(cleanText, options);
   return {
-    ok: spoke,
-    tier: 4,
-    fallback: true,
+    ...synthRes,
+    tier: 1,
     hash,
     speaker,
     profile: profile.profile,
     text: cleanText,
-  };
-}
-
-function collectLinesForSiteVoicePack({ title = "", pages = [] } = {}) {
-  const entries = [];
-  if (String(title || "").trim()) {
-    entries.push({ text: String(title).trim(), speaker: "narrator" });
-  }
-  for (const page of Array.isArray(pages) ? pages : []) {
-    if (typeof page === "string") {
-      entries.push({ text: page, speaker: detectSpeakerFromLine(page) });
-      continue;
-    }
-    if (!page || typeof page !== "object") continue;
-    const baseSpeaker = page.speaker || "";
-    const parts = [page.title, page.subtitle, page.intro, page.description, page.body];
-    for (const part of parts) {
-      if (typeof part !== "string" || !part.trim()) continue;
-      const chunks = chunkTextBySentence(normalizeSpeechText(part), 600);
-      for (const chunk of chunks) {
-        entries.push({
-          text: chunk,
-          speaker: baseSpeaker ? normalizeSpeakerId(baseSpeaker) : detectSpeakerFromLine(chunk, { entity: page.entity }),
-        });
-      }
-    }
-    if (Array.isArray(page.lines)) {
-      for (const line of page.lines) {
-        if (typeof line === "string" && line.trim()) {
-          entries.push({
-            text: line,
-            speaker: baseSpeaker ? normalizeSpeakerId(baseSpeaker) : detectSpeakerFromLine(line),
-          });
-        } else if (line && typeof line === "object" && line.text) {
-          entries.push({
-            text: line.text,
-            speaker: line.speaker ? normalizeSpeakerId(line.speaker) : detectSpeakerFromLine(line.text),
-          });
-        }
-      }
-    }
-  }
-  return entries;
-}
-
-export async function generateSiteVoicePack({
-  title = "",
-  pages = [],
-  siteSlug = "",
-  provider = "edge",
-  ttsUrl = "",
-  uploadUrl = "",
-  voiceMap = null,
-  fetchImpl = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null,
-  cacheStorage = null,
-  indexedDB = null,
-  onProgress = null,
-} = {}) {
-  const rawEntries = collectLinesForSiteVoicePack({ title, pages });
-  const uniqueMap = new Map();
-  for (const entry of rawEntries) {
-    const clean = normalizeSpeechText(entry.text);
-    if (!clean) continue;
-    const speaker = normalizeSpeakerId(entry.speaker || "narrator");
-    const hash = await computeVoiceClipHash(clean, speaker);
-    if (!uniqueMap.has(hash)) {
-      uniqueMap.set(hash, {
-        hash,
-        text: clean,
-        speaker,
-        profile: resolveVoiceProfile(speaker, voiceMap),
-      });
-    }
-  }
-
-  const items = Array.from(uniqueMap.values());
-  const manifest = {
-    version: 1,
-    siteSlug: String(siteSlug || "").trim(),
-    provider: String(provider || "edge").trim(),
-    generatedAt: new Date().toISOString(),
-    clips: {},
-  };
-  const clips = [];
-  const uploadedAssets = [];
-  const errors = [];
-
-  const isLocal = provider === "local" || provider === "native";
-  const resolvedTtsUrl = ttsUrl || (isLocal ? "./api/tts" : "./api/ai/tts");
-
-  for (let i = 0; i < items.length; i += 1) {
-    const item = items[i];
-    let audioBytes = null;
-    let mimeType = "audio/mpeg";
-    let ok = false;
-
-    const cached = await readCachedVoiceClip(item.hash, { cacheStorage, indexedDB });
-    if (cached && cached.blob) {
-      mimeType = cached.mimeType || "audio/mpeg";
-      if (typeof cached.blob.arrayBuffer === "function") {
-        audioBytes = new Uint8Array(await cached.blob.arrayBuffer());
-      } else if (cached.blob instanceof Uint8Array) {
-        audioBytes = cached.blob;
-      }
-    }
-
-    if (!audioBytes && fetchImpl) {
-      try {
-        const res = await fetchLiveNeuralTts({
-          hash: item.hash,
-          text: item.text,
-          profile: item.profile,
-          options: isLocal ? { localTtsUrl: resolvedTtsUrl } : { edgeTtsUrl: resolvedTtsUrl },
-          fetchImpl,
-        });
-        if (res && res.bytes && res.bytes.byteLength > 0) {
-          audioBytes = res.bytes;
-          mimeType = res.mimeType || "audio/wav";
-          await writeCachedVoiceClip(item.hash, audioBytes, mimeType, { cacheStorage, indexedDB });
-        }
-      } catch (err) {
-        errors.push({ hash: item.hash, error: err?.message || "TTS fetch failed" });
-      }
-    }
-
-    if (audioBytes && audioBytes.byteLength > 0) {
-      ok = true;
-      const ext = mimeType.includes("wav") ? "wav" : mimeType.includes("ogg") ? "ogg" : "mp3";
-      const file = `${item.hash}.${ext}`;
-      let clipUrl = `./assets/voice/${file}`;
-
-      if (uploadUrl && fetchImpl) {
-        try {
-          const uploadResp = await fetchImpl(uploadUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({
-              siteSlug: manifest.siteSlug,
-              hash: item.hash,
-              file,
-              mimeType,
-              audioBase64: encodeBase64Bytes(audioBytes),
-            }),
-          });
-          if (uploadResp && uploadResp.ok) {
-            const upJson = await uploadResp.json().catch(() => null);
-            if (upJson?.url) {
-              clipUrl = upJson.url;
-            }
-            uploadedAssets.push({ hash: item.hash, file, url: clipUrl, mimeType });
-          }
-        } catch (err) {
-          errors.push({ hash: item.hash, error: err?.message || "Asset upload failed" });
-        }
-      }
-
-      manifest.clips[item.hash] = {
-        hash: item.hash,
-        file,
-        url: clipUrl,
-        speaker: item.speaker,
-        profile: item.profile.profile,
-        voice: isLocal ? item.profile.edgeVoice : item.profile.geminiVoice,
-        mimeType,
-        byteSize: audioBytes.byteLength,
-        textPreview: item.text.slice(0, 80),
-      };
-      clips.push({ hash: item.hash, file, mimeType, bytes: audioBytes });
-    } else {
-      errors.push({ hash: item.hash, error: "Neural TTS unavailable for clip" });
-    }
-
-    onProgress?.({ completed: i + 1, total: items.length, hash: item.hash, ok });
-  }
-
-  return {
-    ok: clips.length > 0 || items.length === 0,
-    siteSlug: manifest.siteSlug,
-    manifest,
-    clips,
-    uploadedAssets,
-    errors,
   };
 }
 
@@ -1880,13 +904,6 @@ function resolveRecognitionConstructor(windowObj) {
   return windowObj.SpeechRecognition || windowObj.webkitSpeechRecognition || null;
 }
 
-function resolveSpeechSynthesis(windowObj) {
-  if (!windowObj || !("speechSynthesis" in windowObj)) {
-    return null;
-  }
-  return windowObj.speechSynthesis || null;
-}
-
 export function buildSceneDescriptionText(app) {
   const scene = typeof app?.getScene === "function" ? app.getScene() : null;
   if (!scene || !scene.room) {
@@ -1932,8 +949,6 @@ export function initSpeechControls(app, options = {}) {
     options.RecognitionCtor !== undefined
       ? options.RecognitionCtor
       : resolveRecognitionConstructor(windowObj);
-  const synth =
-    options.synth !== undefined ? options.synth : resolveSpeechSynthesis(windowObj);
   const isSecureContext = windowObj?.isSecureContext !== false;
   const userAgent =
     typeof options.userAgent === "string"
@@ -1944,32 +959,12 @@ export function initSpeechControls(app, options = {}) {
   const hasGetUserMedia = typeof mediaDevices?.getUserMedia === "function";
   const hasMediaRecorder = typeof windowObj?.MediaRecorder === "function" && hasGetUserMedia;
 
-  const hasNeuralAudioCapability = (() => {
-    if (options.enableNeuralCascade === false) return false;
-    if (options.enableNeuralCascade === true) return true;
-    const hasCustomWindow = options.windowObj !== undefined && options.windowObj !== null;
-    const hasAudio =
-      typeof options.playAudio === "function" ||
-      typeof windowObj?.Audio === "function" ||
-      (!hasCustomWindow && typeof globalThis.Audio === "function");
-    const hasManifestClips = Boolean(
-      moduleVoiceManifest?.clips && Object.keys(moduleVoiceManifest.clips).length > 0,
-    );
-    return Boolean(
-      hasAudio &&
-        (options.voiceManifest ||
-          options.voiceBaseUrl ||
-          hasManifestClips ||
-          options.cacheStorage ||
-          options.indexedDB ||
-          options.localTtsUrl ||
-          options.edgeTtsUrl ||
-          windowObj?.caches ||
-          windowObj?.indexedDB ||
-          windowObj?.location),
-    );
-  })();
-  const ttsCapable = Boolean(synth || hasNeuralAudioCapability);
+  const ttsCapable =
+    options.ttsAvailable !== undefined
+      ? Boolean(options.ttsAvailable)
+      : typeof options.isWasmSimdSupported === "function"
+        ? Boolean(options.isWasmSimdSupported())
+        : isWasmSimdSupported();
 
   let listening = false;
   let ttsEnabled = Boolean(ttsCapable && readPref(storage, SPEECH_TTS_KEY, "false") === "true");
@@ -1978,7 +973,7 @@ export function initSpeechControls(app, options = {}) {
   if (![0.85, 1, 1.25, 1.5].includes(speechRate)) {
     speechRate = 1;
   }
-  let selectedVoiceKey = readPref(storage, SPEECH_VOICE_KEY, "");
+  let selectedVoiceKey = readPref(storage, SPEECH_VOICE_KEY, MESM_DEFAULT_VOICE) || MESM_DEFAULT_VOICE;
   let speechQueueToken = 0;
   let bridgeEnabled = false;
   let activeRecognition = null;
@@ -2036,20 +1031,10 @@ export function initSpeechControls(app, options = {}) {
     }
   }
 
-  function getRankedVoices() {
-    if (!synth || typeof synth.getVoices !== "function") {
-      return [];
-    }
-    try {
-      return rankVoices(synth.getVoices());
-    } catch {
-      return [];
-    }
-  }
-
   let activeAudioStop = null;
 
   function stopActiveAudio() {
+    stopActiveSynthesis();
     if (typeof activeAudioStop === "function") {
       try {
         activeAudioStop();
@@ -2060,37 +1045,21 @@ export function initSpeechControls(app, options = {}) {
     }
   }
 
-  function hasNeuralCascadeSupport() {
-    return hasNeuralAudioCapability;
-  }
-
   function buildCascadeOptions(token, extra = {}) {
-    const transport = typeof app?.getTransport === "function" ? app.getTransport() : null;
-    const authState =
-      typeof app?.getAuthController === "function"
-        ? app.getAuthController()?.getState?.()
-        : null;
     const scene = typeof app?.getScene === "function" ? app.getScene() : null;
     return {
       windowObj,
-      synth,
-      UtteranceCtor: windowObj?.SpeechSynthesisUtterance,
       selectedVoiceKey,
       rate: speechRate,
       scene,
-      transportMode: transport?.mode || "",
-      bridgeEnabled,
-      isAuthenticated: Boolean(authState?.authenticated || authState?.user),
-      voiceBaseUrl: options.voiceBaseUrl,
-      voiceManifestUrl: options.voiceManifestUrl,
-      manifest: options.voiceManifest,
       voiceMap: options.voiceMap,
-      localTtsUrl: options.localTtsUrl,
-      edgeTtsUrl: options.edgeTtsUrl,
-      ttsModel: options.ttsModel,
-      fetchImpl: options.fetchImpl,
+      ttsBaseUrl: options.ttsBaseUrl,
+      useWorker: options.useWorker,
       cacheStorage: options.cacheStorage,
-      indexedDB: options.indexedDB,
+      ttsEngine: options.ttsEngine,
+      synthesizeSpeech: options.synthesizeSpeech,
+      isWasmSimdSupported: options.isWasmSimdSupported,
+      readHumanVoiceover: options.readHumanVoiceover,
       playAudio: options.playAudio,
       announce: (msg) => app?.announce?.(msg),
       setBgmDucking: (active) => setBgmDucking(active || listening),
@@ -2108,60 +1077,16 @@ export function initSpeechControls(app, options = {}) {
     if (!clean) {
       return false;
     }
+    if (!ttsCapable && !options.readHumanVoiceover) {
+      setStatus(MESM_UNSUPPORTED_STATUS);
+      app?.announce?.(clean);
+      return false;
+    }
     unlockSharedVoiceAudio(windowObj);
     speechQueueToken += 1;
     const token = speechQueueToken;
     stopActiveAudio();
-    synth?.cancel?.();
-
-    if (hasNeuralCascadeSupport()) {
-      void resolveAndPlaySpeechAudio(text, buildCascadeOptions(token, speakOpts));
-      return true;
-    }
-
-    const UtteranceCtor = windowObj?.SpeechSynthesisUtterance;
-    if (!synth || typeof UtteranceCtor === "undefined") {
-      app?.announce?.(clean);
-      return false;
-    }
-    const chunks = chunkTextBySentence(clean, 240);
-    if (chunks.length === 0) {
-      return false;
-    }
-    const ranked = getRankedVoices();
-    const chosenVoice =
-      (selectedVoiceKey && ranked.find((v) => (v.voiceURI || v.name) === selectedVoiceKey)) ||
-      ranked[0] ||
-      null;
-    setBgmDucking(true);
-
-    let idx = 0;
-    const speakNextChunk = () => {
-      if (token !== speechQueueToken) {
-        return;
-      }
-      if (idx >= chunks.length) {
-        setBgmDucking(listening);
-        return;
-      }
-      const utterance = new UtteranceCtor(chunks[idx]);
-      idx += 1;
-      utterance.rate = speechRate;
-      if (chosenVoice) {
-        utterance.voice = chosenVoice;
-        utterance.lang = chosenVoice.lang || "en-US";
-      } else {
-        utterance.lang = "en-US";
-      }
-      utterance.onend = () => speakNextChunk();
-      utterance.onerror = () => {
-        if (token === speechQueueToken) {
-          setBgmDucking(listening);
-        }
-      };
-      synth.speak(utterance);
-    };
-    speakNextChunk();
+    void resolveAndPlaySpeechAudio(text, buildCascadeOptions(token, speakOpts));
     return true;
   }
 
@@ -2175,12 +1100,11 @@ export function initSpeechControls(app, options = {}) {
     if (messages.length === 0) {
       return;
     }
-    if (messages.length > 1 && hasNeuralCascadeSupport()) {
+    if (messages.length > 1 && ttsCapable) {
       unlockSharedVoiceAudio(windowObj);
       speechQueueToken += 1;
       const token = speechQueueToken;
       stopActiveAudio();
-      synth?.cancel?.();
       void (async () => {
         for (const msg of messages) {
           if (token !== speechQueueToken) break;
@@ -2195,9 +1119,6 @@ export function initSpeechControls(app, options = {}) {
   function stopSpeaking() {
     speechQueueToken += 1;
     stopActiveAudio();
-    if (synth) {
-      synth.cancel();
-    }
     setBgmDucking(listening);
     setStatus("Speech stopped");
   }
@@ -2240,7 +1161,7 @@ export function initSpeechControls(app, options = {}) {
       : "Read Aloud: Off";
   if (!ttsCapable) {
     ttsBtn.disabled = true;
-    ttsBtn.title = "Web Speech synthesis is not available in this browser.";
+    ttsBtn.title = MESM_UNSUPPORTED_STATUS;
   }
 
   const stopBtn = doc.createElement("button");
@@ -2287,49 +1208,28 @@ export function initSpeechControls(app, options = {}) {
   voiceSelect.name = "voice";
   voiceSelect.className = "speech-voice-select";
   voiceSelect.setAttribute("aria-label", "Speech voice");
-  if (!synth) {
+  if (!ttsCapable) {
     voiceSelect.disabled = true;
   }
   function populateVoiceSelect() {
-    const ranked = getRankedVoices();
+    const catalog = getVoiceCatalog();
     const opts = [];
-    if (ranked.length > 0) {
-      for (const v of ranked) {
-        const opt = doc.createElement("option");
-        const key = v.voiceURI || v.name;
-        opt.value = key;
-        opt.textContent = `${v.name}${v.lang ? ` (${v.lang})` : ""}`;
-        opts.push(opt);
-      }
-      const autoOpt = doc.createElement("option");
-      autoOpt.value = "";
-      autoOpt.textContent = "Auto (Best Voice)";
-      opts.push(autoOpt);
-      voiceSelect.replaceChildren(...opts);
-      const matched =
-        selectedVoiceKey && ranked.find((v) => (v.voiceURI || v.name) === selectedVoiceKey);
-      const targetKey = matched
-        ? matched.voiceURI || matched.name
-        : ranked[0].voiceURI || ranked[0].name;
-      voiceSelect.value = targetKey;
-      for (const opt of opts) {
-        if (opt.value === targetKey) opt.selected = true;
-      }
-    } else {
-      const autoOpt = doc.createElement("option");
-      autoOpt.value = "";
-      autoOpt.textContent = !synth ? "Auto (Unavailable)" : "Auto (System)";
-      autoOpt.selected = true;
-      voiceSelect.replaceChildren(autoOpt);
-      voiceSelect.value = "";
+    for (const v of catalog) {
+      const opt = doc.createElement("option");
+      opt.value = v.id;
+      opt.textContent = v.label;
+      opts.push(opt);
+    }
+    voiceSelect.replaceChildren(...opts);
+    const matched = catalog.find((v) => v.id === selectedVoiceKey);
+    const targetKey = matched ? matched.id : MESM_DEFAULT_VOICE;
+    selectedVoiceKey = targetKey;
+    voiceSelect.value = targetKey;
+    for (const opt of opts) {
+      if (opt.value === targetKey) opt.selected = true;
     }
   }
   populateVoiceSelect();
-  if (synth && typeof synth.addEventListener === "function") {
-    synth.addEventListener("voiceschanged", populateVoiceSelect);
-  } else if (synth && "onvoiceschanged" in synth) {
-    synth.onvoiceschanged = populateVoiceSelect;
-  }
   voiceWrap.append(voiceLabel, voiceSelect);
 
   const earconsBtn = doc.createElement("button");
@@ -2350,13 +1250,15 @@ export function initSpeechControls(app, options = {}) {
   const statusSpan = doc.createElement("span");
   statusSpan.id = "speech-status";
   statusSpan.className = "speech-status";
-  statusSpan.textContent = !isSecureContext
-    ? "Microphone requires HTTPS (or localhost)."
-    : webSpeechMicCanRun
-      ? "Audio & Voice ready (Alt+D describe, Alt+R read)"
-      : hasMediaRecorder
-        ? "Audio cues & local Whisper mic ready"
-        : "Screen-reader & audio cues ready (Alt+D describe)";
+  statusSpan.textContent = !ttsCapable
+    ? MESM_UNSUPPORTED_STATUS
+    : !isSecureContext
+      ? "On-device TTS ready (microphone requires HTTPS)."
+      : webSpeechMicCanRun
+        ? "On-device Heart v3 TTS & Voice ready (Alt+D describe, Alt+R read)"
+        : hasMediaRecorder
+          ? "On-device Heart v3 TTS & local Whisper mic ready"
+          : "On-device Heart v3 TTS & audio cues ready (Alt+D describe)";
 
   slot.replaceChildren(
     describeBtn,
@@ -2684,7 +1586,7 @@ export function initSpeechControls(app, options = {}) {
     const summary = buildSceneDescriptionText(app);
     setStatus("Described current scene");
     app?.announce?.(summary);
-    if (synth || hasNeuralCascadeSupport()) {
+    if (ttsCapable) {
       speakText(summary);
     }
     return summary;
@@ -2729,7 +1631,7 @@ export function initSpeechControls(app, options = {}) {
       return true;
     }
     describeScene();
-    return Boolean(synth);
+    return ttsCapable;
   }
 
   function toggleEarcons() {
@@ -2760,10 +1662,10 @@ export function initSpeechControls(app, options = {}) {
   });
 
   voiceSelect.addEventListener("change", () => {
-    selectedVoiceKey = voiceSelect.value || "";
+    selectedVoiceKey = voiceSelect.value || MESM_DEFAULT_VOICE;
     writePref(storage, SPEECH_VOICE_KEY, selectedVoiceKey);
     const chosenLabel =
-      voiceSelect.options?.[voiceSelect.selectedIndex]?.textContent || selectedVoiceKey || "Auto";
+      voiceSelect.options?.[voiceSelect.selectedIndex]?.textContent || selectedVoiceKey;
     setStatus(`Speech voice: ${chosenLabel}`);
   });
 
@@ -2777,16 +1679,6 @@ export function initSpeechControls(app, options = {}) {
         : "Bridge disabled (local parser active)",
     );
   });
-
-  if (hasNeuralAudioCapability) {
-    void loadVoiceManifest({
-      windowObj,
-      fetchImpl: options.fetchImpl,
-      voiceBaseUrl: options.voiceBaseUrl,
-      voiceManifestUrl: options.voiceManifestUrl,
-      manifest: options.voiceManifest,
-    });
-  }
 
   if (typeof windowObj?.addEventListener === "function") {
     const onFirstUserGesture = () => {
@@ -2810,7 +1702,7 @@ export function initSpeechControls(app, options = {}) {
           playEarcon("ok");
         }
       }
-      if (!ttsEnabled || (!synth && !hasNeuralCascadeSupport()) || label.startsWith("[INIT")) {
+      if (!ttsEnabled || !ttsCapable || label.startsWith("[INIT")) {
         return;
       }
       speakResponseMessages(res);
@@ -2854,7 +1746,7 @@ export function initSpeechControls(app, options = {}) {
 
   return {
     isTtsEnabled: () => ttsEnabled,
-    isTtsAvailable: () => Boolean(synth || hasNeuralCascadeSupport()),
+    isTtsAvailable: () => ttsCapable,
     isEarconsEnabled: () => earconsEnabled,
     isBridgeEnabled: () => bridgeEnabled,
     getSpeechRate: () => speechRate,
@@ -2872,7 +1764,6 @@ export function initSpeechControls(app, options = {}) {
       speechQueueToken += 1;
       const token = speechQueueToken;
       stopActiveAudio();
-      synth?.cancel?.();
       return resolveAndPlaySpeechAudio(text, buildCascadeOptions(token, extra));
     },
   };

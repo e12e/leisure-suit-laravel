@@ -104,13 +104,12 @@ test("saveHumanVoiceover overrides AI voice packs at Tier 0 and deleteHumanVoice
   const playbackAfter = [];
   const resTier1 = await resolveAndPlaySpeechAudio(sampleText, {
     speaker,
-    fetchImpl: async () => ({ ok: false }),
-    manifest: {
-      baseUrl: "./assets/voice/",
-      clips: {
-        [clipHash]: { hash: clipHash, file: `${clipHash}.ogg`, mimeType: "audio/ogg" },
-      },
-    },
+    isWasmSimdSupported: () => true,
+    synthesizeSpeech: async () => ({
+      samples: new Float32Array([0, 0.2, -0.2, 0]),
+      sampleRate: 24000,
+      voice: "v3",
+    }),
     playAudio: async (_src, meta) => {
       playbackAfter.push(meta);
       return true;
@@ -118,6 +117,7 @@ test("saveHumanVoiceover overrides AI voice packs at Tier 0 and deleteHumanVoice
   });
   assert.equal(resTier1.ok, true);
   assert.equal(resTier1.tier, 1);
+  assert.equal(resTier1.source, "mesm-tts");
   assert.equal(playbackAfter[0].tier, 1);
 });
 

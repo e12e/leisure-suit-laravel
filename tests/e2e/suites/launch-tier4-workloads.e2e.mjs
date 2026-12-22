@@ -1127,43 +1127,16 @@ export function registerTests(suite) {
         );
         assert.equal(hasSuggestions, true, "Vocabulary autocomplete must appear for partial input");
 
-        // Verify speech.js Voice select + ranking + persistence + sanitizer + chunking in browser context
+        // Verify speech.js Voice select + persistence + sanitizer + chunking in browser context
         const voiceAudit = await page.eval(async () => {
-          const { initSpeechControls } = await import("/speech.js");
-          const spoken = [];
-          const voices = [
-            { name: "Standard Voice", lang: "en-US", voiceURI: "std-us", localService: true },
-            { name: "Sonia Online (Natural)", lang: "en-GB", voiceURI: "sonia-natural", localService: false },
-          ];
-          const fakeSynth = {
-            getVoices: () => voices,
-            cancel: () => {},
-            speak: (u) => {
-              spoken.push({ text: u.text, voiceURI: u.voice?.voiceURI || null });
-              u.onend?.();
-            },
-            addEventListener: () => {},
-            removeEventListener: () => {},
-          };
-          class FakeUtt {
-            constructor(t) {
-              this.text = t;
-              this.lang = "en-US";
-              this.rate = 1;
-              this.voice = null;
-            }
-          }
+          const { chunkTextBySentence, initSpeechControls, sanitizeForSpeech } = await import("/speech.js");
           const slot = document.createElement("div");
           const storageMap = new Map();
           const store = {
             getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
             setItem: (k, v) => storageMap.set(k, String(v)),
           };
-          const windowObj = Object.assign(new EventTarget(), {
-            SpeechSynthesisUtterance: FakeUtt,
-            speechSynthesis: fakeSynth,
-            isSecureContext: true,
-          });
+          const windowObj = Object.assign(new EventTarget(), { isSecureContext: true });
           initSpeechControls(
             { getScene: () => window.lslApp.getScene() },
             {
@@ -1172,86 +1145,53 @@ export function registerTests(suite) {
               navigatorObj: { userAgent: "Chrome" },
               storage: store,
               slotEl: slot,
+              ttsAvailable: true,
+              isWasmSimdSupported: () => true,
             },
           );
-          const sel = Array.from(slot.querySelectorAll("select")).find(
-            (s) =>
-              s.id !== "voice-rate-select" &&
-              (/voice/i.test(s.id || s.name || s.getAttribute("aria-label") || "") ||
-                Array.from(s.options).some((o) => /Sonia|Standard/i.test(o.textContent || ""))),
-          );
+          const sel = slot.querySelector("#voice-select");
           if (sel) {
-            const opt = Array.from(sel.options).find((o) =>
-              /sonia-natural|Sonia/i.test(`${o.value} ${o.textContent || ""}`),
-            );
-            sel.value = opt ? opt.value : "sonia-natural";
+            sel.value = "maeve";
             sel.dispatchEvent(new Event("change", { bubbles: true }));
           }
-          slot.querySelector("#voice-tts-btn")?.click();
           const text =
             "HTTP 200: ## Lefty's Lounge\n\nWelcome to [[vip-lounge|VIP Lounge]]. " +
             "Sentence one introduces the bar schema clearly and concisely. " +
-            "Sentence two ensures sentence-boundary chunking avoids Chrome's cutoff limit. " +
+            "Sentence two ensures sentence-boundary chunking keeps chunks bounded. " +
             "Sentence three finishes the spoken accessibility narration cleanly.";
-          windowObj.dispatchEvent(
-            new CustomEvent("lsl:turn", {
-              detail: {
-                label: "LOOK",
-                response: { ok: true, status: 200, messages: [text], diffs: [] },
-              },
-            }),
-          );
-          await new Promise((r) => setTimeout(r, 50));
+          const sanitized = sanitizeForSpeech(text);
           return {
             hasVoiceSelect: Boolean(sel),
             persisted: Array.from(storageMap.values()),
-            chunks: spoken,
+            sanitized,
+            chunks: chunkTextBySentence(sanitized, 240),
           };
         });
         assert.equal(voiceAudit.hasVoiceSelect, true);
         assert.ok(voiceAudit.chunks.length >= 2);
-        assert.equal(voiceAudit.chunks[0].voiceURI, "sonia-natural");
-        assert.equal(/HTTP\s+200:|##|\[\[/.test(voiceAudit.chunks.map((c) => c.text).join(" ")), false);
+        assert.ok(voiceAudit.persisted.includes("maeve"));
+        assert.equal(/HTTP\s+200:|##|\[\[/.test(voiceAudit.sanitized), false);
         page.assertClean("LAUNCH-T4-06");
       });
 
-      // Verify Edge /api/ai/tts vs 404 /api/ai/generate-audio
+      // Verify Edge /api/ai/tts and legacy /api/ai/generate-audio are both 404
       const h = edge.createEdgeHarness();
       try {
         const reg = await h.registerPasskeyUser({ handle: "ada_m6", displayName: "Ada" });
-        const grant = await h.performStepUp({ cookie: reg.cookie, authenticator: reg.authenticator, scope: "vault_write" });
-        await h.requestJson("/api/vault/keys/gemini", {
-          method: "PUT",
-          cookie: grant.combinedCookie,
-          headers: grant.grantHeaders,
-          body: { apiKey: TEST_GEMINI_KEY },
+        const retiredTts = await h.requestRaw("/api/ai/tts", {
+          method: "POST",
+          cookie: reg.cookie,
+          reqOrigin: h.origin,
+          body: { text: "Welcome to Lefty's Bar." },
         });
-        await edge.withMockedFetch(
-          async () => ({
-            status: 200,
-            json: {
-              candidates: [
-                { content: { parts: [{ inlineData: { mimeType: "audio/mp3", data: Buffer.from("ID3M6").toString("base64") } }] } },
-              ],
-            },
-          }),
-          async () => {
-            const okTts = await h.requestRaw("/api/ai/tts", {
-              method: "POST",
-              cookie: reg.cookie,
-              reqOrigin: h.origin,
-              body: { text: "Welcome to Lefty's Bar." },
-            });
-            assert.equal(okTts.status, 200);
-            const gone = await h.requestJson("/api/ai/generate-audio", {
-              method: "POST",
-              cookie: reg.cookie,
-              reqOrigin: h.origin,
-              body: { text: "legacy" },
-            });
-            assert.equal(gone.status, 404);
-          },
-        );
+        assert.equal(retiredTts.status, 404);
+        const gone = await h.requestJson("/api/ai/generate-audio", {
+          method: "POST",
+          cookie: reg.cookie,
+          reqOrigin: h.origin,
+          body: { text: "legacy" },
+        });
+        assert.equal(gone.status, 404);
       } finally {
         h.close();
       }
@@ -1314,22 +1254,15 @@ fi
           `Native server FTS5 search must return 'Staff Compiler Engineer', got ${JSON.stringify(searchJson)}`,
         );
 
-        const unauthTts = await fetch(`${srv.baseUrl}/api/tts`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: "Unauthorized test", backend: "say" }),
-        });
-        assert.equal(unauthTts.status, 401, "POST /api/tts must require Bearer token when --admin-token is active");
-
-        const authTts = await fetch(`${srv.baseUrl}/api/tts`, {
+        const retiredTts = await fetch(`${srv.baseUrl}/api/tts`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             authorization: "Bearer t4-secret-token",
           },
-          body: JSON.stringify({ text: "Authorized roundtrip.", backend: "say" }),
+          body: JSON.stringify({ text: "Retired endpoint.", backend: "say" }),
         });
-        assert.equal(authTts.status, 200, `Authorized POST /api/tts must return 200, got ${authTts.status}`);
+        assert.equal(retiredTts.status, 404, `Retired POST /api/tts must return 404, got ${retiredTts.status}`);
       } finally {
         await srv.stop();
       }

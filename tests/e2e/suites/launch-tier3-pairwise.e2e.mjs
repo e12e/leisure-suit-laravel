@@ -1147,142 +1147,66 @@ export function registerTests(suite) {
     id: "LAUNCH-T3-15",
     features: [3, 15],
     tier: 3,
-    title: "Tier 2 BYOK Gemini TTS (POST /api/ai/tts, 404 legacy) x Tier 1 Web Speech sanitizer & sentence chunker",
+    title: "Retired POST /api/ai/tts (404) x on-device mesm-tts sanitizer & sentence chunker",
     tags: ["launch", "pairwise", "tts", "edge", "speech"],
     fn: async () => {
-      let sanitizedPrompt = "";
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=browse" }, async (page) => {
         const speechOut = await page.eval(async () => {
-          const { initSpeechControls } = await import("/speech.js");
-          const spoken = [];
-          const voices = [
-            { name: "Generic Voice", lang: "en-US", voiceURI: "generic-1", localService: true },
-            { name: "Neural Sonia (Natural)", lang: "en-GB", voiceURI: "neural-sonia", localService: false },
-          ];
-          const fakeSynth = {
-            getVoices: () => voices,
-            cancel: () => {},
-            speak: (u) => {
-              spoken.push({ text: u.text, voiceUri: u.voice?.voiceURI || null });
-              u.onend?.();
-            },
-            addEventListener: () => {},
-            removeEventListener: () => {},
-          };
-          class FakeUtterance {
-            constructor(t) {
-              this.text = t;
-              this.lang = "en-US";
-              this.rate = 1;
-              this.voice = null;
-            }
-          }
+          const { chunkTextBySentence, initSpeechControls, sanitizeForSpeech } = await import("/speech.js");
           const slot = document.createElement("div");
-          const store = new Map();
-          const mockStorage = {
-            getItem: (k) => (store.has(k) ? store.get(k) : null),
-            setItem: (k, v) => store.set(k, String(v)),
-          };
-          const windowObj = Object.assign(new EventTarget(), {
-            SpeechSynthesisUtterance: FakeUtterance,
-            speechSynthesis: fakeSynth,
-            isSecureContext: true,
-          });
+          const windowObj = Object.assign(new EventTarget(), { isSecureContext: true });
           initSpeechControls(
             { getScene: () => ({ room: { id: "r", name: "Room", route: "/" } }) },
             {
               doc: document,
               windowObj,
               navigatorObj: { userAgent: "Chrome" },
-              storage: mockStorage,
+              storage: null,
               slotEl: slot,
+              ttsAvailable: true,
+              isWasmSimdSupported: () => true,
             },
           );
-          const voiceSelect = Array.from(slot.querySelectorAll("select")).find(
-            (s) =>
-              s.id !== "voice-rate-select" &&
-              (/voice/i.test(s.id || s.name || s.getAttribute("aria-label") || "") ||
-                Array.from(s.options).some((o) => /Sonia|Neural/i.test(o.textContent || ""))),
-          );
-          const hasVoiceSelect = Boolean(voiceSelect);
-          slot.querySelector("#voice-tts-btn")?.click();
+          const sel = slot.querySelector("#voice-select");
           const text =
             'HTTP 200: ## Heading One\n\nSee [[rulebook-lifecycle|Rulebook Lifecycle]] and {"ok": true}. ' +
             "First long sentence describes portable interactive rules across Racket and browser JS cleanly. " +
-            "Second long sentence verifies Chrome speech chunking does not truncate after fifteen seconds. " +
-            "Third long sentence confirms neural voice auto-ranking selects the enhanced voice.";
-          windowObj.dispatchEvent(
-            new CustomEvent("lsl:turn", {
-              detail: {
-                label: "LOOK",
-                response: { ok: true, status: 200, messages: [text], diffs: [] },
-              },
-            }),
-          );
-          await new Promise((r) => setTimeout(r, 50));
+            "Second long sentence verifies speech chunking keeps sentences bounded cleanly. " +
+            "Third long sentence confirms Heart v3 is bundled offline.";
+          const sanitized = sanitizeForSpeech(text);
           return {
-            hasVoiceSelect,
-            chunks: spoken.map((s) => s.text),
-            voiceUris: spoken.map((s) => s.voiceUri),
+            hasVoiceSelect: Boolean(sel),
+            firstVoice: sel?.options?.[0]?.value || "",
+            sanitized,
+            chunks: chunkTextBySentence(sanitized, 240),
           };
         });
 
         assert.equal(speechOut.hasVoiceSelect, true, "speech.js must render a Voice <select>");
-        assert.ok(speechOut.chunks.length >= 2, `Expected sentence-boundary chunking (>= 2 utterances), got ${speechOut.chunks.length}`);
-        const joined = speechOut.chunks.join(" ");
-        assert.equal(/HTTP\s+200:|##|\[\[|\{"ok"/.test(joined), false, `Sanitizer leaked raw syntax: ${joined}`);
-        assert.ok(joined.includes("Rulebook Lifecycle"), "Sanitizer must preserve human-readable link label");
-        assert.equal(speechOut.voiceUris[0], "neural-sonia", "Auto-ranker must prefer neural voice");
-        sanitizedPrompt = joined;
+        assert.equal(speechOut.firstVoice, "v3", "Heart v3 must be the default voice");
+        assert.ok(speechOut.chunks.length >= 2);
+        assert.equal(/HTTP\s+200:|##|\[\[|\{"ok"/.test(speechOut.sanitized), false);
+        assert.ok(speechOut.sanitized.includes("Rulebook Lifecycle"));
       });
 
       const h = edge.createEdgeHarness();
       try {
         const reg = await h.registerPasskeyUser({ handle: "ada_tts", displayName: "Ada" });
-        const vGrant = await h.performStepUp({ cookie: reg.cookie, authenticator: reg.authenticator, scope: "vault_write" });
-        await h.requestJson("/api/vault/keys/gemini", {
-          method: "PUT",
-          cookie: vGrant.combinedCookie,
-          headers: vGrant.grantHeaders,
-          body: { apiKey: TEST_GEMINI_KEY },
+        const ttsRes = await h.requestRaw("/api/ai/tts", {
+          method: "POST",
+          cookie: reg.cookie,
+          reqOrigin: h.origin,
+          body: { text: "Hello", voice: "Kore" },
         });
+        assert.equal(ttsRes.status, 404, "Retired POST /api/ai/tts must return 404");
 
-        await edge.withMockedFetch(
-          async (req) => {
-            assert.equal(req.hostname, "generativelanguage.googleapis.com");
-            assert.equal(req.headers["x-goog-api-key"], TEST_GEMINI_KEY);
-            return {
-              status: 200,
-              json: {
-                candidates: [
-                  {
-                    content: {
-                      parts: [{ inlineData: { mimeType: "audio/mp3", data: Buffer.from("ID3-MOCK-MP3").toString("base64") } }],
-                    },
-                  },
-                ],
-              },
-            };
-          },
-          async (ctrl) => {
-            const ttsRes = await h.requestRaw("/api/ai/tts", {
-              method: "POST",
-              cookie: reg.cookie,
-              reqOrigin: h.origin,
-              body: { text: sanitizedPrompt, voice: "Kore" },
-            });
-            assert.equal(ttsRes.status, 200, `Expected POST /api/ai/tts 200, got ${ttsRes.status}: ${ttsRes.text}`);
-            ctrl.assertNoSecretsLeaked([TEST_GEMINI_KEY]);
-
-            const legacyRes = await h.requestJson("/api/ai/generate-audio", {
-              method: "POST",
-              cookie: reg.cookie,
-              reqOrigin: h.origin,
-              body: { text: "legacy check" },
-            });
-            assert.equal(legacyRes.status, 404, "Legacy POST /api/ai/generate-audio must remain 404");
-          },
-        );
+        const legacyRes = await h.requestJson("/api/ai/generate-audio", {
+          method: "POST",
+          cookie: reg.cookie,
+          reqOrigin: h.origin,
+          body: { text: "legacy check" },
+        });
+        assert.equal(legacyRes.status, 404, "Legacy POST /api/ai/generate-audio must remain 404");
       } finally {
         h.close();
       }
@@ -1294,59 +1218,10 @@ export function registerTests(suite) {
     id: "LAUNCH-T3-16",
     features: [4, 15],
     tier: 3,
-    title: "Tier 3 Local Server TTS (POST /api/tts across edge-tts/piper/say) x sanitized voice prose",
-    tags: ["launch", "pairwise", "server", "tts"],
+    title: "Retired Native Server POST /api/tts returns 404 across legacy backend names",
+    tags: ["launch", "pairwise", "server", "tts", "retired"],
     fn: async ({ cli }) => {
-      const shims = {
-        "edge-tts": `#!/bin/sh
-out=""
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --write-media) out="$2"; shift 2;;
-    *) shift;;
-  esac
-done
-if [ -n "$out" ]; then
-  printf "ID3MOCKEDGE" > "$out"
-else
-  printf "ID3MOCKEDGE"
-fi
-`,
-        piper: `#!/bin/sh
-out=""
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --output_file|-f) out="$2"; shift 2;;
-    *) shift;;
-  esac
-done
-cat >/dev/null
-if [ -n "$out" ]; then
-  printf "RIFFMOCKPIPER" > "$out"
-else
-  printf "RIFFMOCKPIPER"
-fi
-`,
-        say: `#!/bin/sh
-out=""
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    -o) out="$2"; shift 2;;
-    *) shift;;
-  esac
-done
-if [ -n "$out" ]; then
-  printf "FORM_MOCK_SAY" > "$out"
-else
-  printf "FORM_MOCK_SAY"
-fi
-`,
-      };
-
-      const srv = await startNativeServer(cli, {
-        worldRelPath: "examples/leftys-crud-bar.lsl",
-        binShims: shims,
-      });
+      const srv = await startNativeServer(cli, { worldRelPath: "examples/leftys-crud-bar.lsl" });
       try {
         for (const payload of [
           { text: "Welcome to Lefty's Bar.", backend: "edge-tts", voice: "en-GB-SoniaNeural" },
@@ -1358,13 +1233,7 @@ fi
             headers: { "content-type": "application/json" },
             body: JSON.stringify(payload),
           });
-          assert.equal(
-            res.status,
-            200,
-            `Expected POST /api/tts (${payload.backend}) to return 200, got ${res.status}`,
-          );
-          const bytes = new Uint8Array(await res.arrayBuffer());
-          assert.ok(bytes.byteLength > 0, `Expected non-empty TTS audio/response for ${payload.backend}`);
+          assert.equal(res.status, 404, `Expected retired POST /api/tts (${payload.backend}) to return 404`);
         }
       } finally {
         await srv.stop();

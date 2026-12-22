@@ -125,8 +125,7 @@ export function classifyRouteGroup(rawPath) {
   if (
     pathname.startsWith("/api/ai") ||
     pathname === "/api/intent" ||
-    pathname === "/api/voice" ||
-    pathname === "/api/tts"
+    pathname === "/api/voice"
   ) {
     return "ai";
   }

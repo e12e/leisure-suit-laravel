@@ -2734,16 +2734,6 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
   const windowListeners = new Map();
   const fakeWindow = {
     isSecureContext: true,
-    SpeechSynthesisUtterance: function FakeUtt(t) {
-      this.text = t;
-      spokenTexts.push(t);
-    },
-    speechSynthesis: {
-      cancel() {},
-      speak(u) {
-        u.onend?.();
-      },
-    },
     addEventListener(ev, fn) {
       if (!windowListeners.has(ev)) windowListeners.set(ev, []);
       windowListeners.get(ev).push(fn);
@@ -2772,6 +2762,17 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     windowObj: fakeWindow,
     navigatorObj: { userAgent: "" },
     RecognitionCtor: null,
+    ttsAvailable: true,
+    isWasmSimdSupported: () => true,
+    synthesizeSpeech: async (text) => {
+      spokenTexts.push(text);
+      return { samples: new Float32Array([0, 0.25, -0.25, 0]), sampleRate: 24000, voice: "v3" };
+    },
+    playAudio: async () => {
+      duckHistory.push(true);
+      duckHistory.push(false);
+      return true;
+    },
   });
 
   assert.ok(audioSlot.querySelector("#voice-describe-btn"), "Describe Scene button rendered");
@@ -2781,8 +2782,11 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
 
   const desc = spCtrl.describeScene();
   assert.ok(desc.includes("The Back Alley") && desc.includes("ID Card"));
+  await new Promise((r) => setTimeout(r, 20));
   assert.ok(spokenTexts.some((t) => t.includes("The Back Alley")));
   assert.deepEqual(duckHistory.slice(0, 2), [true, false], "TTS speaks with tracker ducking on then off");
+  assert.ok(fs.existsSync(path.join(distDir, "tts-engine.js")), "Expected dist/tts-engine.js");
+  assert.ok(fs.existsSync(path.join(distDir, "assets/tts/weights/v3.pdn")), "Expected dist/assets/tts/weights/v3.pdn");
 
   // Spawn scripts/mcp_stdio_server.mjs in local mode and run initialize + tools/list + tools/call
   const stdioScript = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "mcp_stdio_server.mjs");

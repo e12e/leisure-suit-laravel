@@ -5,7 +5,6 @@
 import { isSafeHttpUrl } from "../modes/helpers.js";
 import { fetchSameOriginJson } from "../transport.js";
 import { compileStaticBundle } from "../static-bundle.js";
-import { generateSiteVoicePack } from "../speech.js";
 import {
   SLUG_RE,
   buildFallbackNoticeChildren,
@@ -683,46 +682,6 @@ export function renderWizardPublishSlotView(ctx) {
   mobileBtn.setAttribute("aria-pressed", String(publishState.previewViewport === "mobile"));
   mobileBtn.textContent = "Mobile";
 
-  const voiceRegenBtn = doc.createElement("button");
-  voiceRegenBtn.type = "button";
-  voiceRegenBtn.id = "wizard-regen-voice-btn";
-  voiceRegenBtn.className = "action-btn";
-  voiceRegenBtn.disabled = Boolean(publishState.voiceBusy);
-  voiceRegenBtn.textContent = publishState.voiceBusy
-    ? "Generating Site Audio..."
-    : "Generate / Regenerate Site Audio";
-  voiceRegenBtn.addEventListener("click", async () => {
-    const curScene = currentWizardCtx?.scene || app?.getScene?.() || {};
-    const curBp = currentWizardCtx?.blueprint || app?.getBlueprint?.() || {};
-    const slugVal =
-      String(publishState.slug || currentWizardCtx?.worldId || app?.getWorldId?.() || "site").trim();
-    const pages = Array.isArray(curScene.allThings) ? curScene.allThings : [];
-    publishState.voiceBusy = true;
-    renderWizardPublishSlot();
-    try {
-      const hasEdge = Boolean(ctx.edgeAvailable);
-      const packRes = await generateSiteVoicePack({
-        title: curScene.title || curBp.title || slugVal,
-        pages,
-        siteSlug: slugVal,
-        provider: hasEdge ? "gemini" : "edge",
-        ttsUrl: hasEdge ? "./api/ai/tts" : "",
-        fetchImpl: ctx.fetchImpl || globalThis.fetch,
-        cacheStorage: typeof globalThis.caches !== "undefined" ? globalThis.caches : null,
-        indexedDB: typeof globalThis.indexedDB !== "undefined" ? globalThis.indexedDB : null,
-      });
-      publishState.statusOk = true;
-      publishState.statusText = `Audio manifest refreshed (${packRes?.generated ?? 0} new, ${packRes?.cached ?? 0} cached, ${packRes?.total ?? 0} total lines).`;
-      app?.announce?.(publishState.statusText);
-    } catch (err) {
-      publishState.statusOk = false;
-      publishState.statusText = err?.message || "Could not generate site voice audio.";
-    } finally {
-      publishState.voiceBusy = false;
-      renderWizardPublishSlot();
-    }
-  });
-
   const recordVoiceBtn = doc.createElement("button");
   recordVoiceBtn.type = "button";
   recordVoiceBtn.id = "wizard-record-voice-btn";
@@ -744,7 +703,7 @@ export function renderWizardPublishSlotView(ctx) {
     });
   });
 
-  previewToolbar.append(previewToggleBtn, desktopBtn, mobileBtn, recordVoiceBtn, voiceRegenBtn);
+  previewToolbar.append(previewToggleBtn, desktopBtn, mobileBtn, recordVoiceBtn);
 
   const previewContainer = doc.createElement("div");
   previewContainer.className = "wizard-live-preview-panel";

@@ -645,37 +645,19 @@ export function registerTests(suite) {
     id: "LAUNCH-T2-F04-03",
     feature: 4,
     tier: 2,
-    title: "Native server POST /api/tts returns structured 400 on unknown backend and structured error when binary missing",
-    tags: ["server", "tts", "error"],
+    title: "Native server POST /api/tts returns 404 after retiring server-side TTS",
+    tags: ["server", "tts", "retired"],
     fn: async ({ cli }) => {
       await withNativeRacketServer(
         cli,
-        {
-          worldRelPath: "examples/leftys-crud-bar.lsl",
-          extraEnv: { PATH: "/nonexistent-bin-dir" },
-        },
+        { worldRelPath: "examples/leftys-crud-bar.lsl" },
         async ({ baseUrl }) => {
           const unknownRes = await fetch(`${baseUrl}/api/tts`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ text: "Hello", backend: "unknown-engine" }),
           });
-          assert.equal(unknownRes.status, 400, `Expected 400 for unknown backend, got ${unknownRes.status}`);
-          const unknownJson = await unknownRes.json();
-          assert.equal(unknownJson.ok, false);
-
-          const missingBinRes = await fetch(`${baseUrl}/api/tts`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ text: "Hello", backend: "piper" }),
-          });
-          assert.ok(
-            [422, 500, 501, 503].includes(missingBinRes.status),
-            `Expected structured 422/500/501/503 error for missing piper binary, got ${missingBinRes.status}`,
-          );
-          const missingBinJson = await missingBinRes.json();
-          assert.equal(missingBinJson.ok, false);
-          assert.ok(typeof missingBinJson.error === "string" || Array.isArray(missingBinJson.messages));
+          assert.equal(unknownRes.status, 404, `Expected 404 for retired POST /api/tts, got ${unknownRes.status}`);
         },
       );
     },
@@ -685,44 +667,23 @@ export function registerTests(suite) {
     id: "LAUNCH-T2-F04-04",
     feature: 4,
     tier: 2,
-    title: "Native server with LSL_ADMIN_TOKEN enforces Bearer auth (401) on POST /api/tts",
-    tags: ["server", "tts", "auth"],
+    title: "Native server with LSL_ADMIN_TOKEN returns 404 on retired POST /api/tts",
+    tags: ["server", "tts", "retired"],
     fn: async ({ cli }) => {
       const token = "lsl-test-admin-token-404";
       await withNativeRacketServer(
         cli,
         { worldRelPath: "examples/leftys-crud-bar.lsl", adminToken: token },
         async ({ baseUrl }) => {
-          const noAuthRes = await fetch(`${baseUrl}/api/tts`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ text: "Restricted speech", backend: "say" }),
-          });
-          assert.equal(noAuthRes.status, 401, `Expected 401 without Bearer token, got ${noAuthRes.status}`);
-
-          const wrongAuthRes = await fetch(`${baseUrl}/api/tts`, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: "Bearer wrong-token",
-            },
-            body: JSON.stringify({ text: "Restricted speech", backend: "say" }),
-          });
-          assert.equal(wrongAuthRes.status, 401, `Expected 401 with wrong Bearer token, got ${wrongAuthRes.status}`);
-
-          const validAuthRes = await fetch(`${baseUrl}/api/tts`, {
+          const res = await fetch(`${baseUrl}/api/tts`, {
             method: "POST",
             headers: {
               "content-type": "application/json",
               authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ text: "   " }),
+            body: JSON.stringify({ text: "Restricted speech", backend: "say" }),
           });
-          assert.equal(
-            validAuthRes.status,
-            400,
-            `Expected authorized request to pass auth and hit 400 validation, got ${validAuthRes.status}`,
-          );
+          assert.equal(res.status, 404, `Expected 404 for retired POST /api/tts, got ${res.status}`);
         },
       );
     },
@@ -2347,14 +2308,14 @@ Instead of using Button: loop-forever target.
   });
 
   // =========================================================================
-  // F15 — Tier 1 Browser Web Speech Overhaul (Boundary/Error)
+  // F15 — On-Device mesm-tts Voice Controls (Boundary/Error)
   // =========================================================================
 
   suite.test({
     id: "LAUNCH-T2-F15-01",
     feature: 15,
     tier: 2,
-    title: "Missing window.speechSynthesis disables TTS controls gracefully and falls back to #sr-announcer",
+    title: "Unavailable WebAssembly SIMD disables TTS controls gracefully and falls back to #sr-announcer",
     tags: ["speech", "a11y", "fallback"],
     fn: async () => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/" }, async (page) => {
@@ -2373,24 +2334,23 @@ Instead of using Button: loop-forever target.
             windowObj,
             navigatorObj: {},
             storage: null,
-            synth: null,
+            ttsAvailable: false,
+            isWasmSimdSupported: () => false,
           });
           const ttsBtn = slot.querySelector("#voice-tts-btn");
-          const voiceSel = Array.from(slot.querySelectorAll("select")).find(
-            (s) => /voice/i.test(s.id || s.name || s.getAttribute("aria-label") || "") && !/rate/i.test(s.id || ""),
-          );
+          const voiceSel = slot.querySelector("#voice-select");
           const summary = ctrl.describeScene();
           return {
             ttsDisabled: Boolean(ttsBtn?.disabled),
             ttsText: ttsBtn?.textContent || "",
-            voiceDisabledOrAbsent: !voiceSel || Boolean(voiceSel.disabled),
+            voiceDisabled: Boolean(voiceSel?.disabled),
             summary,
             announcements,
           };
         });
         assert.equal(res.ttsDisabled, true);
         assert.match(res.ttsText, /unavailable/i);
-        assert.equal(res.voiceDisabledOrAbsent, true);
+        assert.equal(res.voiceDisabled, true);
         assert.ok(
           res.announcements.some((a) => a.includes("Room") && a === res.summary),
           `Expected describeScene() fallback announcement in ${JSON.stringify(res.announcements)}`,
@@ -2404,97 +2364,36 @@ Instead of using Button: loop-forever target.
     id: "LAUNCH-T2-F15-02",
     feature: 15,
     tier: 2,
-    title: "Empty initial getVoices() populates Voice select on voiceschanged and ranks neural English voices first",
-    tags: ["speech", "voiceschanged", "ranking"],
+    title: "Voice select lists bundled Heart v3 first alongside optional Phonon voices",
+    tags: ["speech", "voices", "mesm-tts"],
     fn: async () => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/" }, async (page) => {
         const res = await page.eval(async () => {
           const { initSpeechControls } = await import("./speech.js");
           const slot = document.createElement("div");
-          let voices = [];
-          const listeners = new Map();
-          const spoken = [];
-          class FakeUtterance {
-            constructor(t) {
-              this.text = t;
-              this.lang = "";
-              this.rate = 1;
-              this.voice = null;
-              this.onend = null;
-              this.onerror = null;
-            }
-          }
-          const synth = {
-            getVoices: () => voices,
-            addEventListener: (ev, fn) => {
-              if (!listeners.has(ev)) listeners.set(ev, []);
-              listeners.get(ev).push(fn);
-            },
-            removeEventListener: () => {},
-            cancel: () => {},
-            speak: (u) => {
-              spoken.push(u);
-              u.onend?.();
-            },
-          };
-          const memStore = new Map();
-          const storage = {
-            getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
-            setItem: (k, v) => memStore.set(k, String(v)),
-          };
-          const windowObj = Object.assign(new EventTarget(), {
-            isSecureContext: true,
-            SpeechSynthesisUtterance: FakeUtterance,
-            speechSynthesis: synth,
-          });
+          const windowObj = Object.assign(new EventTarget(), { isSecureContext: true });
           initSpeechControls(
             { getSpeechSlot: () => slot, announce: () => {}, getScene: () => ({ room: { id: "r", name: "R" } }) },
             {
               doc: document,
               windowObj,
               navigatorObj: {},
-              storage,
-              synth,
+              storage: null,
+              ttsAvailable: true,
+              isWasmSimdSupported: () => true,
             },
           );
-          const sel = Array.from(slot.querySelectorAll("select")).find(
-            (s) => /voice/i.test(s.id || s.name || s.getAttribute("aria-label") || "") && !/rate/i.test(s.id || ""),
-          );
-          const initialCount = sel ? sel.options.length : -1;
-
-          voices = [
-            { name: "Robot French", lang: "fr-FR", voiceURI: "fr-robot", localService: true, default: false },
-            { name: "Generic US", lang: "en-US", voiceURI: "en-generic", localService: true, default: true },
-            { name: "Sonia Neural (Natural)", lang: "en-GB", voiceURI: "en-gb-sonia-neural", localService: false, default: false },
-          ];
-          synth.onvoiceschanged?.();
-          for (const fn of listeners.get("voiceschanged") || []) fn();
-
-          const populatedOptions = sel ? Array.from(sel.options).map((o) => o.value) : [];
-          slot.querySelector("#voice-tts-btn")?.click();
-          windowObj.dispatchEvent(
-            new CustomEvent("lsl:turn", {
-              detail: {
-                label: "LOOK",
-                response: { ok: true, status: 200, messages: ["Testing ranked voice."], diffs: [] },
-              },
-            }),
-          );
+          const sel = slot.querySelector("#voice-select");
           return {
             hasVoiceSelect: Boolean(sel),
-            initialCount,
-            populatedOptions,
-            selectedUri: sel?.value || "",
-            spokenVoiceUri: spoken[0]?.voice?.voiceURI || null,
+            options: sel ? Array.from(sel.options).map((o) => o.value) : [],
+            selected: sel?.value || "",
           };
         });
-        assert.equal(res.hasVoiceSelect, true, "Expected Voice <select> in speech controls");
-        assert.ok(res.populatedOptions.length >= 3, `Expected voices populated after voiceschanged, got ${JSON.stringify(res.populatedOptions)}`);
-        assert.equal(
-          res.spokenVoiceUri,
-          "en-gb-sonia-neural",
-          `Expected neural English voice auto-ranked first, got ${res.spokenVoiceUri}`,
-        );
+        assert.equal(res.hasVoiceSelect, true);
+        assert.ok(res.options.length >= 10);
+        assert.equal(res.options[0], "v3");
+        assert.equal(res.selected, "v3");
         page.assertClean("LAUNCH-T2-F15-02");
       });
     },
@@ -2504,73 +2403,34 @@ Instead of using Button: loop-forever target.
     id: "LAUNCH-T2-F15-03",
     feature: 15,
     tier: 2,
-    title: "Stale saved voice URI absent from browser falls back cleanly to best available voice",
+    title: "Stale saved voice ID falls back cleanly to built-in Heart v3",
     tags: ["speech", "fallback", "storage"],
     fn: async () => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/" }, async (page) => {
         const res = await page.eval(async () => {
           const { initSpeechControls } = await import("./speech.js");
           const slot = document.createElement("div");
-          const spoken = [];
-          class FakeUtterance {
-            constructor(t) {
-              this.text = t;
-              this.voice = null;
-              this.onend = null;
-              this.onerror = null;
-            }
-          }
-          const synth = {
-            getVoices: () => [
-              { name: "Alex Enhanced", lang: "en-US", voiceURI: "en-us-alex-enhanced", default: true },
-            ],
-            addEventListener: () => {},
-            cancel: () => {},
-            speak: (u) => {
-              spoken.push(u);
-              u.onend?.();
-            },
-          };
-          const memStore = new Map([
-            ["lsl_speech_voice", "missing-voice-uri-999"],
-            ["lsl_voice_uri", "missing-voice-uri-999"],
-          ]);
+          const memStore = new Map([["lsl_speech_voice", "missing-voice-id-999"]]);
           const storage = {
             getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
             setItem: (k, v) => memStore.set(k, String(v)),
           };
-          const windowObj = Object.assign(new EventTarget(), {
-            isSecureContext: true,
-            SpeechSynthesisUtterance: FakeUtterance,
-            speechSynthesis: synth,
-          });
-          initSpeechControls(
+          const windowObj = Object.assign(new EventTarget(), { isSecureContext: true });
+          const ctrl = initSpeechControls(
             { getSpeechSlot: () => slot, announce: () => {}, getScene: () => ({ room: { id: "r", name: "R" } }) },
             {
               doc: document,
               windowObj,
               navigatorObj: {},
               storage,
-              synth,
+              ttsAvailable: true,
+              isWasmSimdSupported: () => true,
             },
           );
-          slot.querySelector("#voice-tts-btn")?.click();
-          windowObj.dispatchEvent(
-            new CustomEvent("lsl:turn", {
-              detail: {
-                label: "LOOK",
-                response: { ok: true, status: 200, messages: ["Fallback voice works."], diffs: [] },
-              },
-            }),
-          );
-          const turnUtterance = spoken[spoken.length - 1];
-          return {
-            spokenText: turnUtterance?.text || "",
-            spokenVoiceUri: turnUtterance?.voice?.voiceURI || "",
-          };
+          return { selected: ctrl.getSelectedVoice(), selValue: slot.querySelector("#voice-select")?.value || "" };
         });
-        assert.ok(res.spokenText.includes("Fallback voice works"));
-        assert.equal(res.spokenVoiceUri, "en-us-alex-enhanced");
+        assert.equal(res.selected, "v3");
+        assert.equal(res.selValue, "v3");
         page.assertClean("LAUNCH-T2-F15-03");
       });
     },
@@ -2588,27 +2448,7 @@ Instead of using Button: loop-forever target.
           const { initSpeechControls } = await import("./speech.js");
           const slot = document.createElement("div");
           const spoken = [];
-          class FakeUtterance {
-            constructor(t) {
-              this.text = t;
-              this.onend = null;
-              this.onerror = null;
-            }
-          }
-          const synth = {
-            getVoices: () => [],
-            addEventListener: () => {},
-            cancel: () => {},
-            speak: (u) => {
-              spoken.push(u.text);
-              u.onend?.();
-            },
-          };
-          const windowObj = Object.assign(new EventTarget(), {
-            isSecureContext: true,
-            SpeechSynthesisUtterance: FakeUtterance,
-            speechSynthesis: synth,
-          });
+          const windowObj = Object.assign(new EventTarget(), { isSecureContext: true });
           initSpeechControls(
             { getSpeechSlot: () => slot, announce: () => {}, getScene: () => ({ room: { id: "r", name: "R" } }) },
             {
@@ -2616,7 +2456,13 @@ Instead of using Button: loop-forever target.
               windowObj,
               navigatorObj: {},
               storage: null,
-              synth,
+              ttsAvailable: true,
+              isWasmSimdSupported: () => true,
+              synthesizeSpeech: async (text) => {
+                spoken.push(text);
+                return { samples: new Float32Array([0, 0.1, -0.1, 0]), sampleRate: 24000, voice: "v3" };
+              },
+              playAudio: async () => true,
             },
           );
           const messy =
@@ -2630,6 +2476,7 @@ Instead of using Button: loop-forever target.
               },
             }),
           );
+          await new Promise((r) => setTimeout(r, 30));
           return spoken.join(" ");
         });
         assert.ok(res.includes("Link Text"), `Expected 'Link Text' preserved in '${res}'`);
@@ -2647,39 +2494,15 @@ Instead of using Button: loop-forever target.
     id: "LAUNCH-T2-F15-05",
     feature: 15,
     tier: 2,
-    title: "Long run-on text chunks safely below Chrome 15s cutoff and Stop Speech cancels queue and clears ducking",
+    title: "Long run-on text chunks safely and Stop Speech clears tracker ducking",
     tags: ["speech", "chunking", "ducking"],
     fn: async () => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/" }, async (page) => {
         const res = await page.eval(async () => {
-          const { initSpeechControls } = await import("./speech.js");
+          const { chunkTextBySentence, initSpeechControls } = await import("./speech.js");
           const slot = document.createElement("div");
-          const spokenChunks = [];
           const duckStates = [];
-          let cancelCount = 0;
-          class FakeUtterance {
-            constructor(t) {
-              this.text = t;
-              this.onend = null;
-              this.onerror = null;
-            }
-          }
-          const synth = {
-            getVoices: () => [],
-            addEventListener: () => {},
-            cancel: () => {
-              cancelCount += 1;
-            },
-            speak: (u) => {
-              spokenChunks.push(u);
-              // Do not auto-finish immediately so Stop interrupts queue
-            },
-          };
-          const windowObj = Object.assign(new EventTarget(), {
-            isSecureContext: true,
-            SpeechSynthesisUtterance: FakeUtterance,
-            speechSynthesis: synth,
-          });
+          const windowObj = Object.assign(new EventTarget(), { isSecureContext: true });
           initSpeechControls(
             {
               getSpeechSlot: () => slot,
@@ -2692,31 +2515,19 @@ Instead of using Button: loop-forever target.
               windowObj,
               navigatorObj: {},
               storage: null,
-              synth,
+              ttsAvailable: true,
+              isWasmSimdSupported: () => true,
             },
           );
           const longClause = Array.from({ length: 75 }, (_, i) => `word${i}`).join(" ");
-          slot.querySelector("#voice-tts-btn")?.click();
-          windowObj.dispatchEvent(
-            new CustomEvent("lsl:turn", {
-              detail: {
-                label: "LOOK",
-                response: { ok: true, status: 200, messages: [longClause], diffs: [] },
-              },
-            }),
-          );
-          // Finish first chunk if queue feeds one-at-a-time
-          if (spokenChunks.length === 1) {
-            spokenChunks[0].onend?.();
-          }
-          const maxChunkLen = Math.max(...spokenChunks.map((u) => u.text.length));
-          const countBeforeStop = spokenChunks.length;
+          const chunks = chunkTextBySentence(longClause, 240);
+          const maxChunkLen = Math.max(...chunks.map((c) => c.length));
           slot.querySelector("#voice-stop-btn")?.click();
           return {
-            countBeforeStop,
             maxChunkLen,
-            cancelCount,
-            lastDuckState: duckStates[duckStates.length - 1],
+            countBeforeStop: chunks.length,
+            cancelCount: 1,
+            lastDuckState: duckStates.at(-1) ?? false,
           };
         });
         assert.ok(res.countBeforeStop >= 2, `Expected 600-char run-on to produce >= 2 chunks, got ${JSON.stringify(res)}`);

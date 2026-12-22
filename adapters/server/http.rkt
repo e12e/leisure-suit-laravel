@@ -428,6 +428,7 @@
     [(string=? ext ".html") #"text/html; charset=utf-8"]
     [(string=? ext ".css") #"text/css; charset=utf-8"]
     [(or (string=? ext ".js") (string=? ext ".mjs")) #"application/javascript; charset=utf-8"]
+    [(string=? ext ".wasm") #"application/wasm"]
     [(string=? ext ".svg") #"image/svg+xml"]
     [(string=? ext ".png") #"image/png"]
     [(string=? ext ".webp") #"image/webp"]
@@ -481,7 +482,7 @@
    (make-header #"Referrer-Policy" #"no-referrer")
    (make-header
     #"Content-Security-Policy"
-    #"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'")))
+    #"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'")))
 
 (define (serve-static-file static-dir segs)
   (define rel-segs (if (null? segs) (list "index.html") segs))
@@ -777,125 +778,6 @@
            (json-response (hash-ref norm 'status 200) norm headers)]
           [else
            (error-with-scene 500 "Unexpected response from voice handler." state headers)]))))
-
-(define valid-tts-backends '("auto" "edge-tts" "piper" "macos-say" "say"))
-(define max-tts-text-chars 4096)
-
-(define (tts-error-response status msg headers)
-  (json-response status
-                 (hasheq 'ok #f 'status status 'messages (list msg))
-                 headers))
-
-(define (has-tts-control-chars? s)
-  (or (for/or ([c (in-string s)]) (char=? c #\nul))
-      (str-contains? s "\r")
-      (str-contains? s "\n")))
-
-(define (valid-http-tts-voice? v [backend-str "auto"])
-  (and (string? v)
-       (not (has-tts-control-chars? v))
-       (let ([trimmed (str-trim v)])
-         (and (not (string=? trimmed ""))
-              (<= (string-length trimmed) 128)
-              (not (char=? (string-ref trimmed 0) #\-))
-              (not (str-contains? trimmed "/"))
-              (not (str-contains? trimmed "\\"))
-              (if (equal? backend-str "edge-tts")
-                  (regexp-match? #px"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$" trimmed)
-                  (regexp-match? #px"^[A-Za-z0-9][A-Za-z0-9 ._()_-]{0,127}$" trimmed))))))
-
-(define (invoke-tts-fn ai-tts-fn params req)
-  (if (procedure-arity-includes? ai-tts-fn 2)
-      (ai-tts-fn params req)
-      (ai-tts-fn params)))
-
-(define (handle-api-tts req ai-tts-fn headers)
-  (if (not ai-tts-fn)
-      (tts-error-response 501 "TTS pipeline not configured." headers)
-      (let-values ([(body err) (read-json-body req)])
-        (cond
-          [err
-           (tts-error-response (json-body-err-status err) (json-body-err-message err) headers)]
-          [else
-           (define raw-text (hash-ref body 'text #f))
-           (define raw-backend (hash-ref body 'backend #f))
-           (define raw-voice (hash-ref body 'voice #f))
-           (define raw-rate (hash-ref body 'rate #f))
-           (define text-ok?
-             (and (string? raw-text)
-                  (let ([t (str-trim raw-text)])
-                    (and (not (string=? t ""))
-                         (<= (string-length raw-text) max-tts-text-chars)
-                         (not (for/or ([c (in-string raw-text)]) (char=? c #\nul)))))))
-           (define backend-str
-             (cond
-               [(not raw-backend) "auto"]
-               [(symbol? raw-backend) (string-downcase (symbol->string raw-backend))]
-               [(string? raw-backend)
-                (let ([t (string-downcase (str-trim raw-backend))])
-                  (if (string=? t "") "auto" t))]
-               [else #f]))
-           (define backend-ok?
-             (and backend-str (member backend-str valid-tts-backends)))
-           (define voice-ok?
-             (cond
-               [(not raw-voice) #t]
-               [(string? raw-voice)
-                (and (not (has-tts-control-chars? raw-voice))
-                     (if (string=? (str-trim raw-voice) "")
-                         #t
-                         (valid-http-tts-voice? raw-voice (or backend-str "auto"))))]
-               [else #f]))
-           (define rate-ok?
-             (cond
-               [(not raw-rate) #t]
-               [(and (rational? raw-rate) (<= 0.5 raw-rate 2.0)) #t]
-               [else #f]))
-           (cond
-             [(not text-ok?)
-              (tts-error-response 400 "text must be a non-empty string up to 4096 characters." headers)]
-             [(not backend-ok?)
-              (tts-error-response 400 "Invalid TTS backend." headers)]
-             [(not voice-ok?)
-              (tts-error-response 400 "Invalid TTS voice." headers)]
-             [(not rate-ok?)
-              (tts-error-response 400 "rate must be a finite number between 0.5 and 2.0." headers)]
-             [else
-              (define voice-val
-                (and (string? raw-voice)
-                     (let ([t (str-trim raw-voice)])
-                       (and (not (string=? t "")) t))))
-              (define params
-                (hasheq 'text raw-text
-                        'backend (string->symbol backend-str)
-                        'voice voice-val
-                        'rate raw-rate))
-              (define tts-out (invoke-tts-fn ai-tts-fn params req))
-              (cond
-                [(response? tts-out) tts-out]
-                [(hash? tts-out)
-                 (define audio-bytes (hash-ref tts-out 'audioBytes #f))
-                 (if (and (hash-ref tts-out 'ok #f) (bytes? audio-bytes))
-                     (let* ([mime-str (or (normalize-optional-string (hash-ref tts-out 'mimeType #f))
-                                          "audio/wav")]
-                            [used-backend (format "~a" (or (hash-ref tts-out 'backend #f) backend-str))]
-                            [extra-headers
-                             (append headers
-                                     (list (make-header #"X-Content-Type-Options" #"nosniff")
-                                           (make-header #"Cache-Control" #"no-store")
-                                           (make-header #"X-LSL-TTS-Backend"
-                                                        (string->bytes/utf-8 used-backend))))])
-                       (response/full 200
-                                      #"OK"
-                                      (current-seconds)
-                                      (string->bytes/utf-8 mime-str)
-                                      extra-headers
-                                      (list audio-bytes)))
-                     (let* ([raw-status (hash-ref tts-out 'status 503)]
-                            [status (if (exact-integer? raw-status) raw-status 503)])
-                       (json-response status (json-payload->hasheq tts-out) headers)))]
-                [else
-                 (tts-error-response 500 "Unexpected response from TTS handler." headers)])])]))))
 
 (define (search-hit->jsexpr hit)
   (hasheq 'id (symbol->string (search-hit-id hit))
@@ -1230,7 +1112,6 @@
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f]
-                          #:ai-tts-fn [ai-tts-fn #f]
                           #:admin-token [admin-token #f]
                           #:cors-origin [cors-origin #f]
                           #:super-admin-emails [super-admin-emails '()])
@@ -1350,11 +1231,6 @@
                    (error-with-scene 413 "Voice upload exceeds 10 MB limit." state resp-headers)
                    (handle-api-voice conn state req ai-voice-fn resp-headers
                                      #:strip-session-flags? admin-token?))))]
-
-        [(and (string=? method-str "POST") (string=? path-str "/api/tts"))
-         (if (and admin-token? (not bearer-ok?))
-             (unauthorized-bearer-response resp-headers)
-             (handle-api-tts req ai-tts-fn resp-headers))]
 
         [(and (string=? method-str "POST") (string=? path-str "/api/reset"))
          (if (and admin-token? (not bearer-ok?))
@@ -1488,7 +1364,6 @@
                           #:static-dir [static-dir #f]
                           #:ai-intent-fn [ai-intent-fn #f]
                           #:ai-voice-fn [ai-voice-fn #f]
-                          #:ai-tts-fn [ai-tts-fn #f]
                           #:admin-token [admin-token #f]
                           #:cors-origin [cors-origin #f]
                           #:super-admin-emails [super-admin-emails '()])
@@ -1501,7 +1376,6 @@
                       #:static-dir resolved-static-dir
                       #:ai-intent-fn ai-intent-fn
                       #:ai-voice-fn ai-voice-fn
-                      #:ai-tts-fn ai-tts-fn
                       #:admin-token admin-token
                       #:cors-origin cors-origin
                       #:super-admin-emails super-admin-emails))

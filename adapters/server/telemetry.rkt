@@ -206,8 +206,7 @@
     [(string-prefix? pathname "/api/vault") "vault"]
     [(or (string-prefix? pathname "/api/ai")
          (string=? pathname "/api/intent")
-         (string=? pathname "/api/voice")
-         (string=? pathname "/api/tts"))
+         (string=? pathname "/api/voice"))
      "ai"]
     [(or (string=? pathname "/api/mcp")
          (string-prefix? pathname "/api/mcp/"))

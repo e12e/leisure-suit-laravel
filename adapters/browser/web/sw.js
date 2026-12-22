@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v26";
-const PAGES_CACHE = "lsl-pages-v26";
+const SHELL_CACHE = "lsl-shell-v27";
+const PAGES_CACHE = "lsl-pages-v27";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_MANIFEST_PATH = "./sw-precache-manifest.json";
@@ -57,6 +57,7 @@ const PRECACHE_REL_PATHS = [
   "./stage/particles.js",
   "./stage/renderer.js",
   "./speech.js",
+  "./tts-engine.js",
   "./media-capture.js",
   "./audio-quick.js",
   "./rss-client.js",
@@ -67,7 +68,22 @@ const PRECACHE_REL_PATHS = [
   "./pub-wiki.js",
   "./vote-board.js",
   "./assets/manifest.json",
-  "./assets/voice/voice-manifest.json",
+  "./assets/tts/paradee.mjs",
+  "./assets/tts/paradee-worker.mjs",
+  "./assets/tts/player.mjs",
+  "./assets/tts/player-worklet.js",
+  "./assets/tts/engine/pdn.mjs",
+  "./assets/tts/engine/pdn.wasm",
+  "./assets/tts/engine/pdn_r.wasm",
+  "./assets/tts/frontend/espeak_chain.mjs",
+  "./assets/tts/frontend/misaki.js",
+  "./assets/tts/frontend/misaki_lite.mjs",
+  "./assets/tts/frontend/plx2.mjs",
+  "./assets/tts/frontend/plx2_nn.wasm",
+  "./assets/tts/frontend/tokenizer.mjs",
+  "./assets/tts/frontend/tokenizer.json",
+  "./assets/tts/frontend/us.plx2",
+  "./assets/tts/weights/v3.pdn",
   "./assets/leftys-theme.mod",
   "./assets/pwa-icon.svg",
   "./assets/pwa-icon-192.png",
