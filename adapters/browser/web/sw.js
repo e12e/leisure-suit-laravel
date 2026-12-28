@@ -22,6 +22,7 @@ const PRECACHE_REL_PATHS = [
   "./styles/computer.css",
   "./styles/web-archetypes.css",
   "./app.js",
+  "./utility-ui.js",
   "./theme-init.js",
   "./js-entry.js",
   "./storage.js",

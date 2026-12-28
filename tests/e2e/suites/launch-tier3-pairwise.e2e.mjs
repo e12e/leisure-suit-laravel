@@ -1627,6 +1627,7 @@ export function registerTests(suite) {
           await setGlobalTheme(page, theme);
           await page.click("#header-overflow-btn", { label: "open utility dialog" });
           await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")), { timeoutMs: 2500 });
+          await page.click("#utility-tab-account", { label: "open Account settings tab" });
           await page.clickByMatch("#auth-slot button", /sign in|passkey|account/i, { label: "open auth dialog" });
           await page.waitFor(() => Boolean(document.querySelector("#auth-dialog[open]")), { timeoutMs: 2500 });
 
