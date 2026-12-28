@@ -146,14 +146,21 @@ test("Self-hosting artifacts, FUNDING.yml, cloudflare.config.example.ts, and por
   assert.ok(dockerfile.includes("adapters/server/main.rkt"));
   assert.ok(dockerfile.includes("--listen-ip"));
 
+  const useNodeLauncher = process.platform === "win32";
+  const launcherBin = useNodeLauncher ? process.execPath : "sh";
+  const launcherScript = path.join(repoRoot, useNodeLauncher ? "scripts/run-racket.mjs" : "scripts/run-racket.sh");
+
   if (process.env.LSL_CI_NODE_ONLY === "1") {
     const tmpBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "lsl-racket-stub-"));
     try {
-      const stubPath = path.join(tmpBinDir, "racket");
-      fs.writeFileSync(stubPath, "#!/bin/sh\necho 'Welcome to Racket stub.'\n", { mode: 0o755 });
+      const stubPath = path.join(tmpBinDir, useNodeLauncher ? "racket.cmd" : "racket");
+      const stubBody = useNodeLauncher
+        ? "@echo Welcome to Racket stub.\r\n"
+        : "#!/bin/sh\necho 'Welcome to Racket stub.'\n";
+      fs.writeFileSync(stubPath, stubBody, { mode: 0o755 });
       const versionOut = execFileSync(
-        "sh",
-        [path.join(repoRoot, "scripts/run-racket.sh"), "racket", "--version"],
+        launcherBin,
+        [launcherScript, "racket", "--version"],
         { encoding: "utf8", env: { ...process.env, RACKET_BIN_DIR: tmpBinDir } },
       );
       assert.ok(versionOut.includes("Racket"));
@@ -162,8 +169,8 @@ test("Self-hosting artifacts, FUNDING.yml, cloudflare.config.example.ts, and por
     }
   } else {
     const versionOut = execFileSync(
-      "sh",
-      [path.join(repoRoot, "scripts/run-racket.sh"), "racket", "--version"],
+      launcherBin,
+      [launcherScript, "racket", "--version"],
       { encoding: "utf8" },
     );
     assert.ok(versionOut.includes("Racket"));

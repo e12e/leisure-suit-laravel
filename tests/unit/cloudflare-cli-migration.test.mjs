@@ -93,10 +93,11 @@ test("Operator scripts use cf CLI and dry-run cleanly", () => {
   }
 
   if (process.env.LSL_CI_NODE_ONLY !== "1") {
+    const useNodeLauncher = process.platform === "win32";
     const d1DryRun = execFileSync(
-      "sh",
+      useNodeLauncher ? process.execPath : "sh",
       [
-        path.join(REPO_ROOT, "scripts/run-racket.sh"),
+        path.join(REPO_ROOT, useNodeLauncher ? "scripts/run-racket.mjs" : "scripts/run-racket.sh"),
         "racket",
         path.join(REPO_ROOT, "scripts/apply-d1-schema.rkt"),
         "--dry-run",

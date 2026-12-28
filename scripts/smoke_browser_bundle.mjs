@@ -2792,7 +2792,20 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
 
   const desc = spCtrl.describeScene();
   assert.ok(desc.includes("The Back Alley") && desc.includes("ID Card"));
-  await Promise.race([playbackDone, new Promise((r) => setTimeout(r, 2000))]);
+  let playbackTimer;
+  try {
+    await Promise.race([
+      playbackDone,
+      new Promise((_resolve, reject) => {
+        playbackTimer = setTimeout(
+          () => reject(new Error("Timed out waiting for TTS describeScene playback completion")),
+          5000,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(playbackTimer);
+  }
   assert.ok(spokenTexts.some((t) => t.includes("The Back Alley")));
   assert.deepEqual(duckHistory.slice(0, 2), [true, false], "TTS speaks with tracker ducking on then off");
   assert.ok(fs.existsSync(path.join(distDir, "tts-engine.js")), "Expected dist/tts-engine.js");
@@ -2817,7 +2830,7 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     input: rpcInput,
     encoding: "utf8",
   });
-  const lines = stdout.trim().split("\n").map((l) => JSON.parse(l));
+  const lines = stdout.trim().split(/\r?\n/).map((l) => JSON.parse(l));
   assert.equal(lines.length, 4, "Notification returns no line; 4 requests return 4 JSON-RPC lines");
   assert.equal(lines[0].result.protocolVersion, "2024-11-05");
   assert.ok(lines[1].result.tools.some((t) => t.name === "run_world_command"));
