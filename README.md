@@ -71,7 +71,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — Self-hosting guide (static HTML snapshots vs. local `IndexedDB` vs. Native Racket + SQLite/Docker vs. your own Cloudflare Workers + D1 + R2 + WAF)
-- [`docs/tutorial/README.md`](docs/tutorial/README.md) — 12-chapter handbook (`00-quickstart-wiki.md` through `11-nsfw-high-performance-catalog.md`) mapping PHP Laravel (`laravel.com/docs` and the official *Chirper* Bootcamp) and the 1M-SKU `nsfw-lsl` benchmark storefront to `#lang lsl`, with a 10-minute wiki quickstart (`00-quickstart-wiki.md`), Tiny LinkedIn, RSS Reader (`08-rss-reader.md`), Chirper (`09-chirper.md`), and high-performance `nsfw-lsl` tuning (`11-nsfw-high-performance-catalog.md`)
+- [`docs/tutorial/README.md`](docs/tutorial/README.md) — 12-chapter handbook (`00-quickstart-wiki.md` through `11-nsfw-high-performance-catalog.md`) mapping PHP Laravel (`laravel.com/docs` and the official *Chirper* Bootcamp) and the 1M-SKU `nsfw-lsl` benchmark storefront to `#lang lsl`, with a 10-minute wiki quickstart (`00-quickstart-wiki.md`), Tiny LinkedIn, RSS Reader (`08-rss-reader.md`), Chirper (`09-chirper.md`), and high-performance `nsfw-lsl` tuning (`11-nsfw-high-performance-catalog.md`). `docs/tutorial/` is the single canonical source synced into [`examples/webapp-tutorial.lsl`](examples/webapp-tutorial.lsl) (`racket scripts/sync-tutorial-wiki.rkt`), readable live in the interactive in-app tutorial wiki on [Edge](https://lsl.updraft.work/?world=webapp-tutorial&mode=browse) and [GitHub Pages](https://e12e.github.io/leisure-suit-laravel/?world=webapp-tutorial&mode=browse).
 - [`PLAN.md`](PLAN.md) — Implementation plan covering v1 (Phases 0–4, PRs 1–16), v2 (Waves 7–12, PRs 17–28), tracker/transcript/film-noir upgrades, v3 (Waves A–E), and v4 (Waves 1–6)
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
@@ -108,8 +108,9 @@ racket scripts/check_racks.rkt core/tracker.rkt core/lsl-compiler.rkt examples/l
 npm --prefix adapters/edge/cloudflare ci
 mise run test-edge
 mise run check-hygiene
-python3 scripts/check_assets.py
-python3 scripts/check_tutorial_snippets.py
+racket scripts/check-assets.rkt
+racket scripts/check-tutorial-snippets.rkt
+racket scripts/sync-tutorial-wiki.rkt --check
 node tests/e2e/runner.mjs --json
 mise run download-whisper-model
 mise run voice-smoke -- --text "look" --no-llm
