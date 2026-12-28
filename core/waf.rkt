@@ -954,7 +954,7 @@
          ok?)))
 
 (define static-asset-allowed-extensions
-  '(".html" ".css" ".js" ".mjs" ".svg" ".png" ".webp" ".json" ".webmanifest" ".mod" ".ico" ".woff2" ".txt"))
+  '(".html" ".css" ".js" ".mjs" ".wasm" ".pdn" ".plx2" ".svg" ".png" ".webp" ".json" ".webmanifest" ".mod" ".ico" ".woff2" ".txt" ".ogg" ".opus" ".mp3"))
 
 (define (safe-static-tail? segs)
   (and (pair? segs)

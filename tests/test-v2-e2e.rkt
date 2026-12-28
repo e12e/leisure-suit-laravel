@@ -557,7 +557,10 @@
       (check-equal?
        (response-code (handler (make-test-request "POST" "/api/action" (hasheq 'command "frobulate widget"))))
        400)
-      (check-equal? (response-code (handler (make-test-request "GET" "/nowhere"))) 404)
+      ;; Default enforce WAF blocks unlisted routes with 403; shadow mode reaches router 404
+      (check-equal? (response-code (handler (make-test-request "GET" "/nowhere"))) 403)
+      (define shadow-handler (make-lsl-handler li-spec conn #:waf-mode "shadow"))
+      (check-equal? (response-code (shadow-handler (make-test-request "GET" "/nowhere"))) 404)
       (check-equal? (response-code (handler (make-test-request "POST" "/lobby" (hasheq)))) 405)
       (check-equal?
        (response-code (handler (make-test-request "PUT" "/cv/experiences/compiler-lead"
