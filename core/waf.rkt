@@ -252,7 +252,7 @@
   (or (and (>= cp #xFDD0) (<= cp #xFDEF))
       (= cp #xFFFE)
       (= cp #xFFFF)
-      (let ([low (modulo cp #x10000)])
+      (let ([low (remainder cp #x10000)])
         (or (= low #xFFFE) (= low #xFFFF)))))
 
 (define (c0-control-cp? cp allow-body-ws?)
@@ -1205,7 +1205,7 @@
       (string=? rule-id "waf-unicode-script")
       (string=? rule-id "waf-body-too-large")))
 
-(define (waf-evaluate-request policy req)
+(define (waf-evaluate-request policy req #:enforce-routes? [enforce-routes? #t])
   (define mode (waf-normalize-mode (waf-policy-mode policy)))
   (define shape-hash (waf-extract-shape policy req))
   (define route-tmpl (hash-ref shape-hash "routeTemplate" "/"))
@@ -1251,9 +1251,9 @@
                                               (waf-policy-max-query-length policy))])
          (unless ok? (fail! st rid rsn))))
 
-     ;; 4. Positive-security route & per-route method check
+     ;; 4. Positive-security route & per-route method check (skipped when enforce-routes? is #f)
      (define matched-rule (and (not v-rule) (find-matching-route-rule policy path-only)))
-     (unless v-rule
+     (when (and (not v-rule) enforce-routes?)
        (cond
          [(not matched-rule)
           (fail! 403 "waf-route-disallowed"
@@ -1265,7 +1265,7 @@
 
      ;; 5. Query key allowlist & query value Unicode policy
      (unless v-rule
-       (define allowed-qkeys (waf-route-rule-query-keys matched-rule))
+       (define allowed-qkeys (if matched-rule (waf-route-rule-query-keys matched-rule) '()))
        (define qps (waf-request-query-pairs req))
        (safe-for-each
         (lambda (pair)
@@ -1278,7 +1278,7 @@
             (cond
               [(or (string=? raw-k "") (not k-ok?))
                (fail! 400 (or k-rule "waf-query-key-invalid") (or k-msg "Invalid query key."))]
-              [(not (str-member? lk allowed-qkeys))
+              [(and enforce-routes? matched-rule (not (str-member? lk allowed-qkeys)))
                (fail! 400 "waf-query-key-disallowed"
                       (string-append "Query parameter '" lk "' is not allowlisted for '"
                                      (waf-route-rule-pattern matched-rule) "'."))]
@@ -1298,12 +1298,13 @@
 
      ;; 6. Body size, JSON depth, form/body key allowlist, and body Unicode policy
      (unless v-rule
-       (define route-limit (waf-route-rule-max-body-bytes matched-rule))
+       (define route-limit (and matched-rule (waf-route-rule-max-body-bytes matched-rule)))
        (define body-len (waf-request-body-bytes req))
        (define eff-limit
          (cond
            [(and (integer? route-limit) (> route-limit 0)) route-limit]
-           [(or (string=? method "GET") (string=? method "HEAD") (string=? method "OPTIONS"))
+           [(and enforce-routes?
+                 (or (string=? method "GET") (string=? method "HEAD") (string=? method "OPTIONS")))
             (if (and (integer? route-limit) (= route-limit 0)) 0 (waf-policy-max-body-bytes policy))]
            [else (waf-policy-max-body-bytes policy)]))
        (cond
@@ -1315,7 +1316,7 @@
           (fail! 400 "waf-json-depth" "JSON nesting depth exceeds policy limit.")]))
 
      (unless v-rule
-       (define allowed-fkeys (waf-route-rule-form-keys matched-rule))
+       (define allowed-fkeys (if matched-rule (waf-route-rule-form-keys matched-rule) '()))
        (define bkeys (waf-request-body-keys req))
        (when (pair? bkeys)
          (safe-for-each
@@ -1327,11 +1328,11 @@
               (cond
                 [(or (string=? raw-k "") (not k-ok?))
                  (fail! 400 (or k-rule "waf-form-key-invalid") (or k-msg "Invalid body field name."))]
-                [(and (pair? allowed-fkeys) (not (str-member? lk allowed-fkeys)))
+                [(and enforce-routes? matched-rule (pair? allowed-fkeys) (not (str-member? lk allowed-fkeys)))
                  (fail! 400 "waf-form-key-disallowed"
                         (string-append "Body field '" lk "' is not allowlisted for '"
                                        (waf-route-rule-pattern matched-rule) "'."))]
-                [(null? allowed-fkeys)
+                [(and enforce-routes? matched-rule (null? allowed-fkeys))
                  (fail! 400 "waf-form-key-disallowed"
                         (string-append "Body fields are not allowlisted for '"
                                        (waf-route-rule-pattern matched-rule) "'."))])))

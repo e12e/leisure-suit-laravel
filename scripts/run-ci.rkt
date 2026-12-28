@@ -184,6 +184,7 @@
         "core/tal-context.rkt"
         "core/tal-builtins.rkt"
         "core/format.rkt"
+        "core/waf.rkt"
         "examples/leftys-crud-bar.lsl"
         "examples/blog-wiki.lsl"
         "examples/tiny-linkedin.lsl"
