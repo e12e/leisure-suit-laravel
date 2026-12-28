@@ -14,37 +14,43 @@
 
 (define-runtime-path script-dir ".")
 
+(define (find-exe-in-dir dir names)
+  (and dir
+       (for/or ([n (in-list names)])
+         (define p (build-path dir n))
+         (and (file-exists? p) p))))
+
+(define (find-exe-on-path names)
+  (for/or ([n (in-list names)])
+    (find-executable-path n)))
+
 (define (find-racket-exe)
   (define exec-p (find-system-path 'exec-file))
-  (cond
-    [(and (absolute-path? exec-p) (file-exists? exec-p)) (path->string exec-p)]
-    [(find-console-bin-dir)
-     => (lambda (d)
-          (define candidate (build-path d "racket"))
-          (if (file-exists? candidate)
-              (path->string candidate)
-              (let ([found (find-executable-path "racket")])
-                (if found
-                    (path->string found)
-                    (error 'run-ci "Could not locate racket executable")))))]
-    [else
-     (let ([found (find-executable-path "racket")])
-       (if found
-           (path->string found)
-           (error 'run-ci "Could not locate racket executable")))]))
+  (define names (if (eq? (system-type 'os) 'windows) '("Racket.exe" "racket.exe" "racket") '("racket")))
+  (define candidate
+    (or (and (absolute-path? exec-p) (file-exists? exec-p) exec-p)
+        (find-exe-in-dir (find-console-bin-dir) names)
+        (find-exe-on-path names)))
+  (if candidate
+      (path->string candidate)
+      (error 'run-ci "Could not locate racket executable")))
 
 (define (find-raco-exe)
-  (define sys-bin (find-console-bin-dir))
+  (define names (if (eq? (system-type 'os) 'windows) '("raco.exe" "raco") '("raco")))
+  (define exec-p (find-system-path 'exec-file))
+  (define exec-dir (and (absolute-path? exec-p) (path-only exec-p)))
   (define candidate
-    (or (and sys-bin (file-exists? (build-path sys-bin "raco")) (build-path sys-bin "raco"))
-        (find-executable-path "raco")))
+    (or (find-exe-in-dir exec-dir names)
+        (find-exe-in-dir (find-console-bin-dir) names)
+        (find-exe-on-path names)))
   (if candidate
       (path->string candidate)
       (error 'run-ci "Could not locate raco executable")))
 
 (define (find-node-exe)
+  (define names (if (eq? (system-type 'os) 'windows) '("node.exe" "node") '("node")))
   (define candidate
-    (or (find-executable-path "node")
+    (or (find-exe-on-path names)
         (for/or ([p (in-list '("/opt/homebrew/bin/node"
                                "/usr/local/bin/node"
                                "/usr/bin/node"))])

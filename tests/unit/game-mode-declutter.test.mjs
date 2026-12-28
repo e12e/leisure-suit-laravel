@@ -45,6 +45,40 @@ test("stage.css uses single-column theater layout and hides duplicate stage audi
     "utf8",
   );
   assert.ok(stageCss.includes('body:not([data-stage-fullscreen="true"]) #stage-audio-toolbar'));
+  assert.ok(stageCss.includes('body[data-mode="adventure"] #room-route-caption'));
   assert.ok(stageCss.includes(".classic-controls-summary"));
   assert.ok(stageCss.includes("max-inline-size: 960px"));
+});
+
+test("index.html uses direct CSS links (no @import waterfall) and hides generic Records/Kinds HUD", () => {
+  const html = fs.readFileSync(
+    path.join(repoRoot, "adapters/browser/web/index.html"),
+    "utf8",
+  );
+  assert.equal(html.includes('href="./style.css"'), false, "index.html should load styles directly");
+  assert.ok(html.includes('href="./styles/tokens.css"'));
+  assert.ok(html.includes('href="./styles/stage.css"'));
+  assert.match(html, /id="game-status-hud"[^>]*hidden><\/div>/);
+});
+
+test("app.js lazy-loads heavy modal modules and sw.js caches TTS/posters lazily on first fetch", () => {
+  const appJs = fs.readFileSync(
+    path.join(repoRoot, "adapters/browser/web/app.js"),
+    "utf8",
+  );
+  assert.equal(appJs.includes('from "./computer-ui.js"'), false);
+  assert.equal(appJs.includes('from "./static-bundle.js"'), false);
+  assert.equal(appJs.includes('from "./chat-companion.js"'), false);
+  assert.ok(appJs.includes('import("./computer-ui.js")'));
+  assert.ok(appJs.includes('import("./static-bundle.js")'));
+  assert.ok(appJs.includes('import("./chat-companion.js")'));
+
+  const swJs = fs.readFileSync(
+    path.join(repoRoot, "adapters/browser/web/sw.js"),
+    "utf8",
+  );
+  const precacheBlock = swJs.slice(swJs.indexOf("PRECACHE_REL_PATHS"), swJs.indexOf("function resolveRelativeUrl"));
+  assert.equal(precacheBlock.includes("./assets/tts/weights/v3.pdn"), false);
+  assert.equal(precacheBlock.includes("./assets/posters/"), false);
+  assert.ok(swJs.includes('assets\\/(?:tts|posters)\\/'));
 });

@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v28";
-const PAGES_CACHE = "lsl-pages-v28";
+const SHELL_CACHE = "lsl-shell-v29";
+const PAGES_CACHE = "lsl-pages-v29";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_MANIFEST_PATH = "./sw-precache-manifest.json";
@@ -68,22 +68,6 @@ const PRECACHE_REL_PATHS = [
   "./pub-wiki.js",
   "./vote-board.js",
   "./assets/manifest.json",
-  "./assets/tts/paradee.mjs",
-  "./assets/tts/paradee-worker.mjs",
-  "./assets/tts/player.mjs",
-  "./assets/tts/player-worklet.js",
-  "./assets/tts/engine/pdn.mjs",
-  "./assets/tts/engine/pdn.wasm",
-  "./assets/tts/engine/pdn_r.wasm",
-  "./assets/tts/frontend/espeak_chain.mjs",
-  "./assets/tts/frontend/misaki.js",
-  "./assets/tts/frontend/misaki_lite.mjs",
-  "./assets/tts/frontend/plx2.mjs",
-  "./assets/tts/frontend/plx2_nn.wasm",
-  "./assets/tts/frontend/tokenizer.mjs",
-  "./assets/tts/frontend/tokenizer.json",
-  "./assets/tts/frontend/us.plx2",
-  "./assets/tts/weights/v3.pdn",
   "./assets/leftys-theme.mod",
   "./assets/pwa-icon.svg",
   "./assets/pwa-icon-192.png",
@@ -95,16 +79,6 @@ const PRECACHE_REL_PATHS = [
   "./assets/starters/editorial-table.webp",
   "./assets/starters/craft-workshop.webp",
   "./assets/starters/minimal-office.webp",
-  "./assets/posters/thinking-machines-1.webp",
-  "./assets/posters/thinking-machines-2.webp",
-  "./assets/posters/thinking-machines-3.webp",
-  "./assets/posters/lotus-notes-ad.webp",
-  "./assets/posters/powerbuilder-sign.webp",
-  "./assets/posters/powerbuilder-sign-back.webp",
-  "./assets/posters/os2-warp-ad.webp",
-  "./assets/posters/os2-neon-billboard.webp",
-  "./assets/posters/flopperus-sign.webp",
-  "./assets/posters/flopperus-sign-noir.webp",
   "./assets/alley-plate.webp",
   "./assets/alley-noir-plate.webp",
   "./assets/alley.svg",
@@ -259,6 +233,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.pathname.includes("/api/")) {
+    return;
+  }
+  // Cache heavy optional TTS weights/WASM and high-res posters lazily on first fetch.
+  if (/(?:^|\/)assets\/(?:tts|posters)\//.test(url.pathname)) {
+    event.respondWith(handleStaleWhileRevalidate(request));
     return;
   }
   const lastSegment = url.pathname.split("/").pop() || "";

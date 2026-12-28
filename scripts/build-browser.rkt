@@ -359,9 +359,10 @@
            (set-add! precache (string-append "./" rel)))]
         [(equal? (car parts) "assets")
          (cond
-           [(string-prefix? rel "assets/tts/")
-            (when (member ext '(".js" ".mjs" ".wasm" ".pdn" ".plx2" ".json"))
-              (set-add! precache (string-append "./" rel)))]
+           [(or (string-prefix? rel "assets/tts/")
+                (string-prefix? rel "assets/posters/"))
+            ;; Cached lazily on first fetch in sw.js to keep initial SW install fast.
+            (void)]
            [(and (string-suffix? rel "-plate.png")
                  (file-exists? (build-path dist-dir
                                            (string-replace rel "-plate.png" "-plate.webp"))))

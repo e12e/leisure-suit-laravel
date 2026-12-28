@@ -17,6 +17,7 @@ Welcome to the Northwind engineering handbook.
 
 - Read [[Runtime Topology]] for edge and static deployment targets.
 - Follow [[Incident Response]] during production on-call rotations.
+- Browse the bundled [LSL Tutorial Handbook](lsl://world/webapp-tutorial/wiki) for `#lang lsl` patterns.
 """ and published true.
 
 Runtime Topology is a WikiPage in Architecture with slug "runtime-topology" and title "Runtime Topology" and body """

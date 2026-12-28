@@ -31,6 +31,15 @@
     letter-spacing: 0.02em;
   }
 
+  /* Keep raw URL route badges out of the primary Game stage bar (visible in Session Status & Build). */
+  body[data-mode="adventure"] #room-route-caption {
+    display: none;
+  }
+
+  .game-status-hud[hidden] {
+    display: none;
+  }
+
   .game-status-hud {
     font-family: var(--font-mono);
     font-size: 0.78rem;

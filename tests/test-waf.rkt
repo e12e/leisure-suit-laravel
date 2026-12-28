@@ -12,6 +12,7 @@
 (define-runtime-path leftys-lsl-path "../examples/leftys-crud-bar.lsl")
 (define-runtime-path blog-lsl-path "../examples/blog-wiki.lsl")
 (define-runtime-path corp-lsl-path "../examples/corporate-wiki.lsl")
+(define-runtime-path parity-vectors-path "fixtures/waf-parity-vectors.json")
 
 (define leftys-spec (load-world-spec-from-file (path->string leftys-lsl-path)))
 (define blog-spec (load-world-spec-from-file (path->string blog-lsl-path)))
@@ -437,3 +438,31 @@
     (lambda ()
       (when (file-exists? tmp-jsonl)
         (delete-file tmp-jsonl)))))
+
+(test-case "core/waf.rkt matches shared declarative WAF parity vectors (tests/fixtures/waf-parity-vectors.json)"
+  (define vectors (call-with-input-file parity-vectors-path read-json))
+  (for ([v (in-list (hash-ref vectors 'unicodeText))])
+    (define id (hash-ref v 'id))
+    (define txt (hash-ref v 'text))
+    (define scripts (hash-ref v 'scripts))
+    (define expected-allow? (hash-ref v 'allow))
+    (define-values (ok? rule-id reason _obs) (waf-check-unicode-text txt scripts))
+    (check-equal? ok? expected-allow?
+                  (format "Unicode parity mismatch on ~a: ok=~s rule=~s reason=~s" id ok? rule-id reason)))
+
+  (define pol (compile-waf-policy leftys-spec #:mode "enforce"))
+  (for ([r (in-list (hash-ref vectors 'requests))])
+    (define id (hash-ref r 'id))
+    (define hdr-map (hash-ref r 'headers (hasheq)))
+    (define hdrs
+      (for/list ([(k val) (in-hash hdr-map)])
+        (cons (symbol->string k) val)))
+    (define req (make-waf-request #:method (hash-ref r 'method)
+                                  #:raw-path (hash-ref r 'path)
+                                  #:headers hdrs))
+    (define dec (waf-evaluate-request pol req))
+    (check-equal? (waf-decision-allow? dec) (hash-ref r 'allow)
+                  (format "Request parity allow mismatch on ~a: ~s" id dec))
+    (unless (hash-ref r 'allow)
+      (check-equal? (waf-decision-status dec) (hash-ref r 'status)
+                    (format "Request parity status mismatch on ~a: ~s" id dec)))))

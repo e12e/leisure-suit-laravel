@@ -62,7 +62,7 @@ Ada is a person in Editorial Desk.
 The description of Ada is "The managing editor reviewing galleys beside the press desk.".
 The hotspot of Ada is at 44, 34 size 16 by 30.
 
-Racket Dispatch is a Post in Editorial Desk with title "Hello Racket World" and slug "hello-racket-world" and body "## Portable Dispatches\n\nCompiling interactive worlds from `#lang lsl` into native Racket and browser JavaScript.\n\n- Explore [[rulebook-lifecycle|Rulebook Lifecycle Reference]]\n- Read [[portable-compiler-notes|Portable Compiler Notes]]\n- Cross-world portals: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar) | [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby) | [Chirper](lsl://world/chirper/chirps) | [RSS Reader](lsl://world/rss-reader/inbox) | [Oregon Trail](lsl://world/oregon-trail/independence) | [Where is Larry](lsl://world/where-is-larry/hq)" and published true.
+Racket Dispatch is a Post in Editorial Desk with title "Hello Racket World" and slug "hello-racket-world" and body "## Portable Dispatches\n\nCompiling interactive worlds from `#lang lsl` into native Racket and browser JavaScript.\n\n- Explore [[rulebook-lifecycle|Rulebook Lifecycle Reference]]\n- Read [[portable-compiler-notes|Portable Compiler Notes]]\n- Open the bundled [12-Chapter LSL Tutorial Handbook](lsl://world/webapp-tutorial/wiki)\n- Cross-world portals: [Lefty's CRUD Bar](lsl://world/leftys-bar/bar) | [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby) | [Chirper](lsl://world/chirper/chirps) | [RSS Reader](lsl://world/rss-reader/inbox) | [Oregon Trail](lsl://world/oregon-trail/independence) | [Where is Larry](lsl://world/where-is-larry/hq)" and published true.
 The description of Racket Dispatch is "Lead blog post introducing the portable #lang lsl publishing pipeline.".
 The hotspot of Racket Dispatch is at 16, 18 size 14 by 14.
 
@@ -70,7 +70,7 @@ Compiler Notes is a Post in Editorial Desk with title "Portable Compiler Notes" 
 The description of Compiler Notes is "Technical dispatch covering compiler portability and ES6 codegen.".
 The hotspot of Compiler Notes is at 66, 44 size 14 by 14.
 
-Rulebook Reference is a WikiPage in Wiki Archive with title "Rulebook Lifecycle Reference" and slug "rulebook-lifecycle" and body "## Five-Phase Pipeline\n\n- `Before` (authentication & pre-checks)\n- `Check` (domain invariants)\n- `Instead` (custom overrides)\n- `Carry out` (pure state transitions)\n- `Report` (post-action prose)\n\nRelated: [[portable-compiler-notes|Portable Compiler Notes]] | [[Racket Dispatch|Dispatch Intro]]." and published true.
+Rulebook Reference is a WikiPage in Wiki Archive with title "Rulebook Lifecycle Reference" and slug "rulebook-lifecycle" and body "## Five-Phase Pipeline\n\n- `Before` (authentication & pre-checks)\n- `Check` (domain invariants)\n- `Instead` (custom overrides)\n- `Carry out` (pure state transitions)\n- `Report` (post-action prose)\n\nRelated: [[portable-compiler-notes|Portable Compiler Notes]] | [[Racket Dispatch|Dispatch Intro]] | [LSL Tutorial Handbook](lsl://world/webapp-tutorial/wiki)." and published true.
 The description of Rulebook Reference is "Evergreen wiki page documenting the five-phase rulebook pipeline.".
 The hotspot of Rulebook Reference is at 22, 46 size 16 by 16.
 
