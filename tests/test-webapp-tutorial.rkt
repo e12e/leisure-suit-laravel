@@ -8,6 +8,7 @@
          "../core/actions.rkt"
          "../core/rulebooks.rkt"
          "../core/parser.rkt"
+         "../scripts/sync-tutorial-wiki.rkt"
          (prefix-in workshop: "../examples/webapp-tutorial.lsl"))
 
 (define (run-cmd state text)
@@ -129,3 +130,7 @@
                 (and (equal? (hash-ref d "type" #f) "teleport")
                      (equal? (hash-ref d "worldId" #f) "rss-reader")
                      (equal? (hash-ref d "roomRoute" #f) "/inbox")))))
+
+(test-case "webapp-tutorial handbook WikiPages stay in sync with docs/tutorial/*.md"
+  (check-true (check-tutorial-wiki-in-sync?)
+              "examples/webapp-tutorial.lsl drifted from docs/tutorial/*.md; run racket scripts/sync-tutorial-wiki.rkt --write"))
