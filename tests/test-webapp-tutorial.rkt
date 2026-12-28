@@ -42,6 +42,30 @@
   (check-true (world-kind-is-content? workshop:world-spec 'wikipage))
   (check-true (world-kind-is-content? workshop:world-spec 'comment))
 
+  ;; Verify bundled 12-chapter tutorial handbook + index are published WikiPages in Wiki Stack
+  (define s-init (workshop:make-world-state))
+  (define wiki-slugs
+    (for/list ([th (in-list (world-things-list s-init))]
+               #:when (and (eq? (thing-inst-kind th) 'wikipage)
+                           (eq? (thing-inst-room-id th) 'wiki-stack)
+                           (hash-ref (thing-inst-properties th) 'published #f)))
+      (hash-ref (thing-inst-properties th) 'slug "")))
+  (for ([expected-slug (in-list '("tutorial-index"
+                                  "chapter-00-quickstart-wiki"
+                                  "chapter-01-installation"
+                                  "chapter-02-lifecycle-rulebooks"
+                                  "chapter-03-routing-middleware"
+                                  "chapter-04-models-db-search"
+                                  "chapter-05-frontend-modes-graphics"
+                                  "chapter-06-auth-deployment"
+                                  "chapter-07-testing"
+                                  "chapter-08-rss-reader"
+                                  "chapter-09-chirper"
+                                  "chapter-10-blog-comments-rss"
+                                  "chapter-11-nsfw-catalog"))])
+    (check-true (and (member expected-slug wiki-slugs) #t)
+                (format "Expected bundled tutorial wiki page slug ~a" expected-slug)))
+
   (for ([r (in-list (world-spec-rooms workshop:world-spec))])
     (define boxes (room-hotspot-boxes r))
     (for ([i (in-range (length boxes))])

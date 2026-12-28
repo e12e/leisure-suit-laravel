@@ -37,8 +37,6 @@ import {
 import { createReaderModalController } from "./reader-modal.js";
 import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
-import { createComputerScreenController } from "./computer-ui.js";
-import { createChatCompanionController } from "./chat-companion.js";
 import { createBrowserIntentController } from "./ai-intent.js";
 import { createVoteBoardController, parseVoteCommand } from "./vote-board.js";
 import {
@@ -49,7 +47,6 @@ import {
   parsePosterCustomizeCommand,
   saveCustomPoster,
 } from "./media-capture.js";
-import { compileStaticBundle } from "./static-bundle.js";
 import {
   findAuthUnlockThing,
   formatDiff,
@@ -1013,7 +1010,9 @@ function renderStatusStrip(scene, response) {
   const ledgerText = formatLedgerSummary(scene);
   dom.statusLedger.textContent = ledgerText;
   if (dom.gameStatusHud) {
-    dom.gameStatusHud.textContent = ledgerText;
+    const hasCustomStatus = Array.isArray(scene?.statusSummary) && scene.statusSummary.length > 0;
+    dom.gameStatusHud.textContent = hasCustomStatus ? ledgerText : "";
+    dom.gameStatusHud.hidden = !hasCustomStatus;
   }
   dom.statusHttp.textContent = `HTTP ${status}`;
   dom.statusHttp.dataset.statusKind = ok ? "ok" : "err";
@@ -2686,30 +2685,54 @@ async function initApp() {
     },
   });
 
-  appState.computerModal = createComputerScreenController({
-    dialogEl: dom.computerDialog,
-    titleEl: dom.computerDialogTitle,
-    bodyEl: dom.computerDialogBody,
-    closeBtnEl: dom.computerCloseBtn,
-    onExecuteAction: executeStructuredAction,
-    onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
-    renderDesignPreviewHtml: (opts = {}) => {
-      try {
-        const bundle = compileStaticBundle({
-          scene: opts.scene || appState.scene,
-          blueprint: opts.blueprint || appState.blueprint,
-          design: opts.design || "",
-          themePreset: opts.design || "",
-          sitePresentation: opts.sitePresentation || "",
+  // Lazy-loaded modal controllers for heavy secondary modules (computer-ui.js,
+  // static-bundle.js, chat-companion.js) to keep initial ES module startup lean.
+  appState.computerModal = (() => {
+    let instance = null;
+    let loading = null;
+    const ensureLoaded = async () => {
+      if (instance) return instance;
+      if (!loading) {
+        loading = Promise.all([
+          import("./computer-ui.js"),
+          import("./static-bundle.js"),
+        ]).then(([{ createComputerScreenController }, { compileStaticBundle }]) => {
+          instance = createComputerScreenController({
+            dialogEl: dom.computerDialog,
+            titleEl: dom.computerDialogTitle,
+            bodyEl: dom.computerDialogBody,
+            closeBtnEl: dom.computerCloseBtn,
+            onExecuteAction: executeStructuredAction,
+            onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
+            renderDesignPreviewHtml: (opts = {}) => {
+              try {
+                const bundle = compileStaticBundle({
+                  scene: opts.scene || appState.scene,
+                  blueprint: opts.blueprint || appState.blueprint,
+                  design: opts.design || "",
+                  themePreset: opts.design || "",
+                  sitePresentation: opts.sitePresentation || "",
+                });
+                const html = bundle?.files?.["index.html"] || "";
+                return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+              } catch {
+                return "";
+              }
+            },
+            onAnnounce: announce,
+          });
+          return instance;
         });
-        const html = bundle?.files?.["index.html"] || "";
-        return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
-      } catch {
-        return "";
       }
-    },
-    onAnnounce: announce,
-  });
+      return loading;
+    };
+    return {
+      open: async (...args) => (await ensureLoaded()).open(...args),
+      close: () => instance?.close?.(),
+      setScene: (...args) => instance?.setScene?.(...args),
+      getState: () => (instance ? instance.getState() : { open: false }),
+    };
+  })();
 
   appState.aiIntentController = createBrowserIntentController({
     slotEl: dom.aiIntentSlot,
@@ -2726,19 +2749,36 @@ async function initApp() {
     onAnnounce: announce,
   });
 
-  appState.companionModal = createChatCompanionController({
-    dialogEl: dom.companionDialog,
-    titleEl: dom.companionDialogTitle,
-    bodyEl: dom.companionDialogBody,
-    closeBtnEl: dom.companionCloseBtn,
-    getScene: () => appState.scene,
-    getVocabulary: () => appState.vocabulary,
-    onExecuteAction: executeStructuredAction,
-    onRunCommand: executeCommandString,
-    onSpeakReply: (text) => appState.speechController?.speakText?.(text),
-    onAnnounce: announce,
-    edgeAvailable: !isStaticSandboxOrigin(),
-  });
+  appState.companionModal = (() => {
+    let instance = null;
+    let loading = null;
+    const ensureLoaded = async () => {
+      if (instance) return instance;
+      if (!loading) {
+        loading = import("./chat-companion.js").then(({ createChatCompanionController }) => {
+          instance = createChatCompanionController({
+            dialogEl: dom.companionDialog,
+            titleEl: dom.companionDialogTitle,
+            bodyEl: dom.companionDialogBody,
+            closeBtnEl: dom.companionCloseBtn,
+            getScene: () => appState.scene,
+            getVocabulary: () => appState.vocabulary,
+            onExecuteAction: executeStructuredAction,
+            onRunCommand: executeCommandString,
+            onSpeakReply: (text) => appState.speechController?.speakText?.(text),
+            onAnnounce: announce,
+            edgeAvailable: !isStaticSandboxOrigin(),
+          });
+          return instance;
+        });
+      }
+      return loading;
+    };
+    return {
+      open: async (...args) => (await ensureLoaded()).open(...args),
+      close: () => instance?.close?.(),
+    };
+  })();
 
   if (dom.stageFrame && typeof globalThis.ResizeObserver === "function") {
     const stageRo = new globalThis.ResizeObserver(() => {

@@ -592,3 +592,28 @@ test("Admin WAF Review & Training UI wires mode switcher, 1-click triage, learn 
   assert.ok(obsPanel.wafPanel);
   assert.ok(obsPanel.root.querySelectorAll((el) => el.getAttribute("data-testid") === "admin-waf-panel").length === 1);
 });
+
+test("Edge WAF matches shared declarative WAF parity vectors (tests/fixtures/waf-parity-vectors.json)", async () => {
+  const vectors = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, "tests/fixtures/waf-parity-vectors.json"), "utf8"),
+  );
+
+  for (const v of vectors.unicodeText) {
+    const res = checkWafUnicodeText(v.text, { allowedScripts: v.scripts });
+    assert.equal(res.ok, v.allow, `Unicode parity mismatch on ${v.id}: got ${JSON.stringify(res)}`);
+  }
+
+  const state = createEdgeWafState({ mode: "enforce" });
+  for (const r of vectors.requests) {
+    const urlStr = `https://lsl.example${r.path}`;
+    const headers = new Headers(r.headers || {});
+    const req = { method: r.method, url: urlStr, headers };
+    const decision = await evaluateEdgeWafRequest(req, new URL(urlStr), state, {
+      bodyText: r.method === "POST" ? "{}" : "",
+    });
+    assert.equal(decision.allow, r.allow, `Request parity allow mismatch on ${r.id}`);
+    if (!r.allow && r.status) {
+      assert.equal(decision.status, r.status, `Request parity status mismatch on ${r.id}`);
+    }
+  }
+});

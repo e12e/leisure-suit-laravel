@@ -389,7 +389,9 @@
     }
   }
 
-  .header-audio-quick {
+  /* Single calm header audio trigger (#header-audio-btn); keep quick toggles and sponsor link in overflow/popover. */
+  .header-audio-quick,
+  .top-header .header-sponsor-link {
     display: none;
     align-items: center;
     gap: 0.3rem;
@@ -397,13 +399,6 @@
 
   .header-audio-label {
     font-size: 0.8rem;
-  }
-
-  @media (min-width: 640px) {
-    body[data-mode="browse"] .header-audio-quick,
-    body[data-mode="wizard"] .header-audio-quick {
-      display: inline-flex;
-    }
   }
 
   #header-audio-btn {

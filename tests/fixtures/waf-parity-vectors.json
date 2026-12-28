@@ -1,0 +1,23 @@
+{
+  "description": "Shared declarative WAF parity vectors verified by both core/waf.rkt (RackUnit) and adapters/edge/cloudflare/src/edge/security.js (Node).",
+  "unicodeText": [
+    { "id": "ascii-plain", "text": "Look at the brass bar badge and order coffee.", "scripts": ["Latin", "Common"], "allow": true },
+    { "id": "norwegian-french-latin", "text": "Båten i Tromsø kostet €120 — café crème!", "scripts": ["Latin", "Common"], "allow": true },
+    { "id": "emoji-rejected-default", "text": "Order drink 🍺", "scripts": ["Latin", "Common"], "allow": false },
+    { "id": "cyrillic-rejected-default", "text": "Привет мир", "scripts": ["Latin", "Common"], "allow": false },
+    { "id": "cyrillic-allowed-optin", "text": "Привет мир", "scripts": ["Latin", "Common", "Cyrillic"], "allow": true },
+    { "id": "nul-byte-rejected", "text": "hello\u0000world", "scripts": ["Latin", "Common"], "allow": false },
+    { "id": "bidi-override-rejected", "text": "safe\u202Etxt", "scripts": ["Latin", "Common"], "allow": false },
+    { "id": "zalgo-combining-rejected", "text": "a\u0300\u0301\u0302\u0303", "scripts": ["Latin", "Common"], "allow": false },
+    { "id": "valid-combining-allowed", "text": "e\u0301", "scripts": ["Latin", "Common"], "allow": true }
+  ],
+  "requests": [
+    { "id": "env-probe", "method": "GET", "path": "/.env", "allow": false, "status": 403 },
+    { "id": "git-probe", "method": "GET", "path": "/.git/config", "allow": false, "status": 403 },
+    { "id": "wp-probe", "method": "GET", "path": "/wp-login.php", "allow": false, "status": 403 },
+    { "id": "dotdot-traversal", "method": "GET", "path": "/api/../etc/passwd", "allow": false, "status": 403 },
+    { "id": "double-encoded-traversal", "method": "GET", "path": "/api/%252e%252e/secret", "allow": false, "status": 400 },
+    { "id": "disallowed-trace-verb", "method": "TRACE", "path": "/api/scene", "allow": false, "status": 405 },
+    { "id": "smuggling-cl-te", "method": "POST", "path": "/api/action", "headers": { "content-length": "10", "transfer-encoding": "chunked" }, "allow": false, "status": 400 }
+  ]
+}

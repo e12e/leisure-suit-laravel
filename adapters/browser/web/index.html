@@ -14,7 +14,12 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./assets/pwa-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/pwa-icon-192.png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./styles/tokens.css">
+  <link rel="stylesheet" href="./styles/stage.css">
+  <link rel="stylesheet" href="./styles/modes.css">
+  <link rel="stylesheet" href="./styles/web-archetypes.css">
+  <link rel="stylesheet" href="./styles/audio-tracker.css">
+  <link rel="stylesheet" href="./styles/computer.css">
 </head>
 <body data-mode="adventure">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -156,7 +161,7 @@
               >Open in Web</button>
             </div>
           </div>
-          <div id="game-status-hud" class="game-status-hud" role="status" aria-live="off">Records: 0 | Kinds: 0</div>
+          <div id="game-status-hud" class="game-status-hud" role="status" aria-live="off" hidden></div>
           <p id="stage-description" class="visually-hidden">Interactive #lang lsl stage viewport.</p>
 
           <div class="stage-frame" id="stage-frame">
