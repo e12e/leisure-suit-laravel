@@ -2447,7 +2447,10 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     assert.equal(ctrl.getState().edgeAvailable, false);
     meHealthy = true;
     ctrl.openDialog();
-    await new Promise((r) => setTimeout(r, 20));
+    const probeDeadline = Date.now() + 2000;
+    while (!ctrl.getState().edgeAvailable && Date.now() < probeDeadline) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
     assert.equal(ctrl.getState().edgeAvailable, true, "openDialog must retry transient offline probe on non-static origin");
     const noticeText = dialog.querySelector("#auth-fallback-notice")?.textContent || "";
     assert.ok(noticeText.includes("Chrome or Safari"), "In-app browser must show Chrome/Safari warning in #auth-fallback-notice");
@@ -2756,6 +2759,11 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     },
   };
 
+  let resolvePlaybackDone = null;
+  const playbackDone = new Promise((r) => {
+    resolvePlaybackDone = r;
+  });
+
   const spCtrl = initSpeechControls(speechApp, {
     doc: mockDoc,
     slotEl: audioSlot,
@@ -2764,6 +2772,7 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     RecognitionCtor: null,
     ttsAvailable: true,
     isWasmSimdSupported: () => true,
+    readHumanVoiceover: async () => null,
     synthesizeSpeech: async (text) => {
       spokenTexts.push(text);
       return { samples: new Float32Array([0, 0.25, -0.25, 0]), sampleRate: 24000, voice: "v3" };
@@ -2771,6 +2780,7 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     playAudio: async () => {
       duckHistory.push(true);
       duckHistory.push(false);
+      resolvePlaybackDone?.();
       return true;
     },
   });
@@ -2782,7 +2792,7 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
 
   const desc = spCtrl.describeScene();
   assert.ok(desc.includes("The Back Alley") && desc.includes("ID Card"));
-  await new Promise((r) => setTimeout(r, 20));
+  await Promise.race([playbackDone, new Promise((r) => setTimeout(r, 2000))]);
   assert.ok(spokenTexts.some((t) => t.includes("The Back Alley")));
   assert.deepEqual(duckHistory.slice(0, 2), [true, false], "TTS speaks with tracker ducking on then off");
   assert.ok(fs.existsSync(path.join(distDir, "tts-engine.js")), "Expected dist/tts-engine.js");
