@@ -1,34 +1,36 @@
 [env]
 _.file = { path = ".env", redact = true }
 
+# Racket tasks use `node scripts/run-racket.mjs` so they run identically on
+# Windows, macOS, and Linux (`scripts/run-racket.sh` remains available for POSIX shells/CI).
+
 [tasks.check-tools]
-description = "Verify local Racket, RacketScript, Whisper.cpp, and Ollama tooling"
+description = "Verify local Racket, RacketScript, and Node tooling"
 run = [
-  'sh scripts/run-racket.sh racket --version',
-  'sh scripts/run-racket.sh raco pkg show --user',
-  'which whisper-cli || true',
-  'which ollama || true',
+  'node scripts/run-racket.mjs racket --version',
+  'node scripts/run-racket.mjs raco pkg show --user',
+  'node --version',
 ]
 
 [tasks.setup-pkg]
 description = "Link local leisure-suit-laravel directory as the lsl Racket collection"
-run = 'sh scripts/run-racket.sh raco pkg install --link --auto --batch --name leisure-suit-laravel "{{config_root}}"'
+run = 'node scripts/run-racket.mjs raco pkg install --link --auto --batch --name leisure-suit-laravel "{{config_root}}"'
 
 [tasks.test]
 description = "Run all rackunit tests"
-run = 'sh scripts/run-racket.sh raco test -j 4 tests/'
+run = 'node scripts/run-racket.mjs raco test -j 4 tests/'
 
 [tasks.serve]
 description = "Start the native Racket HTTP + SQLite server for Leftys CRUD Bar"
-run = 'sh scripts/run-racket.sh racket adapters/server/main.rkt'
+run = 'node scripts/run-racket.mjs racket adapters/server/main.rkt'
 
 [tasks.artisan]
 description = "Run Laravel artisan-style CLI (route:list, migrate, tinker, serve)"
-run = 'sh scripts/run-racket.sh racket adapters/cli/artisan.rkt'
+run = 'node scripts/run-racket.mjs racket adapters/cli/artisan.rkt'
 
 [tasks.build-browser]
 description = "Compile core and browser entry with RacketScript into dist/"
-run = 'sh scripts/run-racket.sh racket scripts/build-browser.rkt'
+run = 'node scripts/run-racket.mjs racket scripts/build-browser.rkt'
 
 [tasks.smoke-browser]
 description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
@@ -44,7 +46,7 @@ run = 'npm --prefix adapters/edge/cloudflare run build'
 
 [tasks.apply-d1-schema]
 description = "Apply adapters/edge/cloudflare/schema.sql to Cloudflare D1 via Cloudflare CLI (`cf d1`)"
-run = 'sh scripts/run-racket.sh racket scripts/apply-d1-schema.rkt'
+run = 'node scripts/run-racket.mjs racket scripts/apply-d1-schema.rkt'
 
 [tasks.test-edge]
 description = "Run offline Node 24 Cloudflare Worker, WebAuthn, and D1 tests"
@@ -56,19 +58,19 @@ run = 'python3 scripts/download_whisper_model.py'
 
 [tasks.check-hygiene]
 description = "Scan tracked files, workflows, and full Git history for secrets and hygiene issues"
-run = 'sh scripts/run-racket.sh racket scripts/check-hygiene.rkt --all-history'
+run = 'node scripts/run-racket.mjs racket scripts/check-hygiene.rkt --all-history'
 
 [tasks.voice-smoke]
 description = "Run local voice/NL smoke test (use -- --audio <wav> or --text <str> --no-llm)"
-run = 'sh scripts/run-racket.sh racket scripts/voice_smoke.rkt'
+run = 'node scripts/run-racket.mjs racket scripts/voice_smoke.rkt'
 
 [tasks.repl]
 description = "Start Racket REPL"
-run = 'sh scripts/run-racket.sh racket'
+run = 'node scripts/run-racket.mjs racket'
 
 [tasks.export-transcript]
 description = "Export sanitized provenance transcript with merged PR links (pass -- --transcript <path>)"
-run = 'sh scripts/run-racket.sh racket scripts/export-transcript.rkt --fetch-prs --out docs/provenance/TRANSCRIPT.md'
+run = 'node scripts/run-racket.mjs racket scripts/export-transcript.rkt --fetch-prs --out docs/provenance/TRANSCRIPT.md'
 
 [tasks.mcp-stdio]
 description = "Run stdio MCP JSON-RPC 2.0 server (pass -- --url <endpoint> for remote Edge/site MCP)"
@@ -80,7 +82,11 @@ run = 'node tests/gherkin/runner.mjs'
 
 [tasks.test-unit]
 description = "Run Node 24 unit tests under tests/unit/"
-run = 'node --test tests/unit/*.test.mjs'
+run = 'node --test tests/unit'
+
+[tasks.test-integration]
+description = "Run Node 24 integration tests wrapping Edge Worker and browser bundle smoke suites"
+run = 'node --test tests/integration/edge-and-browser.test.mjs'
 
 [tasks.test-e2e]
 description = "Run the pooled parallel E2E suite across all 540 tests"
@@ -88,4 +94,4 @@ run = 'node tests/e2e/runner.mjs'
 
 [tasks.ci-fast]
 description = "Run full local CI in parallel (hygiene, Racket/RacketScript, Node tests, and E2E)"
-run = 'sh scripts/run-racket.sh racket scripts/run-ci.rkt'
+run = 'node scripts/run-racket.mjs racket scripts/run-ci.rkt'

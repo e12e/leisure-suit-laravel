@@ -17,13 +17,25 @@ const isNode = typeof process !== "undefined" && !!process.versions?.node;
 const MAX_IDS = 512;
 const EMPTY_LEX = { get: () => undefined, has: () => false, raw: () => undefined };
 
-const loc = (u) => (isNode && u.protocol === "file:" ? decodeURIComponent(u.pathname) : u.href);
+async function filePathOf(u) {
+  if (isNode && u.protocol === "file:") {
+    const { fileURLToPath } = await import("node:url");
+    return fileURLToPath(u);
+  }
+  return u.href;
+}
 async function readBytes(u) {
-  if (isNode && u.protocol === "file:") { const fs = await import("node:fs"); return new Uint8Array(fs.readFileSync(decodeURIComponent(u.pathname))); }
+  if (isNode && u.protocol === "file:") {
+    const [fs, { fileURLToPath }] = await Promise.all([import("node:fs"), import("node:url")]);
+    return new Uint8Array(fs.readFileSync(fileURLToPath(u)));
+  }
   const r = await fetch(u.href); if (!r.ok) throw new Error(`${u.href}: HTTP ${r.status}`); return new Uint8Array(await r.arrayBuffer());
 }
 async function readText(u) {
-  if (isNode && u.protocol === "file:") { const fs = await import("node:fs"); return fs.readFileSync(decodeURIComponent(u.pathname), "utf8"); }
+  if (isNode && u.protocol === "file:") {
+    const [fs, { fileURLToPath }] = await Promise.all([import("node:fs"), import("node:url")]);
+    return fs.readFileSync(fileURLToPath(u), "utf8");
+  }
   const r = await fetch(u.href); if (!r.ok) throw new Error(`${u.href}: HTTP ${r.status}`); return r.text();
 }
 
@@ -60,8 +72,8 @@ export async function loadParadee(opts = {}) {
   else setEspeak(async () => ({ phonemize: async (t) => t }));
 
   const pdnSrc = model instanceof Uint8Array || model instanceof ArrayBuffer ? model
-    : loc(/^[\w-]+$/.test(model) ? new URL(`weights/${model}.pdn`, base) : new URL(model, base));
-  const wasmSrc = opts.wasm ?? loc(new URL(`engine/${relaxed ? "pdn_r" : "pdn"}.wasm`, base));
+    : await filePathOf(/^[\w-]+$/.test(model) ? new URL(`weights/${model}.pdn`, base) : new URL(model, base));
+  const wasmSrc = opts.wasm ?? await filePathOf(new URL(`engine/${relaxed ? "pdn_r" : "pdn"}.wasm`, base));
   const lexUrl = opts.lexicon ? new URL(opts.lexicon, base) : new URL("frontend/us.plx2", base);
   const g2pWasmUrl = new URL("frontend/plx2_nn.wasm", base);
   const tokUrl = new URL("frontend/tokenizer.json", base);

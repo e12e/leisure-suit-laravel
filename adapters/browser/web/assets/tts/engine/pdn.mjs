@@ -16,7 +16,18 @@ export const Q8 = {
 
 async function bytesOf(x) {
   if (x instanceof Uint8Array || x instanceof ArrayBuffer) return new Uint8Array(x);
-  if (isNode && typeof x === "string" && !/^https?:/.test(x)) { const fs = await import("node:fs"); return new Uint8Array(fs.readFileSync(x)); }
+  if (isNode && x instanceof URL && x.protocol === "file:") {
+    const [fs, { fileURLToPath }] = await Promise.all([import("node:fs"), import("node:url")]);
+    return new Uint8Array(fs.readFileSync(fileURLToPath(x)));
+  }
+  if (isNode && typeof x === "string" && !/^https?:/.test(x)) {
+    const fs = await import("node:fs");
+    if (x.startsWith("file:")) {
+      const { fileURLToPath } = await import("node:url");
+      return new Uint8Array(fs.readFileSync(fileURLToPath(x)));
+    }
+    return new Uint8Array(fs.readFileSync(x));
+  }
   return new Uint8Array(await (await fetch(x)).arrayBuffer());
 }
 
@@ -36,7 +47,7 @@ export async function createEngine(pdn, opts = {}) {
   const here = isNode ? new URL(".", import.meta.url) : null;
   const relaxed = opts.relaxed ?? relaxedSimdSupported();
   const wasmSrc = opts.wasm ?? (isNode
-    ? new URL(relaxed ? "pdn_r.wasm" : "pdn.wasm", here).pathname
+    ? new URL(relaxed ? "pdn_r.wasm" : "pdn.wasm", here)
     : new URL(relaxed ? "pdn_r.wasm" : "pdn.wasm", import.meta.url).href);
   const t0 = performance.now();
   const [wb, pb] = await Promise.all([bytesOf(wasmSrc), bytesOf(pdn)]);
