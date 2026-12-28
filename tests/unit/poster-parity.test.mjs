@@ -67,7 +67,8 @@ test("Matching close-up WebP posters exist and scripts/generate_retro_posters.py
   assertValidWebp(path.join(POSTERS_DIR, "flopperus-sign-noir.webp"), 40_000);
   assertValidWebp(path.join(POSTERS_DIR, "os2-neon-billboard.webp"), 40_000);
 
-  const output = execFileSync("python3", [path.join(REPO_ROOT, "scripts/generate_retro_posters.py")], {
+  const pyBin = process.platform === "win32" ? "python" : "python3";
+  const output = execFileSync(pyBin, [path.join(REPO_ROOT, "scripts/generate_retro_posters.py")], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   });
@@ -76,12 +77,15 @@ test("Matching close-up WebP posters exist and scripts/generate_retro_posters.py
   assertValidWebp(path.join(POSTERS_DIR, "os2-neon-billboard.webp"), 40_000);
 });
 
-test("manifest.json and sw.js configure aligned SCI/Noir posterMounts and precache", () => {
+test("manifest.json and sw.js configure aligned SCI/Noir posterMounts and lazy runtime caching", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(WEB_DIR, "assets", "manifest.json"), "utf8"),
   );
   const swText = fs.readFileSync(path.join(WEB_DIR, "sw.js"), "utf8");
-  assert.ok(swText.includes("./assets/posters/flopperus-sign-noir.webp"));
+  assert.ok(
+    swText.includes("assets\\/(?:tts|posters)\\/") && swText.includes("handleStaleWhileRevalidate"),
+    "sw.js should cache poster assets lazily on first fetch via handleStaleWhileRevalidate",
+  );
 
   for (const key of ["alley", "back-alley", "bar", "leftys-bar", "vip", "vip-lounge", "flopperus-loft"]) {
     const room = manifest.rooms[key];
