@@ -272,7 +272,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.35rem;
-    margin-top: 0.35rem;
+    margin-top: 0.25rem;
   }
 
   .parser-suggestions:empty {
@@ -281,9 +281,20 @@
 
   .parser-suggestion-chip {
     min-block-size: 36px;
-    padding: 0.2rem 0.5rem;
-    font-size: 0.76rem;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.78rem;
     font-family: var(--font-mono);
+    border-color: var(--border-subtle);
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  .parser-suggestion-chip:hover:not(:disabled),
+  .parser-suggestion-chip:focus-visible {
+    color: var(--text-primary);
+    background: var(--hover-surface);
+    border-color: var(--accent-primary);
   }
 
   :root[data-graphics-style="noir"] .stage-frame {

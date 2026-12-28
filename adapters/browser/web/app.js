@@ -14,6 +14,11 @@ import {
 import { initSpeechControls } from "./speech.js";
 import { initQuickAudioControls } from "./audio-quick.js";
 import {
+  createUtilityTabsController,
+  openUtilityDialogWithTabs,
+  renderParserSuggestionChips,
+} from "./utility-ui.js";
+import {
   createStageController,
   loadStageManifest,
   resolveRoomConfig,
@@ -106,6 +111,7 @@ const appState = {
   searchModal: null,
   computerModal: null,
   companionModal: null,
+  utilityTabs: null,
   worlds: [],
   scene: null,
   vocabulary: null,
@@ -131,6 +137,7 @@ const dom = {
   headerSearchBtn: document.getElementById("header-search-btn"),
   headerOverflowBtn: document.getElementById("header-overflow-btn"),
   utilityDialog: document.getElementById("utility-dialog"),
+  utilityTabs: document.getElementById("utility-tabs"),
   utilityCloseBtn: document.getElementById("utility-close-btn"),
   quickSearchDialog: document.getElementById("quick-search-dialog"),
   quickSearchTitle: document.getElementById("quick-search-dialog-title"),
@@ -211,6 +218,7 @@ const dom = {
   mapDialogStatus: document.getElementById("map-dialog-status"),
   mapCloseBtn: document.getElementById("map-close-btn"),
   authDialog: document.getElementById("auth-dialog"),
+  adminDialog: document.getElementById("admin-dialog"),
   readerDialog: document.getElementById("reader-dialog"),
   readerDialogTitle: document.getElementById("reader-dialog-title"),
   readerDialogBody: document.getElementById("reader-dialog-body"),
@@ -368,71 +376,22 @@ function applyThemePreference(nextTheme, { persist = true } = {}) {
 }
 
 function updateParserAutocomplete(scene, vocabulary, currentInput = "") {
-  const candidates = [];
-  const seen = new Set();
-  const addCmd = (cmd) => {
-    const clean = String(cmd || "").trim();
-    const low = clean.toLowerCase();
-    if (!clean || seen.has(low)) return;
-    seen.add(low);
-    candidates.push(clean);
-  };
-
-  for (const base of ["look", "inventory", "map", "search"]) {
-    addCmd(base);
-  }
-  const exits = Array.isArray(vocabulary?.exits)
-    ? vocabulary.exits
-    : Object.keys(scene?.room?.exits || {}).map((d) => [d]);
-  for (const ex of exits) {
-    const dir = Array.isArray(ex) ? ex[0] : ex;
-    if (dir) addCmd(`go ${dir}`);
-  }
-  const roomThings = Array.isArray(scene?.things) ? scene.things : [];
-  for (const t of roomThings.slice(0, 6)) {
-    const name = t?.name || t?.id;
-    if (!name) continue;
-    addCmd(`examine ${name}`);
-    if (t?.takeable || t?.portable) addCmd(`take ${name}`);
-    addCmd(`use ${name}`);
-  }
-  const inv = Array.isArray(scene?.inventory) ? scene.inventory : [];
-  for (const t of inv.slice(0, 4)) {
-    const name = t?.name || t?.id;
-    if (name) addCmd(`use ${name}`);
-  }
-
-  if (dom.parserAutocomplete) {
-    const opts = candidates.map((cmd) => {
-      const opt = document.createElement("option");
-      opt.value = cmd;
-      opt.textContent = cmd;
-      return opt;
-    });
-    dom.parserAutocomplete.replaceChildren(...opts);
-  }
-
-  if (dom.parserSuggestions) {
-    const q = String(currentInput || "").trim().toLowerCase();
-    const filtered = q
-      ? candidates.filter((c) => c.toLowerCase().includes(q))
-      : candidates;
-    const chips = filtered.slice(0, 6).map((cmd) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "action-btn parser-suggestion-chip";
-      btn.textContent = cmd;
-      btn.addEventListener("click", () => {
-        if (dom.parserInput) {
-          dom.parserInput.value = cmd;
-          dom.parserInput.focus();
-          updateParserAutocomplete(appState.scene, appState.vocabulary, cmd);
-        }
-      });
-      return btn;
-    });
-    dom.parserSuggestions.replaceChildren(...chips);
-  }
+  renderParserSuggestionChips({
+    containerEl: dom.parserSuggestions,
+    autocompleteEl: dom.parserAutocomplete,
+    inputEl: dom.parserInput,
+    scene,
+    vocabulary,
+    currentInput,
+    doc: document,
+    onRunCommand: async (cmd) => {
+      const clean = String(cmd || "").trim();
+      if (!clean) return;
+      appState.commandHistory.push(clean);
+      appState.historyIndex = appState.commandHistory.length;
+      await executeCommandString(clean);
+    },
+  });
 }
 
 function loadSavedGraphicsStyle() {
@@ -1265,7 +1224,12 @@ async function handleResponseSideEffects(res, opts = {}) {
       scrollTarget?.scrollIntoView?.({ block: "nearest" });
       focusTarget?.focus?.();
     } else if (tab === "admin") {
-      appState.authController?.openDialog?.();
+      const authState = appState.authController?.getState?.();
+      if (authState?.authenticated && authState?.user?.role === "super_admin") {
+        void appState.authController?.openAdminDialog?.();
+      } else {
+        appState.authController?.openDialog?.();
+      }
     } else if (tab === "media") {
       appState.mediaCapture?.openVoiceoverRecorder?.({
         scene: res?.scene || appState.scene,
@@ -2036,22 +2000,14 @@ function closeUtilityDialogIfOpen() {
 }
 
 function openUtilityDialog(opts = {}) {
-  if (!dom.utilityDialog) return;
-  if (typeof dom.utilityDialog.showModal === "function" && !dom.utilityDialog.open) {
-    try {
-      dom.utilityDialog.showModal();
-    } catch {
-      dom.utilityDialog.open = true;
-    }
-  } else {
-    dom.utilityDialog.open = true;
-  }
-  dom.headerOverflowBtn?.setAttribute?.("aria-expanded", "true");
-  if (opts?.focusSection === "audio") {
-    dom.utilityAudioSection?.scrollIntoView?.({ behavior: "auto", block: "start" });
-    const target = document.getElementById("voice-tts-btn") || dom.utilityAudioHeading;
-    target?.focus?.();
-  }
+  return openUtilityDialogWithTabs({
+    dialogEl: dom.utilityDialog,
+    tabsController: appState.utilityTabs,
+    headerOverflowBtn: dom.headerOverflowBtn,
+    audioSectionEl: dom.utilityAudioSection,
+    audioHeadingEl: dom.utilityAudioHeading,
+    opts,
+  });
 }
 
 function setupEventListeners() {
@@ -2261,17 +2217,23 @@ function setupEventListeners() {
   });
 
   if (dom.utilityDialog) {
+    appState.utilityTabs = createUtilityTabsController({
+      tabsEl: dom.utilityTabs,
+      panels: Array.from(dom.utilityDialog.querySelectorAll('[role="tabpanel"][data-utility-panel]')),
+      doc: document,
+      initialTab: "world",
+    });
     installDialogLightDismiss(dom.utilityDialog);
     dom.utilityDialog.addEventListener("close", () => {
       dom.utilityDialog.returnValue = "";
       dom.headerOverflowBtn?.setAttribute("aria-expanded", "false");
     });
-    // Prevent modal stacking if secondary slot buttons open #auth-dialog / #vault-dialog / #mod-browser-dialog / #conflict-dialog
+    // Prevent modal stacking if secondary slot buttons open #auth-dialog / #admin-dialog / #vault-dialog / #mod-browser-dialog / #conflict-dialog
     dom.utilityDialog.addEventListener(
       "click",
       (ev) => {
         const trigger = ev.target?.closest?.(
-          "#auth-open-btn, #vault-open-btn, #tracker-browse-mod-btn, #pwa-conflict-open-btn",
+          "#auth-open-btn, #auth-account-btn, #open-admin-panel-btn, #vault-open-btn, #tracker-browse-mod-btn, #pwa-conflict-open-btn",
         );
         if (trigger && dom.utilityDialog.open) {
           dom.utilityDialog.close("handoff");
@@ -2279,6 +2241,9 @@ function setupEventListeners() {
       },
       true,
     );
+  }
+  if (dom.adminDialog) {
+    installDialogLightDismiss(dom.adminDialog);
   }
 
   dom.vaultOpenBtn?.addEventListener("click", () => {
@@ -2516,6 +2481,7 @@ async function initApp() {
   void initPwaControls(appState.syncController);
   appState.authController = initAuthControls(window.lslApp, {
     dialogEl: dom.authDialog,
+    adminDialogEl: dom.adminDialog,
   });
   appState.vaultController = createVaultController({
     dialogEl: dom.vaultDialog,
@@ -2960,6 +2926,8 @@ window.lslApp = {
   openChatCompanion: () => appState.companionModal?.open?.(),
   openVoteBoard: (opts = {}) => appState.voteBoard?.openDialog?.(opts),
   openUtilityDialog,
+  selectUtilityTab: (tabId) => appState.utilityTabs?.selectTab?.(tabId),
+  openAdminDialog: () => appState.authController?.openAdminDialog?.(),
   openPosterModal,
   openPosterCustomizer: (thing, opts = {}) =>
     openPosterModal(thing, { customize: true, ...opts }),

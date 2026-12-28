@@ -2563,6 +2563,7 @@ export function registerTests(suite) {
       await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar" }, async (page) => {
         await page.click("#header-overflow-btn");
         await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
+        await page.click("#utility-tab-account");
         await page.clickByMatch("#auth-slot button", /Passkey|Account|Sign In/i, { label: "Open auth dialog" });
         await page.waitFor(() => Boolean(document.querySelector("#auth-dialog[open]")));
         await page.eval(() => {

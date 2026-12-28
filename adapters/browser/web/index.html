@@ -418,107 +418,147 @@
       <button type="button" id="utility-close-btn" class="action-btn dialog-close-btn" aria-label="Close settings" autofocus>Close</button>
     </div>
 
-    <section class="utility-section" aria-label="World and display">
-      <h3>World &amp; Display</h3>
-      <div class="utility-row">
-        <div class="world-picker" title="Switch which #lang lsl world or application is loaded">
-          <label for="world-select">World</label>
-          <select id="world-select" name="world"></select>
+    <div id="utility-tabs" class="utility-tabs" role="tablist" aria-label="Settings sections">
+      <button
+        type="button"
+        role="tab"
+        id="utility-tab-world"
+        class="action-btn utility-tab-btn"
+        data-utility-tab="world"
+        aria-selected="true"
+        aria-controls="utility-panel-world"
+        tabindex="0"
+      >World</button>
+      <button
+        type="button"
+        role="tab"
+        id="utility-tab-account"
+        class="action-btn utility-tab-btn"
+        data-utility-tab="account"
+        aria-selected="false"
+        aria-controls="utility-panel-account"
+        tabindex="-1"
+      >Account</button>
+      <button
+        type="button"
+        role="tab"
+        id="utility-tab-audio"
+        class="action-btn utility-tab-btn"
+        data-utility-tab="audio"
+        aria-selected="false"
+        aria-controls="utility-panel-audio"
+        tabindex="-1"
+      >Audio &amp; Data</button>
+    </div>
+
+    <div id="utility-panel-world" class="utility-tabpanel" role="tabpanel" aria-labelledby="utility-tab-world" data-utility-panel="world">
+      <section class="utility-section" aria-label="World and display">
+        <h3>World &amp; Display</h3>
+        <div class="utility-row">
+          <div class="world-picker" title="Switch which #lang lsl world or application is loaded">
+            <label for="world-select">World</label>
+            <select id="world-select" name="world"></select>
+          </div>
+
+          <div class="graphics-picker">
+            <label for="graphics-select">Graphics</label>
+            <select id="graphics-select" name="graphics">
+              <option value="sci">SCI / VGA (1990s)</option>
+              <option value="noir">90s LA Street-Noir (Terminator / Blade Runner)</option>
+            </select>
+          </div>
+
+          <div class="theme-picker">
+            <label for="theme-select">Theme</label>
+            <select id="theme-select" name="theme">
+              <option value="auto">Auto (System)</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
+
+          <button type="button" id="open-map-btn" class="action-btn">Site Map</button>
+          <button type="button" id="open-computer-btn" class="action-btn">Computer Screen</button>
+          <button type="button" id="open-companion-btn" class="action-btn">AI Companion</button>
+          <button type="button" id="open-votes-btn" class="action-btn">Vote / Suggest</button>
         </div>
+      </section>
+    </div>
 
-        <div class="graphics-picker">
-          <label for="graphics-select">Graphics</label>
-          <select id="graphics-select" name="graphics">
-            <option value="sci">SCI / VGA (1990s)</option>
-            <option value="noir">90s LA Street-Noir (Terminator / Blade Runner)</option>
-          </select>
+    <div id="utility-panel-account" class="utility-tabpanel" role="tabpanel" aria-labelledby="utility-tab-account" data-utility-panel="account" hidden>
+      <section class="utility-section" aria-label="Account and offline sync">
+        <h3>Account &amp; Sync</h3>
+        <div class="utility-row">
+          <div id="auth-slot" class="auth-slot" data-slot="auth"></div>
+          <button type="button" id="vault-open-btn" class="action-btn">BYOK Vault &amp; Keys</button>
+          <button type="button" id="open-admin-panel-btn" class="action-btn" data-open-admin-panel="true" hidden>Admin &amp; WAF</button>
+          <div id="pwa-status-slot" class="pwa-slot" data-slot="pwa"></div>
         </div>
+      </section>
+    </div>
 
-        <div class="theme-picker">
-          <label for="theme-select">Theme</label>
-          <select id="theme-select" name="theme">
-            <option value="auto">Auto (System)</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
+    <div id="utility-panel-audio" class="utility-tabpanel" role="tabpanel" aria-labelledby="utility-tab-audio" data-utility-panel="audio" hidden>
+      <section id="utility-audio-section" class="utility-section" aria-label="Audio and voice controls">
+        <h3 id="utility-audio-heading" tabindex="-1">Audio &amp; Voice</h3>
+        <div class="accessible-audio-bar" role="region" aria-label="Accessible audio and voice controls">
+          <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
         </div>
+      </section>
 
-        <button type="button" id="open-map-btn" class="action-btn">Site Map</button>
-        <button type="button" id="open-computer-btn" class="action-btn">Computer Screen</button>
-        <button type="button" id="open-companion-btn" class="action-btn">AI Companion</button>
-        <button type="button" id="open-votes-btn" class="action-btn">Vote / Suggest</button>
-      </div>
-    </section>
+      <section class="utility-section" aria-label="Music and MOD tracker">
+        <h3>Music &amp; MOD Tracker</h3>
+        <div id="music-controls-slot" class="music-slot" data-slot="music" aria-label="80s chiptune and MOD tracker controls"></div>
+      </section>
 
-    <section class="utility-section" aria-label="Account and offline sync">
-      <h3>Account &amp; Sync</h3>
-      <div class="utility-row">
-        <div id="auth-slot" class="auth-slot" data-slot="auth"></div>
-        <button type="button" id="vault-open-btn" class="action-btn">BYOK Vault &amp; Keys</button>
-        <div id="pwa-status-slot" class="pwa-slot" data-slot="pwa"></div>
-      </div>
-    </section>
-
-    <section class="utility-section" aria-label="Save state and world utilities">
-      <h3>Save Data</h3>
-      <p id="local-storage-banner" class="hint-text storage-notice" role="status" hidden>
-        Browser Draft: changes stay on this device until you export JSON, download a Static ZIP in Build, or publish to your account.
-      </p>
-      <div class="utility-actions" role="group" aria-label="Save state and world utilities">
-        <button type="button" id="reset-btn" class="action-btn">Reset World</button>
-        <button type="button" id="export-btn" class="action-btn">Export JSON</button>
-        <button type="button" id="import-btn" class="action-btn">Import JSON</button>
-      </div>
-    </section>
-
-    <section id="utility-audio-section" class="utility-section" aria-label="Audio and voice controls">
-      <h3 id="utility-audio-heading" tabindex="-1">Audio &amp; Voice</h3>
-      <div class="accessible-audio-bar" role="region" aria-label="Accessible audio and voice controls">
-        <div id="speech-controls-slot" class="speech-slot" data-slot="speech"></div>
-      </div>
-    </section>
-
-    <section class="utility-section" aria-label="Music and MOD tracker">
-      <h3>Music &amp; MOD Tracker</h3>
-      <div id="music-controls-slot" class="music-slot" data-slot="music" aria-label="80s chiptune and MOD tracker controls"></div>
-    </section>
-
-    <details id="header-secondary-drawer" class="header-secondary-drawer">
-      <summary>Session Status &amp; Docs</summary>
-      <dl class="status-strip" aria-label="World status">
-        <div class="status-item">
-          <dt>Route</dt>
-          <dd id="status-route" class="status-badge">GET /</dd>
+      <section class="utility-section" aria-label="Save state and world utilities">
+        <h3>Save Data</h3>
+        <p id="local-storage-banner" class="hint-text storage-notice" role="status" hidden>
+          Browser Draft: changes stay on this device until you export JSON, download a Static ZIP in Build, or publish to your account.
+        </p>
+        <div class="utility-actions" role="group" aria-label="Save state and world utilities">
+          <button type="button" id="reset-btn" class="action-btn">Reset World</button>
+          <button type="button" id="export-btn" class="action-btn">Export JSON</button>
+          <button type="button" id="import-btn" class="action-btn">Import JSON</button>
         </div>
-        <div class="status-item">
-          <dt>Auth</dt>
-          <dd id="status-auth" class="status-badge" data-auth="false">AUTH: false</dd>
-        </div>
-        <div class="status-item">
-          <dt>Ledger</dt>
-          <dd id="status-ledger" class="status-badge">Records: 0 | Kinds: 0</dd>
-        </div>
-        <div class="status-item">
-          <dt>Last HTTP</dt>
-          <dd id="status-http" class="status-badge" data-status-kind="ok">HTTP 200</dd>
-        </div>
-        <div class="status-item">
-          <dt>Mode</dt>
-          <dd id="status-mode" class="status-badge">PROBING...</dd>
-        </div>
-      </dl>
+      </section>
 
-      <div class="header-discovery-row" aria-label="Project documentation and deployment links">
-        <span class="discovery-note">Switching modes preserves your active world state.</span>
-        <nav class="discovery-links" aria-label="External project links">
-          <a id="github-repo-link" href="https://github.com/e12e/leisure-suit-laravel" target="_blank" rel="noopener noreferrer">GitHub Source</a>
-          <a id="provenance-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md" target="_blank" rel="noopener noreferrer">Provenance</a>
-          <a id="tutorial-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md" target="_blank" rel="noopener noreferrer">Tutorial</a>
-          <a id="edge-sandbox-link" href="https://lsl.updraft.work/" rel="noopener noreferrer">Open Edge App (Passkeys)</a>
-          <a id="docs-sponsor-link" href="https://github.com/sponsors/e12e" target="_blank" rel="noopener noreferrer">Sponsor Hosting</a>
-        </nav>
-      </div>
-    </details>
+      <details id="header-secondary-drawer" class="header-secondary-drawer">
+        <summary>Session Status &amp; Docs</summary>
+        <dl class="status-strip" aria-label="World status">
+          <div class="status-item">
+            <dt>Route</dt>
+            <dd id="status-route" class="status-badge">GET /</dd>
+          </div>
+          <div class="status-item">
+            <dt>Auth</dt>
+            <dd id="status-auth" class="status-badge" data-auth="false">AUTH: false</dd>
+          </div>
+          <div class="status-item">
+            <dt>Ledger</dt>
+            <dd id="status-ledger" class="status-badge">Records: 0 | Kinds: 0</dd>
+          </div>
+          <div class="status-item">
+            <dt>Last HTTP</dt>
+            <dd id="status-http" class="status-badge" data-status-kind="ok">HTTP 200</dd>
+          </div>
+          <div class="status-item">
+            <dt>Mode</dt>
+            <dd id="status-mode" class="status-badge">PROBING...</dd>
+          </div>
+        </dl>
+
+        <div class="header-discovery-row" aria-label="Project documentation and deployment links">
+          <span class="discovery-note">Switching modes preserves your active world state.</span>
+          <nav class="discovery-links" aria-label="External project links">
+            <a id="github-repo-link" href="https://github.com/e12e/leisure-suit-laravel" target="_blank" rel="noopener noreferrer">GitHub Source</a>
+            <a id="provenance-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md" target="_blank" rel="noopener noreferrer">Provenance</a>
+            <a id="tutorial-link" href="https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md" target="_blank" rel="noopener noreferrer">Tutorial</a>
+            <a id="edge-sandbox-link" href="https://lsl.updraft.work/" rel="noopener noreferrer">Open Edge App (Passkeys)</a>
+            <a id="docs-sponsor-link" href="https://github.com/sponsors/e12e" target="_blank" rel="noopener noreferrer">Sponsor Hosting</a>
+          </nav>
+        </div>
+      </details>
+    </div>
   </dialog>
 
   <dialog id="quick-search-dialog" class="quick-search-dialog" closedby="any" aria-labelledby="quick-search-dialog-title">
@@ -724,20 +764,29 @@
       <div class="dialog-actions">
         <button type="button" id="auth-add-passkey-btn" class="action-btn primary-btn">Add Backup Passkey</button>
         <button type="button" id="auth-regen-codes-btn" class="action-btn">Regenerate Recovery Codes</button>
+        <button type="button" id="auth-open-admin-panel-btn" class="action-btn" data-open-admin-panel="true" hidden>Admin &amp; WAF</button>
         <button type="button" id="auth-logout-all-btn" class="action-btn">Sign Out All Devices</button>
       </div>
-      <section id="auth-superadmin-panel" class="auth-superadmin-panel" hidden>
-        <div class="auth-superadmin-header">
-          <strong>Global Super-Admin</strong>
-          <button type="button" id="auth-admin-refresh-btn" class="action-btn">Refresh Global Panel</button>
-        </div>
-        <p id="auth-admin-stats" class="dialog-copy"></p>
-        <div id="auth-admin-users" class="auth-admin-list"></div>
-        <div id="auth-admin-sites" class="auth-admin-list"></div>
-        <div id="auth-admin-observability" class="auth-admin-observability"></div>
-      </section>
     </section>
     <p id="auth-dialog-status" class="dialog-error" role="status"></p>
+  </dialog>
+
+  <dialog id="admin-dialog" class="utility-dialog admin-dialog" closedby="any" aria-labelledby="admin-dialog-title">
+    <div class="dialog-header">
+      <h2 id="admin-dialog-title">Admin &amp; WAF Workspace</h2>
+      <button type="button" id="admin-close-btn" class="action-btn dialog-close-btn" aria-label="Close admin workspace" autofocus>Close</button>
+    </div>
+    <p id="admin-dialog-status" class="dialog-error" role="status"></p>
+    <section id="auth-superadmin-panel" class="auth-superadmin-panel" hidden>
+      <div class="auth-superadmin-header">
+        <strong>Global Super-Admin</strong>
+        <button type="button" id="auth-admin-refresh-btn" class="action-btn">Refresh Global Panel</button>
+      </div>
+      <p id="auth-admin-stats" class="dialog-copy"></p>
+      <div id="auth-admin-users" class="auth-admin-list"></div>
+      <div id="auth-admin-sites" class="auth-admin-list"></div>
+      <div id="auth-admin-observability" class="auth-admin-observability"></div>
+    </section>
   </dialog>
 
   <dialog id="reader-dialog" class="reader-dialog" aria-labelledby="reader-dialog-title">

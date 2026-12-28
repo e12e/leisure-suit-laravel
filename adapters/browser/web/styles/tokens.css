@@ -502,6 +502,51 @@
     }
   }
 
+  .utility-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+    padding-block-end: 0.45rem;
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .utility-tab-btn[role="tab"] {
+    position: relative;
+    min-block-size: 44px;
+    padding-block: 0.35rem;
+    padding-inline: 0.5rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .utility-tab-btn[aria-selected="true"] {
+    background: var(--bg-inset);
+    color: var(--accent-primary);
+    border-color: var(--accent-primary);
+    font-weight: 700;
+  }
+
+  .utility-tab-btn[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0.35rem;
+    border-block-end: 3px solid currentColor;
+  }
+
+  .utility-tabpanel {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .utility-tabpanel[hidden] {
+    display: none;
+  }
+
+  .admin-dialog {
+    max-inline-size: min(920px, calc(100dvw - 1.5rem));
+  }
+
   .utility-section {
     display: grid;
     gap: 0.45rem;

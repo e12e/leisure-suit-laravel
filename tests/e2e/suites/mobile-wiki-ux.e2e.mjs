@@ -1653,7 +1653,7 @@ export function registerTests(suite) {
           },
           { timeoutMs: 2500, label: "overflow sheet opened" },
         );
-        const controls = await page.eval(() => {
+        const worldControls = await page.eval(() => {
           const check = (sel) => {
             const el = document.querySelector(sel);
             return el ? el.getBoundingClientRect().height : 0;
@@ -1662,9 +1662,14 @@ export function registerTests(suite) {
             world: check("#world-select"),
             graphics: check("#graphics-select"),
             map: check("#open-map-btn"),
-            exportBtn: check("#export-btn"),
           };
         });
+        await page.click("#utility-tab-audio", { label: "open Audio & Data tab" });
+        const exportBtn = await page.eval(() => {
+          const el = document.querySelector("#export-btn");
+          return el ? el.getBoundingClientRect().height : 0;
+        });
+        const controls = { ...worldControls, exportBtn };
         assert.assert.ok(controls.world >= 44 && controls.graphics >= 44 && controls.map >= 44 && controls.exportBtn >= 44, `Expected >= 44px controls in overflow sheet: ${JSON.stringify(controls)}`);
         page.assertClean("F15-T2-01");
       });

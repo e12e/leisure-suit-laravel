@@ -40,7 +40,6 @@ import {
   publishSiteAction,
   loadPublishedSiteAction,
 } from "./auth/publish.js";
-import { renderAdminObservabilityPanel } from "./admin-observability.js";
 import { loadSiteSyncMeta, saveSiteSyncMeta } from "./storage.js";
 
 const AUTH_OFFLINE_HINT_KEY = "__auth_offline_hint__";
@@ -62,6 +61,8 @@ export function createAuthController(options = {}) {
   const {
     slotEl = null,
     dialogEl = null,
+    adminDialogEl = null,
+    adminObservabilityLoader = null,
     doc = typeof document !== "undefined" ? document : null,
     app = null,
     fetchImpl = typeof fetch !== "undefined" ? fetch : null,
@@ -113,7 +114,9 @@ export function createAuthController(options = {}) {
   let adminOverviewState = null;
   let adminUsersState = [];
   let adminSitesState = [];
+  let adminObservabilityModulePromise = null;
   let adminObservabilityCtrl = null;
+  let adminRefreshPromise = null;
   let offlineHint = null;
   let onlineListenerWired = false;
 
@@ -194,12 +197,43 @@ export function createAuthController(options = {}) {
   const dialogAddPasskeyBtn = dialogEl?.querySelector?.("#auth-add-passkey-btn") || null;
   const dialogRegenCodesBtn = dialogEl?.querySelector?.("#auth-regen-codes-btn") || null;
   const dialogLogoutAllBtn = dialogEl?.querySelector?.("#auth-logout-all-btn") || null;
-  const dialogSuperAdminPanel = dialogEl?.querySelector?.("#auth-superadmin-panel") || null;
-  const dialogAdminRefreshBtn = dialogEl?.querySelector?.("#auth-admin-refresh-btn") || null;
-  const dialogAdminStatsEl = dialogEl?.querySelector?.("#auth-admin-stats") || null;
-  const dialogAdminUsersEl = dialogEl?.querySelector?.("#auth-admin-users") || null;
-  const dialogAdminSitesEl = dialogEl?.querySelector?.("#auth-admin-sites") || null;
-  const dialogAdminObservabilityEl = dialogEl?.querySelector?.("#auth-admin-observability") || null;
+  const adminContainerRoot = adminDialogEl || dialogEl || doc;
+  const adminCloseBtn = adminDialogEl?.querySelector?.("#admin-close-btn") || null;
+  const adminStatusEl = adminDialogEl?.querySelector?.("#admin-dialog-status") || null;
+  const dialogSuperAdminPanel =
+    adminDialogEl?.querySelector?.("#auth-superadmin-panel") ||
+    dialogEl?.querySelector?.("#auth-superadmin-panel") ||
+    doc?.getElementById?.("auth-superadmin-panel") ||
+    null;
+  const dialogAdminRefreshBtn =
+    adminContainerRoot?.querySelector?.("#auth-admin-refresh-btn") ||
+    doc?.getElementById?.("auth-admin-refresh-btn") ||
+    null;
+  const dialogAdminStatsEl =
+    adminContainerRoot?.querySelector?.("#auth-admin-stats") ||
+    doc?.getElementById?.("auth-admin-stats") ||
+    null;
+  const dialogAdminUsersEl =
+    adminContainerRoot?.querySelector?.("#auth-admin-users") ||
+    doc?.getElementById?.("auth-admin-users") ||
+    null;
+  const dialogAdminSitesEl =
+    adminContainerRoot?.querySelector?.("#auth-admin-sites") ||
+    doc?.getElementById?.("auth-admin-sites") ||
+    null;
+  const dialogAdminObservabilityEl =
+    adminContainerRoot?.querySelector?.("#auth-admin-observability") ||
+    doc?.getElementById?.("auth-admin-observability") ||
+    null;
+  const openAdminPanelBtns = Array.from(
+    new Set(
+      [
+        doc?.getElementById?.("open-admin-panel-btn"),
+        dialogEl?.querySelector?.("#auth-open-admin-panel-btn"),
+        doc?.getElementById?.("auth-open-admin-panel-btn"),
+      ].filter(Boolean),
+    ),
+  );
 
   function makeAbortController() {
     if (typeof abortControllerCtor === "function") {
@@ -219,6 +253,15 @@ export function createAuthController(options = {}) {
     }
     dialogStatusEl.textContent = message ? String(message) : "";
     dialogStatusEl.className = ok ? "auth-status-ok" : "dialog-error";
+  }
+
+  function setAdminStatus(message, ok = false) {
+    if (adminStatusEl) {
+      adminStatusEl.textContent = message ? String(message) : "";
+      adminStatusEl.className = ok ? "auth-status-ok" : "dialog-error";
+      return;
+    }
+    setDialogStatus(message, ok);
   }
 
   function abortConditionalAutofill() {
@@ -550,26 +593,70 @@ export function createAuthController(options = {}) {
     renderSuperAdminPanel();
   }
 
+  async function ensureAdminObservabilityMounted() {
+    if (!dialogAdminObservabilityEl || !doc) {
+      return null;
+    }
+    const isSuperAdmin = Boolean(edgeAvailable && authenticated && user?.role === "super_admin");
+    if (!isSuperAdmin) {
+      return null;
+    }
+    if (adminObservabilityCtrl) {
+      return adminObservabilityCtrl;
+    }
+    if (!adminObservabilityModulePromise) {
+      adminObservabilityModulePromise = Promise.resolve()
+        .then(() =>
+          typeof adminObservabilityLoader === "function"
+            ? adminObservabilityLoader()
+            : import("./admin-observability.js"),
+        )
+        .catch((err) => {
+          adminObservabilityModulePromise = null;
+          throw err;
+        });
+    }
+    const mod = await adminObservabilityModulePromise;
+    if (
+      !edgeAvailable ||
+      !authenticated ||
+      user?.role !== "super_admin" ||
+      !dialogAdminObservabilityEl
+    ) {
+      return null;
+    }
+    if (!adminObservabilityCtrl && typeof mod?.renderAdminObservabilityPanel === "function") {
+      adminObservabilityCtrl = mod.renderAdminObservabilityPanel({
+        containerEl: dialogAdminObservabilityEl,
+        fetchImpl,
+        doc,
+      });
+    }
+    return adminObservabilityCtrl;
+  }
+
   function renderSuperAdminPanel() {
+    const isSuperAdmin = Boolean(edgeAvailable && authenticated && user?.role === "super_admin");
+    for (const btn of openAdminPanelBtns) {
+      btn.hidden = !isSuperAdmin;
+    }
     if (!dialogSuperAdminPanel || !doc) {
       return;
     }
-    const isSuperAdmin = Boolean(edgeAvailable && authenticated && user?.role === "super_admin");
     dialogSuperAdminPanel.hidden = !isSuperAdmin;
     if (!isSuperAdmin) {
+      adminOverviewState = null;
+      adminUsersState = [];
+      adminSitesState = [];
       dialogAdminStatsEl && (dialogAdminStatsEl.textContent = "");
       dialogAdminUsersEl?.replaceChildren?.();
       dialogAdminSitesEl?.replaceChildren?.();
       dialogAdminObservabilityEl?.replaceChildren?.();
       adminObservabilityCtrl = null;
+      if (adminDialogEl?.open && typeof adminDialogEl.close === "function") {
+        adminDialogEl.close("signed-out");
+      }
       return;
-    }
-    if (dialogAdminObservabilityEl && !adminObservabilityCtrl) {
-      adminObservabilityCtrl = renderAdminObservabilityPanel({
-        containerEl: dialogAdminObservabilityEl,
-        fetchImpl,
-        doc,
-      });
     }
     if (dialogAdminStatsEl) {
       if (adminOverviewState) {
@@ -982,10 +1069,11 @@ export function createAuthController(options = {}) {
     return { ok: true, status: 200, user };
   }
 
-  async function refreshAdminData() {
+  async function refreshAdminData(opts = {}) {
     if (!edgeAvailable || !authenticated || user?.role !== "super_admin") {
       return { ok: false, status: 403 };
     }
+    const wasMounted = Boolean(adminObservabilityCtrl);
     const [ovRes, usersRes, sitesRes] = await Promise.all([
       fetchSameOriginJson("./api/admin/overview", { method: "GET", fetchImpl }),
       fetchSameOriginJson("./api/admin/users", { method: "GET", fetchImpl }),
@@ -1001,7 +1089,10 @@ export function createAuthController(options = {}) {
       adminSitesState = sitesRes.json.sites;
     }
     renderSuperAdminPanel();
-    await adminObservabilityCtrl?.refresh?.().catch(() => {});
+    await ensureAdminObservabilityMounted().catch(() => null);
+    if (!opts?.skipObservabilityRefresh && wasMounted) {
+      await adminObservabilityCtrl?.refresh?.().catch(() => {});
+    }
     return {
       ok: Boolean(ovRes.ok && usersRes.ok && sitesRes.ok),
       overview: adminOverviewState,
@@ -1018,7 +1109,7 @@ export function createAuthController(options = {}) {
       publicKeyCredential,
     });
     if (!stepUp.ok) {
-      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      setAdminStatus(stepUp.error || "Passkey step-up required.", false);
       return stepUp;
     }
     const res = await fetchSameOriginJson(
@@ -1031,10 +1122,10 @@ export function createAuthController(options = {}) {
       },
     );
     if (!res.ok) {
-      setDialogStatus(res.json?.error || "Could not update user role.", false);
+      setAdminStatus(res.json?.error || "Could not update user role.", false);
       return { ok: false, status: res.status };
     }
-    setDialogStatus(`Updated role to ${role}.`, true);
+    setAdminStatus(`Updated role to ${role}.`, true);
     await refreshAdminData();
     return { ok: true, status: 200 };
   }
@@ -1047,7 +1138,7 @@ export function createAuthController(options = {}) {
       publicKeyCredential,
     });
     if (!stepUp.ok) {
-      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      setAdminStatus(stepUp.error || "Passkey step-up required.", false);
       return stepUp;
     }
     const res = await fetchSameOriginJson(`./api/admin/sites/${encodeURIComponent(siteId)}`, {
@@ -1057,10 +1148,10 @@ export function createAuthController(options = {}) {
       fetchImpl,
     });
     if (!res.ok) {
-      setDialogStatus(res.json?.error || "Could not update site.", false);
+      setAdminStatus(res.json?.error || "Could not update site.", false);
       return { ok: false, status: res.status };
     }
-    setDialogStatus("Updated site visibility.", true);
+    setAdminStatus("Updated site visibility.", true);
     await refreshAdminData();
     return { ok: true, status: 200 };
   }
@@ -1080,7 +1171,7 @@ export function createAuthController(options = {}) {
       publicKeyCredential,
     });
     if (!stepUp.ok) {
-      setDialogStatus(stepUp.error || "Passkey step-up required.", false);
+      setAdminStatus(stepUp.error || "Passkey step-up required.", false);
       return stepUp;
     }
     const res = await fetchSameOriginJson(`./api/admin/sites/${encodeURIComponent(siteId)}`, {
@@ -1089,10 +1180,10 @@ export function createAuthController(options = {}) {
       fetchImpl,
     });
     if (!res.ok) {
-      setDialogStatus(res.json?.error || "Could not delete site.", false);
+      setAdminStatus(res.json?.error || "Could not delete site.", false);
       return { ok: false, status: res.status };
     }
-    setDialogStatus("Site deleted.", true);
+    setAdminStatus("Site deleted.", true);
     await refreshAdminData();
     return { ok: true, status: 200 };
   }
@@ -1924,7 +2015,55 @@ export function createAuthController(options = {}) {
     }
   }
 
+  async function openAdminDialog() {
+    ensureDialogWired();
+    if (!edgeAvailable || !authenticated || user?.role !== "super_admin") {
+      return { ok: false, status: 403 };
+    }
+    if (dialogEl?.open && typeof dialogEl.close === "function") {
+      dialogEl.close("admin-handoff");
+    }
+    setAdminStatus("", true);
+    renderSuperAdminPanel();
+    if (adminDialogEl) {
+      if (typeof adminDialogEl.showModal === "function" && !adminDialogEl.open) {
+        try {
+          adminDialogEl.showModal();
+        } catch {
+          adminDialogEl.open = true;
+        }
+      } else {
+        adminDialogEl.open = true;
+      }
+    }
+    const wasMounted = Boolean(adminObservabilityCtrl);
+    await ensureAdminObservabilityMounted().catch(() => null);
+    if (!adminOverviewState && !adminRefreshPromise) {
+      adminRefreshPromise = refreshAdminData({ skipObservabilityRefresh: !wasMounted }).finally(() => {
+        adminRefreshPromise = null;
+      });
+      await adminRefreshPromise;
+    }
+    return { ok: true, status: 200, observabilityMounted: Boolean(adminObservabilityCtrl) };
+  }
+
   function wireDialogEvents() {
+    adminCloseBtn?.addEventListener?.("click", () => {
+      adminDialogEl?.close?.("close");
+    });
+    adminDialogEl?.addEventListener?.("close", () => {
+      if ("returnValue" in adminDialogEl) {
+        adminDialogEl.returnValue = "";
+      }
+    });
+    for (const btn of openAdminPanelBtns) {
+      btn.addEventListener?.("click", () => {
+        void openAdminDialog();
+      });
+    }
+    dialogAdminRefreshBtn?.addEventListener?.("click", () => {
+      void refreshAdminData();
+    });
     if (!dialogEl) {
       return;
     }
@@ -1993,9 +2132,6 @@ export function createAuthController(options = {}) {
     });
     dialogRecoveryEmailVerifyBtn?.addEventListener("click", () => {
       void verifyEmailRecovery();
-    });
-    dialogAdminRefreshBtn?.addEventListener("click", () => {
-      void refreshAdminData();
     });
     dialogAddPasskeyBtn?.addEventListener("click", () => {
       if (user?.handle) {
@@ -2201,6 +2337,7 @@ export function createAuthController(options = {}) {
     initializeConditionalAutofill,
     abortConditionalAutofill,
     openDialog,
+    openAdminDialog,
     signInWithPasskey,
     registerPasskey,
     startEmailVerification,
@@ -2233,6 +2370,10 @@ export function initAuthControls(app, options = {}) {
     options.dialogEl ||
     doc?.getElementById?.("auth-dialog") ||
     null;
+  const adminDialogEl =
+    options.adminDialogEl ||
+    doc?.getElementById?.("admin-dialog") ||
+    null;
 
   return createAuthController({
     ...options,
@@ -2240,5 +2381,6 @@ export function initAuthControls(app, options = {}) {
     doc,
     slotEl,
     dialogEl,
+    adminDialogEl,
   });
 }
