@@ -14,6 +14,7 @@ import {
   redactWafHeaders,
   redactWafQuery,
 } from "../../adapters/edge/cloudflare/src/edge/security.js";
+import * as wafCore from "../../adapters/edge/cloudflare/src/edge/generated/waf-core.js";
 import {
   handleAdminWafApprove,
   handleAdminWafDismiss,
@@ -616,4 +617,29 @@ test("Edge WAF matches shared declarative WAF parity vectors (tests/fixtures/waf
       assert.equal(decision.status, r.status, `Request parity status mismatch on ${r.id}`);
     }
   }
+});
+
+test("RacketScript-compiled waf-core.js exposes single-source core/waf.rkt bridge APIs", () => {
+  const pol = wafCore.compileDefaultEdgeWafPolicy("enforce", ["Latin", "Common"], "Edge Test");
+  assert.equal(pol.worldTitle, "Edge Test");
+  assert.equal(pol.mode, "enforce");
+  assert.ok(Array.isArray(pol.routes) && pol.routes.length >= 7);
+
+  // Positional allowedScripts array support
+  assert.equal(wafCore.checkWafUnicodeText("Привет мир", ["Latin", "Common"]).ok, false);
+  assert.equal(wafCore.checkWafUnicodeText("Привет мир", ["Latin", "Common", "Cyrillic"]).ok, true);
+
+  // Strict route allowlist enforcement when enforceRoutes is true (default)
+  const deniedRoute = wafCore.evaluateWafRequest(pol, { method: "GET", rawPath: "/unlisted-route" });
+  assert.equal(deniedRoute.allow, false);
+  assert.equal(deniedRoute.status, 403);
+  assert.equal(deniedRoute.ruleId, "waf-route-disallowed");
+
+  const allowedRoute = wafCore.evaluateWafRequest(pol, { method: "GET", rawPath: "/api/admin/waf/status?limit=10" });
+  assert.equal(allowedRoute.allow, true);
+
+  // Caddy, Cloudflare, and JSON exports directly from core/waf.rkt
+  assert.ok(wafCore.exportWafPolicy(pol, "caddy").snippet.includes("(lsl_waf) {"));
+  assert.equal(wafCore.exportWafPolicy(pol, "cf").ruleset.phase, "http_request_firewall_custom");
+  assert.equal(wafCore.exportWafPolicy(pol, "json").policy.worldTitle, "Edge Test");
 });

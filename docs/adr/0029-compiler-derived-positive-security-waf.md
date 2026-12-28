@@ -28,12 +28,15 @@ At the same time, web deployments face path traversal, double-encoding, scanner 
    - `waf-extract-shape` captures structural request shapes (method, route template, query keys, content type, redacted form keys, body size, observed scripts) for `learn` mode.
    - `waf-merge-learned-shapes` deterministically merges safe observed shapes into narrow allowlist additions and refuses wildcards (`*`), disallowed HTTP verbs, traversal paths, and probe paths.
 
-4. **Native Server, Edge Worker, and Admin Review UI Parity:**
-   - Wire WAF evaluation, redacted ring-buffer storage, optional `LSL_WAF_RECORD` JSONL capture, and authenticated `/api/admin/waf/*` endpoints (`status`, `mode`, `approve`, `dismiss`, `export`) into `adapters/server/http.rkt` and mirror checks in `adapters/edge/cloudflare/src/edge/security.js` and `admin.js`.
+4. **Single-Source RacketScript Parity Across Native Server, Edge Worker, and Admin Review UI:**
+   - Wire WAF evaluation, redacted ring-buffer storage, optional `LSL_WAF_RECORD` JSONL capture, and authenticated `/api/admin/waf/*` endpoints (`status`, `mode`, `approve`, `dismiss`, `export`) into `adapters/server/http.rkt`.
+   - Compile `core/waf.rkt` directly to a self-contained ES6 bundle (`adapters/edge/cloudflare/src/edge/generated/waf-core.js`) via `adapters/edge/waf-entry.rkt` and `scripts/build-edge-waf.rkt` (using RacketScript + esbuild without pulling in `.lsl` world fixtures), so `adapters/edge/cloudflare/src/edge/security.js` acts as a thin Cloudflare Workers/state adapter rather than duplicating Unicode, probe/traversal/smuggling, redaction, learning-merge, or Caddy/Cloudflare exporter logic in hand-maintained JavaScript.
+   - Verify parity across native Racket and the compiled Edge Worker bundle via shared declarative vectors in `tests/fixtures/waf-parity-vectors.json`.
    - Expose a WAF Review and Training panel in `adapters/browser/web/admin-observability.js` so authenticated administrators can switch modes, triage grouped denied/shadow requests, promote narrow learned shapes, and export JSON/Caddy/Cloudflare policies.
 
 ## Consequences
 
 - Every compiled `#lang lsl` world gains a zero-configuration positive-security WAF policy synchronized with its own schema and routes.
+- Native Racket (`core/waf.rkt`) and Cloudflare Workers (`adapters/edge/cloudflare/src/edge/security.js`) execute the exact same compiled WAF ruleset, eliminating rule drift between server and edge deployments.
 - Legitimate world traffic passes with zero false positives while unknown routes, verbs, smuggling headers, probes, and Unicode spoofing payloads are rejected deterministically.
 - Administrators can safely run `shadow` or `learn` mode during E2E or manual verification and promote only reviewed narrow shapes into enforcement without ever introducing wildcards or leaking credentials into logs.

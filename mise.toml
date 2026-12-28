@@ -30,6 +30,10 @@ run = 'sh scripts/run-racket.sh racket adapters/cli/artisan.rkt'
 description = "Compile core and browser entry with RacketScript into dist/"
 run = 'sh scripts/run-racket.sh racket scripts/build-browser.rkt'
 
+[tasks.build-edge-waf]
+description = "Compile core/waf.rkt with RacketScript into adapters/edge/cloudflare/src/edge/generated/waf-core.js"
+run = 'sh scripts/run-racket.sh racket scripts/build-edge-waf.rkt'
+
 [tasks.smoke-browser]
 description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
 run = 'node scripts/smoke_browser_bundle.mjs'
