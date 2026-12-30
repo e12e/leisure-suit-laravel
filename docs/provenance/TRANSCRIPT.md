@@ -12320,4 +12320,319 @@ Waiting for targeted E2E tests (`--feature 6,13`) to complete. All 7 non-E2E Sta
 
 _Tools invoked: `enter_plan_mode`, `run_command` x5, `manage_task`, `read_file` x3, `exit_plan_mode`, `update_focus`, `edit_file` x4_
 
-_Tools invoked: `run_command` x4, `enter_plan_mode` x2, `exit_plan_mode` x2, `update_focus`, `read_file` x4, `edit_file`_
+#### Assistant (2026-12-30 04:39 UTC)
+
+Audio summary (private Google Drive): [steves-fixes-complete-2026-12-30.opus](https://drive.google.com/file/d/1Z7ktZFOIcqtLfNkF9uhWxRQTXOfExrE4/view?usp=drivesdk)
+- `maeve` (`mesm-tts`), `opus`, `48000 Hz`, mono, `208.0 s`, `1,812,857 B`, `69,723 bps`.
+
+All approved Waves 1–4 of the Steves review plan are implemented, verified, and pushed to `main`. Wave 5 (paid VPS) remains held as requested. Untracked `docs/assets/branding/` was left untouched.
+
+### Commits Pushed
+
+- **`e12e/open-letter-web-devs`:**
+  - `d457e73` (Wave 1): `nsfw-lsl/images.rkt` (`2,587 / 2,587` unique catalog images mirrored locally at `48px` and `256px` WebP, `50 MB` total under `/data/nsfw-images`), optional R2 CDN override (`--image-cdn`, `nsfw-lsl/scripts/sync-images-r2.rkt`), `:<param>~` catalog-slug WAF routes, rebuilt `starmaster-nsfw:latest` (`67.5 MB`).
+- **`e12e/leisure-suit-laravel`:**
+  - `32a5167` (Wave 1): Opt-in `:<param>~` catalog-slug segment mode in `core/waf.rkt` and rebuilt `waf-core.js`.
+  - `e8e82a4` (Wave 2): `1,024`-SKU offline catalog pack ([catalog-pack.json](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/nsfw/catalog-pack.json), `325.0 KB`) with `816` local `96x96` WebP thumbnails (`1.64 MB`), lazy CacheStorage caching, optional `<meta name="lsl-catalog-cdn">` override with local fallback, and `mise run shop`.
+  - `7ad5e13` (Wave 3): Registered `corporate-wiki` (`10 -> 11` worlds) in [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt); flipped [webapp-tutorial.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/webapp-tutorial.lsl#L6) default mode to `"browse"`; refreshed six chapters in `docs/tutorial/` and synced the embedded wiki; fixed a pre-existing desktop scroll-snap centering bug in [stage.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/stage.css#L3-L16) and [web-archetypes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/web-archetypes.css#L34-L49); added the data-driven `#quick-worlds-bar` inside `.mode-switcher`; updated boot image in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L170) to `./assets/alley-plate.webp` (matching `The Back Alley` in [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L203)); added startup URL banner in [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt#L1469-L1486); fixed `mise.toml` (`build-edge-waf`, `test-unit`); slimmed [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L7-L19) (`lsl-shell-v31` / `lsl-pages-v31`); removed 6 duplicate `*-plate.png` fallbacks and the untracked local `35 MB` voice cache; updated stale pre-declutter assertions in [test-mobile-shell.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-mobile-shell.mjs#L642-L787).
+  - `49a1fb1` (Wave 4): Added [lazy-modules.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/lazy-modules.js) to lazy-load `auth/vault.js`, `vote-board.js`, and `ai-intent.js` (keeping `compose-modal.js`, `search-modal.js`, and `reader-modal.js` synchronous for Adventure dialog behavior); added [download-whisper-model.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/download-whisper-model.rkt) and [check-retro-posters.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check-retro-posters.rkt) and deleted all 5 legacy Python scripts under `scripts/`; fixed template staging in [cli-lsl.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/lib/cli-lsl.mjs#L152-L157); aligned `HOST-PATH-RE` and `FILE-URI-OTHER-RE` in [export-transcript.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/export-transcript.rkt#L18-L35) with `VERIFY-FORBIDDEN-RE`; refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`12,323` lines, `47` PRs, `0` findings).
+
+### Wave 1 Benchmark Results (`nsfw-lsl`, `c=64`, offline images)
+
+- Static catalog (`docker-20261230-nsfw`): `89,459 rps`, `0.00%` errors
+- Authenticated (`dynamic-20261230-w1`): `2,450 rps`, `58.82 ms` p95, `0.00%` errors
+- Uncached 1M SKUs (`dynamic-20261230-w1`): `4,873 rps` (2xx), `17.04 ms` p95, `0.17%` errors (`4/2,000` `%22` quote slugs blocked by `waf-percent-encoding`)
+
+### Verification
+
+- `mise run test` (Racket): `223 / 223` passed (including `tests/test-racketscript-runtime.rkt` `2 / 2` after updating world count `10 -> 11`).
+- Stage 2 non-E2E (`run-ci.rkt --node-only --skip-e2e`): `7 / 7` passed in `5.46 s` (`stage-smoke`, `tracker-mod`, `gherkin`, `smoke-browser`, `edge-worker`, `unit-tests` `255 / 255`, `smoke-v2-worlds`).
+- `scripts/check-assets.rkt`: passed (`15` rooms, `10` effects, WebP plates + foreground PNGs + sprites).
+- `scripts/sync-tutorial-wiki.rkt --check`: passed.
+- `scripts/check-tutorial-snippets.rkt`: `23 / 23` snippets passed under `#lang lsl` and RacketScript.
+- `scripts/check-retro-posters.rkt`: `10` raster posters verified.
+- `node tests/test-mobile-shell.mjs`: passed.
+- `mise run export-transcript`: `0` verification findings.
+- `mise run check-hygiene`: `0` secret patterns, `0` forbidden artifacts, `3` SHA-pinned workflows, `0` host-specific paths across `1,240` tracked files.
+- Full E2E (`tests/e2e/runner.mjs`, `547` tests): `505` passed. `LAUNCH-T1-F06-04` and `LAUNCH-T3-12` passed on targeted re-run after updating world counts from `10` to `11`. The remaining `40` failures are pre-existing unrelated drift: Adventure tests clicking buttons inside closed `#classic-controls-drawer` / `#mobile-verb-drawer` (`mobile-wiki-ux.e2e.mjs` `F13-*`, `T3-PW-18`, `T3-PW-20`), hidden `#game-status-hud`, server TTS endpoints returning `404` after ADR 0028 removed server TTS, and `withBrowserPage is not defined` in `LAUNCH-T1-F15-01..04`. Left untouched for a separate follow-up PR.
+
+### Handoff
+
+- Signed `aleph-mailbox` handoff sent and pushed to `akari`: `1798605539500_emily_Emily_LSL_Maintainer_425565.json` (`signed_principal=emily`, `pushed=True`).
+- Private audio summary uploaded to Google Drive folder `1eiYBVx9m1zh-bRwq1BVm7NSbkh9X6--F` (not shared publicly).
+
+_Tools invoked: `run_command` x14, `enter_plan_mode` x2, `exit_plan_mode` x2, `update_focus` x3, `read_file` x5, `edit_file`, `update_steps` x2, `write_file` x2_
+
+### Turn 199 — User (2026-12-30 03:59 UTC)
+
+Any untracked files?
+
+#### Assistant (2026-12-30 04:39 UTC)
+
+Yes. Only `docs/assets/branding/` in `leisure-suit-laravel` contains untracked files (18 files total, 9 SVG/PNG pairs):
+
+- [lsl-branding-sheet.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-branding-sheet.png) / [lsl-branding-sheet.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-branding-sheet.svg)
+- [lsl-icon-mask.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-icon-mask.png) / [lsl-icon-mask.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-icon-mask.svg)
+- [lsl-letterhead-1-fax.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-letterhead-1-fax.png) / [lsl-letterhead-1-fax.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-letterhead-1-fax.svg)
+- [lsl-letterhead-2-swiss.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-letterhead-2-swiss.png) / [lsl-letterhead-2-swiss.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-letterhead-2-swiss.svg)
+- [lsl-letterhead-3-workgroups.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-letterhead-3-workgroups.png) / [lsl-letterhead-3-workgroups.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-letterhead-3-workgroups.svg)
+- [lsl-logo-a-waterline.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-a-waterline.png) / [lsl-logo-a-waterline.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-a-waterline.svg)
+- [lsl-logo-b-reaching.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-b-reaching.png) / [lsl-logo-b-reaching.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-b-reaching.svg)
+- [lsl-logo-c-necktie.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-c-necktie.png) / [lsl-logo-c-necktie.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-c-necktie.svg)
+- [lsl-logo-d-workgroups.png](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-d-workgroups.png) / [lsl-logo-d-workgroups.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding/lsl-logo-d-workgroups.svg)
+
+`e12e/open-letter-web-devs` and `e12e/aleph-mailbox` have zero untracked files (`data/` in `open-letter-web-devs` is git-ignored).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x3_
+
+### Turn 200 — User (2026-12-30 04:12 UTC)
+
+Seems to be problems rendering markdown tables?
+And maybe some general rendering errors? Still seems we are a ways off from rendering an app in lsl as either a dedicated game, or web app - ie: a production build that looks like just a real game, or a real website/app?
+
+#### Assistant (2026-12-30 04:41 UTC)
+
+Audio summary (private Google Drive): [rendering-and-standalone-diagnosis-2026-12-30.opus](https://drive.google.com/file/d/1Qg1KBlnXEApSeMWIR_DtCI4ukZ0WEsKG/view?usp=drivesdk)
+- `maeve` (`mesm-tts`), `opus`, `48000 Hz`, mono, `164.3 s`, `1,430,411 B`, `69,645 bps`.
+
+### 1. Why Markdown tables broke in the screenshot
+
+- Neither parser implements GFM pipe tables (`| ... |` + `|---|`):
+  - Browser: `parseMarkdownBlocks` in [markdown.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/markdown.js#L430-L545) only handles headings, paragraphs, unordered lists (`-`/`*`), blockquotes, and fenced code blocks. It also omits ordered lists (`1.`) and horizontal rules (`---`).
+  - Portable Racket: `markdown->html` in [format.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/format.rkt#L1664-L1795) handles ordered lists, but omits pipe tables and horizontal rules.
+- Because table lines fall through to paragraph accumulation (`para.join(" ")`), every row collapses into one flat paragraph of pipe characters.
+- [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L1032-L1290) also has no `.markdown-prose table` or horizontal-scroll wrapper rules for narrow phone viewports.
+
+### 2. Why the screenshot shows older numbers (`67.1 MB`, `72,319 rps`)
+
+- GitHub Actions CI and Deploy workflows for Wave 4 (`49a1fb1`) were still in progress when checked, so `lsl.updraft.work` had not finished deploying Waves 2–4 yet.
+- Mobile browsers also retain the previous Service Worker cache until reloaded after a deploy completes.
+
+### 3. Why LSL still looks like a workbench instead of a dedicated game or web app
+
+- In the hosted portal (`lsl.updraft.work/#...`), opening a world runs inside the multi-world 3-mode hybrid shell (`.top-header` on top + fixed `.mode-tabs` `Web | Game | Build` bar at the bottom).
+- Even when a spec declares `Deploy as web only` or `Deploy as game only`, [modes.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/modes.css#L1670-L1681) only hides `.mode-switcher`, `#world-select`, and `#vote-board-btn`. The workbench `.top-header` (title, Audio, Search, and `...` overflow drawer) stays visible, and the full hybrid SPA (Canvas stage, tracker, editor, WebAuthn, all 11 bundled worlds) ships as one bundle.
+- [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js#L1855-L1930) (`sitePresentation: "standard-web"` / TAL/METAL templates) and native Racket SSR (`nsfw-lsl`) already demonstrate clean standalone output, but there is no first-class build target (e.g. `mise run build-app -- --world <file.lsl> --target web|game --out dist-app/`) that emits a single-purpose production build with zero workbench chrome and zero unused runtime code:
+  - `--target web`: design-native or TAL/METAL site chrome, no `.top-header`, no `Web | Game | Build` tabs, no Canvas/stage/tracker/editor JS, single world only.
+  - `--target game`: full-bleed Sierra/SCUMM viewport with title/save/audio overlay, no `.top-header`, no `Web | Game | Build` tabs, no Wiki/Wizard CSS or JS, single world only.
+
+### Proposed Next Steps
+
+1. Fix Markdown rendering across both [markdown.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/markdown.js) and [format.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/format.rkt) (GFM pipe tables with alignment and mobile horizontal-scroll wrapper, ordered lists `1.` in `markdown.js`, `---` horizontal rules, and `.markdown-prose` table/list/spacing CSS), then verify `lsl.updraft.work` after `49a1fb1` finishes deploying.
+2. Hide `.top-header` workbench chrome under `html[data-surface="web"]` / `html[data-surface="game"]` and add a standalone production build target (`--target web` and `--target game`).
+
+Which should I prioritize: Markdown rendering fixes first, standalone `--target web` / `--target game` production builds first, or a combined plan for both?
+
+_Tools invoked: `read_file` x10, `run_command` x8, `exit_plan_mode`, `write_file`_
+
+### Turn 201 — User (2026-12-30 04:25 UTC)
+
+We will need to note down some documentation going forward. We should write a small goal file that includes the goals of the project:
+- being fun
+- being inspired by text adventures
+- being actually useful to make real web applications
+- to be secure
+- to be easy to manage
+
+
+From a group perspective we also will need some kind of moderation or merge workflow. When we deploy this project publicly, we want anyone to be able to log in and do their own custom voiceovers, edit text, and even edit the system (maybe not the main system). Maybe we will have to set some sandbox that is per user but we will need to have:
+- some way for a user to be able to take ownership of their own sort of fork of the project, work on it, and share it
+- a way for users to merge in features from others in a secure manner
+
+
+We're going to need to put some thought into that before we can deploy. Otherwise it would be just a static application. Even with the local mode it wouldn't really be very useful or very powerful. But I could easily see people adding to the various mini games or creating new mini games and having a lot of fun playing each other's games and using, merging, and forking each other's features and stuff like that.
+
+#### Assistant (2026-12-30 04:44 UTC)
+
+Audio summary (private Google Drive): [goals-and-sandbox-adr-2026-12-30.opus](https://drive.google.com/file/d/1YMKqa6om3IizlUpiDsx_hm_3zYT80j4W/view?usp=drivesdk)
+- `maeve` (`mesm-tts`), `opus`, `48000 Hz`, mono, `145.2 s`, `1,251,772 B`, `68,965 bps`.
+
+Added and pushed commit `1c67092` on `main` (`docs/assets/branding/` left untouched):
+
+- [GOALS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GOALS.md): Records the five core goals (fun, text-adventure inspiration, real web applications, security, ease of management), the transition from static demo to a living multi-user platform, and explicit non-goals (no untrusted user JS/SQL/shell execution, no unreviewed writes to canonical worlds, no forced workbench chrome on deployed apps/games).
+- [0030-user-sandboxes-forks-and-secure-merges.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0030-user-sandboxes-forks-and-secure-merges.md) (`Proposed`): Builds on the existing D1 schema and pure Racket compiler to specify:
+  - Per-user sandbox forks (`parent_site_id`, `parent_version`, `root_template`, `visibility`, `forkable`, `moderation_state`) with copy-on-write media by `(sha256, r2_key)`.
+  - Optional selectable Voiceover Packs with creator attribution and mute fallback to on-device `mesm-tts`.
+  - Scoped, cherry-pickable `site_patches` (room, mini-game, rules, copy, voiceover pack) gated by compile/budget checks, static policy diff, WAF route diff, media verification, and an isolated live preview sandbox, with immutable `site_revisions` rollback checkpoints.
+  - Four trust tiers (`Guest`, `Verified Passkey User`, `Trusted Creator`, `Moderator / super_admin`), `moderation_reports`, soft-quarantine, hard takedowns, and audit logging.
+- Linked both documents from [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L72-L80) and [docs/adr/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md#L33-L34).
+
+### Verification
+
+- `mise run check-hygiene`: passed (`0` secret patterns, `0` forbidden artifacts, `0` host-specific paths across `1,243` tracked files).
+- `git push origin main`: `49a1fb1..1c67092`.
+
+### Open Decisions Recorded in ADR 0030
+
+1. Canonical upstream merges: export approved patches as GitHub Pull Requests, or apply as maintainer-approved D1 overlays?
+2. Community voiceovers: multiple selectable Voiceover Packs per public world, or one default voice track per fork?
+3. Initial per-user quotas (max sites, max voiceover MB/clips, public listing gate) for Cloudflare D1 + R2 budgets.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x8, `read_file` x4, `exit_plan_mode`, `update_steps` x4, `update_focus` x3, `write_file` x3, `edit_file` x3_
+
+### Turn 202 — User (2026-12-30 04:26 UTC)
+
+We will also need to come up with a story and a game design document so that we know where the user starts out and why. Starting in the alley might still be a good idea. Then we have the go-up for going into creative mode and then going in the bar for a guided tour via the bar drinks system, to go into all the other readily available applications.
+
+#### Assistant (2026-12-30 04:46 UTC)
+
+Audio summary (private Google Drive): [game-design-doc-2026-12-30.opus](https://drive.google.com/file/d/1sDCZWfXzG6CIgU8QYTMCuS53HoCQBZLE/view?usp=drivesdk)
+- `maeve` (`mesm-tts`), `opus`, `48000 Hz`, mono, `107.5 s`, `938,594 B`, `69,844 bps`.
+
+Added and pushed commit `4099429` on `main` (`docs/assets/branding/` left untouched; [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl) was not modified yet):
+
+- [GAME_DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GAME_DESIGN.md):
+  - **Starting point (`/alley`):** Player begins unauthenticated with `$25` cash behind Lefty's CRUD Bar, inspects the vintage ads and PowerBuilder sign, finds `The ID Card`, reads `The Bar Map`, and chooses between two branches.
+  - **Go `up` (`/office`, former *Floppies"R"us* attic):** Creative, builder, voiceover recording, Cloudflare vault, admin telemetry, and self-hosting loft.
+  - **Go `west` (`/bar` -> `north` `/vip`):** Lefty's guided tour and three-flight **Bar Drinks Menu** covering all 11 bundled worlds (with `Lighter Fluid` returning from each world to `/bar`), plus `Guest Taps` linking community forks and mini-games from [ADR 0030](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0030-user-sandboxes-forks-and-secure-merges.md).
+  - **Three-flight drink status:** 8 of 11 worlds currently have portal drinks (`oregon-trail`, `where-is-larry` x3, `blog-wiki`, `tiny-linkedin`, `chirper`, `rss-reader`, `client-homepage`); proposed drinks cover the remaining 3 (`Workshop Matcha` -> `webapp-tutorial`, `Workgroup Coffee` -> `nsfw-catalog`, `Handbook Earl Grey` -> `corporate-wiki`).
+- Linked from [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L72-L74) and [GOALS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GOALS.md#L21).
+
+### Verification
+
+- `mise run check-hygiene`: passed (`0` secret patterns, `0` forbidden artifacts, `0` host-specific paths across `1,245` tracked files).
+- `git push origin main`: `1c67092..4099429`.
+
+### Concrete Gaps Recorded for Follow-Up in `examples/leftys-crud-bar.lsl`
+
+1. Add the 3 missing portal drinks (`Workshop Matcha`, `Workgroup Coffee`, `Handbook Earl Grey`) and the `corporate-wiki` link on `The Bar Map`.
+2. Expand Lefty's `talk` / `examine` rules into the three-flight guided tour, pointing `up` across the alley for Creative/Operator mode.
+3. Add a dedicated creative/workbench desk trigger in `Larrys Office` (`/office`) that switches to Build mode, New World creation, or Fork Sandbox once ADR 0030 is implemented.
+
+_Tools invoked: `enter_plan_mode`, `read_file` x2, `exit_plan_mode`, `update_steps` x4, `update_focus` x3, `write_file` x2, `edit_file` x2, `run_command` x7_
+
+### Turn 203 — User (2026-12-30 04:28 UTC)
+
+We might, in fact, want an in-game UX. Imagine that we have this application level, which is like a corporate wiki or a named project, and then we have these rooms that are pages.
+
+We might also want to have, in game mode, a way to actually work with the system in a way that we had a game interface to things. I think we have that in some of the projects already and if not we should add or refine it.
+
+Like in a computer game where you go and interact with the terminal and then you get a terminal UI, we might want to do something similar there (rather than just having these layers of texts and other stuff).
+
+#### Assistant (2026-12-30 04:47 UTC)
+
+Waiting 65 seconds for the Google Drive per-minute API rate limit window to reset before uploading `diegetic-terminal-ux-2026-12-30.opus`. Commit `28ad5ab` (`docs/GAME_DESIGN.md`) is already pushed and verified.
+
+_Tools invoked: `enter_plan_mode`, `read_file` x2, `run_command` x8, `exit_plan_mode`, `update_steps` x3, `update_focus` x3, `edit_file`, `write_file`, `schedule`_
+
+#### Assistant (2026-12-30 04:49 UTC)
+
+Audio summary (private Google Drive): [diegetic-terminal-ux-2026-12-30.opus](https://drive.google.com/file/d/1GfYdtAdSiPSDbO_6nNH2aU-PHUyKI7MG/view?usp=drivesdk)
+- `maeve` (`mesm-tts`), `opus`, `48000 Hz`, mono, `98.0 s`, `850,015 B`, `69,384 bps`.
+
+Added **Section 5: Diegetic In-Game Terminal & Project-Room UX** to [GAME_DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GAME_DESIGN.md#L76-L125) and pushed commit `28ad5ab` to `main` (no code or `.lsl` worlds modified yet; `docs/assets/branding/` left untouched).
+
+### Summary of What Was Documented
+
+- **Two-level model (project -> rooms as pages):** Each named application (`corporate-wiki`, `blog-wiki`, `nsfw-catalog`, or a user's fork) is a world; each room maps to a route/page/section. Walking navigates pages, and interacting with an in-room Terminal/Workstation edits or inspects the system inside Game mode.
+- **Existing foundation:**
+  - [rules.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/compiler/rules.rkt#L452-L456) (`open screen "<tab>"`) parses 9 targets (`form`, `datasheet`, `modern`, `vintage`, `vault`, `publish`, `self-host`, `admin`, `media`).
+  - [computer-ui.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/computer-ui.js#L23-L28) renders 4 schema-driven screens (`Form View`, `Datasheet View`, `Modern Web`, `Vintage CRT / 1996`) with zero hardcoded world IDs.
+  - Only 2 of 11 worlds currently wire `open screen` props ([leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L297-L308) and [webapp-tutorial.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/webapp-tutorial.lsl#L154)).
+- **Target diegetic terminal UX:** Clean room stage outside the terminal, full-frame bezel takeover on interaction (active project/route status line, keyboard-first, `Esc` / `Log Out` back to room), and unified terminal views for `Form`/`Datasheet` editing, CRT/CLI shell commands, `Modern Web` preview, and a proposed `Spec & Studio` tab (`open screen "spec"` / `"build"`).
+- **Two new gaps added to Section 8:**
+  - Standard diegetic terminal pack (`open screen "spec"` / `"terminal"` plus optional `Include "terminal".` / in-room terminal prop across application worlds).
+  - Stripping remaining workbench chrome in dedicated Game mode so the room stage and its terminal are the entire interface.
+
+### Verification
+
+- `mise run check-hygiene`: passed (`0` secret patterns, `0` forbidden artifacts, `0` host-specific paths across `1,246` tracked files).
+- `git push origin main`: `4099429..28ad5ab`.
+
+_Tools invoked: `run_command` x2, `update_steps`_
+
+### Turn 204 — User (2026-12-30 05:28 UTC)
+
+Perhaps we could draw some inspiration from hypercard, FileMaker, Dreamweaver? And Xanadu? Maybe transclutions might be a way to include and remix other people's contributions and functionality? Or simply allow sharing and inclusion of stages/locations - via adding a path to them?
+
+We need to land on a set of logo/branding - imagine pitching to IBM in 1979 - how would our faxes look?
+
+We need a better default audio score as mod files. Something that smells like beach and pina colada, feels like nodding off I first class on a Concorde.
+
+Formulate a detailed plan covering all current pending ideas and fixes. Make sure we end up without uncommitted stuff - and without any dead code, documentation or content.
+
+#### Assistant (2026-12-30 05:32 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1np1DUj7Vg95Or-vajhJkISb0Zo8sZZ-K/view
+`opus`, `48000 Hz`, mono, `136.0 s`, `1,185,176 B`
+
+The 7-track master roadmap and cleanup plan has been written to [master-roadmap-plan-2026-12-30.md](<local-artifact>). No repository files were modified.
+
+Open decisions needed before starting execution:
+
+1. **1979 IBM Fax Logo Selection (Track 2):** Confirm using **Waterline `lsl` with IBM-1979 horizontal scanline bars** (`lsl-logo-a-waterline.svg` refined into a 1-bit monochrome fax mark plus two-tone digital variant) as the canonical logo, and confirm deleting the 18 untracked scratch files in `docs/assets/branding/` and the 5.9 MB AI exploration JPEGs in `docs/assets/brand/` once the final SVGs and `telefax-1979.html` are committed.
+2. **Track Execution Order:** Recommended order is Track 0 -> Tracks 1, 2, and 3 in parallel -> Track 4 -> Track 5 -> Track 6. Confirm if you want a different priority.
+3. **ADR 0030 Canonical World Merges (Track 6):** When an admin accepts a community patch targeting a built-in canonical world (`leftys-bar`, `oregon-trail`, etc.), choose between exporting a Git PR to `e12e/leisure-suit-laravel` (recommended so Git remains source of truth) or applying a live D1 overlay on Edge.
+4. **Community Voiceover Switching (Track 6):** Confirm supporting selectable named **Voiceover Packs** rather than a single global override track.
+
+_Tools invoked: `read_file` x19, `run_command` x12, `update_focus` x5, `exit_plan_mode`, `write_file` x2_
+
+### Turn 205 — User (2026-12-30 14:03 UTC)
+
+/grill-me
+
+#### Assistant (2026-12-30 14:08 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1UPKwf4XZXy0AJAIgR0UQQ4ppDW6Nwj9k/view
+`opus`, `48000 Hz`, mono, `92.1 s`, `798,243 B`
+
+The finalized plan incorporating all 9 decisions from `/grill-me` is updated in [master-roadmap-plan-2026-12-30.md](<local-artifact>). All design decisions are locked with zero open questions, and no repository files have been edited.
+
+Confirm when you are ready to start **Milestone A** (Track 0 -> Tracks 1, 2, and 3 -> Track 4). You can also use `/teamwork` if you want Tracks 1, 2, and 3 executed in parallel after Track 0 finishes.
+
+_Tools invoked: `ask_question` x9, `exit_plan_mode`, `update_focus` x4, `write_file` x2, `run_command` x3_
+
+### Turn 206 — User (2026-12-30 14:15 UTC)
+
+/teamwork
+
+#### Assistant (2026-12-30 14:16 UTC)
+
+Handed Milestone A (Tracks 0–4) and the finalized plan context ([master-roadmap-plan-2026-12-30.md](<local-artifact>)) to the `teamwork` subagent ([Milestone A Delivery Team](conversation://[REDACTED_UUID])).
+
+Updates, questions, or completion reports from the team will be relayed here as they arrive.
+
+_Tools invoked: `invoke_subagent`_
+
+#### Assistant (2026-12-30 14:16 UTC)
+
+Update from the Teamwork subagent:
+
+> Your Teamwork run is being prepared. Before execution begins, unless you asked to skip the interview, we are putting together a short task interview to confirm the requirement details with you—the run will start once you review and approve the task prompt (or skip straight to recommended defaults). Tip: Whenever you already have a ready-to-run prompt, you can start your request with `[skip-interview]` (right after the slash command, if using one) to jump straight to execution.
+
+Reply here if you want to skip the interview (since all 9 decisions were settled in `/grill-me`) or wait for the interview questions to arrive.
+
+#### Assistant (2026-12-30 14:23 UTC)
+
+Forwarded your interview answers to the Teamwork interviewer. Waiting for the task prompt draft for review.
+
+_Tools invoked: `ask_question`, `send_message`_
+
+#### Assistant (2026-12-30 14:25 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1Uk0MT50q5mJtvzKhj0XFdT-2kJaodoss/view
+`opus`, `48000 Hz`, mono, `62.6 s`, `543,502 B`
+
+Expecting this to execute Milestone A (Tracks 0 through 4) as specified in the roadmap plan and deliver a verified pull request with a clean working tree; say so if you want it broken up differently.
+
+Draft prompt: [teamwork_prompt_b01bfcc1-b7d1-424e-8838-4b963ca5f3c1.md](<local-artifact>)
+
+Reply here to approve the draft as written or specify any changes.
+
+_Tools invoked: `exit_plan_mode`, `update_focus` x4, `write_file` x2, `run_command` x4_
+
+### Turn 207 — User (2026-12-30 16:47 UTC)
+
+Go
+
+#### Assistant (2026-12-30 16:48 UTC)
+
+Approved task prompt sent. The Teamwork team ([Milestone A Delivery Team](conversation://[REDACTED_UUID])) is starting Milestone A (Tracks 0–4). Updates and the pull request report will be relayed here as they arrive.
+
+_Tools invoked: `send_message`_
+
+#### Assistant (2026-12-30 16:48 UTC)
+
+Update from the Teamwork subagent:
+
+> Your Teamwork run has started—execution is now under way. You can ask for a status update at any time.

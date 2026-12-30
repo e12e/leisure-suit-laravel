@@ -106,19 +106,204 @@ function stripInlineMarkdownPlain(text) {
   return tokensRawPlainText(tokenizeInline(String(text || ""), EMPTY_LOOKUP));
 }
 
+function findValidWikilinkClose(s, findWikiClose, openPos) {
+  const close = findWikiClose(openPos + 2);
+  if (close === -1) return -1;
+  const inner = s.slice(openPos + 2, close);
+  if (inner.includes("[") || inner.includes("]") || inner.includes("\n")) return -1;
+  return close;
+}
+
+function hasUnescapedPipe(line) {
+  const s = String(line || "");
+  if (!s.includes("|")) return false;
+  const len = s.length;
+  const findWikiClose = makeCachedFinder(s, "]]");
+  for (let i = 0; i < len; i += 1) {
+    const ch = s[i];
+    if (ch === "\\" && i + 1 < len && s[i + 1] === "|") {
+      i += 1;
+      continue;
+    }
+    if (ch === "[" && i + 1 < len && s[i + 1] === "[") {
+      const close = findValidWikilinkClose(s, findWikiClose, i);
+      if (close !== -1) {
+        i = close + 1;
+      }
+      continue;
+    }
+    if (ch === "|") return true;
+  }
+  return false;
+}
+
+function parseTableRowCells(line) {
+  const trimmed = String(line || "").trim();
+  const len = trimmed.length;
+  if (len === 0) return [];
+  if (len === 1 && trimmed[0] === "|") return [""];
+  const findWikiClose = makeCachedFinder(trimmed, "]]");
+  let i = trimmed[0] === "|" ? 1 : 0;
+  let buf = "";
+  const cells = [];
+  let trailingOuterPipe = false;
+  while (i < len) {
+    const ch = trimmed[i];
+    if (ch === "\\" && i + 1 < len && trimmed[i + 1] === "|") {
+      buf += "|";
+      i += 2;
+      continue;
+    }
+    if (ch === "[" && i + 1 < len && trimmed[i + 1] === "[") {
+      const close = findValidWikilinkClose(trimmed, findWikiClose, i);
+      if (close !== -1) {
+        buf += trimmed.slice(i, close + 2);
+        i = close + 2;
+        continue;
+      }
+    }
+    if (ch === "|") {
+      cells.push(buf.trim());
+      buf = "";
+      if (i + 1 === len) {
+        trailingOuterPipe = true;
+        break;
+      }
+      i += 1;
+      continue;
+    }
+    buf += ch;
+    i += 1;
+  }
+  if (!trailingOuterPipe) {
+    cells.push(buf.trim());
+  }
+  return cells;
+}
+
+function parseTableSeparatorCell(cell) {
+  const s = String(cell || "").trim();
+  if (!/^:?-{3,}:?$/.test(s)) return null;
+  const left = s.startsWith(":");
+  const right = s.endsWith(":");
+  if (left && right) return "center";
+  if (right) return "right";
+  if (left) return "left";
+  return "none";
+}
+
+function parseTableSeparatorRow(line) {
+  const tline = String(line || "").trim();
+  if (!tline) return null;
+  const cells = parseTableRowCells(tline);
+  if (cells.length === 0) return null;
+  if (!tline.includes("|") && cells.length < 2) return null;
+  const aligns = [];
+  for (const cell of cells) {
+    const align = parseTableSeparatorCell(cell);
+    if (!align) return null;
+    aligns.push(align);
+  }
+  return aligns;
+}
+
+function isHrLine(line) {
+  return /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(String(line || ""));
+}
+
+function matchOrderedListText(line) {
+  const m = /^\s*\d+\.\s+(.+)$/.exec(String(line || ""));
+  if (!m) return null;
+  const rest = m[1].trim();
+  return rest ? rest : null;
+}
+
+function matchUnorderedListText(line) {
+  const m = /^\s*[-*+]\s+(.+)$/.exec(String(line || ""));
+  if (!m) return null;
+  const rest = m[1].trim();
+  return rest ? rest : null;
+}
+
+function isTableBodyRow(line) {
+  const s = String(line || "");
+  const trimmed = s.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("```")) return false;
+  if (isHrLine(s)) return false;
+  if (/^ {0,3}(#{1,6})[ \t]+(.+)$/.test(s)) return false;
+  if (/^>\s?(.*)$/.test(s)) return false;
+  if (matchUnorderedListText(s) !== null) return false;
+  if (matchOrderedListText(s) !== null) return false;
+  return hasUnescapedPipe(s);
+}
+
+function normalizeTableRow(cells, colCount) {
+  const out = [];
+  for (let i = 0; i < colCount; i += 1) {
+    out.push(i < cells.length ? cells[i] : "");
+  }
+  return out;
+}
+
+function tableCellsPlainText(cells) {
+  const parts = [];
+  for (const cell of cells) {
+    const plain = stripInlineMarkdownPlain(cell).replace(/\s+/g, " ").trim();
+    if (plain) parts.push(plain);
+  }
+  return parts.join(" ");
+}
+
 export function fallbackMarkdownExcerpt(md, maxLen = 160) {
   if (typeof md !== "string") return "";
   const limit = Number.isFinite(maxLen) && maxLen > 0 ? Math.floor(maxLen) : 160;
-  const lines = md.replace(/\r\n/g, "\n").split("\n");
+  const lines = md.replace(/\r\n?/g, "\n").split("\n");
   let inCode = false;
+  let inTable = false;
   const parts = [];
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     const trimmed = line.trim();
     if (trimmed.startsWith("```")) {
       inCode = !inCode;
+      inTable = false;
       continue;
     }
-    if (inCode || !trimmed) continue;
+    if (inCode) continue;
+    if (!trimmed) {
+      inTable = false;
+      continue;
+    }
+    if (!inTable && hasUnescapedPipe(line) && i + 1 < lines.length) {
+      const hdr = parseTableRowCells(line);
+      const sep = parseTableSeparatorRow(lines[i + 1]);
+      if (sep && hdr.length > 0 && hdr.length === sep.length) {
+        inTable = true;
+        i += 1;
+        const plain = tableCellsPlainText(hdr);
+        if (plain) parts.push(plain);
+        continue;
+      }
+    }
+    if (parseTableSeparatorRow(line)) {
+      continue;
+    }
+    if (isHrLine(line)) {
+      inTable = false;
+      continue;
+    }
+    if (inTable && isTableBodyRow(line)) {
+      const plain = tableCellsPlainText(parseTableRowCells(line));
+      if (plain) parts.push(plain);
+      continue;
+    }
+    inTable = false;
+    if (trimmed.startsWith("|") && hasUnescapedPipe(line)) {
+      const plain = tableCellsPlainText(parseTableRowCells(line));
+      if (plain) parts.push(plain);
+      continue;
+    }
     const hMatch = line.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
     const stripped = hMatch
       ? stripAtxTrailingHashes(hMatch[2])
@@ -131,10 +316,12 @@ export function fallbackMarkdownExcerpt(md, maxLen = 160) {
   }
   const joined = parts.join(" ").replace(/\s+/g, " ").trim();
   if (joined.length <= limit) return joined;
-  const slice = joined.slice(0, Math.max(0, limit - 3));
-  const lastSpace = slice.lastIndexOf(" ");
-  const cut = lastSpace > Math.floor(limit / 2) ? lastSpace : slice.length;
-  return `${slice.slice(0, cut).trim()}...`;
+  if (limit <= 3) return joined.slice(0, limit);
+  const maxCut = limit - 3;
+  const minCut = Math.floor(limit / 2);
+  const lastSpace = joined.lastIndexOf(" ", maxCut);
+  const cut = lastSpace >= minCut && lastSpace > 0 ? lastSpace : maxCut;
+  return `${joined.slice(0, cut).trim()}...`;
 }
 
 export function fallbackMarkdownToc(md) {
@@ -428,12 +615,13 @@ function tokenizeInline(rawText, lookup, depth = 0) {
 }
 
 function parseMarkdownBlocks(mdText, lookup) {
-  const src = String(mdText ?? "").replace(/\r\n/g, "\n");
+  const src = String(mdText ?? "").replace(/\r\n?/g, "\n");
   if (!src.trim()) return [];
 
   const lines = src.split("\n");
   const blocks = [];
   let para = [];
+  let listKind = null;
   let listItems = [];
   let quoteLines = [];
   let inCode = false;
@@ -449,9 +637,10 @@ function parseMarkdownBlocks(mdText, lookup) {
   const flushList = () => {
     if (listItems.length === 0) return;
     blocks.push({
-      kind: "list",
+      kind: listKind === "ol" ? "olist" : "list",
       items: listItems.map((item) => tokenizeInline(item, lookup)),
     });
+    listKind = null;
     listItems = [];
   };
 
@@ -475,7 +664,8 @@ function parseMarkdownBlocks(mdText, lookup) {
     codeLines = [];
   };
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     if (inCode) {
       if (line.trim().startsWith("```")) {
         flushCode();
@@ -502,6 +692,37 @@ function parseMarkdownBlocks(mdText, lookup) {
       continue;
     }
 
+    if (hasUnescapedPipe(line) && i + 1 < lines.length) {
+      const headerCells = parseTableRowCells(line);
+      const aligns = parseTableSeparatorRow(lines[i + 1]);
+      if (aligns && headerCells.length > 0 && aligns.length === headerCells.length) {
+        flushPara();
+        flushList();
+        flushQuote();
+        i += 1;
+        const bodyRows = [];
+        while (i + 1 < lines.length && isTableBodyRow(lines[i + 1])) {
+          i += 1;
+          bodyRows.push(normalizeTableRow(parseTableRowCells(lines[i]), headerCells.length));
+        }
+        blocks.push({
+          kind: "table",
+          alignments: aligns,
+          headers: headerCells.map((c) => tokenizeInline(c, lookup)),
+          rows: bodyRows.map((row) => row.map((c) => tokenizeInline(c, lookup))),
+        });
+        continue;
+      }
+    }
+
+    if (isHrLine(line)) {
+      flushPara();
+      flushList();
+      flushQuote();
+      blocks.push({ kind: "hr" });
+      continue;
+    }
+
     const headingMatch = line.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
     if (headingMatch) {
       flushPara();
@@ -524,11 +745,23 @@ function parseMarkdownBlocks(mdText, lookup) {
       continue;
     }
 
-    const listMatch = line.match(/^\s*[-*]\s+(.+)$/);
-    if (listMatch) {
+    const ulistItem = matchUnorderedListText(line);
+    if (ulistItem !== null) {
       flushPara();
       flushQuote();
-      listItems.push(listMatch[1]);
+      if (listKind === "ol") flushList();
+      listKind = "ul";
+      listItems.push(ulistItem);
+      continue;
+    }
+
+    const olistItem = matchOrderedListText(line);
+    if (olistItem !== null) {
+      flushPara();
+      flushQuote();
+      if (listKind === "ul") flushList();
+      listKind = "ol";
+      listItems.push(olistItem);
       continue;
     }
 
@@ -574,6 +807,20 @@ function serializeInline(tok) {
   }
 }
 
+function tableAlignAttr(align) {
+  if (align === "left" || align === "center" || align === "right") {
+    return ` style="text-align:${align}"`;
+  }
+  return "";
+}
+
+function applyDomCellAlign(el, align) {
+  if (align === "left" || align === "center" || align === "right") {
+    if (!el.style) el.style = {};
+    el.style.textAlign = align;
+  }
+}
+
 export function renderMarkdown(mdText, pageIndex = []) {
   const lookup = buildLookupMap(pageIndex);
   const blocks = parseMarkdownBlocks(mdText, lookup);
@@ -592,6 +839,17 @@ export function renderMarkdown(mdText, pageIndex = []) {
           return `<p>${block.inlines.map(serializeInline).join("")}</p>`;
         case "list":
           return `<ul>${block.items.map((it) => `<li>${it.map(serializeInline).join("")}</li>`).join("")}</ul>`;
+        case "olist":
+          return `<ol>${block.items.map((it) => `<li>${it.map(serializeInline).join("")}</li>`).join("")}</ol>`;
+        case "hr":
+          return `<hr class="md-hr">`;
+        case "table": {
+          const thead = `<thead><tr>${block.headers.map((cell, idx) => `<th${tableAlignAttr(block.alignments[idx])}>${cell.map(serializeInline).join("")}</th>`).join("")}</tr></thead>`;
+          const tbodyRows = block.rows
+            .map((row) => `<tr>${row.map((cell, idx) => `<td${tableAlignAttr(block.alignments[idx])}>${cell.map(serializeInline).join("")}</td>`).join("")}</tr>`)
+            .join("");
+          return `<div class="md-table-wrap"><table class="md-table">${thead}<tbody>${tbodyRows}</tbody></table></div>`;
+        }
         case "blockquote":
           return `<blockquote><p>${block.lines.map((l) => l.map(serializeInline).join("")).join("<br>")}</p></blockquote>`;
         case "codeblock": {
@@ -711,14 +969,47 @@ export function renderMarkdownDom(doc, mdText, pageIndex = [], handlers = {}) {
       const p = doc.createElement("p");
       appendInlineNodes(doc, p, block.inlines, handlers);
       container.append(p);
-    } else if (block.kind === "list") {
-      const ul = doc.createElement("ul");
+    } else if (block.kind === "list" || block.kind === "olist") {
+      const listEl = doc.createElement(block.kind === "olist" ? "ol" : "ul");
       for (const itemInlines of block.items) {
         const li = doc.createElement("li");
         appendInlineNodes(doc, li, itemInlines, handlers);
-        ul.append(li);
+        listEl.append(li);
       }
-      container.append(ul);
+      container.append(listEl);
+    } else if (block.kind === "hr") {
+      const hr = doc.createElement("hr");
+      hr.className = "md-hr";
+      container.append(hr);
+    } else if (block.kind === "table") {
+      const wrap = doc.createElement("div");
+      wrap.className = "md-table-wrap";
+      const table = doc.createElement("table");
+      table.className = "md-table";
+      const thead = doc.createElement("thead");
+      const headTr = doc.createElement("tr");
+      block.headers.forEach((cellInlines, idx) => {
+        const th = doc.createElement("th");
+        applyDomCellAlign(th, block.alignments[idx]);
+        appendInlineNodes(doc, th, cellInlines, handlers);
+        headTr.append(th);
+      });
+      thead.append(headTr);
+      table.append(thead);
+      const tbody = doc.createElement("tbody");
+      for (const row of block.rows) {
+        const tr = doc.createElement("tr");
+        row.forEach((cellInlines, idx) => {
+          const td = doc.createElement("td");
+          applyDomCellAlign(td, block.alignments[idx]);
+          appendInlineNodes(doc, td, cellInlines, handlers);
+          tr.append(td);
+        });
+        tbody.append(tr);
+      }
+      table.append(tbody);
+      wrap.append(table);
+      container.append(wrap);
     } else if (block.kind === "blockquote") {
       const bq = doc.createElement("blockquote");
       for (const lineInlines of block.lines) {

@@ -139,10 +139,10 @@
     (room-def 'alley "The Back Alley" "/alley" "A damp alley." "alley.svg"
               (hasheq 'west 'bar)
               (hasheq 'id-card (hotspot-def 72 78 14 12))
-              "alley-vice"
+              "mach2-midnight"
               "Rain-slick brick alley in neon noir."
               (hasheq 'west (hotspot-def 3 32 11 46))))
-  (check-equal? (room-def-soundtrack ext-room) "alley-vice")
+  (check-equal? (room-def-soundtrack ext-room) "mach2-midnight")
   (check-equal? (room-def-visual-prompt ext-room) "Rain-slick brick alley in neon noir.")
   (check-equal? (hash-ref (room-def-exit-hotspots ext-room) 'west)
                 (hotspot-def 3 32 11 46))
@@ -167,14 +167,14 @@
                 "all"
                 "editorial"
                 "Site Directory"
-                "space-editorial"
+                "pina-colada-cove"
                 '(thing map)))
   (check-equal? (world-spec-subtitle ext-spec) "Subtitle here")
   (check-equal? (world-spec-default-mode ext-spec) "browse")
   (check-equal? (world-spec-default-scope ext-spec) "all")
   (check-equal? (world-spec-theme ext-spec) "editorial")
   (check-equal? (world-spec-map-title ext-spec) "Site Directory")
-  (check-equal? (world-spec-soundtrack ext-spec) "space-editorial")
+  (check-equal? (world-spec-soundtrack ext-spec) "pina-colada-cove")
   (check-equal? (world-spec-status-kinds ext-spec) '(thing map))
 
   ;; visual-prompt preserved across update, move, and serialization round-trip

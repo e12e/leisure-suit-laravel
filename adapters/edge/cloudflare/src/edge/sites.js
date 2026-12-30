@@ -291,6 +291,7 @@ export function defaultStateForWorld(worldTemplate, blueprint = null) {
 const SITE_META_LIMITS = {
   sponsorUrl: 512,
   sitePresentation: 32,
+  deploySurface: 16,
   themePreset: 32,
   design: 32,
   brandAccent: 16,

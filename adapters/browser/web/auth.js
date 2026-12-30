@@ -2169,12 +2169,16 @@ export function createAuthController(options = {}) {
 
   async function probeSession() {
     const myProbeGen = ++sessionGeneration;
-    if (!forceProbe && isStaticSandboxOrigin(locationObj)) {
+    const isNativeServer = app?.getTransport?.()?.mode === "server";
+    if (!forceProbe && (isStaticSandboxOrigin(locationObj) || isNativeServer)) {
       edgeAvailable = false;
       authenticated = false;
       user = null;
-      fallbackReason =
-        locationObj?.protocol === "file:" ? "file-protocol" : "github-pages";
+      fallbackReason = isNativeServer
+        ? "native-server"
+        : locationObj?.protocol === "file:"
+          ? "file-protocol"
+          : "github-pages";
       renderAll();
       return getState();
     }

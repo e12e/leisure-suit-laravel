@@ -8,7 +8,7 @@ Default scope is "all".
 Theme is "editorial".
 Design is "dokuwiki".
 Map title is "Workshop Map".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Post and WikiPage.
 
 Include "auth".

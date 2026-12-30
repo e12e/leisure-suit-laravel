@@ -33,40 +33,6 @@ const NON_HUB_WORLDS = [
 
 const TEST_KEY_GEMINI_MASKED = "lsl-test-gemini-secret-0000000000009x2a";
 
-function makeSyntheticGoogleKey() {
-  return "AI" + "zaSyTestFakeKey1234567890abcdef";
-}
-
-function makeMockGeminiAudioResponse(bytesText = "RIFF0000WAVEfmt ") {
-  const b64 = Buffer.from(bytesText, "utf8").toString("base64");
-  return {
-    status: 200,
-    json: {
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                inlineData: {
-                  mimeType: "audio/wav",
-                  data: b64,
-                },
-              },
-            ],
-          },
-        },
-      ],
-      outputs: [
-        {
-          type: "audio",
-          mimeType: "audio/wav",
-          data: b64,
-        },
-      ],
-    },
-  };
-}
-
 async function setupUserWithGeminiKey(h, { handle = "tts_user", apiKey = TEST_KEY_GEMINI_MASKED } = {}) {
   const user = await h.registerPasskeyUser({ handle, displayName: handle });
   const stepUp = await h.performStepUp({
@@ -332,29 +298,39 @@ function findDrinkNameForTarget(allThings, worldIdPattern, routePattern = null) 
 
 export function registerTests(suite) {
   // =========================================================================
-  // F03 — Tier 2 BYOK Gemini Neural TTS (Boundary/Error)
+  // F03 — ADR 0028 Retired Server/Edge TTS & On-Device mesm-tts Boundaries
   // =========================================================================
 
   suite.test({
     id: "LAUNCH-T2-F03-01",
     feature: 3,
     tier: 2,
-    title: "POST /api/ai/tts without session cookie returns 401 and makes zero upstream calls",
-    tags: ["edge", "tts", "auth", "boundary"],
+    title: "Retired POST /api/ai/tts and /api/ai/generate-audio fail closed with 404 even when authenticated",
+    tags: ["edge", "tts", "adr-0028", "boundary"],
     fn: async () => {
       const h = edge.createEdgeHarness();
       try {
+        const { user } = await setupUserWithGeminiKey(h, { handle: "tts_retired_edge" });
         await edge.withMockedFetch(
-          async () => makeMockGeminiAudioResponse(),
+          async () => ({ status: 500, body: "unexpected upstream call" }),
           async (mock) => {
-            const res = await h.requestJson("/api/ai/tts", {
-              method: "POST",
-              reqOrigin: h.origin,
-              body: { text: "Welcome to Lefty's Bar." },
-            });
-            assert.equal(res.status, 401, `Expected 401 unauthenticated, got ${res.status}: ${res.text}`);
-            assert.equal(res.json?.ok, false);
-            assert.equal(mock.calls.length, 0, "Unauthenticated TTS request must never call upstream");
+            for (const endpoint of ["/api/ai/tts", "/api/ai/generate-audio"]) {
+              const anonRes = await h.requestJson(endpoint, {
+                method: "POST",
+                reqOrigin: h.origin,
+                body: { text: "Welcome to Lefty's Bar." },
+              });
+              assert.equal(anonRes.status, 404, `Expected 404 unauthenticated on ${endpoint}, got ${anonRes.status}`);
+
+              const authRes = await h.requestJson(endpoint, {
+                method: "POST",
+                cookie: user.cookie,
+                reqOrigin: h.origin,
+                body: { text: "Welcome to Lefty's Bar." },
+              });
+              assert.equal(authRes.status, 404, `Expected 404 authenticated on ${endpoint}, got ${authRes.status}`);
+            }
+            assert.equal(mock.calls.length, 0, "Retired TTS routes must never invoke upstream fetch");
           },
         );
       } finally {
@@ -367,21 +343,21 @@ export function registerTests(suite) {
     id: "LAUNCH-T2-F03-02",
     feature: 3,
     tier: 2,
-    title: "POST /api/ai/tts rejects cross-origin Sec-Fetch-Site and mismatched Origin with 403",
-    tags: ["edge", "tts", "csrf", "security"],
+    title: "Edge AI endpoints enforce CSRF origin checks (403) and SSRF endpoint override blocks (400 SSRF_FORBIDDEN)",
+    tags: ["edge", "tts", "csrf", "ssrf", "security"],
     fn: async () => {
       const h = edge.createEdgeHarness();
       try {
         const { user } = await setupUserWithGeminiKey(h, { handle: "tts_csrf" });
         await edge.withMockedFetch(
-          async () => makeMockGeminiAudioResponse(),
+          async () => ({ status: 200, json: { ok: true } }),
           async (mock) => {
-            const crossSiteRes = await h.requestJson("/api/ai/tts", {
+            const crossSiteRes = await h.requestJson("/api/ai/generate-draft", {
               method: "POST",
               cookie: user.cookie,
               reqOrigin: h.origin,
               headers: { "sec-fetch-site": "cross-site" },
-              body: { text: "Hello" },
+              body: { prompt: "Write a short bar intro." },
             });
             assert.equal(
               crossSiteRes.status,
@@ -390,19 +366,36 @@ export function registerTests(suite) {
             );
             assert.equal(crossSiteRes.json?.ok, false);
 
-            const badOriginRes = await h.requestJson("/api/ai/tts", {
+            const badOriginRes = await h.requestJson("/api/ai/generate-draft", {
               method: "POST",
               cookie: user.cookie,
               reqOrigin: "https://evil.example",
-              body: { text: "Hello" },
+              body: { prompt: "Write a short bar intro." },
             });
             assert.equal(
               badOriginRes.status,
               403,
               `Expected 403 for mismatched Origin, got ${badOriginRes.status}`,
             );
-            assert.equal(badOriginRes.json?.ok, false);
-            assert.equal(mock.calls.length, 0, "CSRF-blocked TTS must not invoke upstream");
+
+            const baseUrlRes = await h.requestJson("/api/ai/generate-draft", {
+              method: "POST",
+              cookie: user.cookie,
+              reqOrigin: h.origin,
+              body: { prompt: "Hello", baseUrl: "https://evil.example/v1" },
+            });
+            assert.equal(baseUrlRes.status, 400, `Expected 400 SSRF_FORBIDDEN, got ${baseUrlRes.status}`);
+            assert.equal(baseUrlRes.json?.code, "SSRF_FORBIDDEN");
+
+            const endpointRes = await h.requestJson("/api/ai/generate-image", {
+              method: "POST",
+              cookie: user.cookie,
+              reqOrigin: h.origin,
+              body: { prompt: "Neon alley", endpoint: "http://127.0.0.1:9999/img" },
+            });
+            assert.equal(endpointRes.status, 400);
+            assert.equal(endpointRes.json?.code, "SSRF_FORBIDDEN");
+            assert.equal(mock.calls.length, 0, "CSRF/SSRF-blocked AI calls must never perform outbound fetch");
           },
         );
       } finally {
@@ -415,38 +408,68 @@ export function registerTests(suite) {
     id: "LAUNCH-T2-F03-03",
     feature: 3,
     tier: 2,
-    title: "POST /api/ai/tts rejects endpoint override fields with 400 SSRF_FORBIDDEN",
-    tags: ["edge", "tts", "ssrf", "security"],
+    title: "mesm-tts tts-engine.js enforces offline-only voice fallback and zero external fetches",
+    tags: ["edge", "tts", "mesm-tts", "ssrf", "security"],
     fn: async () => {
-      const h = edge.createEdgeHarness();
-      try {
-        const { user } = await setupUserWithGeminiKey(h, { handle: "tts_ssrf" });
-        await edge.withMockedFetch(
-          async () => makeMockGeminiAudioResponse(),
-          async (mock) => {
-            const baseUrlRes = await h.requestJson("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "Hello", baseUrl: "https://evil.example/v1" },
+      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+        const audit = await page.eval(async () => {
+          const {
+            MESM_DEFAULT_VOICE,
+            resolveMesmVoice,
+            installOptionalVoice,
+            speakWithMesmTts,
+          } = await import("/tts-engine.js");
+          const fallbackUnknown = resolveMesmVoice("narrator", "../../evil-voice");
+          const fallbackEmpty = resolveMesmVoice("", "");
+          let unknownRejected = false;
+          try {
+            await installOptionalVoice("https://evil.example/bad.pdn");
+          } catch {
+            unknownRejected = true;
+          }
+          const fetchCalls = [];
+          const origFetch = window.fetch;
+          window.fetch = async (url, ...rest) => {
+            fetchCalls.push(String(url));
+            return origFetch.call(window, url, ...rest);
+          };
+          try {
+            const played = [];
+            const synthRes = await speakWithMesmTts("Offline bar narration.", {
+              selectedVoiceKey: "nonexistent-voice",
+              isWasmSimdSupported: () => true,
+              synthesizeSpeech: async (_text, cfg) => ({
+                samples: new Float32Array(120),
+                sampleRate: 24000,
+                voice: cfg.voice,
+              }),
+              playAudio: async (_wav, meta) => {
+                played.push(meta.voice);
+                return true;
+              },
             });
-            assert.equal(baseUrlRes.status, 400, `Expected 400 SSRF_FORBIDDEN, got ${baseUrlRes.status}`);
-            assert.equal(baseUrlRes.json?.code, "SSRF_FORBIDDEN");
-
-            const endpointRes = await h.requestJson("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "Hello", endpoint: "http://127.0.0.1:9999/tts" },
-            });
-            assert.equal(endpointRes.status, 400);
-            assert.equal(endpointRes.json?.code, "SSRF_FORBIDDEN");
-            assert.equal(mock.calls.length, 0, "SSRF override must never perform outbound fetch");
-          },
-        );
-      } finally {
-        h.close();
-      }
+            return {
+              defaultVoice: MESM_DEFAULT_VOICE,
+              fallbackUnknown,
+              fallbackEmpty,
+              unknownRejected,
+              fetchCalls,
+              synthRes,
+              played,
+            };
+          } finally {
+            window.fetch = origFetch;
+          }
+        });
+        assert.equal(audit.fallbackUnknown.voiceId, audit.defaultVoice);
+        assert.equal(audit.fallbackEmpty.voiceId, audit.defaultVoice);
+        assert.equal(audit.unknownRejected, true, "installOptionalVoice must reject non-catalog voice IDs");
+        assert.equal(audit.fetchCalls.length, 0, `Expected zero external fetches, got ${JSON.stringify(audit.fetchCalls)}`);
+        assert.equal(audit.synthRes.ok, true);
+        assert.equal(audit.synthRes.voice, "v3");
+        assert.deepEqual(audit.played, ["v3"]);
+        page.assertClean("LAUNCH-T2-F03-03");
+      });
     },
   });
 
@@ -454,67 +477,30 @@ export function registerTests(suite) {
     id: "LAUNCH-T2-F03-04",
     feature: 3,
     tier: 2,
-    title: "POST /api/ai/tts fails closed on missing BYOK_MASTER_KEY, missing gemini key, and scrubs upstream errors",
-    tags: ["edge", "tts", "vault", "redaction"],
+    title: "pub-audio.js and tts-engine.js fail closed when WASM SIMD is unsupported without invoking speechSynthesis",
+    tags: ["edge", "tts", "mesm-tts", "boundary"],
     fn: async () => {
-      // 1) Missing BYOK_MASTER_KEY -> 503 MASTER_KEY_UNCONFIGURED
-      const hNoMaster = edge.createEdgeHarness({ byokMasterKey: null });
-      try {
-        const u = await hNoMaster.registerPasskeyUser({ handle: "no_master_tts" });
-        const noMasterRes = await hNoMaster.requestJson("/api/ai/tts", {
-          method: "POST",
-          cookie: u.cookie,
-          reqOrigin: hNoMaster.origin,
-          body: { text: "Hello world" },
+      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+        const audit = await page.eval(async () => {
+          const { MESM_UNSUPPORTED_STATUS, speakWithMesmTts } = await import("/tts-engine.js");
+          let synthCalls = 0;
+          Object.defineProperty(window, "speechSynthesis", {
+            value: { speak: () => { synthCalls += 1; }, cancel: () => {}, getVoices: () => [] },
+            configurable: true,
+          });
+          const statuses = [];
+          const res = await speakWithMesmTts("Hello offline world.", {
+            isWasmSimdSupported: () => false,
+            onStatus: (msg) => statuses.push(msg),
+          });
+          return { res, statuses, expectedStatus: MESM_UNSUPPORTED_STATUS, synthCalls };
         });
-        assert.equal(noMasterRes.status, 503, `Expected 503 when master key missing, got ${noMasterRes.status}`);
-        assert.equal(noMasterRes.json?.code, "MASTER_KEY_UNCONFIGURED");
-      } finally {
-        hNoMaster.close();
-      }
-
-      // 2) Missing vaulted gemini key -> 404/400 without leaking; 3) Upstream 500 with key -> 502 with [REDACTED]
-      const h = edge.createEdgeHarness();
-      try {
-        const noKeyUser = await h.registerPasskeyUser({ handle: "no_gem_key" });
-        const missingKeyRes = await h.requestJson("/api/ai/tts", {
-          method: "POST",
-          cookie: noKeyUser.cookie,
-          reqOrigin: h.origin,
-          body: { text: "Hello world" },
-        });
-        assert.ok(
-          [400, 404, 412].includes(missingKeyRes.status),
-          `Expected 400, 404, or 412 when gemini key is absent, got ${missingKeyRes.status}: ${missingKeyRes.text}`,
-        );
-        assert.equal(missingKeyRes.json?.ok, false);
-
-        const syntheticSecret = makeSyntheticGoogleKey();
-        const { user: keyUser } = await setupUserWithGeminiKey(h, {
-          handle: "redact_tts",
-          apiKey: syntheticSecret,
-        });
-        await edge.withMockedFetch(
-          async () => ({
-            status: 500,
-            headers: { "content-type": "text/plain" },
-            body: `Upstream error for key=${syntheticSecret} failed`,
-          }),
-          async () => {
-            const errRes = await h.requestJson("/api/ai/tts", {
-              method: "POST",
-              cookie: keyUser.cookie,
-              reqOrigin: h.origin,
-              body: { text: "Hello world" },
-            });
-            assert.equal(errRes.status, 502, `Expected 502 on upstream failure, got ${errRes.status}`);
-            assert.ok(!errRes.text.includes(syntheticSecret), "Upstream secret must never appear in response");
-            assert.ok(errRes.text.includes("[REDACTED]"), "Scrubbed error must replace key with [REDACTED]");
-          },
-        );
-      } finally {
-        h.close();
-      }
+        assert.equal(audit.res.ok, false);
+        assert.equal(audit.res.reason, "wasm-simd-unsupported");
+        assert.equal(audit.statuses[0], audit.expectedStatus);
+        assert.equal(audit.synthCalls, 0, "ADR 0028 forbids window.speechSynthesis fallback");
+        page.assertClean("LAUNCH-T2-F03-04");
+      });
     },
   });
 
@@ -522,87 +508,57 @@ export function registerTests(suite) {
     id: "LAUNCH-T2-F03-05",
     feature: 3,
     tier: 2,
-    title: "POST /api/ai/tts validates empty/oversized text (400) and enforces rate limits (429 Retry-After)",
-    tags: ["edge", "tts", "bounds", "rate-limit"],
+    title: "speech.js sanitizer and chunker enforce empty bounds and strip HTTP/Markdown/JSON tokens",
+    tags: ["edge", "tts", "sanitizer", "bounds"],
     fn: async () => {
-      const h = edge.createEdgeHarness();
-      try {
-        const { user } = await setupUserWithGeminiKey(h, { handle: "tts_bounds" });
-        await edge.withMockedFetch(
-          async () => makeMockGeminiAudioResponse(),
-          async (mock) => {
-            const emptyRes = await h.requestJson("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "   " },
-            });
-            assert.equal(emptyRes.status, 400, `Expected 400 for whitespace text, got ${emptyRes.status}`);
-            assert.equal(emptyRes.json?.ok, false);
-
-            const tooLongRes = await h.requestJson("/api/ai/tts", {
-              method: "POST",
-              cookie: user.cookie,
-              reqOrigin: h.origin,
-              body: { text: "a".repeat(4001) },
-            });
-            assert.equal(tooLongRes.status, 400, `Expected 400 for >4000 char text, got ${tooLongRes.status}`);
-            assert.equal(tooLongRes.json?.ok, false);
-            assert.equal(mock.calls.length, 0, "Invalid text bounds must fail before upstream fetch");
-
-            // Exhaust per-user rate limit (30/min standard or stricter)
-            let rateLimited = null;
-            for (let i = 0; i < 65; i += 1) {
-              const r = await h.requestRaw("/api/ai/tts", {
-                method: "POST",
-                cookie: user.cookie,
-                reqOrigin: h.origin,
-                body: { text: `Line ${i}` },
-              });
-              if (r.status === 429) {
-                rateLimited = r;
-                break;
-              }
-              assert.equal(r.status, 200, `Expected 200 before rate limit on call ${i}, got ${r.status}`);
-            }
-            assert.ok(rateLimited, "Expected 429 rate limit after repeated POST /api/ai/tts calls");
-            const retryAfter = Number(rateLimited.headers.get("retry-after"));
-            assert.ok(Number.isFinite(retryAfter) && retryAfter >= 1, "Expected positive Retry-After header on 429");
-          },
-        );
-      } finally {
-        h.close();
-      }
+      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+        const audit = await page.eval(async () => {
+          const { sanitizeForSpeech, chunkTextBySentence } = await import("/speech.js");
+          const { speakWithMesmTts } = await import("/tts-engine.js");
+          const emptyRes = await speakWithMesmTts("   \n\t  ", { isWasmSimdSupported: () => true });
+          const raw = 'HTTP 401: ## Locked Vault\n\nGET /vip/secret Read [[badge|ID Card]] {"ok":false}.';
+          const sanitized = sanitizeForSpeech(raw);
+          const longInput = Array.from({ length: 6 }, (_, i) =>
+            `Sentence ${i + 1} validates bounded offline speech chunks cleanly without truncating mid-word.`,
+          ).join(" ");
+          const chunks = chunkTextBySentence(longInput, 240);
+          return { emptyRes, sanitized, chunks };
+        });
+        assert.equal(audit.emptyRes.ok, false);
+        assert.equal(audit.emptyRes.reason, "empty");
+        assert.ok(audit.sanitized.includes("ID Card"));
+        assert.equal(/HTTP\s+401:|##|\[\[|GET\s+\/vip/.test(audit.sanitized), false, `Unexpected leaked tokens: ${audit.sanitized}`);
+        assert.ok(audit.chunks.length >= 2, `Expected >= 2 chunks, got ${audit.chunks.length}`);
+        for (const chunk of audit.chunks) {
+          assert.ok(chunk.length <= 240, `Chunk exceeded 240 chars: ${chunk.length}`);
+        }
+        page.assertClean("LAUNCH-T2-F03-05");
+      });
     },
   });
 
   // =========================================================================
-  // F04 — Tier 3 Local Server TTS & DB Search Parity (Boundary/Error)
+  // F04 — Tier 3 Native Server Retired TTS & WASM/CSP Security Parity
   // =========================================================================
 
   suite.test({
     id: "LAUNCH-T2-F04-01",
     feature: 4,
     tier: 2,
-    title: "Native server POST /api/tts rejects empty/whitespace text with 400 JSON error",
-    tags: ["server", "tts", "boundary"],
+    title: "Native server does not register POST /api/tts (404) and never spawns OS TTS subprocesses",
+    tags: ["server", "tts", "adr-0028", "boundary"],
     fn: async ({ cli }) => {
       await withNativeRacketServer(cli, { worldRelPath: "examples/leftys-crud-bar.lsl" }, async ({ baseUrl }) => {
-        const res = await fetch(`${baseUrl}/api/tts`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: "   \n\t  " }),
-        });
-        assert.equal(res.status, 400, `Expected 400 on whitespace text, got ${res.status}`);
-        const json = await res.json();
-        assert.equal(json.ok, false);
-
-        const missingRes = await fetch(`${baseUrl}/api/tts`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({}),
-        });
-        assert.equal(missingRes.status, 400, `Expected 400 on missing text, got ${missingRes.status}`);
+        for (const body of [{ text: "   \n\t  " }, {}, { text: "Welcome to Lefty's Bar.", voice: "v3" }]) {
+          const res = await fetch(`${baseUrl}/api/tts`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          assert.equal(res.status, 404, `Expected 404 on retired POST /api/tts, got ${res.status}`);
+        }
+        const health = await fetch(`${baseUrl}/api/scene`);
+        assert.equal(health.status, 200);
       });
     },
   });
@@ -611,12 +567,12 @@ export function registerTests(suite) {
     id: "LAUNCH-T2-F04-02",
     feature: 4,
     tier: 2,
-    title: "Native server POST /api/tts blocks shell/flag injection without executing metacharacters",
-    tags: ["server", "tts", "security"],
+    title: "Native server enforces 'wasm-unsafe-eval' CSP, application/wasm MIME on assets/tts/, and 404 on shell-injection /api/tts payloads",
+    tags: ["server", "tts", "security", "csp"],
     fn: async ({ cli }) => {
       await withNativeRacketServer(
         cli,
-        { worldRelPath: "examples/leftys-crud-bar.lsl" },
+        { worldRelPath: "examples/leftys-crud-bar.lsl", serveStatic: true },
         async ({ baseUrl, tmpDir }) => {
           const marker = path.join(tmpDir, "shell-injected.marker");
           const payloads = [
@@ -630,10 +586,24 @@ export function registerTests(suite) {
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ text, backend: "say" }),
             });
-            assert.notEqual(res.status, 404, "POST /api/tts route must be registered");
+            assert.equal(res.status, 404, `Retired POST /api/tts must fail closed with 404, got ${res.status}`);
             assert.equal(fs.existsSync(marker), false, `Shell metacharacter created marker for payload: ${text}`);
           }
-          // Server must still be alive and healthy
+
+          const indexRes = await fetch(`${baseUrl}/index.html`);
+          assert.equal(indexRes.status, 200);
+          const csp = indexRes.headers.get("content-security-policy") || "";
+          assert.ok(csp.includes("'wasm-unsafe-eval'"), `Expected 'wasm-unsafe-eval' in CSP, got: ${csp}`);
+
+          const wasmFiles = fs
+            .readdirSync(path.join(cli.REPO_ROOT, "dist", "assets", "tts"))
+            .filter((f) => f.endsWith(".wasm"));
+          if (wasmFiles.length > 0) {
+            const wasmRes = await fetch(`${baseUrl}/assets/tts/${wasmFiles[0]}`);
+            assert.equal(wasmRes.status, 200);
+            assert.match(wasmRes.headers.get("content-type") || "", /application\/wasm/i);
+          }
+
           const health = await fetch(`${baseUrl}/api/scene`);
           assert.equal(health.status, 200);
         },
@@ -1189,6 +1159,8 @@ Instead of using Portal: teleport to world "blog-wiki".
     fn: async () => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/#world=leftys-bar&mode=adventure" }, async (page) => {
         // Set a stale target in leftys-bar
+        await page.click("#classic-controls-drawer > summary");
+        await page.waitFor(() => Boolean(document.querySelector("#classic-controls-drawer")?.open));
         await page.clickByMatch("#room-objects-list button", /\bID Card\b/i);
         const beforePreview = await page.text("#sentence-preview");
         assert.ok(beforePreview.includes("ID Card"));
@@ -2685,6 +2657,8 @@ The player starts in Room One.
     tags: ["game", "scumm", "state", "playtest"],
     fn: async () => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/#world=leftys-bar&mode=adventure" }, async (page) => {
+        await page.click("#classic-controls-drawer > summary");
+        await page.waitFor(() => Boolean(document.querySelector("#classic-controls-drawer")?.open));
         await page.clickByMatch("#room-objects-list button", /\bID Card\b/i);
         const before = await page.text("#sentence-preview");
         assert.ok(before.includes("ID Card"));

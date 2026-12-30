@@ -11,13 +11,17 @@
     display: grid;
     gap: 0.75rem;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .browse-sidebar,
   .browse-records-container,
   .records-grid,
-  .record-card {
+  .record-card,
+  .record-body,
+  .article-reader {
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .browse-description {
@@ -1032,11 +1036,13 @@
 .markdown-prose {
   line-height: 1.6;
   margin: 0.75rem 0 1rem;
-  max-inline-size: 65ch;
+  min-inline-size: 0;
+  max-inline-size: min(65ch, 100%);
 }
 
 .article-reader .markdown-prose {
-  max-inline-size: 65ch;
+  min-inline-size: 0;
+  max-inline-size: min(65ch, 100%);
 }
 
 .markdown-prose h1,
@@ -1149,6 +1155,80 @@
   margin: 0.6rem 0;
   padding-left: 0.85rem;
   color: var(--text-muted);
+}
+
+.markdown-prose ul {
+  list-style: disc;
+  padding-inline-start: 1.5rem;
+  margin: 0.5rem 0;
+}
+
+.markdown-prose ol {
+  list-style: decimal;
+  padding-inline-start: 1.5rem;
+  margin: 0.5rem 0;
+}
+
+.markdown-prose hr,
+.md-hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.1rem 0;
+}
+
+.md-table-wrap {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  max-inline-size: 100%;
+  margin: 0.75rem 0;
+}
+
+.md-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border-subtle);
+  background: light-dark(#ffffff, #18191c);
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid var(--border-subtle);
+  padding: 0.4rem 0.6rem;
+  text-align: start;
+}
+
+.md-table thead th {
+  background: light-dark(#f3f4f6, #202226);
+  font-weight: 700;
+}
+
+@supports not (color: light-dark(red, blue)) {
+  .md-table {
+    background: #ffffff;
+  }
+
+  .md-table thead th {
+    background: #f3f4f6;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .md-table {
+      background: #18191c;
+    }
+
+    :root:not([data-theme="light"]) .md-table thead th {
+      background: #202226;
+    }
+  }
+
+  :root[data-theme="dark"] .md-table {
+    background: #18191c;
+  }
+
+  :root[data-theme="dark"] .md-table thead th {
+    background: #202226;
+  }
 }
 
 .wikilink {
@@ -1273,7 +1353,8 @@
 }
 
 #browse-view .article-reader .markdown-prose {
-  max-inline-size: 68ch;
+  min-inline-size: 0;
+  max-inline-size: min(68ch, 100%);
   font-size: 1rem;
 }
 
@@ -1669,13 +1750,150 @@ dialog::backdrop {
 
 html[data-surface="web"] .mode-switcher,
 html[data-surface="web"] #world-select,
+html[data-surface="web"] .world-picker,
+html[data-surface="web"] #quick-worlds-bar,
 html[data-surface="web"] #vote-board-btn,
+html[data-surface="web"] #open-votes-btn,
+html[data-surface="web"] #header-sponsor-link,
+html[data-surface="web"] #header-overflow-btn,
+html[data-surface="web"] #header-audio-quick,
+html[data-surface="web"] #header-audio-btn,
 html[data-surface="web"] #adventure-view,
 html[data-surface="web"] #wizard-view,
+html[data-surface="game"] .top-header,
 html[data-surface="game"] .mode-switcher,
 html[data-surface="game"] #world-select,
+html[data-surface="game"] .world-picker,
+html[data-surface="game"] #quick-worlds-bar,
 html[data-surface="game"] #vote-board-btn,
+html[data-surface="game"] #open-votes-btn,
+html[data-surface="game"] #open-computer-btn,
+html[data-surface="game"] #open-companion-btn,
+html[data-surface="game"] #stage-open-browse-btn,
 html[data-surface="game"] #browse-view,
 html[data-surface="game"] #wizard-view {
   display: none !important;
+}
+
+html[data-surface="web"] body,
+html[data-surface="game"] body {
+  grid-template-rows: auto 1fr;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+html[data-surface="web"] body {
+  grid-template-areas: "header" "main";
+}
+
+html[data-surface="game"] body {
+  grid-template-areas: "main";
+  grid-template-rows: 1fr;
+  padding-top: max(10px, env(safe-area-inset-top));
+}
+
+html[data-surface="web"] .main-shell:has(> #surface-web-nav:not([hidden])),
+html[data-surface="game"] .main-shell:has(> #surface-game-strip:not([hidden])) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+html[data-surface="web"] .top-header {
+  padding-block: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
+}
+
+html[data-surface="web"] .top-header .brand-badge {
+  display: none;
+}
+
+.surface-web-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-panel);
+}
+
+.surface-web-nav[hidden] {
+  display: none !important;
+}
+
+.surface-web-nav-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.surface-web-nav-link:hover,
+.surface-web-nav-link:focus-visible {
+  background: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  color: var(--accent-primary-ink, var(--text-primary));
+}
+
+.surface-web-nav-link[aria-current="page"] {
+  background: var(--accent-primary);
+  color: var(--accent-primary-ink);
+}
+
+.surface-game-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  margin-bottom: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 32%, var(--border-subtle));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-panel) 92%, black 8%);
+}
+
+.surface-game-strip[hidden] {
+  display: none !important;
+}
+
+.surface-game-strip-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.surface-game-title {
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.surface-game-strip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.surface-strip-btn {
+  padding: 5px 10px;
+  font-size: 0.85rem;
+}
+
+html[data-surface="game"] .main-shell {
+  max-width: 1120px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+html[data-surface="game"] #adventure-view {
+  gap: 10px;
 }

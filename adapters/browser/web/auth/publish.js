@@ -49,6 +49,20 @@ function resolvePresentationOptions(publishState, scene, blueprint, snapshot = n
   const customDomain = publishState?.customDomain || stateMeta.customDomain || "";
   const heroImageUrl = publishState?.heroImageUrl || stateMeta.heroImageUrl || "";
   const design = publishState?.design || stateMeta.design || scene?.design || blueprint?.design || "";
+  const rawSurface =
+    typeof publishState?.deploySurface === "string" && publishState.deploySurface.trim()
+      ? publishState.deploySurface.trim().toLowerCase()
+      : typeof stateMeta.deploySurface === "string" && stateMeta.deploySurface.trim()
+        ? stateMeta.deploySurface.trim().toLowerCase()
+        : typeof scene?.deploySurface === "string" && scene.deploySurface.trim()
+          ? scene.deploySurface.trim().toLowerCase()
+          : typeof blueprint?.deploySurface === "string" && blueprint.deploySurface.trim()
+            ? blueprint.deploySurface.trim().toLowerCase()
+            : "";
+  const deploySurface =
+    rawSurface === "web" || rawSurface === "game" || rawSurface === "hybrid"
+      ? rawSurface
+      : "";
   const customTemplateHtml =
     typeof publishState?.customTemplateHtml === "string"
       ? publishState.customTemplateHtml
@@ -66,6 +80,7 @@ function resolvePresentationOptions(publishState, scene, blueprint, snapshot = n
   if (customDomain) fields.customDomain = String(customDomain).trim();
   if (heroImageUrl) fields.heroImageUrl = String(heroImageUrl).trim();
   if (design) fields.design = String(design).trim();
+  if (deploySurface) fields.deploySurface = deploySurface;
   if (customTemplateHtml.trim()) fields.customTemplateHtml = customTemplateHtml;
   return fields;
 }
@@ -144,7 +159,8 @@ function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
         (typeof publishState?.sponsorUrl === "string" && publishState.sponsorUrl.trim()) ||
         (typeof snapshot?.sponsorUrl === "string" && snapshot.sponsorUrl.trim()) ||
         "",
-      publicOnly: presOpts.sitePresentation === "standard-web",
+      publicOnly:
+        presOpts.deploySurface === "web" || presOpts.sitePresentation === "standard-web",
       ...presOpts,
       scene,
       blueprint,
@@ -280,6 +296,7 @@ export function renderWizardPublishSlotView(ctx) {
         }
         for (const key of [
           "sitePresentation",
+          "deploySurface",
           "themePreset",
           "design",
           "heroImageUrl",
@@ -472,6 +489,19 @@ export function renderWizardPublishSlotView(ctx) {
     brandGrid.append(wrap);
   };
 
+  addBrandSelect(
+    "wizard-deploy-surface",
+    "Target surface",
+    publishState.deploySurface || "hybrid",
+    [
+      ["web", "Web App"],
+      ["game", "Standalone Game"],
+      ["hybrid", "Full Studio"],
+    ],
+    (val) => {
+      publishState.deploySurface = val;
+    },
+  );
   addBrandSelect(
     "wizard-site-presentation",
     "Site Presentation",
@@ -1192,6 +1222,7 @@ export async function publishSiteAction(ctx) {
     }
     for (const key of [
       "sitePresentation",
+      "deploySurface",
       "themePreset",
       "design",
       "heroImageUrl",
@@ -1453,6 +1484,8 @@ export async function loadPublishedSiteAction(ctx, slug) {
     typeof site.state?.sponsorUrl === "string" ? site.state.sponsorUrl : "";
   publishState.sitePresentation =
     typeof site.state?.sitePresentation === "string" ? site.state.sitePresentation : "";
+  publishState.deploySurface =
+    typeof site.state?.deploySurface === "string" ? site.state.deploySurface : "hybrid";
   publishState.themePreset =
     typeof site.state?.themePreset === "string" ? site.state.themePreset : "swiss-business";
   publishState.design =

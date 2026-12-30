@@ -8,7 +8,7 @@ Default scope is "all".
 Theme is "editorial".
 Design is "catalog-store".
 Map title is "Catalog Directory".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Product and Requisition.
 
 Include "auth".

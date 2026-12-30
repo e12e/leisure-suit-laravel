@@ -100,7 +100,7 @@
   (check-equal? (world-spec-default-scope client:world-spec) "all")
   (check-equal? (world-spec-theme client:world-spec) "editorial")
   (check-equal? (world-spec-map-title client:world-spec) "Site Pages")
-  (check-equal? (world-spec-soundtrack client:world-spec) "space-editorial")
+  (check-equal? (world-spec-soundtrack client:world-spec) "pina-colada-cove")
   (check-equal? (world-spec-status-kinds client:world-spec) '(page service))
 
   (define src (file->string client-lsl-path))

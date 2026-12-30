@@ -7,7 +7,7 @@ Default mode is "adventure".
 Default scope is "room".
 Theme is "sci".
 Map title is "Bar Map".
-Soundtrack is "leftys-lounge".
+Soundtrack is "concorde-first-class".
 Status shows Guest and Drink.
 
 # Domain Models & Properties
@@ -27,7 +27,7 @@ Tab relates one Guest to various Drinks.
 Leftys Bar is a room at "/bar".
 The description of Leftys Bar is "A dim mahogany bar lit by amber neon. Lefty polishes glasses behind the counter while Larry waits by the brass rail, and the chrome shortwave radio on the shelf crackles with a 1984 UK Acornsoft Order of Elite winner bulletin.".
 The backdrop of Leftys Bar is "bar.svg".
-The soundtrack of Leftys Bar is "leftys-lounge".
+The soundtrack of Leftys Bar is "concorde-first-class".
 The visual prompt of Leftys Bar is "Dim mahogany 1980s lounge bar lit by warm amber neon and brass rails, pixel art adventure scene.".
 The exit north of Leftys Bar is at 68, 6 size 14 by 12.
 The exit east of Leftys Bar is at 86, 38 size 12 by 36.
@@ -36,7 +36,7 @@ The Back Alley is a room at "/alley".
 The Back Alley is east of Leftys Bar.
 The description of The Back Alley is "A damp brick alley behind Lefty's Bar. Rain glistens beside a dented dumpster and the glowing bar door to the west, while an iron fire escape across the alley leads up to Larry's second-floor attic office.".
 The backdrop of The Back Alley is "alley.svg".
-The soundtrack of The Back Alley is "alley-vice".
+The soundtrack of The Back Alley is "mach2-midnight".
 The visual prompt of The Back Alley is "Rain-slick brick alley behind a neon tavern at midnight with dumpster and glowing doorway, pixel art adventure scene.".
 The exit west of The Back Alley is at 3, 32 size 11 by 46.
 The exit up of The Back Alley is at 84, 4 size 13 by 22.
@@ -45,7 +45,7 @@ Larrys Office is a room at "/office".
 Larrys Office is up of The Back Alley.
 The description of Larrys Office is "Larry's second-floor attic office across the alley, carved out of a disused floppy-software distribution loft. A faded signboard reads 'Floppies\"R\"us — We will distribute it for you wholesale.' above crates of 3.5-inch diskettes and Larry's self-hosting, Cloudflare vault, admin telemetry, and voiceover desks.".
 The backdrop of Larrys Office is "flopperus.svg".
-The soundtrack of Larrys Office is "leftys-lounge".
+The soundtrack of Larrys Office is "pina-colada-cove".
 The visual prompt of Larrys Office is "Dusty 1990s second-floor attic office over a neon alley with Floppies\"R\"us floppy distribution signboard, duplicator tower, and glowing self-hosting and Cloudflare admin terminals, pixel art adventure scene.".
 The exit down of Larrys Office is at 4, 68 size 13 by 22.
 
@@ -53,7 +53,7 @@ The VIP Lounge is a room at "/vip".
 The VIP Lounge is north of Leftys Bar.
 The description of The VIP Lounge is "A velvet-draped mezzanine overlooking the bar, reserved for authenticated patrons.".
 The backdrop of The VIP Lounge is "vip.svg".
-The soundtrack of The VIP Lounge is "vip-velvet".
+The soundtrack of The VIP Lounge is "mach2-midnight".
 The visual prompt of The VIP Lounge is "Velvet-draped upstairs mezzanine lounge with brass lamps and leather ledger table, pixel art adventure scene.".
 The exit south of The VIP Lounge is at 42, 84 size 16 by 14.
 

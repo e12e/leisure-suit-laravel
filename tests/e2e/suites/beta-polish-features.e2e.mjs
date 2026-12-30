@@ -143,6 +143,26 @@ async function exerciseBuildModeControls(page, worldId) {
   assert.equal(hasRecordBtn, true, "Expected #wizard-record-voice-btn in Build Mode");
 }
 
+async function ensureClassicControlsOpen(page) {
+  const state = await page.eval(() => ({
+    classicOpen: Boolean(document.querySelector("#classic-controls-drawer")?.open),
+    verbOpen: Boolean(document.querySelector("#mobile-verb-drawer")?.open),
+    isMobile: window.innerWidth < 768,
+  }));
+  if (!state.classicOpen) {
+    await page.click("#classic-controls-drawer > summary", { label: "Open Classic Controls" });
+    await page.waitFor(() => Boolean(document.querySelector("#classic-controls-drawer")?.open), {
+      label: "#classic-controls-drawer open",
+    });
+  }
+  if (state.isMobile && !state.verbOpen) {
+    await page.click("#mobile-verb-drawer > summary", { label: "Open SCUMM Verbs" });
+    await page.waitFor(() => Boolean(document.querySelector("#mobile-verb-drawer")?.open), {
+      label: "#mobile-verb-drawer open",
+    });
+  }
+}
+
 export function registerTests(suite) {
   suite.test({
     id: "BETA-T1-01",
@@ -159,6 +179,7 @@ export function registerTests(suite) {
             () => window.lslApp?.getScene?.()?.room?.id === "back-alley",
             { label: "Back Alley initial room" },
           );
+          await ensureClassicControlsOpen(page);
           await page.click('.verb-btn[data-verb="examine"]', { label: "Examine verb" });
           await page.clickByMatch("#hotspot-layer button", /Thinking Machines Ad/i, {
             label: "Thinking Machines Ad hotspot",
@@ -201,6 +222,7 @@ export function registerTests(suite) {
           );
 
           // 2. Authenticate in The Back Alley and move west to Leftys Bar
+          await ensureClassicControlsOpen(page);
           await page.click('.verb-btn[data-verb="use"]', { label: "Use verb" });
           await page.clickByMatch("#hotspot-layer button", /ID Card/i, {
             label: "The ID Card hotspot",
@@ -522,6 +544,7 @@ export function registerTests(suite) {
             () => window.lslApp?.getScene?.()?.room?.id === "workshop-desk",
             { label: "Workshop Desk loaded" },
           );
+          await ensureClassicControlsOpen(page);
           await page.click('.verb-btn[data-verb="talk"]');
           await page.clickByMatch("#hotspot-layer button", /Grace/i);
           await page.waitFor(

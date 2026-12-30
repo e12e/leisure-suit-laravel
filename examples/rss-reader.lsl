@@ -7,7 +7,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Feed Index".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Feed and Article.
 
 # Domain Models & Properties

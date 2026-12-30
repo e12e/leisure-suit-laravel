@@ -7,7 +7,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "sci".
 Map title is "Yellow Pages".
-Soundtrack is "rolodex-synth".
+Soundtrack is "pina-colada-cove".
 Status shows Contact and Experience.
 
 # Domain Models & Properties

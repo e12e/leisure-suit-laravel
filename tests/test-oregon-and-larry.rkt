@@ -58,7 +58,7 @@
 (test-case "Oregon Trail (1848): checkpoints, WagonCargo relation, and Willamette Valley arrival"
   (define s0 (oregon:make-world-state))
   (check-equal? (world-state-current-room s0) 'independence-outpost)
-  (check-equal? (soundtrack-for-room oregon:world-spec 'independence-outpost) "la-midnight-rain")
+  (check-equal? (soundtrack-for-room oregon:world-spec 'independence-outpost) "mach2-midnight")
   (check-equal? (world-spec-theme oregon:world-spec) "parchment")
   (check-equal? (world-spec-map-title oregon:world-spec) "Trail Map")
   (check-equal? (thing-inst-kind (world-get-thing s0 'trail-map)) 'map)
@@ -126,7 +126,7 @@
 (test-case "Where in the World Is Larry?: geography chain, CaseDossier relation, and Oslo capture"
   (define s0 (larryhunt:make-world-state))
   (check-equal? (world-state-current-room s0) 'detective-hq)
-  (check-equal? (soundtrack-for-room larryhunt:world-spec 'paris-cafe) "la-midnight-rain")
+  (check-equal? (soundtrack-for-room larryhunt:world-spec 'paris-cafe) "mach2-midnight")
   (check-equal? (world-spec-theme larryhunt:world-spec) "noir")
   (check-equal? (world-spec-map-title larryhunt:world-spec) "World Atlas")
   (check-equal? (thing-inst-kind (world-get-thing s0 'world-atlas)) 'map)

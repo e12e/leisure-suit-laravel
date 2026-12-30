@@ -426,11 +426,10 @@ export function registerTests(suite) {
             hudText: (hud?.textContent || "").trim(),
           };
         });
-        assert.ok(
-          typeof oregonCheck.soundtrack === "string" &&
-            oregonCheck.soundtrack.length > 0 &&
-            oregonCheck.soundtrack !== "space-editorial",
-          `Oregon Trail must define a non-empty frontier soundtrack (got '${oregonCheck.soundtrack}')`,
+        assert.equal(
+          oregonCheck.soundtrack,
+          "mach2-midnight",
+          `Oregon Trail must define soundtrack 'mach2-midnight' (got '${oregonCheck.soundtrack}')`,
         );
         assert.ok(oregonCheck.hudText.length > 0, "Visible Game-mode Status shows HUD must be populated in Oregon Trail");
 
@@ -495,11 +494,10 @@ export function registerTests(suite) {
           flags: window.lslApp?.getScene?.()?.flags || {},
         }));
         assert.equal(initInfo.worldId, "oregon-trail");
-        assert.ok(
-          typeof initInfo.soundtrack === "string" &&
-            initInfo.soundtrack.length > 0 &&
-            initInfo.soundtrack !== "space-editorial",
-          `Oregon Trail must define a non-empty frontier soundtrack (got '${initInfo.soundtrack}')`,
+        assert.equal(
+          initInfo.soundtrack,
+          "mach2-midnight",
+          `Oregon Trail must define soundtrack 'mach2-midnight' (got '${initInfo.soundtrack}')`,
         );
         assert.ok(
           Array.isArray(soundtracks) && soundtracks.length > 0,
@@ -991,7 +989,7 @@ export function registerTests(suite) {
           setVal("input[name='name'], input[id*='name']", "Ada Workload");
           setVal("input[name='headline'], input[id*='headline']", "Systems Engineer");
           setVal("textarea[name='description'], input[name='description'], [id*='description']", "Portable #lang lsl engineer.");
-          dlg.querySelector("button[type='submit'], button.primary-btn")?.click();
+          (dlg.querySelector("button[type='submit']") || dlg.querySelector("button.primary-btn"))?.click();
         });
         await page.waitFor(
           () => (document.querySelector("#browse-content")?.textContent || "").includes("Ada Workload"),
@@ -1156,9 +1154,10 @@ export function registerTests(suite) {
           }
           const text =
             "HTTP 200: ## Lefty's Lounge\n\nWelcome to [[vip-lounge|VIP Lounge]]. " +
-            "Sentence one introduces the bar schema clearly and concisely. " +
-            "Sentence two ensures sentence-boundary chunking keeps chunks bounded. " +
-            "Sentence three finishes the spoken accessibility narration cleanly.";
+            "Sentence one introduces the bar schema clearly and concisely for screen reader users. " +
+            "Sentence two explains how the on-device neural voice pipeline formats room routes and actions. " +
+            "Sentence three ensures sentence-boundary chunking keeps every spoken segment bounded below two hundred forty characters. " +
+            "Sentence four finishes the spoken accessibility narration cleanly.";
           const sanitized = sanitizeForSpeech(text);
           return {
             hasVoiceSelect: Boolean(sel),

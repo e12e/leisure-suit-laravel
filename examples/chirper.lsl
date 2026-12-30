@@ -7,7 +7,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Chirp Directory".
-Soundtrack is "rolodex-synth".
+Soundtrack is "pina-colada-cove".
 Status shows Author and Chirp.
 
 # Domain Models & Properties

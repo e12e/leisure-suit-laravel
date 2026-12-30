@@ -2383,7 +2383,7 @@ export function registerTests(suite) {
     title: "speech.js populates persisted Voice <select> with bundled Heart v3 (mesm-tts)",
     tags: ["speech", "voices"],
     fn: async () => {
-      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+      await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         await page.click("#header-overflow-btn");
         await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
         const voiceSelectInfo = await page.eval(() => {
@@ -2410,7 +2410,7 @@ export function registerTests(suite) {
     title: "Selecting a mesm-tts voice persists across reload",
     tags: ["speech", "persistence"],
     fn: async () => {
-      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+      await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         await page.click("#header-overflow-btn");
         await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")));
         const selected = await page.eval(() => {
@@ -2438,7 +2438,7 @@ export function registerTests(suite) {
     title: "Spoken-prose sanitizer strips Markdown headings/links, HTTP prefixes, and JSON noise",
     tags: ["speech", "sanitizer"],
     fn: async () => {
-      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+      await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         const text = await page.eval(async () => {
           const { sanitizeForSpeech } = await import("/speech.js");
           return sanitizeForSpeech('HTTP 200: ## Heading\n\nRead **bold** [[wiki-slug|Clean Link]] and {"ok":true}.');
@@ -2460,7 +2460,7 @@ export function registerTests(suite) {
     title: "Long multi-sentence responses chunk cleanly at sentence boundaries",
     tags: ["speech", "chunking"],
     fn: async () => {
-      await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
+      await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         const chunks = await page.eval(async () => {
           const { chunkTextBySentence } = await import("/speech.js");
           const longProse = [
@@ -2504,41 +2504,87 @@ export function registerTests(suite) {
           try {
             const page = await session.openPage({ baseUrl, viewport: "desktop" });
             try {
-              const spokenInit = `(() => {
-                const spoken = [];
-                class MockUtt { constructor(t) { this.text = String(t || ""); this.voice = null; this.rate = 1; this.onend = null; } }
-                const synth = {
-                  getVoices: () => [{ name: "Microsoft Sonia Online (Natural)", lang: "en-GB", voiceURI: "sonia", default: false }],
-                  speak: (u) => { spoken.push({ text: u.text, voice: u.voice?.name || null }); setTimeout(() => u.onend?.(), 10); },
-                  cancel: () => {},
-                  addEventListener: () => {},
-                };
-                Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
-                Object.defineProperty(window, "SpeechSynthesisUtterance", { value: MockUtt, configurable: true });
-                window.__pubSpoken = spoken;
-              })();`;
-              await sendCdpCommand(session.wsUrl, "Page.addScriptToEvaluateOnNewDocument", { source: spokenInit }, page.targetId);
               await page.goto(`${baseUrl}/u/ada_audio/audio-site`, { waitForApp: false });
               await page.click("details.pub-audio-drawer > summary");
               await page.waitFor(() => Boolean(document.querySelector("details.pub-audio-drawer")?.open), {
                 label: "pub-audio drawer open",
               });
-              await page.click("#pub-describe-btn");
-              await page.waitFor(() => window.__pubSpoken.length >= 1, { label: "pub-audio speak" });
-              const res = await page.eval(() => ({
-                spoken: window.__pubSpoken,
-                hasVoiceSelect: Array.from(
+              await page.waitFor(() => Boolean(window.__lslPubAudio), { label: "__lslPubAudio ready" });
+              const res = await page.eval(async () => {
+                let synthCalls = 0;
+                Object.defineProperty(window, "speechSynthesis", {
+                  value: {
+                    getVoices: () => [],
+                    speak: () => { synthCalls += 1; },
+                    cancel: () => {},
+                    addEventListener: () => {},
+                  },
+                  configurable: true,
+                });
+                const voiceSelect = Array.from(
                   document.querySelectorAll("#pub-voice-select, select[aria-label*='voice' i]"),
-                ).some(
+                ).find(
                   (s) =>
                     s.id !== "pub-rate-select" &&
                     !/rate/i.test(s.id || s.name || s.getAttribute("aria-label") || ""),
-                ),
-              }));
-              assert.ok(res.spoken.length >= 1 && res.spoken[0].text.length > 0);
+                );
+                const opts = voiceSelect
+                  ? Array.from(voiceSelect.options).map((o) => ({ value: o.value, text: o.textContent || "" }))
+                  : [];
+                if (voiceSelect && opts.some((o) => o.value === "maeve")) {
+                  voiceSelect.value = "maeve";
+                  voiceSelect.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+                const api = window.__lslPubAudio;
+                const sanitized = api.sanitizeForSpeech(
+                  'HTTP 200: ## Section\n\nRead [[guide|The Guide]] and {"status":"ok"}.',
+                );
+                const longText = [
+                  "Sentence one opens inside the published dossier with clean sanitized wording.",
+                  "Sentence two explains that on-device Heart v3 runs locally via WebAssembly SIMD.",
+                  "Sentence three ensures chunkTextBySentence splits multi-sentence text cleanly below two hundred forty characters.",
+                  "Sentence four confirms zero speechSynthesis fallback is ever invoked on published pages.",
+                ].join(" ");
+                const chunks = api.chunkTextBySentence(longText, 240);
+                const played = [];
+                const statuses = [];
+                const playRes = await api.resolveAndPlaySpeechAudio(sanitized, {
+                  selectedVoiceKey: "v3",
+                  isWasmSimdSupported: () => true,
+                  synthesizeSpeech: async (text, cfg) => ({
+                    samples: new Float32Array(240),
+                    sampleRate: 24000,
+                    voice: cfg?.voice || "v3",
+                    text,
+                  }),
+                  playAudio: async (wavBytes, meta) => {
+                    played.push({ bytes: wavBytes?.byteLength || 0, source: meta?.source, voice: meta?.voice });
+                    return true;
+                  },
+                  onStatus: (s) => statuses.push(s),
+                });
+                return {
+                  hasVoiceSelect: Boolean(voiceSelect),
+                  opts,
+                  persistedVoice: localStorage.getItem("lsl_speech_voice"),
+                  sanitized,
+                  chunks,
+                  playRes,
+                  played,
+                  statuses,
+                  speechSynthCalls: synthCalls,
+                };
+              });
               assert.ok(res.hasVoiceSelect, "Expected Voice <select> in published SSR audio bar");
+              assert.ok(res.opts.some((o) => o.value === "v3" && /Heart v3/i.test(o.text)), `Expected Heart v3 option, got ${JSON.stringify(res.opts)}`);
+              assert.equal(res.persistedVoice, "maeve");
+              assert.ok(res.sanitized.includes("The Guide") && !res.sanitized.includes("HTTP 200:") && !res.sanitized.includes("##"));
+              assert.ok(res.chunks.length >= 2 && res.chunks.every((c) => c.length <= 240));
+              assert.equal(res.playRes?.ok, true);
+              assert.equal(res.playRes?.source, "mesm-tts");
+              assert.equal(res.played.length, 1);
+              assert.equal(res.speechSynthCalls, 0, "ADR 0028 forbids window.speechSynthesis calls");
             } finally {
-              closeCdpTargetSession(session.wsUrl, page.targetId);
               await page.close();
             }
           } finally {
@@ -2861,19 +2907,24 @@ The player starts authenticated.
     fn: async () => {
       await browser.withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         const drawers = await page.eval(() => {
+          const classicDrawer = document.querySelector("#classic-controls-drawer");
           const verbDrawer = document.querySelector("#mobile-verb-drawer");
           const transcriptDetails = document.querySelector("#transcript")?.closest("details");
           return {
+            classicOpen: Boolean(classicDrawer?.open),
             verbOpen: Boolean(verbDrawer?.open),
             hasTranscriptDetails: Boolean(transcriptDetails),
             transcriptOpen: Boolean(transcriptDetails?.open),
           };
         });
+        assert.equal(drawers.classicOpen, false, "#classic-controls-drawer must be collapsed by default on mobile");
         assert.equal(drawers.verbOpen, false, "#mobile-verb-drawer must be collapsed by default on mobile");
         assert.equal(drawers.hasTranscriptDetails, true, "Expected Transcript History inside <details>");
         assert.equal(drawers.transcriptOpen, false, "Transcript History <details> must be collapsed by default on mobile");
 
-        await page.click("#mobile-verb-drawer summary");
+        await page.click("#classic-controls-drawer > summary");
+        assert.equal(await page.eval(() => document.querySelector("#classic-controls-drawer")?.open), true);
+        await page.click("#mobile-verb-drawer > summary");
         assert.equal(await page.eval(() => document.querySelector("#mobile-verb-drawer")?.open), true);
         page.assertClean("LAUNCH-T1-F17-02");
       });
@@ -2895,6 +2946,10 @@ The player starts authenticated.
         });
         assert.ok(hasSuggestions, "Expected vocabulary-backed autocomplete suggestions for 'ex'");
 
+        await page.click("#classic-controls-drawer > summary");
+        await page.waitFor(() => Boolean(document.querySelector("#classic-controls-drawer")?.open), {
+          label: "classic controls open",
+        });
         await page.clickByMatch("#exits-list button", /west|bar/i, { touch: true });
         await page.waitFor(() => window.lslApp.getScene()?.room?.route === "/bar", { label: "chip travel to /bar" });
         page.assertClean("LAUNCH-T1-F17-03");
@@ -3188,7 +3243,7 @@ The player starts authenticated.
     id: "LAUNCH-T1-F20-01",
     feature: 20,
     tier: 1,
-    title: "oregon-trail soundtrack is frontier-appropriate (not space-editorial) and registered",
+    title: "oregon-trail soundtrack is frontier-appropriate (mach2-midnight) and registered",
     tags: ["oregon-trail", "soundtrack"],
     fn: async ({ cli }) => {
       const entry = await cli.loadJsEntry();
@@ -3196,8 +3251,8 @@ The player starts authenticated.
       const bp = await cli.getBlueprintJs(st);
       const roomTrack = await cli.soundtrackForRoomJs("oregon-trail", "independence-outpost");
       const trackId = typeof roomTrack === "string" ? roomTrack : roomTrack?.id;
-      assert.notEqual(bp.soundtrack, "space-editorial");
-      assert.notEqual(trackId, "space-editorial");
+      assert.equal(bp.soundtrack, "mach2-midnight");
+      assert.equal(trackId, "mach2-midnight");
       const tracks = entry.listSoundtracks().map((t) => t.id);
       assert.ok(tracks.includes(trackId), `Soundtrack ${trackId} missing from listSoundtracks()`);
     },

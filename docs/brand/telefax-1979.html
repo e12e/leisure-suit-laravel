@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FORM LSL-FAX-79 — Telefax Cover Sheet | Leisure Suit Laravel</title>
+  <style>
+    :root {
+      --paper: #FFFFFF;
+      --ink: #000000;
+      --screen-bg: #E2E8F0;
+      --accent-ink: #0F172A;
+      --accent-teal: #006B76;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    @page {
+      size: auto;
+      margin: 12mm;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--screen-bg);
+      color: var(--ink);
+      font-family: "Courier New", Courier, monospace;
+      font-size: 10.5pt;
+      line-height: 1.42;
+    }
+
+    .toolbar {
+      max-width: 186mm;
+      margin: 12px auto 0;
+      padding: 8px 12px;
+      background: #0F172A;
+      color: #F8FAFC;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 13px;
+    }
+
+    .toolbar button {
+      background: #006B76;
+      color: #FFFFFF;
+      border: 1px solid #FFFFFF;
+      padding: 6px 14px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .sheet {
+      width: 100%;
+      max-width: 186mm;
+      min-height: 254mm;
+      margin: 12px auto 24px;
+      padding: 10mm 11mm;
+      background: var(--paper);
+      border: 2px solid var(--ink);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .fax-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 10px;
+      border-bottom: 4px solid var(--ink);
+    }
+
+    .brand-block {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-mark {
+      width: 58px;
+      height: 58px;
+      flex: 0 0 auto;
+      display: block;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 19pt;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      line-height: 1.05;
+      text-transform: uppercase;
+      color: var(--accent-ink);
+    }
+
+    .brand-division {
+      margin: 4px 0 0;
+      font-size: 9pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .form-box {
+      border: 2px solid var(--ink);
+      min-width: 56mm;
+      font-size: 9pt;
+    }
+
+    .form-box-banner {
+      background: var(--ink);
+      color: var(--paper);
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-weight: 700;
+      font-size: 9.5pt;
+      letter-spacing: 0.08em;
+      padding: 4px 8px;
+      text-transform: uppercase;
+    }
+
+    .form-box-rows {
+      padding: 5px 8px;
+    }
+
+    .form-box-rows div {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px dotted var(--ink);
+      padding: 2px 0;
+    }
+
+    .form-box-rows div:last-child {
+      border-bottom: 0;
+    }
+
+    .fax-banner {
+      margin-top: 8px;
+      padding: 5px 8px;
+      border-top: 1px solid var(--ink);
+      border-bottom: 2px solid var(--ink);
+      display: flex;
+      justify-content: space-between;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 9.5pt;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .routing-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 9.5pt;
+    }
+
+    .routing-table th,
+    .routing-table td {
+      border: 1.5px solid var(--ink);
+      padding: 5px 7px;
+      vertical-align: top;
+      text-align: left;
+    }
+
+    .routing-table th {
+      width: 19%;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 8.5pt;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .routing-table td {
+      width: 31%;
+      font-weight: 400;
+    }
+
+    .action-strip {
+      margin-top: 10px;
+      padding: 7px 9px;
+      border: 1.5px solid var(--ink);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      font-size: 9pt;
+      font-weight: 700;
+    }
+
+    .checkbox-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .message-block {
+      margin-top: 12px;
+      flex: 1 1 auto;
+      border: 1.5px solid var(--ink);
+      padding: 10px 12px;
+    }
+
+    .message-heading {
+      margin: 0 0 8px;
+      padding-bottom: 5px;
+      border-bottom: 2px solid var(--ink);
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 10pt;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .pitch-meta {
+      margin: 0 0 10px;
+      font-weight: 700;
+    }
+
+    .message-block p {
+      margin: 0 0 9px;
+    }
+
+    .message-block ul {
+      margin: 6px 0 10px;
+      padding-left: 18px;
+    }
+
+    .message-block li {
+      margin-bottom: 4px;
+    }
+
+    .signature-row {
+      margin-top: 14px;
+      padding-top: 8px;
+      border-top: 1px dotted var(--ink);
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 9.5pt;
+    }
+
+    .fax-footer {
+      margin-top: 12px;
+      padding-top: 7px;
+      border-top: 3px solid var(--ink);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 8.5pt;
+      letter-spacing: 0.04em;
+    }
+
+    @media print {
+      html,
+      body {
+        background: #FFFFFF;
+        color: #000000;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .sheet {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        max-width: none;
+        min-height: 0;
+      }
+
+      .brand-title {
+        color: #000000;
+      }
+
+      * {
+        box-shadow: none !important;
+        text-shadow: none !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <span>FORM LSL-FAX-79 · CCITT Group 2/3 Print Specimen (A4 / US Letter)</span>
+    <button type="button" onclick="window.print()">Print / Save PDF</button>
+  </div>
+
+  <main class="sheet">
+    <div>
+      <header class="fax-header">
+        <div class="brand-block">
+          <svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="58" height="58" role="img" aria-label="lsl waterline mark">
+            <defs>
+              <clipPath id="fax-above">
+                <path d="M 0 296 Q 64 278 128 296 T 256 296 T 384 296 T 512 296 V 0 H 0 Z"/>
+              </clipPath>
+              <clipPath id="fax-below">
+                <path d="M 0 312 Q 64 294 128 312 T 256 312 T 384 312 T 512 312 V 512 H 0 Z"/>
+              </clipPath>
+              <clipPath id="fax-scan">
+                <path d="M 0 300 H 512 V 336 H 0 Z M 0 352 H 512 V 376 H 0 Z M 0 392 H 512 V 420 H 0 Z"/>
+              </clipPath>
+            </defs>
+            <g clip-path="url(#fax-above)" color="#000000">
+              <path d="M 104 88 H 140 A 14 14 0 0 1 154 102 V 402 A 14 14 0 0 1 140 416 H 104 A 14 14 0 0 1 90 402 V 102 A 14 14 0 0 1 104 88 Z" fill="currentColor"/>
+              <path d="M 304 232 C 296 196, 218 196, 210 234 C 202 270, 236 286, 258 296 C 282 308, 312 324, 304 362 C 296 398, 216 400, 204 360" fill="none" stroke="currentColor" stroke-width="52" stroke-linecap="round"/>
+              <path d="M 372 88 H 408 A 14 14 0 0 1 422 102 V 402 A 14 14 0 0 1 408 416 H 372 A 14 14 0 0 1 358 402 V 102 A 14 14 0 0 1 372 88 Z" fill="currentColor"/>
+            </g>
+            <g clip-path="url(#fax-below)">
+              <g clip-path="url(#fax-scan)" color="#000000">
+                <path d="M 104 88 H 140 A 14 14 0 0 1 154 102 V 402 A 14 14 0 0 1 140 416 H 104 A 14 14 0 0 1 90 402 V 102 A 14 14 0 0 1 104 88 Z" fill="currentColor"/>
+                <path d="M 304 232 C 296 196, 218 196, 210 234 C 202 270, 236 286, 258 296 C 282 308, 312 324, 304 362 C 296 398, 216 400, 204 360" fill="none" stroke="currentColor" stroke-width="52" stroke-linecap="round"/>
+                <path d="M 372 88 H 408 A 14 14 0 0 1 422 102 V 402 A 14 14 0 0 1 408 416 H 372 A 14 14 0 0 1 358 402 V 102 A 14 14 0 0 1 372 88 Z" fill="currentColor"/>
+              </g>
+            </g>
+          </svg>
+          <div>
+            <h1 class="brand-title">Leisure Suit Laravel</h1>
+            <p class="brand-division">Literal-Fiction Systems Division</p>
+          </div>
+        </div>
+
+        <aside class="form-box" aria-label="Facsimile form metadata">
+          <div class="form-box-banner">TELEFAX // FORM LSL-FAX-79</div>
+          <div class="form-box-rows">
+            <div><span>STANDARD</span><strong>CCITT G2 / G3</strong></div>
+            <div><span>RESOLUTION</span><strong>200 x 100 DPI</strong></div>
+            <div><span>DOC REF</span><strong>LSL-79-11-ARMONK</strong></div>
+            <div><span>PAGES</span><strong>1 (COVER)</strong></div>
+          </div>
+        </aside>
+      </header>
+
+      <div class="fax-banner">
+        <span>FACSIMILE TRANSMISSION COVER SHEET</span>
+        <span>ARMONK, N.Y. — NOVEMBER 1979 SPECIMEN</span>
+      </div>
+
+      <table class="routing-table">
+        <tr>
+          <th>TO</th>
+          <td>Systems Architecture Review Board</td>
+          <th>DATE</th>
+          <td>1979-11-14</td>
+        </tr>
+        <tr>
+          <th>ATTN</th>
+          <td>VP, Application Languages &amp; Terminals</td>
+          <th>TIME (EST)</th>
+          <td>09:40 HRS</td>
+        </tr>
+        <tr>
+          <th>FACSIMILE NO.</th>
+          <td>[ CONFIGURED TERMINAL LINE ]</td>
+          <th>ORIGIN</th>
+          <td>Armonk Field Office, Bldg. 4</td>
+        </tr>
+        <tr>
+          <th>FROM</th>
+          <td>Literal-Fiction Systems Division</td>
+          <th>WORLD REF</th>
+          <td>#lang lsl / Form LSL-79</td>
+        </tr>
+        <tr>
+          <th>SUBJECT</th>
+          <td colspan="3">Executive Pitch: Plain-English Rulebooks for Deterministic Multi-Target Applications</td>
+        </tr>
+      </table>
+
+      <div class="action-strip" role="group" aria-label="Transmission disposition">
+        <span class="checkbox-item">[X] FOR EXECUTIVE REVIEW</span>
+        <span class="checkbox-item">[X] SPECIMEN ENCLOSED</span>
+        <span class="checkbox-item">[ ] URGENT</span>
+        <span class="checkbox-item">[ ] PLEASE REPLY</span>
+        <span class="checkbox-item">[ ] MAGNETIC MEDIA FOLLOWS</span>
+      </div>
+
+      <section class="message-block" aria-label="Transmitted pitch memorandum">
+        <h2 class="message-heading">MESSAGE // TRANSMITTED MEMORANDUM</h2>
+        <p class="pitch-meta">MEMORANDUM — ARMONK, NEW YORK — NOVEMBER 1979</p>
+        <p>
+          Per your inquiry regarding readable application specifications, enclosed is the executive
+          summary for <strong>Leisure Suit Laravel (#lang lsl)</strong>: a single declarative
+          rulebook compiler targeting zero-script static HTML documents, native SQLite-backed HTTP
+          services, interactive graphical terminals, and edge workers from one plain-English source.
+        </p>
+        <p>Key engineering properties verified for 1-bit thermal reproduction and production review:</p>
+        <ul>
+          <li><strong>Single Specification Source:</strong> Models, routes, access policies, and prose live in one auditable <code>.lsl</code> file.</li>
+          <li><strong>Zero-Script Static Output:</strong> Published HTML sites ship zero client JavaScript unless interactive search is requested.</li>
+          <li><strong>Dual Presentation Surfaces:</strong> Every world compiles to both a multi-page Web document view and a deterministic Game stage.</li>
+          <li><strong>1-Bit Thermal Readability:</strong> High-contrast 200x100 dpi scanline mark and Selectric Courier layout transmit without greyscale halftoning.</li>
+        </ul>
+        <p>
+          Please route confirmation or redline annotations back to the Literal-Fiction Systems
+          Division terminal prior to the next architecture review cycle.
+        </p>
+
+        <div class="signature-row">
+          <div>
+            <strong>AUTHORIZED BY:</strong> L. Laffer, Systems Buoyancy Desk
+          </div>
+          <div>
+            <strong>OPERATOR CHECK:</strong> VERIFIED OK
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="fax-footer">
+      <span>FORM LSL-FAX-79 · CCITT GROUP 2/3</span>
+      <span>1-BIT #000/#FFF THERMAL FAX SAFE</span>
+      <span>HTTPS://GITHUB.COM/E12E/LEISURE-SUIT-LARAVEL</span>
+    </footer>
+  </main>
+</body>
+</html>

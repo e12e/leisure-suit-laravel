@@ -730,8 +730,6 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
     sitemap: publicHydrated.sitemap || null,
     publicOnly: true,
     sponsorUrl: siteState.sponsorUrl || "",
-    markdownExcerpt,
-    markdownToc,
     buildTalMetalContext,
     renderSiteWithTalMetal,
     ...(resolvedPresentation ? { sitePresentation: resolvedPresentation } : {}),

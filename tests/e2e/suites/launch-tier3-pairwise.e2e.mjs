@@ -1549,7 +1549,7 @@ export function registerTests(suite) {
           setVal("input[name='name'], input[id*='name']", "Ada Contact");
           setVal("input[name='headline'], input[id*='headline']", "DSL Architect");
           setVal("textarea[name='description'], input[name='description'], [id*='description']", "Builds portable specs.");
-          dlg.querySelector("button[type='submit'], button.primary-btn")?.click();
+          (dlg.querySelector("button[type='submit']") || dlg.querySelector("button.primary-btn"))?.click();
         });
 
         await page.waitFor(

@@ -503,26 +503,6 @@ export function renderPublicSiteHtml({
   const encSlug = encodeURIComponent(slug);
   const siteParam = `@${handle}/${slug}`;
   const baseSitePath = `/u/${encHandle}/${encSlug}`;
-  if (isStandardWebPresentation(worldTemplate, state)) {
-    const { pages, services } = partitionStandardWebRecords(things);
-    return renderStandardWebHomeHtml({
-      title,
-      subtitle: state?.subtitle || blueprint?.subtitle || "",
-      intro: state?.intro || blueprint?.intro || "",
-      baseSitePath,
-      pages,
-      services,
-      heroImageUrl: state?.heroImageUrl || "",
-      ctaLabel: state?.ctaLabel || "",
-      ctaUrl: state?.ctaUrl || "",
-      contactEmail: state?.contactEmail || "",
-      themePreset: state?.themePreset || state?.design || "swiss-business",
-      brandAccent: state?.brandAccent || "",
-      copyrightName: state?.copyrightName || title,
-      updatedAt,
-      rootRelativeLinks: false,
-    });
-  }
   const effectiveDesign = resolveEffectiveSiteDesign(design, worldTemplate, state, blueprint);
   const effectiveSurface = resolveDeploySurface({
     deploySurface,
@@ -544,6 +524,31 @@ export function renderPublicSiteHtml({
       title,
       intro: state?.intro || blueprint?.intro || "",
       updatedAt,
+    });
+  }
+  if (
+    effectiveSurface !== "hybrid" &&
+    !effectiveCustomTemplate &&
+    !effectiveTemplate &&
+    isStandardWebPresentation(worldTemplate, state)
+  ) {
+    const { pages, services } = partitionStandardWebRecords(things);
+    return renderStandardWebHomeHtml({
+      title,
+      subtitle: state?.subtitle || blueprint?.subtitle || "",
+      intro: state?.intro || blueprint?.intro || "",
+      baseSitePath,
+      pages,
+      services,
+      heroImageUrl: state?.heroImageUrl || "",
+      ctaLabel: state?.ctaLabel || "",
+      ctaUrl: state?.ctaUrl || "",
+      contactEmail: state?.contactEmail || "",
+      themePreset: state?.themePreset || state?.design || "swiss-business",
+      brandAccent: state?.brandAccent || "",
+      copyrightName: state?.copyrightName || title,
+      updatedAt,
+      rootRelativeLinks: false,
     });
   }
   const useTalMetal =
@@ -613,10 +618,12 @@ export function renderPublicSiteHtml({
     ? `<p class="meta header-intro">${escapeHtml(blueprint.intro)}</p>`
     : "";
   const consumerLinksHtml =
-    defaultMode === "adventure"
-      ? `<a href="${escapeHtml(playAdventureHref)}">Play in Game</a>
+    effectiveSurface === "web"
+      ? ""
+      : defaultMode === "adventure"
+        ? `<a href="${escapeHtml(playAdventureHref)}">Play in Game</a>
       <a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>`
-      : `<a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>
+        : `<a href="${escapeHtml(openReaderHref)}">Open Interactive Reader App</a>
       <a href="${escapeHtml(playAdventureHref)}">Play in Game</a>`;
 
   const headerHtml = `<header>
@@ -762,21 +769,6 @@ export function renderPublicArticleHtml({
   const siteParam = `@${handle}/${slug}`;
   const baseSitePath = `/u/${encHandle}/${encSlug}`;
   const rawAllThings = Array.isArray(allThings) ? allThings : [];
-  if (isStandardWebPresentation(worldTemplate, state)) {
-    const { pages } = partitionStandardWebRecords(rawAllThings);
-    return renderStandardWebPageHtml({
-      title,
-      baseSitePath,
-      pages,
-      page: record,
-      contactEmail: state?.contactEmail || "",
-      themePreset: state?.themePreset || state?.design || "swiss-business",
-      brandAccent: state?.brandAccent || "",
-      copyrightName: state?.copyrightName || title,
-      updatedAt,
-      rootRelativeLinks: false,
-    });
-  }
   const effectiveDesign = resolveEffectiveSiteDesign(design, worldTemplate, state, blueprint);
   const effectiveSurface = resolveDeploySurface({
     deploySurface,
@@ -798,6 +790,26 @@ export function renderPublicArticleHtml({
       title,
       intro: state?.intro || blueprint?.intro || "",
       updatedAt,
+    });
+  }
+  if (
+    effectiveSurface !== "hybrid" &&
+    !effectiveCustomTemplate &&
+    !effectiveTemplate &&
+    isStandardWebPresentation(worldTemplate, state)
+  ) {
+    const { pages } = partitionStandardWebRecords(rawAllThings);
+    return renderStandardWebPageHtml({
+      title,
+      baseSitePath,
+      pages,
+      page: record,
+      contactEmail: state?.contactEmail || "",
+      themePreset: state?.themePreset || state?.design || "swiss-business",
+      brandAccent: state?.brandAccent || "",
+      copyrightName: state?.copyrightName || title,
+      updatedAt,
+      rootRelativeLinks: false,
     });
   }
   const visibleAllThings = rawAllThings.filter(

@@ -1514,6 +1514,29 @@ export function renderBrowseView(ctx) {
     toolsPanel.append(unlockRow);
   }
 
+  toolsMenu.append(toolsSummary, toolsPanel);
+  headerRight.append(toolsMenu);
+  titleBar.append(brandBlock, headerRight);
+
+  const heroBand = doc.createElement("section");
+  heroBand.className = "site-hero-band";
+  const descP = doc.createElement("p");
+  descP.className = "site-hero-subtitle browse-description";
+  descP.textContent =
+    browseState.scope === "all"
+      ? scene.subtitle || scene.intro || room.description || ""
+      : room.description || scene.intro || "";
+  if (descP.textContent) {
+    heroBand.append(descP);
+  }
+  if (!isContentWorld) {
+    const lensCallout = doc.createElement("p");
+    lensCallout.className = "browse-lens-callout";
+    lensCallout.textContent =
+      "Web View — Every room, character, and item in this world is also a live route and editable record (switch back to Game anytime).";
+    heroBand.append(lensCallout);
+  }
+
   const worldLinks = Array.isArray(scene.worldLinks) ? scene.worldLinks : [];
   if (worldLinks.length > 0) {
     const linksBar = doc.createElement("div");
@@ -1546,31 +1569,8 @@ export function renderBrowseView(ctx) {
       linksBar.append(wlLink);
     }
     if (linksBar.children.length > 0) {
-      toolsPanel.append(linksBar);
+      heroBand.append(linksBar);
     }
-  }
-
-  toolsMenu.append(toolsSummary, toolsPanel);
-  headerRight.append(toolsMenu);
-  titleBar.append(brandBlock, headerRight);
-
-  const heroBand = doc.createElement("section");
-  heroBand.className = "site-hero-band";
-  const descP = doc.createElement("p");
-  descP.className = "site-hero-subtitle browse-description";
-  descP.textContent =
-    browseState.scope === "all"
-      ? scene.subtitle || scene.intro || room.description || ""
-      : room.description || scene.intro || "";
-  if (descP.textContent) {
-    heroBand.append(descP);
-  }
-  if (!isContentWorld) {
-    const lensCallout = doc.createElement("p");
-    lensCallout.className = "browse-lens-callout";
-    lensCallout.textContent =
-      "Web View — Every room, character, and item in this world is also a live route and editable record.";
-    heroBand.append(lensCallout);
   }
 
   // 2. Search & Category Filter Controls (kept mounted while #browse-records-container updates live)
@@ -2422,7 +2422,7 @@ export function renderBrowseView(ctx) {
   browsePanels.push(searchPanel, recordsContainer);
   const catalogPackUrl = findCatalogPackUrl(allThings);
   if (catalogPackUrl) {
-    browsePanels.push(buildCatalogPackSection(doc, catalogPackUrl, { app, onAnnounce }));
+    browsePanels.push(buildCatalogPackSection(doc, catalogPackUrl, { app, onAnnounce: announce }));
   }
   browseContentEl.replaceChildren(...browsePanels);
 

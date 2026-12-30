@@ -356,6 +356,15 @@
     overflow: hidden;
   }
 
+  .brand-badge {
+    inline-size: 28px;
+    block-size: 28px;
+    flex: 0 0 auto;
+    align-self: center;
+    border-radius: 6px;
+    display: block;
+  }
+
   .header-actions {
     display: flex;
     align-items: center;

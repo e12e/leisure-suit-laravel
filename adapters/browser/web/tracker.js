@@ -1,15 +1,54 @@
 /**
- * Browser Web Audio 80s Chiptune Tracker & Vintage ProTracker .MOD Player.
+ * Browser Web Audio ProTracker .MOD Lounge Player & Pattern Synth Fallback.
  * Consumes pure soundtrack definitions from RacketScript js-entry.js and decodes
- * ProTracker .MOD sample modules via ./mod-parser.js.
+ * multi-pattern ProTracker .MOD modules via ./mod-parser.js.
  */
 
 import { parseModBuffer, periodToFrequency, decodeMaybeGzipModBuffer } from "./mod-parser.js";
 import { createModBrowserController } from "./mod-browser.js";
 
-const BUILTIN_MOD_URL = "./assets/leftys-theme.mod";
 const SAMPLE_RATE_AMIGA = 8287;
 const TRACK_PAN_4CH = [-0.45, 0.45, 0.35, -0.35];
+
+const FALLBACK_SOUNDTRACKS = [
+  {
+    id: "concorde-first-class",
+    title: "Concorde First Class",
+    subtitle: "Supersonic Cabin / Fmaj9 Lounge",
+    bpm: 92,
+    speed: 6,
+    channels: 4,
+    synthPreset: "concorde",
+    modAsset: "./assets/music/concorde-first-class.mod",
+  },
+  {
+    id: "pina-colada-cove",
+    title: "Pina Colada Cove",
+    subtitle: "Sunlit Loft / Ebmaj9 Bossa",
+    bpm: 96,
+    speed: 6,
+    channels: 4,
+    synthPreset: "cove",
+    modAsset: "./assets/music/pina-colada-cove.mod",
+  },
+  {
+    id: "mach2-midnight",
+    title: "Mach 2 Midnight",
+    subtitle: "Noir Night Flight / Fm9 Rhodes",
+    bpm: 86,
+    speed: 6,
+    channels: 4,
+    synthPreset: "mach2",
+    modAsset: "./assets/music/mach2-midnight.mod",
+  },
+];
+
+function findFallbackSoundtrack(songId) {
+  return (
+    FALLBACK_SOUNDTRACKS.find((s) => s.id === songId) ||
+    FALLBACK_SOUNDTRACKS[0]
+  );
+}
 
 function makeNoiseBuffer(ctx, durationSec = 0.4) {
   const frameCount = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
@@ -22,10 +61,23 @@ function makeNoiseBuffer(ctx, durationSec = 0.4) {
 }
 
 function normalizeSoundtrackList(raw) {
-  if (!Array.isArray(raw)) {
-    return [];
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return FALLBACK_SOUNDTRACKS;
   }
-  return raw.filter((item) => item && typeof item === "object" && item.id);
+  const filtered = raw.filter((item) => item && typeof item === "object" && item.id);
+  return filtered.length > 0 ? filtered : FALLBACK_SOUNDTRACKS;
+}
+
+function hasNoirMotif(worldId, roomId) {
+  const hay = `${String(worldId || "").toLowerCase()} ${String(roomId || "").toLowerCase()}`;
+  return /(noir|night|rain|street|diner|midnight|vip|alley)/.test(hay);
+}
+
+function hasCoveMotif(worldId, roomId) {
+  const hay = `${String(worldId || "").toLowerCase()} ${String(roomId || "").toLowerCase()}`;
+  return /(daylight|loft|office|web|editorial|cove|patio|terrace|blog|wiki|rss|chirper|linkedin|catalog|corporate|client-homepage|browse)/.test(
+    hay,
+  );
 }
 
 function resolveAutoSongId(mod, app, detail = null) {
@@ -58,7 +110,17 @@ function resolveAutoSongId(mod, app, detail = null) {
     }
   }
 
-  return scene?.theme === "noir" ? "la-midnight-rain" : "leftys-lounge";
+  if (scene?.theme === "noir" || hasNoirMotif(worldId, roomId)) {
+    return "mach2-midnight";
+  }
+  if (
+    scene?.defaultMode === "browse" ||
+    scene?.theme === "editorial" ||
+    hasCoveMotif(worldId, roomId)
+  ) {
+    return "pina-colada-cove";
+  }
+  return "concorde-first-class";
 }
 
 export function initTrackerControls(app) {
@@ -74,30 +136,32 @@ export function initTrackerControls(app) {
   let audioCtx = null;
   let masterGain = null;
   let compressor = null;
-  let delaySendGain = null;
+  let modToneFilter = null;
+  let loungeDelaySend = null;
   let noiseBuffer = null;
 
   let isPlaying = false;
-  let selectionMode = "auto"; // "auto" | "builtin-mod" | "custom-mod" | songId
+  let selectionMode = "auto"; // "auto" | "custom-mod" | songId
   let synthEngine = (() => {
     try {
       const saved = globalThis.localStorage?.getItem?.("lsl_synth_engine");
-      return saved === "amiga" ? "amiga" : "mt32";
+      return saved === "amiga" ? "amiga" : "lounge";
     } catch {
-      return "mt32";
+      return "lounge";
     }
   })();
   let activeSongData = null;
-  let builtinModModule = null;
+  let activeBuiltinMod = null;
   let customModModule = null;
   let customModName = "";
-  let cachedModBuffers = new Map();
+  const builtinModAssetCache = new Map();
+  const cachedModBuffers = new Map();
 
   let timerId = null;
   let nextNoteTime = 0;
   let currentOrderIdx = 0;
   let currentRow = 0;
-  let currentBpm = 108;
+  let currentBpm = 92;
   let currentSpeed = 6;
   let volumeLevel = 0.38;
   let ducked = false;
@@ -106,6 +170,20 @@ export function initTrackerControls(app) {
     if (masterGain && audioCtx) {
       const targetGain = ducked ? Math.max(0.02, volumeLevel * 0.18) : volumeLevel;
       masterGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.04);
+    }
+  }
+
+  function applyToneMode() {
+    if (!audioCtx) {
+      return;
+    }
+    const now = audioCtx.currentTime;
+    const isLounge = synthEngine === "lounge";
+    if (modToneFilter) {
+      modToneFilter.frequency.setTargetAtTime(isLounge ? 6500 : 18000, now, 0.03);
+    }
+    if (loungeDelaySend) {
+      loungeDelaySend.gain.setTargetAtTime(isLounge ? 0.16 : 0, now, 0.03);
     }
   }
 
@@ -118,7 +196,7 @@ export function initTrackerControls(app) {
   playBtn.id = "tracker-play-btn";
   playBtn.className = "action-btn tracker-btn";
   playBtn.setAttribute("aria-pressed", "false");
-  playBtn.textContent = "Play 80s Music";
+  playBtn.textContent = "Play Music";
 
   const trackWrap = document.createElement("div");
   trackWrap.className = "tracker-select-wrap";
@@ -137,18 +215,18 @@ export function initTrackerControls(app) {
   engineWrap.className = "tracker-select-wrap";
   const engineLabel = document.createElement("label");
   engineLabel.htmlFor = "tracker-engine-select";
-  engineLabel.textContent = "Synth";
+  engineLabel.textContent = "Tone";
   const engineSelect = document.createElement("select");
   engineSelect.id = "tracker-engine-select";
   engineSelect.name = "synthEngine";
   engineSelect.className = "tracker-select";
-  const mt32Opt = document.createElement("option");
-  mt32Opt.value = "mt32";
-  mt32Opt.textContent = "MT-32 / 90s LA";
+  const loungeOpt = document.createElement("option");
+  loungeOpt.value = "lounge";
+  loungeOpt.textContent = "Warm Lounge";
   const amigaOpt = document.createElement("option");
   amigaOpt.value = "amiga";
   amigaOpt.textContent = "Amiga 8-bit";
-  engineSelect.append(mt32Opt, amigaOpt);
+  engineSelect.append(loungeOpt, amigaOpt);
   engineSelect.value = synthEngine;
   engineWrap.append(engineLabel, engineSelect);
 
@@ -223,27 +301,63 @@ export function initTrackerControls(app) {
       compressor = audioCtx.createDynamicsCompressor();
       compressor.threshold.value = -16;
       compressor.ratio.value = 4;
+
+      modToneFilter = audioCtx.createBiquadFilter();
+      modToneFilter.type = "lowpass";
+      modToneFilter.Q.value = 0.7;
+      modToneFilter.frequency.value = synthEngine === "lounge" ? 6500 : 18000;
+
       masterGain = audioCtx.createGain();
       masterGain.gain.value = ducked ? Math.max(0.02, volumeLevel * 0.18) : volumeLevel;
+
+      modToneFilter.connect(compressor);
       compressor.connect(masterGain);
       masterGain.connect(audioCtx.destination);
       noiseBuffer = makeNoiseBuffer(audioCtx, 0.45);
 
       if (typeof audioCtx.createDelay === "function") {
-        delaySendGain = audioCtx.createGain();
-        delaySendGain.gain.value = 0.22;
-        const delayNode = audioCtx.createDelay(0.6);
-        delayNode.delayTime.value = 0.24;
-        const feedback = audioCtx.createGain();
-        feedback.gain.value = 0.28;
-        const dampFilter = audioCtx.createBiquadFilter();
-        dampFilter.type = "lowpass";
-        dampFilter.frequency.value = 2100;
-        delaySendGain.connect(delayNode);
-        delayNode.connect(dampFilter);
-        dampFilter.connect(feedback);
-        feedback.connect(delayNode);
-        dampFilter.connect(compressor);
+        loungeDelaySend = audioCtx.createGain();
+        loungeDelaySend.gain.value = synthEngine === "lounge" ? 0.16 : 0;
+
+        const leftDelay = audioCtx.createDelay(0.6);
+        leftDelay.delayTime.value = 0.19;
+        const rightDelay = audioCtx.createDelay(0.6);
+        rightDelay.delayTime.value = 0.27;
+
+        const leftFeedback = audioCtx.createGain();
+        leftFeedback.gain.value = 0.22;
+        const rightFeedback = audioCtx.createGain();
+        rightFeedback.gain.value = 0.22;
+
+        const dampLeft = audioCtx.createBiquadFilter();
+        dampLeft.type = "lowpass";
+        dampLeft.frequency.value = 3100;
+        const dampRight = audioCtx.createBiquadFilter();
+        dampRight.type = "lowpass";
+        dampRight.frequency.value = 2800;
+
+        loungeDelaySend.connect(leftDelay);
+        loungeDelaySend.connect(rightDelay);
+        leftDelay.connect(dampLeft);
+        rightDelay.connect(dampRight);
+        dampLeft.connect(leftFeedback);
+        leftFeedback.connect(rightDelay);
+        dampRight.connect(rightFeedback);
+        rightFeedback.connect(leftDelay);
+
+        if (typeof audioCtx.createStereoPanner === "function") {
+          const leftPan = audioCtx.createStereoPanner();
+          leftPan.pan.value = -0.55;
+          const rightPan = audioCtx.createStereoPanner();
+          rightPan.pan.value = 0.55;
+          dampLeft.connect(leftPan);
+          dampRight.connect(rightPan);
+          leftPan.connect(modToneFilter);
+          rightPan.connect(modToneFilter);
+        } else {
+          dampLeft.connect(modToneFilter);
+          dampRight.connect(modToneFilter);
+        }
       }
     }
     if (audioCtx.state === "suspended") {
@@ -259,17 +373,21 @@ export function initTrackerControls(app) {
     return ch % 2 === 0 ? -0.38 : 0.38;
   }
 
-  function connectWithPan(node, ch, totalChannels = 4) {
+  function connectWithPan(node, ch, totalChannels = 4, sendStereoDelay = true) {
     if (!audioCtx || !compressor) {
       return;
     }
+    const target = modToneFilter || compressor;
     if (typeof audioCtx.createStereoPanner === "function") {
       const panner = audioCtx.createStereoPanner();
       panner.pan.value = getPanForChannel(ch, totalChannels);
       node.connect(panner);
-      panner.connect(compressor);
+      panner.connect(target);
     } else {
-      node.connect(compressor);
+      node.connect(target);
+    }
+    if (sendStereoDelay && loungeDelaySend && ch < 3) {
+      node.connect(loungeDelaySend);
     }
   }
 
@@ -281,12 +399,12 @@ export function initTrackerControls(app) {
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(145, time);
-      osc.frequency.exponentialRampToValueAtTime(42, time + 0.14);
-      gain.gain.setValueAtTime(0.45, time);
+      osc.frequency.setValueAtTime(125, time);
+      osc.frequency.exponentialRampToValueAtTime(44, time + 0.14);
+      gain.gain.setValueAtTime(0.42, time);
       gain.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
       osc.connect(gain);
-      connectWithPan(gain, 3, 4);
+      connectWithPan(gain, 3, 4, false);
       osc.start(time);
       osc.stop(time + 0.17);
       return;
@@ -296,45 +414,32 @@ export function initTrackerControls(app) {
       src.buffer = noiseBuffer;
       const filter = audioCtx.createBiquadFilter();
       filter.type = "bandpass";
-      filter.frequency.value = 1800;
-      filter.Q.value = 0.8;
+      filter.frequency.value = 1650;
+      filter.Q.value = 1.2;
       const gain = audioCtx.createGain();
-      gain.gain.setValueAtTime(0.28, time);
-      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
+      gain.gain.setValueAtTime(0.24, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.11);
       src.connect(filter);
       filter.connect(gain);
-      connectWithPan(gain, 3, 4);
+      connectWithPan(gain, 3, 4, false);
       src.start(time);
-      src.stop(time + 0.17);
-
-      const body = audioCtx.createOscillator();
-      const bodyGain = audioCtx.createGain();
-      body.type = "triangle";
-      body.frequency.setValueAtTime(190, time);
-      body.frequency.exponentialRampToValueAtTime(95, time + 0.08);
-      bodyGain.gain.setValueAtTime(0.22, time);
-      bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.09);
-      body.connect(bodyGain);
-      connectWithPan(bodyGain, 3, 4);
-      body.start(time);
-      body.stop(time + 0.1);
+      src.stop(time + 0.12);
       return;
     }
 
-    // Closed / Open Hi-Hat
     const open = type === "OH";
-    const dur = open ? Math.min(0.28, rowDuration * 1.6) : 0.055;
+    const dur = open ? Math.min(0.24, rowDuration * 1.4) : 0.05;
     const src = audioCtx.createBufferSource();
     src.buffer = noiseBuffer;
     const hp = audioCtx.createBiquadFilter();
     hp.type = "highpass";
-    hp.frequency.value = 6500;
+    hp.frequency.value = 6200;
     const gain = audioCtx.createGain();
-    gain.gain.setValueAtTime(open ? 0.14 : 0.09, time);
+    gain.gain.setValueAtTime(open ? 0.12 : 0.08, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
     src.connect(hp);
     hp.connect(gain);
-    connectWithPan(gain, 3, 4);
+    connectWithPan(gain, 3, 4, false);
     src.start(time);
     src.stop(time + dur + 0.01);
   }
@@ -348,15 +453,22 @@ export function initTrackerControls(app) {
       return;
     }
 
+    const isDelayed = cell.effect === 0x0e && ((cell.param >> 4) & 0x0f) === 0x0d;
+    const delayTicks = isDelayed ? cell.param & 0x0f : 0;
+    const noteTime =
+      isDelayed && delayTicks > 0
+        ? time + Math.min(rowDuration * 0.92, (rowDuration / Math.max(1, currentSpeed)) * delayTicks)
+        : time;
+
     if (channelIdx === 3) {
-      if (cell.sample === 4) {
-        triggerSynthDrum("K", time, rowDuration);
-      } else if (cell.sample === 5) {
-        triggerSynthDrum("S", time, rowDuration);
-      } else if (cell.effect === 12) {
-        triggerSynthDrum("OH", time, rowDuration);
+      if (cell.sample === 8 || cell.sample === 4) {
+        triggerSynthDrum("K", noteTime, rowDuration);
+      } else if (cell.sample === 6 || cell.sample === 5) {
+        triggerSynthDrum("S", noteTime, rowDuration);
+      } else if (cell.effect === 12 && cell.param >= 45) {
+        triggerSynthDrum("OH", noteTime, rowDuration);
       } else {
-        triggerSynthDrum("H", time, rowDuration);
+        triggerSynthDrum("H", noteTime, rowDuration);
       }
       return;
     }
@@ -364,97 +476,61 @@ export function initTrackerControls(app) {
     const osc = audioCtx.createOscillator();
     const filter = audioCtx.createBiquadFilter();
     const gain = audioCtx.createGain();
+    const isLounge = synthEngine === "lounge";
 
-    let dur = rowDuration * 1.45;
+    let dur = rowDuration * 1.65;
     let peak = 0.16;
 
     if (channelIdx === 0) {
-      osc.type =
-        synthEngine === "mt32"
-          ? preset === "lounge" || preset === "velvet"
-            ? "triangle"
-            : "sawtooth"
-          : preset === "lounge" || preset === "velvet"
-            ? "triangle"
-            : "square";
+      osc.type = isLounge ? "triangle" : preset === "mach2" ? "triangle" : "square";
       filter.type = "lowpass";
-      if (synthEngine === "mt32") {
-        filter.Q.value = 2.6;
-        filter.frequency.setValueAtTime(520, time);
-        filter.frequency.linearRampToValueAtTime(preset === "noir-mt32" ? 2900 : 3400, time + 0.045);
-        filter.frequency.exponentialRampToValueAtTime(1100, time + rowDuration * 1.75);
+      if (isLounge) {
+        filter.Q.value = 1.6;
+        filter.frequency.setValueAtTime(580, noteTime);
+        filter.frequency.linearRampToValueAtTime(preset === "mach2" ? 2600 : 3200, noteTime + 0.04);
+        filter.frequency.exponentialRampToValueAtTime(1150, noteTime + rowDuration * 1.75);
       } else {
-        filter.frequency.value = preset === "velvet" ? 1800 : 2800;
+        filter.frequency.value = 2600;
       }
-      dur = synthEngine === "mt32" ? rowDuration * 2.15 : rowDuration * 1.85;
-      peak = preset === "velvet" || preset === "noir-mt32" ? 0.19 : 0.14;
+      dur = isLounge ? rowDuration * 2.1 : rowDuration * 1.75;
+      peak = 0.16;
     } else if (channelIdx === 1) {
-      osc.type =
-        synthEngine === "mt32"
-          ? "sawtooth"
-          : preset === "space" || preset === "rolodex"
-            ? "square"
-            : "sawtooth";
+      osc.type = "sawtooth";
       filter.type = "lowpass";
-      if (synthEngine === "mt32") {
-        filter.Q.value = 1.4;
-        filter.frequency.setValueAtTime(750, time);
-        filter.frequency.exponentialRampToValueAtTime(1950, time + rowDuration * 0.5);
-      } else {
-        filter.frequency.value = 1650;
-      }
-      dur = synthEngine === "mt32" ? rowDuration * 1.5 : rowDuration * 0.92;
-      peak = synthEngine === "mt32" ? 0.095 : 0.085;
+      filter.frequency.value = isLounge ? 1450 : 1750;
+      dur = rowDuration * 2.4;
+      peak = 0.08;
     } else {
-      osc.type = preset === "lounge" ? "triangle" : "sawtooth";
+      osc.type = "triangle";
       filter.type = "lowpass";
-      filter.frequency.value = synthEngine === "mt32" ? 680 : preset === "lounge" ? 720 : 960;
-      dur = rowDuration * 0.95;
-      peak = 0.23;
+      filter.frequency.value = isLounge ? 620 : 880;
+      dur = rowDuration * 1.1;
+      peak = 0.22;
     }
 
-    osc.frequency.setValueAtTime(baseHz, time);
+    osc.frequency.setValueAtTime(baseHz, noteTime);
 
     let detuneOsc = null;
-    if (synthEngine === "mt32" && (channelIdx === 0 || channelIdx === 1)) {
+    if (isLounge && (channelIdx === 0 || channelIdx === 1)) {
       detuneOsc = audioCtx.createOscillator();
       detuneOsc.type = channelIdx === 0 ? "triangle" : "sawtooth";
-      detuneOsc.frequency.setValueAtTime(baseHz * (channelIdx === 0 ? 1.0045 : 0.9955), time);
+      detuneOsc.frequency.setValueAtTime(baseHz * (channelIdx === 0 ? 1.0035 : 0.9965), noteTime);
       detuneOsc.connect(filter);
     }
 
-    // Classic 0xy arpeggio support on synth channels
-    if (cell.effect === 0 && cell.param > 0) {
-      const semi1 = (cell.param >> 4) & 0x0f;
-      const semi2 = cell.param & 0x0f;
-      const t1 = time + rowDuration * 0.33;
-      const t2 = time + rowDuration * 0.66;
-      if (semi1 > 0) {
-        osc.frequency.setValueAtTime(baseHz * Math.pow(2, semi1 / 12), t1);
-        detuneOsc?.frequency.setValueAtTime(baseHz * Math.pow(2, semi1 / 12) * 1.004, t1);
-      }
-      if (semi2 > 0) {
-        osc.frequency.setValueAtTime(baseHz * Math.pow(2, semi2 / 12), t2);
-        detuneOsc?.frequency.setValueAtTime(baseHz * Math.pow(2, semi2 / 12) * 0.996, t2);
-      }
-    }
-
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(peak, time + (synthEngine === "mt32" ? 0.022 : 0.012));
-    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+    gain.gain.setValueAtTime(0.001, noteTime);
+    gain.gain.linearRampToValueAtTime(peak, noteTime + (isLounge ? 0.02 : 0.01));
+    gain.gain.exponentialRampToValueAtTime(0.001, noteTime + dur);
 
     osc.connect(filter);
     filter.connect(gain);
-    connectWithPan(gain, channelIdx, 4);
-    if (synthEngine === "mt32" && delaySendGain && channelIdx < 2) {
-      gain.connect(delaySendGain);
-    }
+    connectWithPan(gain, channelIdx, 4, channelIdx < 2);
 
-    osc.start(time);
-    osc.stop(time + dur + 0.02);
+    osc.start(noteTime);
+    osc.stop(noteTime + dur + 0.02);
     if (detuneOsc) {
-      detuneOsc.start(time);
-      detuneOsc.stop(time + dur + 0.02);
+      detuneOsc.start(noteTime);
+      detuneOsc.stop(noteTime + dur + 0.02);
     }
   }
 
@@ -481,6 +557,15 @@ export function initTrackerControls(app) {
   }
 
   function stopModChannel(chState, time) {
+    if (chState?.vibratoOsc) {
+      try {
+        chState.vibratoOsc.stop(time);
+      } catch {
+        // Ignore already stopped LFO
+      }
+      chState.vibratoOsc = null;
+      chState.vibratoGain = null;
+    }
     if (chState?.source) {
       try {
         chState.source.stop(time);
@@ -489,6 +574,47 @@ export function initTrackerControls(app) {
       }
       chState.source = null;
     }
+  }
+
+  function attachRowVibrato(chState, source, param, noteTime, rowDuration) {
+    if (!audioCtx || !source || !source.detune) {
+      return;
+    }
+    const vx = (param >> 4) & 0x0f;
+    const vy = param & 0x0f;
+    if (vx > 0) {
+      chState.vibratoSpeed = vx;
+    }
+    if (vy > 0) {
+      chState.vibratoDepth = vy;
+    }
+    const effVx = chState.vibratoSpeed || 5;
+    const effVy = chState.vibratoDepth || 2;
+    if (effVy <= 0) {
+      return;
+    }
+    if (chState.vibratoOsc) {
+      try {
+        chState.vibratoOsc.stop(noteTime);
+      } catch {
+        // Ignore already stopped LFO
+      }
+      chState.vibratoOsc = null;
+      chState.vibratoGain = null;
+    }
+    const lfo = audioCtx.createOscillator();
+    const lfoGain = audioCtx.createGain();
+    lfo.type = "sine";
+    const vibHz = Math.max(2.0, Math.min(14.0, (effVx * currentBpm) / (Math.max(1, currentSpeed) * 14)));
+    const vibCents = Math.min(75, effVy * 7);
+    lfo.frequency.setValueAtTime(vibHz, noteTime);
+    lfoGain.gain.setValueAtTime(vibCents, noteTime);
+    lfo.connect(lfoGain);
+    lfoGain.connect(source.detune);
+    lfo.start(noteTime);
+    lfo.stop(noteTime + rowDuration + 0.015);
+    chState.vibratoOsc = lfo;
+    chState.vibratoGain = lfoGain;
   }
 
   function scheduleModRow(mod, rowIndex, time, rowDuration) {
@@ -509,6 +635,10 @@ export function initTrackerControls(app) {
         period: 0,
         volume: 64,
         finetune: 0,
+        vibratoSpeed: 5,
+        vibratoDepth: 2,
+        vibratoOsc: null,
+        vibratoGain: null,
       });
     }
 
@@ -542,9 +672,20 @@ export function initTrackerControls(app) {
         breakRow = Math.min(63, hi * 10 + lo);
       }
 
+      // EDx: Note delay in ticks within current row
+      const isNoteDelay = cell.effect === 0x0e && ((cell.param >> 4) & 0x0f) === 0x0d;
+      const delayTicks = isNoteDelay ? cell.param & 0x0f : 0;
+      if (isNoteDelay && delayTicks >= Math.max(1, currentSpeed)) {
+        continue;
+      }
+      const noteTime =
+        isNoteDelay && delayTicks > 0
+          ? time + Math.min(rowDuration * 0.92, (rowDuration / Math.max(1, currentSpeed)) * delayTicks)
+          : time;
+
       // Tone trigger (skip retrigger on effect 3xx unless no active voice)
       if (cell.period > 0 && (cell.effect !== 0x03 || !chState.source)) {
-        stopModChannel(chState, time);
+        stopModChannel(chState, noteTime);
         chState.period = cell.period;
         const audioBuf = ensureModSampleAudioBuffer(mod, chState.sampleIdx);
         if (audioBuf) {
@@ -553,7 +694,8 @@ export function initTrackerControls(app) {
           src.buffer = audioBuf;
           const playbackRate =
             periodToFrequency(cell.period, chState.finetune) / SAMPLE_RATE_AMIGA;
-          src.playbackRate.setValueAtTime(Math.max(0.05, Math.min(16, playbackRate)), time);
+          const clampedRate = Math.max(0.05, Math.min(16, playbackRate));
+          src.playbackRate.setValueAtTime(clampedRate, noteTime);
 
           if (smp.repeatLength > 2 && smp.repeatOffset < smp.pcm.length) {
             src.loop = true;
@@ -566,58 +708,77 @@ export function initTrackerControls(app) {
 
           const gain = audioCtx.createGain();
           const gainVal = (chState.volume / 64) * 0.28;
-          gain.gain.setValueAtTime(gainVal, time);
+          gain.gain.setValueAtTime(gainVal, noteTime);
 
-          // Simple Paula effect envelopes (1xx/2xx pitch, 0xy arpeggio, Axy vol slide)
+          // Paula effect envelopes (0xy arpeggio, 1xx/2xx pitch, 4xy vibrato, Axy vol slide)
           if (cell.effect === 0x00 && cell.param > 0) {
             const s1 = (cell.param >> 4) & 0x0f;
             const s2 = cell.param & 0x0f;
             if (s1 > 0) {
               src.playbackRate.setValueAtTime(
-                playbackRate * Math.pow(2, s1 / 12),
-                time + rowDuration * 0.33,
+                clampedRate * Math.pow(2, s1 / 12),
+                noteTime + rowDuration * 0.33,
               );
             }
             if (s2 > 0) {
               src.playbackRate.setValueAtTime(
-                playbackRate * Math.pow(2, s2 / 12),
-                time + rowDuration * 0.66,
+                clampedRate * Math.pow(2, s2 / 12),
+                noteTime + rowDuration * 0.66,
               );
             }
           } else if (cell.effect === 0x01 && cell.param > 0) {
             const targetPeriod = Math.max(113, cell.period - cell.param * 2);
             const targetRate =
               periodToFrequency(targetPeriod, chState.finetune) / SAMPLE_RATE_AMIGA;
-            src.playbackRate.linearRampToValueAtTime(targetRate, time + rowDuration);
+            src.playbackRate.linearRampToValueAtTime(
+              Math.max(0.05, Math.min(16, targetRate)),
+              noteTime + rowDuration,
+            );
           } else if (cell.effect === 0x02 && cell.param > 0) {
             const targetPeriod = Math.min(856, cell.period + cell.param * 2);
             const targetRate =
               periodToFrequency(targetPeriod, chState.finetune) / SAMPLE_RATE_AMIGA;
-            src.playbackRate.linearRampToValueAtTime(targetRate, time + rowDuration);
+            src.playbackRate.linearRampToValueAtTime(
+              Math.max(0.05, Math.min(16, targetRate)),
+              noteTime + rowDuration,
+            );
+          } else if (cell.effect === 0x04) {
+            attachRowVibrato(chState, src, cell.param, noteTime, rowDuration);
           } else if (cell.effect === 0x0a && cell.param > 0) {
             const up = (cell.param >> 4) & 0x0f;
             const down = cell.param & 0x0f;
             const nextVol = Math.max(0, Math.min(64, chState.volume + (up - down) * 2));
-            gain.gain.linearRampToValueAtTime((nextVol / 64) * 0.28, time + rowDuration);
+            gain.gain.linearRampToValueAtTime((nextVol / 64) * 0.28, noteTime + rowDuration);
             chState.volume = nextVol;
           }
 
           src.connect(gain);
-          connectWithPan(gain, ch, mod.channels);
-          src.start(time);
+          connectWithPan(gain, ch, mod.channels, ch < 3);
+          src.start(noteTime);
           if (!src.loop) {
-            const maxDur = Math.max(0.05, audioBuf.duration / playbackRate + 0.05);
-            src.stop(time + maxDur);
+            const maxDur = Math.max(0.05, audioBuf.duration / clampedRate + 0.05);
+            src.stop(noteTime + maxDur);
           }
           chState.source = src;
           chState.gain = gain;
         }
       } else if (cell.effect === 0x0c && chState.gain) {
-        chState.gain.gain.setValueAtTime((chState.volume / 64) * 0.28, time);
+        chState.gain.gain.setValueAtTime((chState.volume / 64) * 0.28, noteTime);
+      } else if (cell.effect === 0x0a && cell.param > 0 && chState.gain) {
+        const up = (cell.param >> 4) & 0x0f;
+        const down = cell.param & 0x0f;
+        const nextVol = Math.max(0, Math.min(64, chState.volume + (up - down) * 2));
+        chState.gain.gain.linearRampToValueAtTime((nextVol / 64) * 0.28, noteTime + rowDuration);
+        chState.volume = nextVol;
+      } else if (cell.effect === 0x04 && chState.source) {
+        attachRowVibrato(chState, chState.source, cell.param, noteTime, rowDuration);
       } else if (cell.effect === 0x03 && cell.period > 0 && chState.source) {
         const targetRate =
           periodToFrequency(cell.period, chState.finetune) / SAMPLE_RATE_AMIGA;
-        chState.source.playbackRate.linearRampToValueAtTime(targetRate, time + rowDuration);
+        chState.source.playbackRate.linearRampToValueAtTime(
+          Math.max(0.05, Math.min(16, targetRate)),
+          noteTime + rowDuration,
+        );
         chState.period = cell.period;
       }
     }
@@ -645,8 +806,8 @@ export function initTrackerControls(app) {
     const lookahead = 0.1;
     while (nextNoteTime < audioCtx.currentTime + lookahead) {
       const dur = rowDurationSeconds();
-      if (activeMod()) {
-        const mod = activeMod();
+      const mod = activeMod();
+      if (mod) {
         const pat = mod.orders[currentOrderIdx] ?? 0;
         const { jumpOrder, breakRow } = scheduleModRow(mod, currentRow, nextNoteTime, dur);
         updateStatusReadout(mod.title, mod.channels, pat, currentRow);
@@ -673,11 +834,11 @@ export function initTrackerControls(app) {
             ch,
             nextNoteTime,
             dur,
-            activeSongData.synthPreset || "lounge",
+            activeSongData.synthPreset || "concorde",
           );
         }
         updateStatusReadout(
-          activeSongData.title || "80s Synth",
+          activeSongData.title || "Lounge Synth",
           4,
           0,
           currentRow,
@@ -694,31 +855,39 @@ export function initTrackerControls(app) {
     if (selectionMode === "custom-mod" && customModModule) {
       return customModModule;
     }
-    if (selectionMode === "builtin-mod" && builtinModModule) {
-      return builtinModModule;
+    if (activeBuiltinMod) {
+      return activeBuiltinMod;
     }
     return null;
   }
 
-  async function loadBuiltinMod() {
-    if (builtinModModule) {
-      return builtinModModule;
+  async function loadBuiltinModAsset(modAssetUrl) {
+    if (!modAssetUrl) {
+      return null;
     }
-    const resp = await fetch(BUILTIN_MOD_URL);
+    if (builtinModAssetCache.has(modAssetUrl)) {
+      return builtinModAssetCache.get(modAssetUrl);
+    }
+    const resp = await fetch(modAssetUrl);
     if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status} loading ${BUILTIN_MOD_URL}`);
+      throw new Error(`HTTP ${resp.status} loading ${modAssetUrl}`);
     }
     const buf = await resp.arrayBuffer();
-    builtinModModule = parseModBuffer(buf);
-    return builtinModModule;
+    const parsed = parseModBuffer(buf);
+    builtinModAssetCache.set(modAssetUrl, parsed);
+    return parsed;
   }
 
   function getTrackLabel() {
-    return activeMod()?.title || activeSongData?.title || "80s Tracker";
+    return activeMod()?.title || activeSongData?.title || "Concorde First Class";
   }
 
   function emitAudioState() {
-    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof CustomEvent === "function") {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"
+    ) {
       window.dispatchEvent(
         new CustomEvent("lsl:audio-state", {
           detail: {
@@ -730,22 +899,13 @@ export function initTrackerControls(app) {
     }
   }
 
-  async function resolveTrackData(modeValue) {
+  async function resolveTrackData(modeValue, detail = null) {
     if (modeValue === "custom-mod" && customModModule) {
       currentOrderIdx = 0;
       currentRow = 0;
-      currentBpm = 108;
+      currentBpm = 125;
       currentSpeed = 6;
-      emitAudioState();
-      return;
-    }
-    if (modeValue === "builtin-mod") {
-      const mod = await loadBuiltinMod();
-      currentOrderIdx = 0;
-      currentRow = 0;
-      currentBpm = 108;
-      currentSpeed = 6;
-      updateStatusReadout(mod.title, mod.channels, 0, 0);
+      updateStatusReadout(customModModule.title, customModModule.channels, 0, 0);
       emitAudioState();
       return;
     }
@@ -754,19 +914,35 @@ export function initTrackerControls(app) {
 
     let songId = modeValue;
     if (modeValue === "auto") {
-      songId = resolveAutoSongId(mod, app);
+      songId = resolveAutoSongId(mod, app, detail);
     }
 
-    if (typeof mod?.getSoundtrack === "function") {
-      activeSongData = mod.getSoundtrack(songId);
+    const fallback = findFallbackSoundtrack(songId);
+    const compiledSong =
+      typeof mod?.getSoundtrack === "function" ? mod.getSoundtrack(songId) : null;
+    activeSongData = compiledSong || fallback;
+    const resolvedId = activeSongData?.id || fallback.id;
+    const modAssetUrl =
+      activeSongData?.modAsset || `./assets/music/${resolvedId}.mod`;
+
+    try {
+      activeBuiltinMod = await loadBuiltinModAsset(modAssetUrl);
+    } catch {
+      // Offline or uncached .mod asset falls back to pattern synth rows
+      activeBuiltinMod = null;
     }
-    if (activeSongData) {
-      currentBpm = activeSongData.bpm || 108;
-      currentSpeed = activeSongData.speed || 6;
-      currentRow = 0;
-      currentOrderIdx = 0;
-      updateStatusReadout(activeSongData.title || songId, 4, 0, 0);
-    }
+
+    currentBpm = activeSongData?.bpm || fallback.bpm || 92;
+    currentSpeed = activeSongData?.speed || fallback.speed || 6;
+    currentRow = 0;
+    currentOrderIdx = 0;
+    const active = activeMod();
+    updateStatusReadout(
+      active?.title || activeSongData?.title || resolvedId,
+      active?.channels || activeSongData?.channels || 4,
+      0,
+      0,
+    );
     emitAudioState();
   }
 
@@ -805,7 +981,7 @@ export function initTrackerControls(app) {
     }
     stopModVoicesNow();
     playBtn.setAttribute("aria-pressed", "false");
-    playBtn.textContent = "Play 80s Music";
+    playBtn.textContent = "Play Music";
     updateStatusReadout(getTrackLabel(), activeMod()?.channels || 4, 0, 0);
     emitAudioState();
   }
@@ -815,7 +991,7 @@ export function initTrackerControls(app) {
     const songs =
       typeof mod?.listSoundtracks === "function"
         ? normalizeSoundtrackList(mod.listSoundtracks())
-        : [];
+        : FALLBACK_SOUNDTRACKS;
     const options = [];
 
     const autoOpt = document.createElement("option");
@@ -823,15 +999,10 @@ export function initTrackerControls(app) {
     autoOpt.textContent = "Auto (Follow Room)";
     options.push(autoOpt);
 
-    const modOpt = document.createElement("option");
-    modOpt.value = "builtin-mod";
-    modOpt.textContent = ".MOD: leftys-theme.mod";
-    options.push(modOpt);
-
     for (const s of songs) {
       const opt = document.createElement("option");
       opt.value = s.id;
-      opt.textContent = `80s Synth: ${s.title}`;
+      opt.textContent = `.MOD: ${s.title}`;
       options.push(opt);
     }
 
@@ -917,14 +1088,15 @@ export function initTrackerControls(app) {
   });
 
   engineSelect.addEventListener("change", () => {
-    synthEngine = engineSelect.value === "amiga" ? "amiga" : "mt32";
+    synthEngine = engineSelect.value === "amiga" ? "amiga" : "lounge";
+    applyToneMode();
     try {
       globalThis.localStorage?.setItem?.("lsl_synth_engine", synthEngine);
     } catch {
       // Ignore storage error
     }
     if (typeof app?.announce === "function") {
-      app.announce(`Synth engine set to ${synthEngine === "mt32" ? "MT-32 / 90s LA" : "Amiga 8-bit"}.`);
+      app.announce(`Audio tone set to ${synthEngine === "lounge" ? "Warm Lounge" : "Amiga 8-bit"}.`);
     }
   });
 
@@ -973,7 +1145,12 @@ export function initTrackerControls(app) {
     if (activeSongData?.id === nextSongId) {
       return;
     }
-    await resolveTrackData("auto");
+    stopModVoicesNow();
+    await resolveTrackData("auto", detail);
+    if (isPlaying && audioCtx) {
+      nextNoteTime = audioCtx.currentTime + 0.04;
+      schedulerTick();
+    }
   });
 
   emitAudioState();

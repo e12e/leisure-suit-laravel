@@ -32,7 +32,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Chirp Directory".
-Soundtrack is "rolodex-synth".
+Soundtrack is "pina-colada-cove".
 
 Chirp Feed is a room at "/chirps".
 The description of Chirp Feed is "Live microblog timeline displaying short dispatches.".
@@ -67,7 +67,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Chirp Directory".
-Soundtrack is "rolodex-synth".
+Soundtrack is "pina-colada-cove".
 Status shows Chirp.
 
 A Chirp is a kind of content.
@@ -104,7 +104,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Chirp Directory".
-Soundtrack is "rolodex-synth".
+Soundtrack is "pina-colada-cove".
 Status shows Author and Chirp.
 
 An Author is a kind of person.
@@ -179,7 +179,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Chirp Directory".
-Soundtrack is "rolodex-synth".
+Soundtrack is "pina-colada-cove".
 Status shows Author and Chirp.
 
 An Author is a kind of person.
@@ -230,7 +230,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Chirp Directory".
-Soundtrack is "rolodex-synth".
+Soundtrack is "pina-colada-cove".
 Status shows Author and Chirp.
 
 # Domain Models & Properties

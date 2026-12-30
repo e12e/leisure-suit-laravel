@@ -7,7 +7,7 @@ Default mode is "adventure".
 Default scope is "room".
 Theme is "noir".
 Map title is "World Atlas".
-Soundtrack is "la-midnight-rain".
+Soundtrack is "mach2-midnight".
 Status shows Clue and Sighting.
 
 # Domain Models & Properties
