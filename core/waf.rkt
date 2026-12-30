@@ -30,6 +30,7 @@
  data->waf-shape
 
  waf-check-ascii-safe-text
+ safe-catalog-slug-segment?
  waf-check-unicode-text
  waf-detect-scripts
  waf-redact-headers
@@ -206,6 +207,22 @@
       (= code 45) ; -
       (= code 46) ; .
       (= code 95))) ; _
+
+;; Opt-in catalog slug charset for `:<param>~` routes (e.g., real product slugs
+;; containing apostrophes, quotes, colons, parentheses, or plus signs). Still
+;; rejects NUL, control bytes, whitespace, %, \, /, ?, #, <, >, ;, and non-ASCII.
+(define (ascii-catalog-slug-char? c)
+  (define code (char->integer c))
+  (or (ascii-key-char? c)
+      (= code 33) ; !
+      (= code 34) ; "
+      (= code 38) ; &
+      (= code 39) ; '
+      (= code 40) ; (
+      (= code 41) ; )
+      (= code 43) ; +
+      (= code 44) ; ,
+      (= code 58))) ; :
 
 (define (ascii-header-name-char? c)
   (define code (char->integer c))
@@ -953,6 +970,25 @@
        (let-values ([(ok? _r _m) (waf-check-ascii-safe-text seg #:max-len 128 #:kind "slug")])
          ok?)))
 
+(define (safe-catalog-slug-segment? seg)
+  (define len (string-length seg))
+  (and (> len 0)
+       (<= len 128)
+       (not (char=? (string-ref seg 0) #\.))
+       (not (str-contains? seg ".."))
+       (let ([i 0] [ok? #t])
+         (run-iterative
+          (lambda () (and ok? (< i len)))
+          (lambda ()
+            (let inner ([k 0])
+              (when (and (< k 64) ok? (< i len))
+                (if (ascii-catalog-slug-char? (string-ref seg i))
+                    (begin
+                      (set! i (+ i 1))
+                      (inner (+ k 1)))
+                    (set! ok? #f))))))
+         ok?)))
+
 (define static-asset-allowed-extensions
   '(".html" ".css" ".js" ".mjs" ".wasm" ".pdn" ".plx2" ".svg" ".png" ".webp" ".json" ".webmanifest" ".mod" ".ico" ".woff2" ".txt" ".ogg" ".opus" ".mp3"))
 
@@ -986,7 +1022,11 @@
        (cond
          [(null? ps) #t]
          [(str-prefix? (car ps) ":")
-          (if (safe-slug-segment? (car rs))
+          (define seg-ok?
+            (if (str-suffix? (car ps) "~")
+                (safe-catalog-slug-segment? (car rs))
+                (safe-slug-segment? (car rs))))
+          (if seg-ok?
               (loop (cdr ps) (cdr rs))
               #f)]
          [(string=? (str-downcase (car ps)) (str-downcase (car rs)))

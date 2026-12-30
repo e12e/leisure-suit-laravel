@@ -417,6 +417,44 @@
   (define cf-shadow (waf-policy->cf-ruleset-json (waf-policy-with-mode pol "shadow")))
   (check-equal? (hash-ref (car (hash-ref cf-shadow "rules")) "action") "log"))
 
+(test-case "Opt-in :param~ catalog slug routes allow real punctuation while keeping :param strict"
+  (define base-pol (compile-waf-policy leftys-spec #:mode "enforce"))
+  (define catalog-rule
+    (waf-route-rule "/products/:cat~/:sub~/:slug~" '("GET" "HEAD") '("flash") '() 0))
+  (define pol
+    (struct-copy waf-policy base-pol
+                 [routes (cons catalog-rule (waf-policy-routes base-pol))]))
+
+  ;; Standard :slug route still rejects apostrophes and punctuation
+  (check-false (waf-decision-allow?
+                (waf-evaluate-request pol (make-waf-request #:method "GET"
+                                                            #:raw-path "/p/caran-d'ache-pencils"))))
+  (check-false (waf-decision-allow?
+                (waf-evaluate-request pol (make-waf-request #:method "GET"
+                                                            #:raw-path "/p/whirlpool-30\"-oven"))))
+
+  ;; Opt-in :param~ route allows real catalog punctuation
+  (for ([p (in-list '("/products/pastel-pencils/Radiant-Purple-Pastel-Pencils/caran-d'ache-luminance-colored-pencils"
+                      "/products/sculptural-glass-art/shop-ovens/whirlpool-30\"-combination-microwave-wall-oven"
+                      "/products/external-hard-drives/network-attached-storage-(nas)-drives/netgear-readynas-rn526x-v2"
+                      "/products/found-objects/historical-photo-collections/the-industrial-revolution:-transforming-society"
+                      "/products/ink-pads/pigment-ink-pad-sets/wow!-embossing-pigment-ink-set"
+                      "/products/pastel-pencils/soft-pastel-pencil-sets/xerox-colotech+-matte-paper-1"
+                      "/products/art/pens,inks/black&white-pen"))])
+    (define d (waf-evaluate-request pol (make-waf-request #:method "GET" #:raw-path p)))
+    (check-true (waf-decision-allow? d) (format "Expected allow for catalog slug ~a, got ~a" p (waf-decision-rule-id d))))
+
+  ;; Opt-in :param~ still rejects traversal, probes, percent-encoding, backslashes, <, NUL, non-ASCII
+  (for ([p (in-list '("/products/a/b/..secret"
+                      "/products/a/b/.env"
+                      "/products/a/b/foo%27bar"
+                      "/products/a/b/<script>"
+                      "/products/a/b/foo\\bar"
+                      "/products/a/b/caf\u00e9"
+                      "/products/a/b/bad\u0000slug"))])
+    (define d (waf-evaluate-request pol (make-waf-request #:method "GET" #:raw-path p)))
+    (check-false (waf-decision-allow? d) (format "Expected deny for unsafe catalog path ~a" p))))
+
 (test-case "scripts/waf-profile.rkt compiles .lsl world and merges JSONL learned shapes"
   (define tmp-jsonl (make-temporary-file "lsl-waf-learned-~a.jsonl"))
   (dynamic-wind

@@ -19,7 +19,7 @@ At the same time, web deployments face path traversal, double-encoding, scanner 
 
 2. **Locked Sensible Unicode Policy:**
    - Restrict text and body fields to **Latin + Common Unicode** by default (printable ASCII, Latin-1 Supplement including Norwegian `æøå`, Latin Extended-A/B, digits, punctuation, currency symbols) unless a policy explicitly opts into additional scripts (`Arabic`, `Greek`, `Cyrillic`, `CJK`).
-   - Keep paths, query keys, header names, and slugs strictly safe ASCII even when additional scripts are enabled.
+   - Keep paths, query keys, header names, and slugs strictly safe ASCII even when additional scripts are enabled. Standard `:<param>` segments enforce `[A-Za-z0-9._-]`; routes that explicitly opt in with `:<param>~` accept printable ASCII catalog-slug punctuation (`'`, `"`, `&`, `!`, `(`, `)`, `+`, `,`, `:`) while still rejecting NUL, control bytes, whitespace, `%`, `\`, `/`, `?`, `#`, `<`, `>`, `;`, `..`, leading `.`, and probe segments.
    - Unconditionally reject NUL (`U+0000`), C0/C1 control characters (except `\t`, `\n`, `\r` in body text), bidirectional override/spoofing controls (`U+202A–U+202E`, `U+2066–U+2069`, `U+200E–U+200F`, `U+061C`), surrogates, non-characters (`U+FDD0–U+FDEF`, `U+FFFE`, `U+FFFF`), and Zalgo combining-mark runs (`> 3` consecutive marks in `U+0300–U+036F`).
 
 3. **Four Runtime Modes and Redacted Logging:**
