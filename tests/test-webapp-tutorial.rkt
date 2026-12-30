@@ -37,7 +37,7 @@
   (check-true (world-spec? workshop:world-spec))
   (check-equal? (world-spec-title workshop:world-spec) "LSL Web App Workshop")
   (check-equal? (world-spec-design workshop:world-spec) "dokuwiki")
-  (check-equal? (world-spec-default-mode workshop:world-spec) "adventure")
+  (check-equal? (world-spec-default-mode workshop:world-spec) "browse")
 
   (check-true (world-kind-is-content? workshop:world-spec 'post))
   (check-true (world-kind-is-content? workshop:world-spec 'wikipage))

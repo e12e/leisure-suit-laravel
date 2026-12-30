@@ -227,7 +227,7 @@
       "id": "alley",
       "label": "The Back Alley",
       "stem": "alley",
-      "plate": { "webp": "./assets/alley-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/alley-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": "./assets/alley.svg",
       "foreground": null,
       "effect": "rain",
@@ -238,7 +238,7 @@
       ],
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/alley-noir-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/alley-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-rain",
           "posterMounts": [
@@ -257,7 +257,7 @@
       "id": "back-alley",
       "label": "The Back Alley",
       "stem": "alley",
-      "plate": { "webp": "./assets/alley-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/alley-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": "./assets/alley.svg",
       "foreground": null,
       "effect": "rain",
@@ -268,7 +268,7 @@
       ],
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/alley-noir-plate.webp", "png": "./assets/alley-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/alley-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-rain",
           "posterMounts": [
@@ -287,7 +287,7 @@
       "id": "bar",
       "label": "Leftys Bar",
       "stem": "bar",
-      "plate": { "webp": "./assets/bar-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/bar-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": "./assets/bar.svg",
       "foreground": "./assets/bar-fg.png",
       "effect": "neon-bar",
@@ -296,7 +296,7 @@
       ],
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/bar-noir-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/bar-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-lounge",
           "posterMounts": [
@@ -313,7 +313,7 @@
       "id": "leftys-bar",
       "label": "Leftys Bar",
       "stem": "bar",
-      "plate": { "webp": "./assets/bar-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/bar-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": "./assets/bar.svg",
       "foreground": "./assets/bar-fg.png",
       "effect": "neon-bar",
@@ -322,7 +322,7 @@
       ],
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/bar-noir-plate.webp", "png": "./assets/bar-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/bar-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-lounge",
           "posterMounts": [
@@ -339,7 +339,7 @@
       "id": "vip",
       "label": "The VIP Lounge",
       "stem": "vip",
-      "plate": { "webp": "./assets/vip-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/vip-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": "./assets/vip.svg",
       "foreground": "./assets/vip-fg.png",
       "effect": "vip-shimmer",
@@ -348,7 +348,7 @@
       ],
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/vip-noir-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/vip-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-penthouse",
           "posterMounts": [
@@ -365,7 +365,7 @@
       "id": "flopperus-loft",
       "label": "Larry's Office (Floppies\"R\"us)",
       "stem": "flopperus",
-      "plate": { "webp": "./assets/flopperus-plate.webp", "png": "./assets/flopperus-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/flopperus-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": "./assets/flopperus.svg",
       "foreground": null,
       "effect": "paper-motes",
@@ -374,7 +374,7 @@
       ],
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/flopperus-noir-plate.webp", "png": "./assets/flopperus-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/flopperus-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-editorial",
           "posterMounts": [
@@ -391,7 +391,7 @@
       "id": "vip-lounge",
       "label": "The VIP Lounge",
       "stem": "vip",
-      "plate": { "webp": "./assets/vip-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/vip-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": "./assets/vip.svg",
       "foreground": "./assets/vip-fg.png",
       "effect": "vip-shimmer",
@@ -400,7 +400,7 @@
       ],
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/vip-noir-plate.webp", "png": "./assets/vip-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/vip-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-penthouse",
           "posterMounts": [
@@ -417,13 +417,13 @@
       "id": "blog",
       "label": "Editorial Site",
       "stem": "blog",
-      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/blog-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "paper-motes",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/blog-noir-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/blog-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-editorial"
         }
@@ -437,13 +437,13 @@
       "id": "site",
       "label": "Editorial Site",
       "stem": "blog",
-      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/blog-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "paper-motes",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/blog-noir-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/blog-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-editorial"
         }
@@ -457,13 +457,13 @@
       "id": "wiki",
       "label": "Wiki Archive",
       "stem": "blog",
-      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/blog-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "paper-motes",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/blog-noir-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/blog-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-editorial"
         }
@@ -477,13 +477,13 @@
       "id": "drafts",
       "label": "Drafts Desk",
       "stem": "blog",
-      "plate": { "webp": "./assets/blog-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/blog-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "paper-motes",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/blog-noir-plate.webp", "png": "./assets/blog-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/blog-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-editorial"
         }
@@ -497,13 +497,13 @@
       "id": "linkedin",
       "label": "Networking Lobby",
       "stem": "linkedin",
-      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/linkedin-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "network-pulse",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-atrium"
         }
@@ -517,13 +517,13 @@
       "id": "lobby",
       "label": "Networking Lobby",
       "stem": "linkedin",
-      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/linkedin-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "network-pulse",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-atrium"
         }
@@ -537,13 +537,13 @@
       "id": "rolodex",
       "label": "Contact Rolodex",
       "stem": "linkedin",
-      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/linkedin-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "network-pulse",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-atrium"
         }
@@ -557,13 +557,13 @@
       "id": "cv",
       "label": "CV Studio",
       "stem": "linkedin",
-      "plate": { "webp": "./assets/linkedin-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+      "plate": { "webp": "./assets/linkedin-plate.webp", "width": 1280, "height": 720 },
       "svgFallback": null,
       "foreground": null,
       "effect": "network-pulse",
       "styles": {
         "noir": {
-          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "png": "./assets/linkedin-plate.png", "width": 1280, "height": 720 },
+          "plate": { "webp": "./assets/linkedin-noir-plate.webp", "width": 1280, "height": 720 },
           "foreground": null,
           "effect": "noir-atrium"
         }

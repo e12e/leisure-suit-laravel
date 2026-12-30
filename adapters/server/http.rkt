@@ -1469,6 +1469,14 @@
   (dynamic-wind
     void
     (lambda ()
+      (define display-host (or resolved-listen-ip "127.0.0.1"))
+      (define base-url (format "http://~a:~a" display-host port))
+      (printf "lsl-server listening on ~a/ (~a)\n" base-url (world-spec-title spec))
+      (when resolved-static-dir
+        (printf "  portal:   ~a/\n" base-url)
+        (printf "  tutorial: ~a/?world=webapp-tutorial\n" base-url)
+        (printf "  shop:     ~a/?world=nsfw-catalog\n" base-url))
+      (flush-output)
       (serve/servlet handler
                      #:port port
                      #:stateless? #f

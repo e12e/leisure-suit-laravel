@@ -1,6 +1,6 @@
 # 07. Testing and Verification Gates
 
-This chapter maps standard PHP Laravel (`laravel.com/docs/testing`, `http-tests`, and `database-testing`) to `#lang lsl`. PHP Laravel provides PHPUnit and Pest feature tests (`RefreshDatabase`, `$this->actingAs($user)->post(...)`, `php artisan test`). *Leisure Suit Laravel* uses a multi-runtime verification suite covering Racket `rackunit`, RacketScript ES6 compilation, Node 24 browser and Canvas stage smoke tests, offline Cloudflare D1 + WebAuthn cryptography tests, and Python stdlib hygiene, asset, and tutorial gates.
+This chapter maps standard PHP Laravel (`laravel.com/docs/testing`, `http-tests`, and `database-testing`) to `#lang lsl`. PHP Laravel provides PHPUnit and Pest feature tests (`RefreshDatabase`, `$this->actingAs($user)->post(...)`, `php artisan test`). *Leisure Suit Laravel* uses a multi-runtime verification suite covering Racket `rackunit`, RacketScript ES6 compilation, Node 24 browser and Canvas stage smoke tests, offline Cloudflare D1 + WebAuthn cryptography tests, and Racket hygiene, asset, and tutorial gates.
 
 ## Crosswalk
 
@@ -10,7 +10,7 @@ This chapter maps standard PHP Laravel (`laravel.com/docs/testing`, `http-tests`
 | Cross-Target Portability | Multiple PHP / DB test environments | `racket scripts/check_racks.rkt <module>` |
 | Frontend Bundle & E2E Smoke | Vite build + Laravel Dusk browser tests | `mise run build-browser` + `mise run smoke-browser` + `mise run test-gherkin` + `smoke_v2_worlds.mjs` + `test-stage-smoke.mjs` |
 | Auth / Edge Tests | `$this->actingAs($user)` HTTP feature tests | `mise run test-edge` (`node scripts/test_edge_worker.mjs` with `node:sqlite` D1 shim) |
-| Hygiene, Assets, Docs | Pint / Larastan checks | `check_repo_hygiene.py`, `check_assets.py`, `check_tutorial_snippets.py` |
+| Hygiene, Assets, Docs | Pint / Larastan checks | `mise run check-hygiene`, `scripts/check-assets.rkt`, `scripts/check-tutorial-snippets.rkt` |
 
 ## Racket Unit and Integration Suites
 
@@ -58,11 +58,11 @@ After building `dist/` via `mise run build-browser` (which verifies `entry.rkt` 
 
 ## Repository Hygiene, Asset Budget, and Tutorial Verification
 
-Three Python 3 stdlib scripts enforce security, payload, and documentation invariants (`check_repo_hygiene.py --all-history` runs in `.github/workflows/ci.yml` alongside `raco test tests/`, `check_racks.rkt`, `build_browser.py`, and `smoke_browser_bundle.mjs`, while `check_assets.py` and `check_tutorial_snippets.py` run as standalone verification gates):
+Three Racket scripts enforce security, payload, and documentation invariants (`check-hygiene.rkt --all-history` runs in `.github/workflows/ci.yml` alongside `raco test tests/`, `check_racks.rkt`, `build-browser.rkt`, and `smoke_browser_bundle.mjs`, while `check-assets.rkt` and `check-tutorial-snippets.rkt` run as standalone verification gates):
 
-1. **Repository hygiene (`mise run check-hygiene` / `python3 scripts/check_repo_hygiene.py --all-history`):** scans tracked files, `.github/workflows/*.yml`, and full Git history for secret patterns, forbidden artifacts (`.env`, `.bin`, `.sqlite`, `dist/`, `js-build/`), unpinned workflow `uses:` tags, missing workflow `permissions`, and host-specific home directory paths in runnable configs/sources.
-2. **Asset budget (`python3 scripts/check_assets.py`):** validates `adapters/browser/web/assets/manifest.json`, checks 1280x720 (16:9) dimensions and `<= 300 KB` sizes for all `.webp`/`.png` room plates, verifies RGBA `alpha == 0` and `alpha == 255` occlusion masks (`bar-fg.png`, `vip-fg.png`), and checks every frame in `larry-sheet.png`.
-3. **Tutorial snippets (`python3 scripts/check_tutorial_snippets.py`):** extracts every fenced `lsl` block from `docs/tutorial/*.md` (failing if zero blocks exist), stages `core/`, `lang/`, and `info.rkt` inside an isolated `TemporaryDirectory()` with `PLTADDONDIR`, and compiles every snippet under both native `#lang lsl` and `racketscript-compiler` (`racks`).
+1. **Repository hygiene (`mise run check-hygiene` / `node scripts/run-racket.mjs racket scripts/check-hygiene.rkt --all-history`):** scans tracked files, `.github/workflows/*.yml`, and full Git history for secret patterns, forbidden artifacts (`.env`, `.bin`, `.sqlite`, `dist/`, `js-build/`), unpinned workflow `uses:` tags, missing workflow `permissions`, and host-specific home directory paths in runnable configs/sources.
+2. **Asset budget (`node scripts/run-racket.mjs racket scripts/check-assets.rkt`):** validates `adapters/browser/web/assets/manifest.json`, checks 1280x720 (16:9) dimensions and `<= 300 KB` sizes for all `.webp` room plates, verifies RGBA `alpha == 0` and `alpha == 255` occlusion masks (`bar-fg.png`, `vip-fg.png`), and checks every frame in `larry-sheet.png`.
+3. **Tutorial snippets (`node scripts/run-racket.mjs racket scripts/check-tutorial-snippets.rkt`):** extracts every fenced `lsl` block from `docs/tutorial/*.md` (failing if zero blocks exist), stages `core/`, `lang/`, and `info.rkt` inside an isolated temporary directory with `PLTADDONDIR`, and compiles every snippet under both native `#lang lsl` and `racketscript-compiler` (`racks`).
 
 ## Step 7 (Build-Along): Complete Tiny LinkedIn Reference World
 
@@ -133,9 +133,9 @@ Report examining a Contact: say "Contact profile verified.".
 Run the complete local verification suite:
 
 ```text
-python3 scripts/check_tutorial_snippets.py
-python3 scripts/check_repo_hygiene.py --all-history
-python3 scripts/check_assets.py
+node scripts/run-racket.mjs racket scripts/check-tutorial-snippets.rkt
+mise run check-hygiene
+node scripts/run-racket.mjs racket scripts/check-assets.rkt
 mise run test
 mise run build-browser
 mise run smoke-browser

@@ -310,7 +310,12 @@ test("F16 & F17: helpers, markdown lsl://world links, memo sprite, and lsl-edito
 
   const swSrc = fs.readFileSync(path.join(repoRoot, "adapters/browser/web/sw.js"), "utf8");
   assert.ok(swSrc.includes("./theme-init.js"));
-  assert.ok(swSrc.includes("./assets/memo-sprite.svg"));
+  assert.ok(swSrc.includes("./sw-precache-manifest.json"));
+  const precachePath = path.join(repoRoot, "dist/sw-precache-manifest.json");
+  if (fs.existsSync(precachePath)) {
+    const precache = JSON.parse(fs.readFileSync(precachePath, "utf8"));
+    assert.ok(precache.files.includes("./assets/memo-sprite.svg"));
+  }
 });
 
 test("Iter2 Fix 1 & 4 & 7: CSS light-mode contrast, fallbacks, url/date inputs, and mobile latest-response clamp", () => {

@@ -145,7 +145,6 @@ test("Flopperus Loft assets exist in dist/ or source web assets after build", ()
   const distAssets = path.join(ROOT, "dist", "assets");
   const requiredRel = [
     "flopperus-plate.webp",
-    "flopperus-plate.png",
     "flopperus-noir-plate.webp",
     "flopperus.svg",
     path.join("posters", "flopperus-sign.webp"),

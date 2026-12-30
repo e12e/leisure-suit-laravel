@@ -169,6 +169,7 @@ const dom = {
   wizardView: document.getElementById("wizard-view"),
   srAnnouncer: document.getElementById("sr-announcer"),
   srAlert: document.getElementById("sr-alert"),
+  quickWorldsBar: document.getElementById("quick-worlds-bar"),
   stageHeading: document.getElementById("stage-heading"),
   gameStatusHud: document.getElementById("game-status-hud"),
   stageDescription: document.getElementById("stage-description"),
@@ -1991,6 +1992,48 @@ function populateWorldPicker(worlds, transport, sceneOverride = null) {
   } else {
     dom.worldSelect.disabled = false;
   }
+
+  renderQuickWorldsBar(list, activeId, transport);
+}
+
+function renderQuickWorldsBar(worlds, activeId, transport) {
+  const bar = dom.quickWorldsBar;
+  if (!bar) {
+    return;
+  }
+  const featured = Array.isArray(worlds)
+    ? worlds.filter((w) => w && w.featured === true && typeof w.id === "string" && w.id)
+    : [];
+  const surface = document.body?.dataset?.surface || "";
+  const hideBar =
+    !transport ||
+    transport.mode === "server" ||
+    surface === "web-only" ||
+    Boolean(readPublishedSiteFromLocation()) ||
+    featured.length < 2;
+  if (hideBar) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  const items = featured.map((w) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "action-btn quick-world-btn";
+    btn.dataset.worldId = w.id;
+    btn.textContent = w.title || w.id;
+    if (w.id === activeId) {
+      btn.setAttribute("aria-current", "true");
+    }
+    btn.addEventListener("click", () => {
+      if (w.id !== transport.getWorldId()) {
+        selectWorld(w.id);
+      }
+    });
+    return btn;
+  });
+  bar.replaceChildren(...items);
+  bar.hidden = false;
 }
 
 function closeUtilityDialogIfOpen() {

@@ -38,7 +38,7 @@ run = 'node scripts/run-racket.mjs racket scripts/build-browser.rkt'
 
 [tasks.build-edge-waf]
 description = "Compile core/waf.rkt with RacketScript into adapters/edge/cloudflare/src/edge/generated/waf-core.js"
-run = 'sh scripts/run-racket.sh racket scripts/build-edge-waf.rkt'
+run = 'node scripts/run-racket.mjs racket scripts/build-edge-waf.rkt'
 
 [tasks.smoke-browser]
 description = "Run Node 24 ES6 smoke verification against dist/js-entry.js"
@@ -90,7 +90,7 @@ run = 'node tests/gherkin/runner.mjs'
 
 [tasks.test-unit]
 description = "Run Node 24 unit tests under tests/unit/"
-run = 'node --test tests/unit'
+run = 'node --test tests/unit/*.test.mjs'
 
 [tasks.test-integration]
 description = "Run Node 24 integration tests wrapping Edge Worker and browser bundle smoke suites"

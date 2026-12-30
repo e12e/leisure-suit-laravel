@@ -273,7 +273,7 @@ for (const key of expectedRoomKeys) {
   assert.ok(room, `Room key ${key} must resolve`);
   assert.equal(room.id, key);
   for (const assetRel of [room.plate.webp, room.plate.png, room.svgFallback, room.foreground]) {
-    if (assetRel !== null) {
+    if (assetRel) {
       assert.ok(
         assetRel.startsWith("./assets/"),
         `Asset path must be relative ./assets/...: ${assetRel}`,
@@ -423,7 +423,7 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   }
 }
 
-// 6. .webp -> .png fallback loading + 5-layer z-order (foreground occlusion AFTER sprite)
+// 6. .webp -> .svg fallback loading + 5-layer z-order (foreground occlusion AFTER sprite)
 {
   const { stageFrame, hotspotLayer, drawImageCalls } = createRecordingCanvasAndStageFrame();
   const scheduler = createFakeScheduler();
@@ -455,7 +455,7 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
     "<canvas> must be inserted before #hotspot-layer",
   );
 
-  // Test Leftys Bar (.webp fails -> .png fallback, bar-fg.png after larry-sheet.png)
+  // Test Leftys Bar (.webp fails -> .svg fallback, bar-fg.png after larry-sheet.png)
   await controller.setScene(
     {
       room: { id: "leftys-bar", backdrop: "bar.svg", route: "/bar", hotspots: {} },
@@ -466,10 +466,10 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
 
   assert.equal(stageFrame.dataset.stageReady, "true");
   assert.ok(loadedSrcs.includes("./assets/bar-plate.webp"));
-  assert.ok(loadedSrcs.includes("./assets/bar-plate.png"));
+  assert.ok(loadedSrcs.includes("./assets/bar.svg"));
 
   assert.equal(drawImageCalls.length, 3);
-  assert.equal(drawImageCalls[0].src, "./assets/bar-plate.png");
+  assert.equal(drawImageCalls[0].src, "./assets/bar.svg");
   assert.equal(drawImageCalls[1].src, "./assets/larry-sheet.png");
   assert.equal(drawImageCalls[1].imageSmoothingEnabled, false);
   assert.equal(drawImageCalls[2].src, "./assets/bar-fg.png");
@@ -485,18 +485,37 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
   );
 
   assert.equal(drawImageCalls.length, 3);
-  assert.equal(drawImageCalls[0].src, "./assets/vip-plate.png");
+  assert.equal(drawImageCalls[0].src, "./assets/vip.svg");
   assert.equal(drawImageCalls[1].src, "./assets/larry-sheet.png");
   assert.equal(drawImageCalls[2].src, "./assets/vip-fg.png");
 
-  // Test blog-wiki & tiny-linkedin rooms resolve & render without foreground
+  controller.destroy();
+  assert.equal(scheduler.pendingCount(), 0);
+}
+
+// 6b. blog-wiki & tiny-linkedin rooms resolve & render .webp plates without foreground
+{
+  const { stageFrame, drawImageCalls } = createRecordingCanvasAndStageFrame();
+  const scheduler = createFakeScheduler();
+  const { matchMedia } = createFakeMatchMedia(false);
+  const controller = createSciStage({
+    stageFrame,
+    manifest,
+    matchMedia,
+    ...scheduler,
+    rng: createSeededRng(7),
+    async loadImageImpl(src) {
+      return { src, width: 1280, height: 720 };
+    },
+  });
+
   drawImageCalls.length = 0;
   await controller.setScene({
     room: { id: "editorial-desk", backdrop: "site.svg", route: "/site", hotspots: {} },
     things: [{ id: "table-of-contents", name: "Table of Contents" }],
   });
   assert.equal(controller.getState().roomId, "site");
-  assert.equal(drawImageCalls[0].src, "./assets/blog-plate.png");
+  assert.equal(drawImageCalls[0].src, "./assets/blog-plate.webp");
   assert.equal(drawImageCalls[1].src, "./assets/larry-sheet.png");
 
   drawImageCalls.length = 0;
@@ -508,7 +527,7 @@ for (const [roomInput, expectedId] of lslWorldRoomMappings) {
     { ambient: false },
   );
   assert.equal(controller.getState().roomId, "lobby");
-  assert.equal(drawImageCalls[0].src, "./assets/linkedin-plate.png");
+  assert.equal(drawImageCalls[0].src, "./assets/linkedin-plate.webp");
   assert.equal(drawImageCalls[1].src, "./assets/larry-sheet.png");
 
   controller.destroy();

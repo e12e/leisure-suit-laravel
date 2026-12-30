@@ -6,15 +6,15 @@ This chapter maps standard PHP Laravel (`laravel.com/docs/blade`, `vite`, and In
 
 | Aspect | PHP Laravel (`laravel.com/docs`) | Leisure Suit Laravel (`#lang lsl`) |
 | --- | --- | --- |
-| Backend-to-SPA Bridge | `Inertia::render('Page', $props)` | `adapters/browser/entry.rkt` (`#lang racketscript/base`, 19 ES6 exports) |
-| Asset Bundle Manifest | `@vite(...)` + `public/build/manifest.json` | `scripts/build_browser.py` (`dist/js-entry.js`) + `assets/manifest.json` |
+| Backend-to-SPA Bridge | `Inertia::render('Page', $props)` | `adapters/browser/entry.rkt` (`#lang racketscript/base`, 29 ES6 exports) |
+| Asset Bundle Manifest | `@vite(...)` + `public/build/manifest.json` | `scripts/build-browser.rkt` (`dist/js-entry.js`) + `assets/manifest.json` |
 | Page Views and Templates | Blade views or Inertia React/Vue pages | `modes.js` + `modes/` (`Adventure` / `Browse Site` / `Wizard / Build Site`), `verbs.js`, `reader-modal.js`, `map.js` |
-| Static Asset Discipline | `Vite::asset(...)` / `asset(...)` helpers | Strictly relative `./...` paths enforced by `build_browser.py` and `check_assets.py` |
+| Static Asset Discipline | `Vite::asset(...)` / `asset(...)` helpers | Strictly relative `./...` paths enforced by `build-browser.rkt` and `check-assets.rkt` |
 | Visual Stage | HTML/CSS components | `stage.js` (`stage/{assets,sprite,particles,renderer}.js`) 5-layer 1280x720 Canvas 2D SCI renderer + `<button>` hotspots |
 
 ## Portable Core to ES6 JS via RacketScript
 
-`adapters/browser/entry.rkt` (`#lang racketscript/base`) embeds the 6 showcase worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`, `rss-reader.lsl`) via `include-lsl-source` alongside runtime `compileLsl`/`initCustomWorld` and exports the JS bridge API (including `listWorlds`, `initWorld`, `compileLsl`, `initCustomWorld`, `getScene`, `getVocabulary`, `getSitemap`, `searchWorld`, `runCommand`, `runAction`, `getBlueprint`, `listSoundtracks`, `getSoundtrack`, `soundtrackForRoom`, `exportState`, `importState`, `setSessionContext`, `markdownExcerpt`, and `markdownToc`).
+`adapters/browser/entry.rkt` (`#lang racketscript/base`) embeds all 11 showcase worlds (`leftys-crud-bar.lsl`, `blog-wiki.lsl`, `tiny-linkedin.lsl`, `oregon-trail.lsl`, `where-in-the-world-is-larry.lsl`, `chirper.lsl`, `rss-reader.lsl`, `client-homepage.lsl`, `webapp-tutorial.lsl`, `nsfw-catalog.lsl`, `corporate-wiki.lsl`) via `include-lsl-source` alongside runtime `compileLsl`/`initCustomWorld` and exports 29 JS bridge functions (including `listWorlds`, `initWorld`, `tokenizeLsl`, `formatLsl`, `compileLsl`, `initCustomWorld`, `getScene`, `getVocabulary`, `getSitemap`, `searchWorld`, `isThingReadable`, `runCommand`, `runAction`, `teleportArrive`, `getBlueprint`, `listSoundtracks`, `getSoundtrack`, `soundtrackForRoom`, `exportState`, `importState`, `reconcileStateFixtures`, `setSessionContext`, `markdownExcerpt`, `markdownToc`, `evaluateTales`, `renderTalMetalTemplate`, `renderSiteWithTalMetal`, `buildTalMetalContext`, and `markdownToHtml`).
 
 - `listWorlds()`
 - `initWorld(worldId)`
@@ -28,7 +28,7 @@ This chapter maps standard PHP Laravel (`laravel.com/docs/blade`, `vite`, and In
 - `exportState(state)`
 - `importState(snapshot, worldId)`
 
-`scripts/build_browser.py` compiles `entry.rkt` into `js-build/`, copies web assets and `dist/js-entry.js` into `dist/`, verifies all 11 exports and required assets, and rejects any root-absolute `/...` asset paths in HTML, CSS, or JS so GitHub Pages subpath hosting (`https://<user>.github.io/<repo>/`) always resolves `./assets/...`.
+`scripts/build-browser.rkt` compiles `entry.rkt` into `js-build/`, copies web assets and `dist/js-entry.js` into `dist/`, verifies all 29 exports and required assets, generates `sw-precache-manifest.json`, and rejects any root-absolute `/...` asset paths in HTML, CSS, or JS so GitHub Pages subpath hosting (`https://<user>.github.io/<repo>/`) always resolves `./assets/...`.
 
 In the browser, `adapters/browser/web/transport.js` probes `./api/scene` with an 800ms timeout:
 
@@ -51,7 +51,7 @@ In the browser, `adapters/browser/web/transport.js` probes `./api/scene` with an
 
 `adapters/browser/web/stage.js` and `adapters/browser/web/assets/manifest.json` implement the graphics pipeline documented in `docs/adr/0006-canvas-sci-graphics-pipeline.md`:
 
-- **`z=0` Background Plate:** `1280x720` (16:9) WebP plate (`*-plate.webp`) with PNG (`*-plate.png`) and `.svg` fallbacks, resolved via `rooms` and `backdropAliases` in `manifest.json`.
+- **`z=0` Background Plate:** `1280x720` (16:9) WebP plate (`*-plate.webp`) with `.svg` fallback, resolved via `rooms` and `backdropAliases` in `manifest.json`.
 - **`z=1` Atmosphere Pass:** Ambient particle effects (`rain`, `neon-bar`, `vip-shimmer`, `paper-motes`, `network-pulse`) drawn on an `aria-hidden="true"` `<canvas>`.
 - **`z=2` Interactive Entities and Sprite:** Depth-scaled `larry-sheet.png` (`256x288` RGBA, 4x3 grid of 64x96 frames for `idle`, `walk-right`, `walk-left`) walking within `walkPolygon` and scaled between `walkBounds.scaleMin` and `walkBounds.scaleMax`.
 - **`z=3` Foreground Occlusion:** RGBA PNG masks (`bar-fg.png`, `vip-fg.png`) composited after the sprite so counter lips and velvet ropes occlude walking characters.
@@ -106,6 +106,6 @@ The player starts authenticated.
 Build the browser bundle and validate asset budgets:
 
 ```text
-python3 scripts/check_assets.py
+node scripts/run-racket.mjs racket scripts/check-assets.rkt
 mise run build-browser
 ```

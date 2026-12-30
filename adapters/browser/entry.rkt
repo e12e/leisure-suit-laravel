@@ -23,7 +23,8 @@
          (prefix-in rss: "../../examples/rss-reader.lsl")
          (prefix-in client: "../../examples/client-homepage.lsl")
          (prefix-in workshop: "../../examples/webapp-tutorial.lsl")
-         (prefix-in nsfw: "../../examples/nsfw-catalog.lsl"))
+         (prefix-in nsfw: "../../examples/nsfw-catalog.lsl")
+         (prefix-in corpwiki: "../../examples/corporate-wiki.lsl"))
 
 (provide
  listWorlds
@@ -102,6 +103,7 @@
 (define client-lsl-source (include-lsl-source "client-homepage.lsl"))
 (define workshop-lsl-source (include-lsl-source "webapp-tutorial.lsl"))
 (define nsfw-lsl-source (include-lsl-source "nsfw-catalog.lsl"))
+(define corpwiki-lsl-source (include-lsl-source "corporate-wiki.lsl"))
 
 ;; ---------------------------------------------------------------------------
 ;; Multi-World Registry & Opaque State Wrapper
@@ -123,7 +125,11 @@
    (world-entry "rss-reader" rss:world-spec rss:make-world-state rss-lsl-source)
    (world-entry "client-homepage" client:world-spec client:make-world-state client-lsl-source)
    (world-entry "webapp-tutorial" workshop:world-spec workshop:make-world-state workshop-lsl-source)
-   (world-entry "nsfw-catalog" nsfw:world-spec nsfw:make-world-state nsfw-lsl-source)))
+   (world-entry "nsfw-catalog" nsfw:world-spec nsfw:make-world-state nsfw-lsl-source)
+   (world-entry "corporate-wiki" corpwiki:world-spec corpwiki:make-world-state corpwiki-lsl-source)))
+
+(define featured-world-ids
+  '("leftys-bar" "webapp-tutorial" "nsfw-catalog"))
 
 (define (find-world-entry wid)
   (let loop ([es world-entries])
@@ -441,6 +447,7 @@
           [deploySurface (js-string (or (world-spec-deploy-surface spec) "hybrid"))]
           [template (js-string (or (world-spec-template spec) ""))]
           [routeCount (safe-length (world-rooms-list spec))]
+          [featured (if (member (world-entry-id entry) featured-world-ids) #t #f)]
           [kinds kinds-arr])))
    world-entries)
   arr)

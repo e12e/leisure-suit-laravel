@@ -495,7 +495,7 @@
        (format "~a: rooms.~a.plate dimensions must be 1280x720"
                (path->str manifest-path)
                room-key)))
-    (for ([fmt (in-list '(webp png))])
+    (for ([fmt (in-list '(webp))])
       (unless (string? (manifest-ref plate fmt #f))
         (raise-asset-error
          (format "~a: rooms.~a.plate.~a missing" (path->str manifest-path) room-key fmt))))
@@ -533,7 +533,7 @@
        (format "~a: rooms.~a.styles.noir.plate dimensions must be 1280x720"
                (path->str manifest-path)
                room-key)))
-    (for ([fmt (in-list '(webp png))])
+    (for ([fmt (in-list '(webp))])
       (unless (string? (manifest-ref noir-plate fmt #f))
         (raise-asset-error
          (format "~a: rooms.~a.styles.noir.plate.~a missing"
@@ -709,10 +709,9 @@
            (hash-count (manifest-ref manifest 'rooms))
            (hash-count (manifest-ref manifest 'effects))))
 
-  ;; 3. Validate room plates in both .webp and .png (1280x720, 16:9, <= 300 KB)
+  ;; 3. Validate room plates in .webp (1280x720, 16:9, <= 300 KB)
   (for ([stem (in-list REQUIRED-STEMS)])
     (define webp-path (build-path assets-dir (format "~a-plate.webp" stem)))
-    (define png-path (build-path assets-dir (format "~a-plate.png" stem)))
 
     (define w-bytes (check-size-budget webp-path))
     (define-values (ww wh) (parse-webp webp-path))
@@ -720,16 +719,8 @@
       (raise-asset-error
        (format "~a: expected 1280x720 (16:9), got ~ax~a" (path->str webp-path) ww wh)))
 
-    (define p-bytes (check-size-budget png-path))
-    (define p-info (parse-png png-path #f))
-    (define pw (hash-ref p-info 'width))
-    (define ph (hash-ref p-info 'height))
-    (unless (and (= pw STAGE-WIDTH) (= ph STAGE-HEIGHT) (= (* pw 9) (* ph 16)))
-      (raise-asset-error
-       (format "~a: expected 1280x720 (16:9), got ~ax~a" (path->str png-path) pw ph)))
-
     (add-summary!
-     (format "~a-plate: webp=~aB (~ax~a), png=~aB (~ax~a)" stem w-bytes ww wh p-bytes pw ph)))
+     (format "~a-plate: webp=~aB (~ax~a)" stem w-bytes ww wh)))
 
   ;; 3b. Validate photorealistic noir WebP plates (1280x720, 16:9, <= 300 KB)
   (for ([stem (in-list REQUIRED-STEMS)])

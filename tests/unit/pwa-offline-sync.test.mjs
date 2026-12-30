@@ -424,24 +424,16 @@ test("manifest.webmanifest and sw.js satisfy relative asset path invariants and 
   assert.equal(absAssetRe.test(swSource), false, "sw.js must use relative paths for GitHub Pages subpath hosting");
 
   for (const requiredRel of [
-    "./auth/vault.js",
-    "./compose-modal.js",
-    "./search-modal.js",
-    "./static-bundle.js",
-    "./modes/lsl-editor.js",
-    "./pub-wiki.js",
-    "./assets/alley-plate.webp",
-    "./assets/bar-plate.webp",
-    "./assets/vip-plate.webp",
-    "./assets/flopperus-plate.webp",
-    "./assets/blog-plate.webp",
-    "./assets/linkedin-plate.webp",
-    "./assets/larry-sheet.png",
-    "./assets/larry-noir-sheet.png",
+    "./",
+    "./index.html",
+    "./manifest.webmanifest",
+    "./app.js",
+    "./js-entry.js",
+    "./theme-init.js",
+    "./sw-precache-manifest.json",
   ]) {
-    assert.ok(swSource.includes(requiredRel), `sw.js must precache ${requiredRel}`);
+    assert.ok(swSource.includes(requiredRel), `sw.js must include bootstrap entry ${requiredRel}`);
   }
-  assert.ok(swSource.includes("./sw-precache-manifest.json"));
   assert.ok(swSource.includes("resp.status !== 200"));
   assert.equal(swSource.includes("./voice.js"), false);
   assert.equal(swSource.includes("./earcons.js"), false);
@@ -451,11 +443,31 @@ test("manifest.webmanifest and sw.js satisfy relative asset path invariants and 
     const swPrecache = JSON.parse(fs.readFileSync(swPrecachePath, "utf8"));
     assert.ok(Array.isArray(swPrecache.files));
     assert.ok(swPrecache.files.includes("./js/modules/adapters/browser/entry.rkt.js"));
+    for (const requiredRel of [
+      "./auth/vault.js",
+      "./compose-modal.js",
+      "./search-modal.js",
+      "./static-bundle.js",
+      "./modes/lsl-editor.js",
+      "./pub-wiki.js",
+      "./assets/alley-plate.webp",
+      "./assets/bar-plate.webp",
+      "./assets/vip-plate.webp",
+      "./assets/flopperus-plate.webp",
+      "./assets/blog-plate.webp",
+      "./assets/linkedin-plate.webp",
+      "./assets/larry-sheet.png",
+      "./assets/larry-noir-sheet.png",
+      "./assets/nsfw/catalog-pack.json",
+    ]) {
+      assert.ok(swPrecache.files.includes(requiredRel), `sw-precache-manifest.json must include ${requiredRel}`);
+    }
     for (const rel of swPrecache.files) {
       assert.ok(rel.startsWith("./"), `Precache path must be relative: ${rel}`);
       assert.equal(rel.includes(".."), false);
       assert.equal(rel.endsWith(".ogg"), false);
       assert.equal(rel.endsWith(".zo"), false);
+      assert.equal(rel.startsWith("./assets/nsfw/img/"), false, `Lazy catalog image must not be precached: ${rel}`);
     }
   }
 });

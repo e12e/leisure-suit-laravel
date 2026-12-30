@@ -645,53 +645,46 @@ await withBrowserPage({ viewport: "mobile", urlPath: "/?world=leftys-bar" }, asy
     const frame = document.querySelector("#stage-frame")?.getBoundingClientRect();
     const toolbar = document.querySelector("#stage-audio-toolbar")?.getBoundingClientRect();
     const header = document.querySelector("header.top-header, header")?.getBoundingClientRect();
-    const tags = Array.from(document.querySelectorAll("#hotspot-layer .hotspot-tag")).map((t) =>
-      t.getBoundingClientRect(),
-    );
-    const tagOverlap =
-      Boolean(toolbar) &&
-      tags.some(
-        (t) =>
-          Math.min(t.right, toolbar.right) > Math.max(t.left, toolbar.left) + 0.5 &&
-          Math.min(t.bottom, toolbar.bottom) > Math.max(t.top, toolbar.top) + 0.5,
-      );
+    const audioBtn = document.querySelector("#header-audio-btn")?.getBoundingClientRect();
     const headerQuickStyle = getComputedStyle(document.querySelector("#header-audio-quick"));
     return {
       frame: pick(frame),
       toolbar: pick(toolbar),
       header: pick(header),
+      audioBtn: pick(audioBtn),
       scrollWidth: document.documentElement.scrollWidth,
-      tagOverlap,
       headerQuickDisplay: headerQuickStyle.display,
     };
   });
   assert.ok(layout.header && layout.header.height <= 52, `Mobile header height ${layout.header?.height} > 52`);
   assert.ok(layout.scrollWidth <= 390, `Mobile scrollWidth ${layout.scrollWidth} > 390`);
   assert.equal(layout.headerQuickDisplay, "none", "Desktop inline quick toggles must be hidden in Game mode on 390px mobile");
-  assert.ok(
-    layout.toolbar &&
-      layout.frame &&
-      layout.toolbar.width > 0 &&
-      layout.toolbar.left >= layout.frame.left - 0.5 &&
-      layout.toolbar.right <= layout.frame.right + 0.5 &&
-      layout.toolbar.top >= layout.frame.top - 0.5 &&
-      layout.toolbar.bottom <= layout.frame.bottom + 0.5,
-    `#stage-audio-toolbar must sit inside #stage-frame: ${JSON.stringify(layout)}`,
+  assert.equal(layout.toolbar?.width ?? 0, 0, "#stage-audio-toolbar must stay hidden outside fullscreen");
+  assert.ok(layout.audioBtn && layout.audioBtn.width > 0 && layout.audioBtn.height > 0, "#header-audio-btn must be visible on mobile");
+
+  await page.click("#header-audio-btn", { touch: true });
+  await page.waitFor(
+    () => {
+      const pop = document.querySelector("#header-audio-popover");
+      return Boolean(pop && (pop.matches(":popover-open") || pop.classList.contains("is-open")));
+    },
+    { label: "#header-audio-popover open on mobile Game mode" },
   );
-  assert.equal(layout.tagOverlap, false, "#stage-audio-toolbar must not overlap hotspot tags");
-
-  await page.click("#stage-music-toggle-btn", { touch: true });
-  await page.waitFor(() => document.querySelector("#stage-music-toggle-btn")?.getAttribute("aria-pressed") === "true", {
-    label: "music toggled on via stage toolbar",
-  });
-  await page.click("#stage-music-toggle-btn", { touch: true });
+  await page.click("#popover-music-toggle-btn", { touch: true });
+  await page.waitFor(
+    () =>
+      document.querySelector("#popover-music-toggle-btn")?.getAttribute("aria-pressed") === "true" &&
+      document.querySelector("#stage-music-toggle-btn")?.getAttribute("aria-pressed") === "true",
+    { label: "music toggled on via audio popover and synced to stage toolbar" },
+  );
+  await page.click("#popover-music-toggle-btn", { touch: true });
   await page.waitFor(() => document.querySelector("#stage-music-toggle-btn")?.getAttribute("aria-pressed") === "false", {
-    label: "music toggled off via stage toolbar",
+    label: "music toggled off via audio popover",
   });
 
-  await page.click("#stage-audio-settings-btn", { touch: true });
+  await page.click("#popover-audio-settings-btn", { touch: true });
   await page.waitFor(() => Boolean(document.querySelector("#utility-dialog[open]")), {
-    label: "#utility-dialog opens from #stage-audio-settings-btn",
+    label: "#utility-dialog opens from #popover-audio-settings-btn",
   });
   await page.pressKey("Escape");
   await page.waitFor(() => !document.querySelector("#utility-dialog[open]"));
@@ -722,21 +715,35 @@ await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar" }, as
   const stageCheck = await page.eval(() => {
     const pick = (r) => (r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null);
     const toolbar = document.querySelector("#stage-audio-toolbar")?.getBoundingClientRect();
-    const frame = document.querySelector("#stage-frame")?.getBoundingClientRect();
-    return { toolbar: pick(toolbar), frame: pick(frame) };
+    const audioBtn = document.querySelector("#header-audio-btn")?.getBoundingClientRect();
+    const quickBtns = document.querySelectorAll("#quick-worlds-bar .quick-world-btn").length;
+    const btns = Array.from(document.querySelectorAll("header button")).filter((el) => {
+      const st = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return st.display !== "none" && st.visibility !== "hidden" && r.width > 0 && r.height > 0;
+    });
+    let overlap = null;
+    for (let i = 0; i < btns.length && !overlap; i += 1) {
+      for (let j = i + 1; j < btns.length; j += 1) {
+        const a = btns[i].getBoundingClientRect();
+        const b = btns[j].getBoundingClientRect();
+        if (Math.min(a.right, b.right) > Math.max(a.left, b.left) + 2 && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 2) {
+          overlap = [btns[i].id, btns[j].id];
+        }
+      }
+    }
+    return { toolbar: pick(toolbar), audioBtn: pick(audioBtn), quickBtns, overlap, sw: document.documentElement.scrollWidth };
   });
-  assert.ok(
-    stageCheck.toolbar &&
-      stageCheck.frame &&
-      stageCheck.toolbar.width > 0 &&
-      stageCheck.toolbar.right <= stageCheck.frame.right + 0.5,
-  );
+  assert.equal(stageCheck.toolbar?.width ?? 0, 0, "Desktop #stage-audio-toolbar must stay hidden outside fullscreen");
+  assert.ok(stageCheck.audioBtn && stageCheck.audioBtn.width > 0, "Desktop #header-audio-btn must be visible");
+  assert.ok(stageCheck.quickBtns >= 3, `Expected >= 3 quick-worlds-bar buttons on desktop, got ${stageCheck.quickBtns}`);
+  assert.equal(stageCheck.overlap, null, `Desktop header buttons overlap: ${JSON.stringify(stageCheck.overlap)}`);
+  assert.ok(stageCheck.sw <= 1280);
 
   await page.clickByMatch("[role='tablist'] [role='tab']", /web/i);
   await waitForModeSettled(page, "browse", "desktop switch to browse");
   const desktopWeb = await page.eval(() => {
-    const tts = document.querySelector("#header-tts-toggle-btn");
-    const music = document.querySelector("#header-music-toggle-btn");
+    const audioBtn = document.querySelector("#header-audio-btn");
     const btns = Array.from(document.querySelectorAll("header button")).filter((el) => {
       const st = getComputedStyle(el);
       const r = el.getBoundingClientRect();
@@ -753,34 +760,41 @@ await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar" }, as
       }
     }
     return {
-      ttsVisible: Boolean(tts && tts.getBoundingClientRect().width > 0 && getComputedStyle(tts).display !== "none"),
-      musicVisible: Boolean(music && music.getBoundingClientRect().width > 0 && getComputedStyle(music).display !== "none"),
+      audioBtnVisible: Boolean(audioBtn && audioBtn.getBoundingClientRect().width > 0 && getComputedStyle(audioBtn).display !== "none"),
       overlap,
       sw: document.documentElement.scrollWidth,
     };
   });
-  assert.equal(desktopWeb.ttsVisible, true, "Desktop Web mode must show #header-tts-toggle-btn inline");
-  assert.equal(desktopWeb.musicVisible, true, "Desktop Web mode must show #header-music-toggle-btn inline");
+  assert.equal(desktopWeb.audioBtnVisible, true, "Desktop Web mode must keep #header-audio-btn visible");
   assert.equal(desktopWeb.overlap, null, `Desktop header buttons overlap: ${JSON.stringify(desktopWeb.overlap)}`);
   assert.ok(desktopWeb.sw <= 1280);
 
-  await page.click("#header-music-toggle-btn");
+  await page.click("#header-audio-btn");
+  await page.waitFor(
+    () => {
+      const pop = document.querySelector("#header-audio-popover");
+      return Boolean(pop && (pop.matches(":popover-open") || pop.classList.contains("is-open")));
+    },
+    { label: "#header-audio-popover open on desktop Web mode" },
+  );
+  await page.click("#popover-music-toggle-btn");
   await page.waitFor(
     () =>
-      document.querySelector("#header-music-toggle-btn")?.getAttribute("aria-pressed") === "true" &&
+      document.querySelector("#popover-music-toggle-btn")?.getAttribute("aria-pressed") === "true" &&
       document.querySelector("#stage-music-toggle-btn")?.getAttribute("aria-pressed") === "true",
-    { label: "desktop header music toggle syncs to stage toolbar" },
+    { label: "desktop popover music toggle syncs to stage toolbar" },
   );
-  await page.click("#header-music-toggle-btn");
-  await page.waitFor(() => document.querySelector("#header-music-toggle-btn")?.getAttribute("aria-pressed") === "false");
+  await page.click("#popover-music-toggle-btn");
+  await page.waitFor(() => document.querySelector("#stage-music-toggle-btn")?.getAttribute("aria-pressed") === "false");
+  await page.pressKey("Escape");
 
   await page.clickByMatch("[role='tablist'] [role='tab']", /build/i);
   await waitForModeSettled(page, "wizard", "desktop switch to build");
   const buildVisible = await page.eval(() => {
-    const r = document.querySelector("#header-tts-toggle-btn")?.getBoundingClientRect();
+    const r = document.querySelector("#header-audio-btn")?.getBoundingClientRect();
     return Boolean(r && r.width > 0 && r.height > 0);
   });
-  assert.equal(buildVisible, true, "Desktop Build mode must keep inline header audio toggles visible");
+  assert.equal(buildVisible, true, "Desktop Build mode must keep #header-audio-btn visible");
 
   page.assertClean("desktop quick audio controls");
 });

@@ -1158,11 +1158,11 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F06-01",
     feature: 6,
     tier: 1,
-    title: "listWorlds() exposes all 10 worlds including chirper, client-homepage, webapp-tutorial, and nsfw-catalog",
+    title: "listWorlds() exposes all 11 worlds including chirper, client-homepage, webapp-tutorial, nsfw-catalog, and corporate-wiki",
     tags: ["bundle", "chirper"],
     fn: async ({ cli }) => {
       const worlds = await cli.listWorldsJs();
-      assert.equal(worlds.length, 10, `Expected 10 bundled worlds, got ${worlds.length}`);
+      assert.equal(worlds.length, 11, `Expected 11 bundled worlds, got ${worlds.length}`);
       const chirper = worlds.find((w) => w.id === "chirper");
       assert.ok(chirper, "Missing chirper in listWorlds()");
       assert.equal(chirper.title, "Chirper");

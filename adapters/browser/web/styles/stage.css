@@ -5,9 +5,13 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0.65rem;
     align-items: start;
+    inline-size: 100%;
+  }
+
+  .game-layout > .panel {
+    inline-size: 100%;
     max-inline-size: 960px;
     margin-inline: auto;
-    inline-size: 100%;
   }
 
   .stage-panel {

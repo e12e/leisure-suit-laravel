@@ -2,7 +2,7 @@
 
 If you want to build an ordinary multi-page wiki or blog with `#lang lsl` rather than an adventure game, you can skip sprites, room hotspots, coordinate exits, and physical keycard items completely. Setting `Default mode is "browse".` and `Default scope is "all".` opens your application directly into a cross-section Browse Reader with Markdown rendering, `[[wikilinks]]`, backlinks, redlinks, revision history, full-text search, and REST/Edge publishing.
 
-Every `lsl` code block below is a complete standalone module verified by `scripts/check_tutorial_snippets.py`.
+Every `lsl` code block below is a complete standalone module verified by `scripts/check-tutorial-snippets.rkt`.
 
 ---
 

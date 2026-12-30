@@ -4,9 +4,9 @@ This chapter documents the **NextStar For Workgroups 3.11 (`nsfw-lsl`)** storefr
 
 It is derived from the `nsfw-lsl/` benchmark showcase in [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (a standalone comparison fork of [`delaneyj/open-letter-web-devs`](https://github.com/delaneyj/open-letter-web-devs), inspired by <https://open-letter-web-devs.stardustdb.com/>; currently kept private pending public release with no upstream PR intended).
 
-For a seeded interactive preview inside Leisure Suit Laravel itself, see [`examples/nsfw-catalog.lsl`](../../examples/nsfw-catalog.lsl), live on Edge (<https://lsl.updraft.work/?world=nsfw-catalog>) and GitHub Pages (<https://e12e.github.io/leisure-suit-laravel/?world=nsfw-catalog>), while the full 1,008,768-SKU native SQLite WAL Docker binary runs from `e12e/open-letter-web-devs`.
+For an offline interactive preview inside Leisure Suit Laravel itself, see [`examples/nsfw-catalog.lsl`](../../examples/nsfw-catalog.lsl) (run locally with `mise run shop`), live on Edge (<https://lsl.updraft.work/?world=nsfw-catalog>) and GitHub Pages (<https://e12e.github.io/leisure-suit-laravel/?world=nsfw-catalog>). It ships a bundled **1,024-SKU offline catalog pack** (`adapters/browser/web/assets/nsfw/catalog-pack.json`, `325.0 KB`) backed by **816 local `96x96` WebP thumbnails** (`1.64 MB` total), with optional R2 CDN override via `<meta name="lsl-catalog-cdn">` and automatic fallback to local WebP assets. The full 1,008,768-SKU native SQLite WAL Docker binary runs from `e12e/open-letter-web-devs` with all **2,587 unique catalog images** mirrored locally under `/data/nsfw-images` (`50 MB` across `48px` and `256px` WebP sizes) plus optional `--image-cdn` R2 override via `nsfw-lsl/scripts/sync-images-r2.rkt`.
 
-Without the five production patterns covered below, the naive Racket `web-server` + `connection-pool` build delivered ~12.3k req/s in a 232.1 MB container. Applying them scaled the full 1,008,768-SKU parity storefront to **72,319–73,938 req/s** on 1 ARM64 vCPU inside a **67.1 MB** container with **0.00% errors**.
+Without the production patterns covered below, the naive Racket `web-server` + `connection-pool` build delivered ~12.3k req/s in a 232.1 MB container. Applying them scaled the full 1,008,768-SKU storefront (with offline mirrored WebP images and compiler-derived WAF enforcement) to **89,459 req/s** static cached (`c=64`), **2,450 req/s** authenticated (`0.00%` error rate), and **4,873 req/s** uncached-1m (`0.17%` error rate, 4/2,000 URLs containing literal `"` percent-encoded to `%22` by `oha`) inside a **67.5 MB** Docker image.
 
 ---
 
@@ -168,4 +168,16 @@ Measured on 1 ARM64 vCPU (`--cpuset-cpus=0`, `6g` RAM) against 1,008,768 SKUs ac
 | `datastar-js` (Bun + Hono) | 227.9 MB | 353 MB | 10,412 | 11,221 | 19,182 | 11,914 | 10,514 | 6.06 ms | 0.01% |
 | `Remix 3` (Node 24) | 1,062.4 MB | 1,431 MB | 616 | 503 | 391 | 301 | 274 | 279.33 ms | 0.47% |
 
-See [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (`nsfw-lsl/` and `results/ablation-20261210/SUMMARY.md`) for the complete source, SQL `EXPLAIN QUERY PLAN` diffs, and reproducible Docker harness.
+See [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (`nsfw-lsl/` and `results/dynamic-20261230-w1/` / `results/ablation-20261210/SUMMARY.md`) for the complete source, SQL `EXPLAIN QUERY PLAN` diffs, offline image mirror, and reproducible Docker harness.
+
+## 2026-12-30 Post-Wave-1 Offline Images & WAF Benchmark
+
+With `nsfw-lsl/images.rkt` serving all 2,587 mirrored WebP images offline from `/data/nsfw-images` (`0` external `vercel-storage.com` URLs in rendered HTML) and `core/waf.rkt` enforcing `:<param>~` catalog-slug rules:
+
+| Workload | Metric | Value | Notes |
+|---|---|---:|---|
+| Static catalog (`docker-20261230-nsfw`) | `c=64` rps | **89,459** | `0.00%` error rate |
+| Authenticated (`dynamic-20261230-w1`) | `c=64` rps | **2,450** | `58.82 ms` p95, `0.00%` error rate |
+| Uncached 1M SKUs (`dynamic-20261230-w1`) | `c=64` 2xx rps | **4,873** | `17.04 ms` p95, `0.17%` error rate (4/2,000 `%22` slugs) |
+| Docker image (`starmaster-nsfw:latest`) | `.Size` | **67.5 MB** | `67,523,391` bytes |
+| Offline browser preview (`mise run shop`) | SKUs / WebPs | **1,024 / 816** | `325.0 KB` JSON + `1.64 MB` `96x96` WebP thumbnails |

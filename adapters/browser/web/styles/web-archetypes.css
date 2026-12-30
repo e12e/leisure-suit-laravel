@@ -39,6 +39,11 @@
     background: var(--site-bg, var(--bg-canvas));
     color: var(--site-ink, var(--text-primary));
     font-family: var(--site-body-font, var(--font-ui));
+    inline-size: 100%;
+  }
+
+  #browse-view[data-archetype="catalog-store"] > .browse-main,
+  #browse-view[data-archetype="standard-web"] > .browse-main {
     max-inline-size: 1200px;
     margin-inline: auto;
     inline-size: 100%;
