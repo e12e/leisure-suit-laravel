@@ -19,6 +19,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const BUILD_APP_RKT = path.join(REPO_ROOT, "scripts", "build-app.rkt");
 const RUN_RACKET_JS = path.join(REPO_ROOT, "scripts", "run-racket.mjs");
+const SKIP_RACKET =
+  process.env.LSL_CI_NODE_ONLY === "1"
+    ? "Racket unavailable under LSL_CI_NODE_ONLY=1"
+    : false;
 
 function runBuildApp(args) {
   return spawnSync("node", [RUN_RACKET_JS, "racket", BUILD_APP_RKT, ...args], {
@@ -163,7 +167,7 @@ test.after(() => {
   }
 });
 
-test("build-app validates CLI flags and LSL compile errors non-zero", () => {
+test("build-app validates CLI flags and LSL compile errors non-zero", { skip: SKIP_RACKET }, () => {
   const outBadTarget = makeOutDir("bad-target");
   const badTarget = runBuildApp([
     "--world",
@@ -195,7 +199,7 @@ test("build-app validates CLI flags and LSL compile errors non-zero", () => {
   assert.ok(badCompile.stderr.trim().length > 0);
 });
 
-test("build-app --target web emits 0-JS static Swiss Business site with relative links and --interactive adds pub-search.js", () => {
+test("build-app --target web emits 0-JS static Swiss Business site with relative links and --interactive adds pub-search.js", { skip: SKIP_RACKET }, () => {
   const outWeb = makeOutDir("client-web");
   const res = runBuildApp([
     "--world",
@@ -295,7 +299,7 @@ test("build-app --target web emits 0-JS static Swiss Business site with relative
   assert.match(intSub, /<script src="\.\.\/pub-search\.js" defer><\/script>/);
 });
 
-test("build-app --target game emits isolated single-world Oregon Trail bundle, scoped assets, and supports --no-tts", async () => {
+test("build-app --target game emits isolated single-world Oregon Trail bundle, scoped assets, and supports --no-tts", { skip: SKIP_RACKET }, async () => {
   const outGame = makeOutDir("oregon-game");
   const resDefault = runBuildApp([
     "--world",
@@ -406,6 +410,36 @@ test("build-app --target game emits isolated single-world Oregon Trail bundle, s
   globalThis.document = doc;
   try {
     const ctrl = modesMod.createModesController({ adventureView: advView });
+    assert.equal(ctrl.getSurface(), "game");
+    assert.equal(ctrl.getMode(), "adventure");
+    assert.equal(doc.documentElement.dataset.surface, "game");
+    assert.equal(await ctrl.setMode("wizard", { silent: true }), "adventure");
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test("Standalone modes.js and app.js enforce #lsl-standalone-config surface locks without static studio imports", async () => {
+  const modesSrc = fs.readFileSync(path.join(REPO_ROOT, "adapters/browser/web/modes.js"), "utf8");
+  const appSrc = fs.readFileSync(path.join(REPO_ROOT, "adapters/browser/web/app.js"), "utf8");
+  assert.doesNotMatch(modesSrc, /from "\.\/modes\/wizard\.js"/);
+  assert.doesNotMatch(modesSrc, /from "\.\/modes\/browse\.js"/);
+  assert.doesNotMatch(appSrc, /from "\.\/auth\.js"/);
+  assert.doesNotMatch(appSrc, /from "\.\/sync\.js"/);
+  assert.match(appSrc, /lockedStandaloneSurface === "game"\s*\?\s*noopModalController/s);
+  assert.match(appSrc, /readStandaloneConfig\(\)\?\.surface === "game"/);
+
+  const doc = makeFakeDom();
+  const cfgEl = doc.createElement("script");
+  cfgEl.id = "lsl-standalone-config";
+  cfgEl.textContent = JSON.stringify({ surface: "game", worldId: "oregon-trail", ttsEnabled: false });
+  const advView = doc.createElement("div");
+  advView.id = "adventure-view";
+  doc.body.append(cfgEl, advView);
+  const prevDoc = globalThis.document;
+  globalThis.document = doc;
+  try {
+    const ctrl = createModesController({ adventureView: advView });
     assert.equal(ctrl.getSurface(), "game");
     assert.equal(ctrl.getMode(), "adventure");
     assert.equal(doc.documentElement.dataset.surface, "game");
