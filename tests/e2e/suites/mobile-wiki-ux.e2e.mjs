@@ -668,6 +668,73 @@ export function registerTests(suite) {
     },
   });
 
+  suite.test({
+    id: "F11-T2-06",
+    feature: 11,
+    tier: 2,
+    title: "Mobile 390x844 nsfw-catalog and webapp-tutorial render zero raw |--- and zero horizontal overflow",
+    tags: ["browse", "markdown", "tables", "mobile-ux", "overflow"],
+    fn: async ({ assert }) => {
+      await withBrowserPage({ viewport: "mobile", urlPath: "/?world=nsfw-catalog&mode=browse" }, async (page) => {
+        const listMetrics = await page.eval(() => ({
+          innerWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          browseText: document.querySelector("#browse-content")?.textContent || "",
+        }));
+        assert.assert.equal(listMetrics.innerWidth, 390, `Expected innerWidth 390, got ${listMetrics.innerWidth}`);
+        assert.assert.ok(
+          listMetrics.scrollWidth <= listMetrics.innerWidth,
+          `nsfw-catalog Browse list horizontal overflow: scrollWidth=${listMetrics.scrollWidth} > innerWidth=${listMetrics.innerWidth}`,
+        );
+        assert.assert.equal(listMetrics.browseText.includes("|---"), false, "nsfw-catalog Browse list leaks raw |---");
+        page.assertClean("F11-T2-06-nsfw-catalog-list");
+
+        await openBrowseArticleByTitle(page, "1-vCPU Docker Benchmark Telemetry");
+        const readerMetrics = await page.eval(() => ({
+          innerWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          readerText: document.querySelector("#browse-article-reader")?.textContent || "",
+          tableCount: document.querySelectorAll("#browse-article-reader .md-table-wrap table.md-table").length,
+          thCount: document.querySelectorAll("#browse-article-reader .md-table-wrap table.md-table th").length,
+        }));
+        assert.assert.ok(readerMetrics.tableCount >= 1 && readerMetrics.thCount === 7, `Expected 7-col .md-table in nsfw-catalog reader, got ${JSON.stringify(readerMetrics)}`);
+        assert.assert.equal(readerMetrics.readerText.includes("|---"), false, "nsfw-catalog Benchmark Telemetry leaks raw |---");
+        assert.assert.ok(
+          readerMetrics.scrollWidth <= readerMetrics.innerWidth,
+          `nsfw-catalog Benchmark Telemetry horizontal overflow: scrollWidth=${readerMetrics.scrollWidth} > innerWidth=${readerMetrics.innerWidth}`,
+        );
+        page.assertClean("F11-T2-06-nsfw-catalog");
+      });
+
+      await withBrowserPage({ viewport: "mobile", urlPath: "/?world=webapp-tutorial&mode=browse" }, async (page) => {
+        const listMetrics = await page.eval(() => ({
+          innerWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          browseText: document.querySelector("#browse-content")?.textContent || "",
+        }));
+        assert.assert.equal(listMetrics.innerWidth, 390, `Expected innerWidth 390, got ${listMetrics.innerWidth}`);
+        assert.assert.ok(
+          listMetrics.scrollWidth <= listMetrics.innerWidth,
+          `webapp-tutorial Browse list horizontal overflow: scrollWidth=${listMetrics.scrollWidth} > innerWidth=${listMetrics.innerWidth}`,
+        );
+        assert.assert.equal(listMetrics.browseText.includes("|---"), false, "webapp-tutorial Browse list leaks raw |---");
+
+        await openBrowseArticleByTitle(page, "11. High-Performance Zero-JS Storefront: NextStar For Workgroups 3.11");
+        const readerMetrics = await page.eval(() => ({
+          innerWidth: window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          readerText: document.querySelector("#browse-article-reader")?.textContent || "",
+        }));
+        assert.assert.equal(readerMetrics.readerText.includes("|---"), false, "webapp-tutorial reader leaks raw |---");
+        assert.assert.ok(
+          readerMetrics.scrollWidth <= readerMetrics.innerWidth,
+          `webapp-tutorial reader horizontal overflow: scrollWidth=${readerMetrics.scrollWidth} > innerWidth=${readerMetrics.innerWidth}`,
+        );
+        page.assertClean("F11-T2-06-webapp-tutorial");
+      });
+    },
+  });
+
   // =========================================================================
   // FEATURE 12: Zero-ejection + New <Kind> & inline redlink creation
   // =========================================================================
@@ -1008,6 +1075,26 @@ export function registerTests(suite) {
     },
   });
 
+async function ensureClassicControlsOpen(page) {
+  const st = await page.eval(() => ({
+    classicOpen: Boolean(document.querySelector("#classic-controls-drawer")?.open),
+    verbOpen: Boolean(document.querySelector("#mobile-verb-drawer")?.open),
+    isMobile: window.innerWidth < 768,
+  }));
+  if (!st.classicOpen) {
+    await page.click("#classic-controls-drawer > summary", { label: "Expand classic controls drawer" });
+    await page.waitFor(() => Boolean(document.querySelector("#classic-controls-drawer")?.open), {
+      label: "#classic-controls-drawer open",
+    });
+  }
+  if (st.isMobile && !st.verbOpen) {
+    await page.click("#mobile-verb-drawer > summary", { label: "Expand mobile verb drawer" });
+    await page.waitFor(() => Boolean(document.querySelector("#mobile-verb-drawer")?.open), {
+      label: "#mobile-verb-drawer open",
+    });
+  }
+}
+
   suite.test({
     id: "F13-T1-02",
     feature: 13,
@@ -1016,6 +1103,7 @@ export function registerTests(suite) {
     tags: ["adventure", "search", "no-ejection"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=adventure" }, async (page) => {
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='search']", { label: "SEARCH verb button" });
         const mode = await page.eval(() => window.lslApp.getMode());
         assert.assert.equal(mode, "adventure", `Expected SEARCH to stay in 'adventure', got '${mode}'`);
@@ -1038,6 +1126,7 @@ export function registerTests(suite) {
     tags: ["adventure", "create", "no-ejection"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=adventure" }, async (page) => {
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='create']", { label: "CREATE verb button" });
         const mode = await page.eval(() => window.lslApp.getMode());
         assert.assert.equal(mode, "adventure", `Expected CREATE to stay in 'adventure', got '${mode}'`);
@@ -1060,6 +1149,7 @@ export function registerTests(suite) {
     tags: ["adventure", "401", "unlock-hint"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=adventure" }, async (page) => {
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='edit']");
         await page.clickByMatch("#room-objects-list button", /Racket Dispatch/i, { label: "Racket Dispatch" });
         await page.waitFor(() => Boolean(document.querySelector("#reader-dialog[open] #reader-edit-form")), { label: "reader edit form" });
@@ -1116,6 +1206,7 @@ export function registerTests(suite) {
     tags: ["adventure", "search", "reader"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=adventure" }, async (page) => {
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='search']");
         await page.waitFor(() => Boolean(document.querySelector("dialog[open] input[type='search'], dialog[open] input[type='text']")), { label: "Card Catalog input" });
         await page.fill("dialog[open] input[type='search'], dialog[open] input[type='text']", "Rulebook");
@@ -1142,6 +1233,7 @@ export function registerTests(suite) {
     tags: ["adventure", "search", "navigation"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=adventure" }, async (page) => {
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='search']");
         await page.fill("dialog[open] input[type='search'], dialog[open] input[type='text']", "Routing");
         await page.waitFor(
@@ -1163,6 +1255,7 @@ export function registerTests(suite) {
     tags: ["adventure", "401", "edit"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=adventure" }, async (page) => {
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='edit']");
         await page.clickByMatch("#room-objects-list button", /Racket Dispatch/i);
         await page.waitFor(() => Boolean(document.querySelector("#reader-edit-form")));
@@ -1197,6 +1290,7 @@ export function registerTests(suite) {
     tags: ["adventure", "create", "unlock"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=adventure" }, async (page) => {
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='create']");
         await fillComposeForm(page, {
           title: "Adventure Post",
@@ -1234,6 +1328,7 @@ export function registerTests(suite) {
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar&mode=adventure" }, async (page) => {
         await page.eval((src) => window.lslApp.loadCustomWorld(src, "custom"), CUSTOM_CONTENT_WORLD_LSL);
         await page.eval(() => window.lslApp.setMode("adventure"));
+        await ensureClassicControlsOpen(page);
         await page.click("#verb-grid button[data-verb='edit']");
         await page.clickByMatch("#room-objects-list button", /Note One/i);
         await page.waitFor(() => Boolean(document.querySelector("#reader-edit-form")));
@@ -2169,6 +2264,7 @@ export function registerTests(suite) {
         await page.clickByMatch("dialog[open] button", /^take$/i, { touch: true, label: "Take in contextual sheet" });
         await page.waitFor(() => window.lslApp.getScene().inventory.some((t) => t.id === "id-card"));
 
+        await ensureClassicControlsOpen(page);
         await page.clickByMatch("#inventory-list button, #hotspot-layer .hotspot-btn", /ID Card/i, { touch: true });
         await page.waitFor(() => Boolean(document.querySelector("dialog[open]")), { timeoutMs: 2500 });
         await page.clickByMatch("dialog[open] button", /^use$/i, { touch: true, label: "Use in contextual sheet" });

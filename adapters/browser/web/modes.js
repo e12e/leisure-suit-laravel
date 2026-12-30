@@ -19,8 +19,6 @@ import {
   isSafeMailto,
   slugifyText,
 } from "./modes/helpers.js";
-import { renderBrowseView } from "./modes/browse.js";
-import { renderWizardView } from "./modes/wizard.js";
 import {
   renderMarkdown,
   renderMarkdownDom,
@@ -28,6 +26,48 @@ import {
   computeBacklinks,
   slugifyHeadingAnchor,
 } from "./modes/markdown.js";
+
+let cachedBrowseModule = null;
+let browseLoadPromise = null;
+let cachedWizardModule = null;
+let wizardLoadPromise = null;
+
+function loadBrowseModule() {
+  if (cachedBrowseModule) return Promise.resolve(cachedBrowseModule);
+  if (!browseLoadPromise) {
+    browseLoadPromise = import("./modes/browse.js").then((mod) => {
+      cachedBrowseModule = mod;
+      return mod;
+    });
+  }
+  return browseLoadPromise;
+}
+
+function loadWizardModule() {
+  if (cachedWizardModule) return Promise.resolve(cachedWizardModule);
+  if (!wizardLoadPromise) {
+    wizardLoadPromise = import("./modes/wizard.js").then((mod) => {
+      cachedWizardModule = mod;
+      return mod;
+    });
+  }
+  return wizardLoadPromise;
+}
+
+export function readStandaloneConfig() {
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") {
+    return null;
+  }
+  const el = document.getElementById("lsl-standalone-config");
+  const raw = el?.textContent?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export const MODE_ORDER = ["browse", "adventure", "wizard"];
 
@@ -68,8 +108,18 @@ export function createModesController(options = {}) {
     onOpenCompose = null,
   } = options;
 
-  let currentMode = normalizeMode(options.initialMode ?? readModeFromLocation());
-  let activeSurface = normalizeSurface(options.initialSurface ?? readSurfaceFromLocation());
+  const standaloneConfig = options.standaloneConfig || readStandaloneConfig();
+  let activeSurface = normalizeSurface(
+    options.initialSurface ?? standaloneConfig?.surface ?? readSurfaceFromLocation(),
+  );
+  let currentMode = normalizeMode(
+    options.initialMode ??
+      (activeSurface === "web"
+        ? "browse"
+        : activeSurface === "game"
+          ? "adventure"
+          : readModeFromLocation()),
+  );
   let programmaticTargetMode = null;
   let programmaticTimer = null;
   let programmaticRafId = null;
@@ -187,8 +237,22 @@ export function createModesController(options = {}) {
       if (switcher) switcher.hidden = hideChrome;
       const worldSel = document.getElementById?.("world-select");
       if (worldSel) worldSel.hidden = hideChrome;
+      const quickBar = document.getElementById?.("quick-worlds-bar");
+      if (quickBar && hideChrome) quickBar.hidden = true;
       const voteBtn = document.getElementById?.("vote-board-btn");
       if (voteBtn) voteBtn.hidden = hideChrome;
+      const openVotesBtn = document.getElementById?.("open-votes-btn");
+      if (openVotesBtn) openVotesBtn.hidden = hideChrome;
+      const sponsorLink = document.getElementById?.("header-sponsor-link");
+      if (sponsorLink) sponsorLink.hidden = hideChrome;
+      const overflowBtn = document.getElementById?.("header-overflow-btn");
+      if (overflowBtn) overflowBtn.hidden = hideChrome;
+      const stageBrowseBtn = document.getElementById?.("stage-open-browse-btn");
+      if (stageBrowseBtn) stageBrowseBtn.hidden = lockedToGame;
+      const webNav = document.getElementById?.("surface-web-nav");
+      if (webNav) webNav.hidden = !lockedToWeb;
+      const gameStrip = document.getElementById?.("surface-game-strip");
+      if (gameStrip) gameStrip.hidden = !lockedToGame;
     }
     updatePaneInert(adventureView, currentMode === "adventure" && !lockedToWeb);
     updatePaneInert(browseView, currentMode === "browse" && !lockedToGame);
@@ -507,10 +571,41 @@ export function createModesController(options = {}) {
   function renderActiveMode() {
     updateModeVisibility();
     if (currentMode === "browse") {
-      renderBrowseView(sharedCtx);
+      if (activeSurface === "game") return null;
+      if (cachedBrowseModule) {
+        return cachedBrowseModule.renderBrowseView(sharedCtx);
+      }
+      return loadBrowseModule().then(
+        (mod) => {
+          if (currentMode === "browse" && activeSurface !== "game") {
+            return mod.renderBrowseView(sharedCtx);
+          }
+          return null;
+        },
+        (err) => {
+          console.error("[modes] Failed to load browse module:", err);
+          return null;
+        },
+      );
     } else if (currentMode === "wizard") {
-      renderWizardView(sharedCtx);
+      if (activeSurface === "game" || activeSurface === "web") return null;
+      if (cachedWizardModule) {
+        return cachedWizardModule.renderWizardView(sharedCtx);
+      }
+      return loadWizardModule().then(
+        (mod) => {
+          if (currentMode === "wizard" && activeSurface !== "game" && activeSurface !== "web") {
+            return mod.renderWizardView(sharedCtx);
+          }
+          return null;
+        },
+        (err) => {
+          console.error("[modes] Failed to load wizard module:", err);
+          return null;
+        },
+      );
     }
+    return null;
   }
 
   function commitModeState(normalized, opts = {}) {
@@ -580,7 +675,7 @@ export function createModesController(options = {}) {
         });
       }
     }
-    renderActiveMode();
+    const renderResult = renderActiveMode();
     if (typeof onModeChange === "function") {
       onModeChange(normalized);
     }
@@ -593,6 +688,7 @@ export function createModesController(options = {}) {
             : "Game mode";
       announce(`Switched to ${label}.`);
     }
+    return renderResult;
   }
 
   async function setMode(nextMode, opts = {}) {
@@ -602,7 +698,7 @@ export function createModesController(options = {}) {
     } else if (activeSurface === "game") {
       normalized = "adventure";
     }
-    commitModeState(normalized, opts);
+    await commitModeState(normalized, opts);
     if (!opts.fromScroll) {
       const isDesktop =
         typeof globalThis.window?.matchMedia === "function" &&
@@ -680,7 +776,7 @@ export function createModesController(options = {}) {
   }
 
   if (typeof globalThis.window?.addEventListener === "function") {
-    globalThis.window.addEventListener("popstate", (ev) => {
+    globalThis.window.addEventListener("popstate", async (ev) => {
       const popState = ev?.state || null;
       const slug = readWikiSlugFromLocation() || popState?.wikiSlug || "";
       const urlMode = readModeFromLocation({ allowNull: true });
@@ -756,9 +852,9 @@ export function createModesController(options = {}) {
         browseState.pendingFocusTarget = targetMode === "browse" ? "index" : "";
       }
       if (targetMode !== currentMode) {
-        void setMode(targetMode, { silent: true, fromPopstate: true, instant: true });
-      } else if (currentMode === "browse") {
-        renderBrowseView(sharedCtx);
+        await setMode(targetMode, { silent: true, fromPopstate: true, instant: true });
+      } else if (currentMode === "browse" && activeSurface !== "game") {
+        await renderActiveMode();
       }
     });
   }
@@ -859,8 +955,28 @@ export function createModesController(options = {}) {
     openArticle,
     goBackFromArticle,
     renderActiveMode,
-    renderBrowseView: () => renderBrowseView(sharedCtx),
-    renderWizardView: () => renderWizardView(sharedCtx),
+    renderBrowseView: () => {
+      if (activeSurface === "game") return null;
+      if (cachedBrowseModule) return cachedBrowseModule.renderBrowseView(sharedCtx);
+      return loadBrowseModule().then(
+        (mod) => mod.renderBrowseView(sharedCtx),
+        (err) => {
+          console.error("[modes] Failed to load browse module:", err);
+          return null;
+        },
+      );
+    },
+    renderWizardView: () => {
+      if (activeSurface === "game" || activeSurface === "web") return null;
+      if (cachedWizardModule) return cachedWizardModule.renderWizardView(sharedCtx);
+      return loadWizardModule().then(
+        (mod) => mod.renderWizardView(sharedCtx),
+        (err) => {
+          console.error("[modes] Failed to load wizard module:", err);
+          return null;
+        },
+      );
+    },
     resetBrowseToRoom: () => {
       browseState.scope = "room";
       browseState.roomFilter = "";

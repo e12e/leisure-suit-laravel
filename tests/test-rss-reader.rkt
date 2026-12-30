@@ -28,7 +28,7 @@
   (check-equal? (world-spec-default-scope rss:world-spec) "all")
   (check-equal? (world-spec-theme rss:world-spec) "editorial")
   (check-equal? (world-spec-map-title rss:world-spec) "Feed Index")
-  (check-equal? (world-spec-soundtrack rss:world-spec) "space-editorial")
+  (check-equal? (world-spec-soundtrack rss:world-spec) "pina-colada-cove")
   (check-equal? (world-spec-status-kinds rss:world-spec) '(feed article))
 
   (define compiled (compile-lsl-source (file->string rss-lsl-path)))

@@ -24,7 +24,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "noir".
 Map title is "Observatory Chart".
-Soundtrack is "alley-vice".
+Soundtrack is "pina-colada-cove".
 Status shows WikiPage and Instrument.
 
 Include "wiki".
@@ -35,7 +35,7 @@ An Instrument has a text called calibration.
 Observatory Deck is a room at "/deck".
 The description of Observatory Deck is "Open-air brass terrace under clear skies.".
 The backdrop of Observatory Deck is "asset:sky-plate-01".
-The soundtrack of Observatory Deck is "leftys-lounge".
+The soundtrack of Observatory Deck is "concorde-first-class".
 The visual prompt of Observatory Deck is "16:9 noir rooftop observatory deck under starlight".
 The exit north of Observatory Deck is at 42, 16 size 16 by 24.
 
@@ -43,7 +43,7 @@ Telescope Dome is a room at "/dome".
 Telescope Dome is north of Observatory Deck.
 The description of Telescope Dome is "Rotating copper dome housing the refractor.".
 The backdrop of Telescope Dome is "dome.svg".
-The soundtrack of Telescope Dome is "vip-velvet".
+The soundtrack of Telescope Dome is "mach2-midnight".
 The visual prompt of Telescope Dome is "16:9 copper telescope dome interior".
 The exit south of Telescope Dome is at 44, 80 size 14 by 16.
 
@@ -408,7 +408,7 @@ export function registerTests(suite) {
       assert.equal(sc.mapTheme?.title, "Observatory Chart");
       assert.equal(sc.mapTheme?.theme, "noir");
       assert.equal(sc.room.backdrop, "asset:sky-plate-01");
-      assert.equal(sc.room.soundtrack, "leftys-lounge");
+      assert.equal(sc.room.soundtrack, "concorde-first-class");
       a.assertHotspotRect(sc.room.exitHotspots?.north, "observatory deck north exit");
       assert.equal(sc.allThings.some((t) => t.id === "observatory-atlas" && t.isMap === true), true);
       assert.ok(bp.createKinds.some((k) => k.kind === "wikipage"));
@@ -442,7 +442,7 @@ export function registerTests(suite) {
       const enteredDome = await cli.runCommandJs(unlocked.state, "go north");
       a.assertEnvelope(enteredDome, { ok: true, status: 200 });
       assert.equal(enteredDome.scene.room.id, "telescope-dome");
-      assert.equal(enteredDome.scene.room.soundtrack, "vip-velvet");
+      assert.equal(enteredDome.scene.room.soundtrack, "mach2-midnight");
       a.assertHotspotRect(enteredDome.scene.room.exitHotspots?.south, "dome south exit");
 
       const created = await cli.runActionJs(enteredDome.state, "create", "wikipage", null, {

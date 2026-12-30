@@ -35,7 +35,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Feed Index".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 
 Inbox Desk is a room at "/inbox".
 The description of Inbox Desk is "A quiet reading desk aggregating unread RSS dispatches and queued stories.".
@@ -72,7 +72,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Feed Index".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Feed and Article.
 
 A Feed is a kind of thing.
@@ -112,7 +112,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Feed Index".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Feed and Article.
 
 A Feed is a kind of thing.
@@ -167,7 +167,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Feed Index".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Feed and Article.
 
 A Feed is a kind of thing.
@@ -266,7 +266,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Feed Index".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Feed and Article.
 
 # Domain Models & Properties

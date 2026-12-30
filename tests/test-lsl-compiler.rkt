@@ -120,7 +120,7 @@
      "Default scope is \"all\".\n"
      "Theme is \"editorial\".\n"
      "Map title is \"Field Atlas\".\n"
-     "Soundtrack is \"space-editorial\".\n"
+     "Soundtrack is \"pina-colada-cove\".\n"
      "Status shows Article and AtlasCard.\n"
      "An Article is a kind of content.\n"
      "An Article has a text called title.\n"
@@ -128,7 +128,7 @@
      "Study is a room at \"/study\".\n"
      "Annex is a room at \"/annex\".\n"
      "Annex is east of Study.\n"
-     "The soundtrack of Study is \"leftys-lounge\".\n"
+     "The soundtrack of Study is \"concorde-first-class\".\n"
      "The visual prompt of Study is \"Warm oak study with brass desk lamp\".\n"
      "The backdrop of Annex is \"asset:annex-plate-1\".\n"
      "The exit east of Study is at 86, 30 size 12 by 40.\n"
@@ -143,13 +143,13 @@
   (check-equal? (world-spec-default-scope spec) "all")
   (check-equal? (world-spec-theme spec) "editorial")
   (check-equal? (world-spec-map-title spec) "Field Atlas")
-  (check-equal? (world-spec-soundtrack spec) "space-editorial")
+  (check-equal? (world-spec-soundtrack spec) "pina-colada-cove")
   (check-equal? (world-spec-status-kinds spec) '(article atlascard))
   (check-true (world-kind-is-a? spec 'atlascard 'map))
   (check-true (world-kind-is-a? spec 'atlascard 'thing))
   (define study (world-room spec 'study))
   (define annex (world-room spec 'annex))
-  (check-equal? (room-def-soundtrack study) "leftys-lounge")
+  (check-equal? (room-def-soundtrack study) "concorde-first-class")
   (check-equal? (room-def-visual-prompt study) "Warm oak study with brass desk lamp")
   (check-equal? (room-def-backdrop annex) "asset:annex-plate-1")
   (check-equal? (hash-ref (room-def-exit-hotspots study) 'east) (hotspot-def 86 30 12 40))

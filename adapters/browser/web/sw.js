@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v31";
-const PAGES_CACHE = "lsl-pages-v31";
+const SHELL_CACHE = "lsl-shell-v32";
+const PAGES_CACHE = "lsl-pages-v32";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_MANIFEST_PATH = "./sw-precache-manifest.json";
@@ -17,6 +17,9 @@ const PRECACHE_REL_PATHS = [
   "./app.js",
   "./js-entry.js",
   "./theme-init.js",
+  "./assets/music/concorde-first-class.mod",
+  "./assets/music/pina-colada-cove.mod",
+  "./assets/music/mach2-midnight.mod",
 ];
 
 function resolveRelativeUrl(relPath) {

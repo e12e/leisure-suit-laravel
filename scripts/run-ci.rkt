@@ -201,6 +201,7 @@
       (list
        (cons "hygiene" (list racket-exe "scripts/check-hygiene.rkt" "--all-history"))
        (cons "assets" (list racket-exe "scripts/check-assets.rkt"))
+       (cons "retro-posters" (list racket-exe "scripts/check-retro-posters.rkt"))
        (cons "racket-tests" (list raco-exe "test" "-j" racket-cores "tests/"))
        (cons "racks-check" (append (list racket-exe "scripts/check_racks.rkt") racks-targets))
        (cons "tutorial-snippets" (list racket-exe "scripts/check-tutorial-snippets.rkt"))

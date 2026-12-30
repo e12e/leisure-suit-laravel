@@ -12,7 +12,7 @@
   <meta name="lsl-sponsor-url" content="https://github.com/sponsors/e12e">
   <title>Leisure Suit Laravel | #lang lsl</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./assets/pwa-icon.svg" type="image/svg+xml">
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/pwa-icon-192.png">
   <link rel="stylesheet" href="./styles/tokens.css">
   <link rel="stylesheet" href="./styles/stage.css">
@@ -26,6 +26,7 @@
 
   <header class="top-header">
     <div class="title-row">
+      <img src="./assets/pwa-icon.svg" alt="" class="brand-badge" width="28" height="28">
       <h1 id="app-title">Leisure Suit Laravel</h1>
       <p id="app-subtitle" class="subtitle">Interactive Web Worlds &amp; Sites</p>
     </div>
@@ -141,6 +142,20 @@
   </div>
 
   <main id="main-content" class="main-shell" tabindex="-1">
+    <nav id="surface-web-nav" class="surface-web-nav" aria-label="Site navigation" hidden></nav>
+
+    <div id="surface-game-strip" class="surface-game-strip" role="region" aria-label="Game status strip" hidden>
+      <div class="surface-game-strip-brand">
+        <strong id="surface-game-title" class="surface-game-title">World</strong>
+        <span id="surface-game-room" class="route-pill surface-game-room">Room</span>
+      </div>
+      <div class="surface-game-strip-actions" role="group" aria-label="Game controls">
+        <button type="button" id="surface-game-map-btn" class="action-btn surface-strip-btn">Map</button>
+        <button type="button" id="surface-game-audio-btn" class="action-btn surface-strip-btn">Audio</button>
+        <button type="button" id="surface-game-settings-btn" class="action-btn surface-strip-btn">Settings</button>
+      </div>
+    </div>
+
     <div id="mode-pager" class="mode-pager" aria-label="Workspace modes">
       <div id="browse-view" class="browse-layout mode-pane" data-mode="browse" inert>
         <div id="browse-content" class="browse-main"></div>

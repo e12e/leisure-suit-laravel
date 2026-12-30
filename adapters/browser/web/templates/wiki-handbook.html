@@ -8,7 +8,7 @@
   <main id="site-main" class="site-main" metal:fill-slot="main">
     <div class="handbook-shell">
       <aside class="handbook-sidebar" aria-label="Sections">
-        <label class="skip-link" for="pub-search-input">Filter handbook pages</label>
+        <label class="skip-link" for="pub-search-input" tal:condition="page/showSearch">Filter handbook pages</label>
         <input id="pub-search-input" class="handbook-search" type="search" placeholder="Filter pages..." aria-label="Filter pages" tal:condition="page/showSearch" />
         <p><a href="./index.html" tal:attributes="href site/homeHref">Overview</a></p>
         <section tal:repeat="group nav/sections">

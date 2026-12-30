@@ -36,6 +36,14 @@ run = 'node scripts/run-racket.mjs racket adapters/cli/artisan.rkt'
 description = "Compile core and browser entry with RacketScript into dist/"
 run = 'node scripts/run-racket.mjs racket scripts/build-browser.rkt'
 
+[tasks.build-app]
+description = "Build a standalone web or single-world game bundle into dist/<name>"
+run = 'node scripts/run-racket.mjs racket scripts/build-app.rkt'
+
+[tasks.generate-mods]
+description = "Generate the 3 built-in ProTracker .mod scores into adapters/browser/web/assets/music/"
+run = 'node scripts/run-racket.mjs racket scripts/generate_demo_mod.rkt'
+
 [tasks.build-edge-waf]
 description = "Compile core/waf.rkt with RacketScript into adapters/edge/cloudflare/src/edge/generated/waf-core.js"
 run = 'node scripts/run-racket.mjs racket scripts/build-edge-waf.rkt'

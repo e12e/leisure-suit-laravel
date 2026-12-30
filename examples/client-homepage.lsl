@@ -8,7 +8,7 @@ Default scope is "all".
 Theme is "editorial".
 Design is "swiss-business".
 Map title is "Site Pages".
-Soundtrack is "space-editorial".
+Soundtrack is "pina-colada-cove".
 Status shows Page and Service.
 
 # Domain Models & Properties

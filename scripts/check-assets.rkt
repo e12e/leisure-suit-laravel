@@ -777,6 +777,85 @@
                           #:expected-sheet-size '(512 . 576)
                           #:expected-display-scale 1.5))
 
+  ;; 6. Validate canonical 1979 waterline brand SVGs, favicon, PWA icons, and scratch cleanup
+  (define brand-dir (build-path repo-root "docs" "brand"))
+  (define brand-assets-dir (build-path brand-dir "assets"))
+
+  (define (read-nonempty-text p label)
+    (unless (and (file-exists? p) (> (file-size p) 0))
+      (raise-asset-error (format "missing or empty ~a: ~a" label (path->str p))))
+    (file->string p))
+
+  (define mono-svg-path (build-path brand-assets-dir "lsl-mark-waterline-79-mono.svg"))
+  (define mono-svg (read-nonempty-text mono-svg-path "brand mono mark"))
+  (unless (and (regexp-match? #px"<svg\\b" mono-svg)
+               (string-contains? mono-svg "#000000"))
+    (raise-asset-error (format "~a: expected 1-bit #000000 SVG mark" (path->str mono-svg-path))))
+  (when (regexp-match? #px"<rect\\b" mono-svg)
+    (raise-asset-error (format "~a: must not contain background <rect>" (path->str mono-svg-path))))
+
+  (define screen-svg-path (build-path brand-assets-dir "lsl-mark-waterline-79.svg"))
+  (define screen-svg (read-nonempty-text screen-svg-path "brand screen mark"))
+  (unless (and (regexp-match? #px"<svg\\b" screen-svg)
+               (string-contains? screen-svg "#0F172A")
+               (string-contains? screen-svg "#006B76"))
+    (raise-asset-error (format "~a: expected #0F172A and #006B76 waterline SVG" (path->str screen-svg-path))))
+
+  (define lockup-svg-path (build-path brand-assets-dir "lsl-lockup-79.svg"))
+  (define lockup-svg (read-nonempty-text lockup-svg-path "brand lockup"))
+  (unless (and (regexp-match? #px"<svg\\b" lockup-svg)
+               (string-contains? lockup-svg "LEISURE SUIT LARAVEL")
+               (string-contains? lockup-svg "FORM LSL-79"))
+    (raise-asset-error (format "~a: missing expected lockup text" (path->str lockup-svg-path))))
+
+  (define telefax-path (build-path brand-dir "telefax-1979.html"))
+  (define telefax-html (read-nonempty-text telefax-path "telefax cover sheet"))
+  (unless (string-contains? telefax-html "FORM LSL-FAX-79")
+    (raise-asset-error (format "~a: missing FORM LSL-FAX-79 header" (path->str telefax-path))))
+
+  (define favicon-path (build-path assets-dir "favicon.svg"))
+  (define favicon-svg (read-nonempty-text favicon-path "favicon SVG"))
+  (unless (and (regexp-match? #px"<svg\\b" favicon-svg)
+               (regexp-match? #px"<mask\\b" favicon-svg))
+    (raise-asset-error (format "~a: expected SVG with <mask> cutout" (path->str favicon-path))))
+  (when (regexp-match? #px"<rect\\b" favicon-svg)
+    (raise-asset-error (format "~a: must not contain solid background <rect>" (path->str favicon-path))))
+
+  (define pwa-svg-path (build-path assets-dir "pwa-icon.svg"))
+  (define pwa-svg (read-nonempty-text pwa-svg-path "PWA SVG icon"))
+  (unless (and (regexp-match? #px"<svg\\b" pwa-svg)
+               (string-contains? pwa-svg "viewBox=\"0 0 512 512\""))
+    (raise-asset-error (format "~a: expected 512x512 SVG" (path->str pwa-svg-path))))
+
+  (for ([spec (in-list '(("pwa-icon-192.png" . 192) ("pwa-icon-512.png" . 512)))])
+    (define png-name (car spec))
+    (define dim (cdr spec))
+    (define png-path (build-path assets-dir png-name))
+    (check-size-budget png-path)
+    (define info (parse-png png-path #f))
+    (define pw (hash-ref info 'width))
+    (define ph (hash-ref info 'height))
+    (unless (and (= pw dim) (= ph dim))
+      (raise-asset-error
+       (format "~a: expected ~ax~a PNG, got ~ax~a" (path->str png-path) dim dim pw ph))))
+
+  (define scratch-branding-dir (build-path repo-root "docs" "assets" "branding"))
+  (when (directory-exists? scratch-branding-dir)
+    (raise-asset-error
+     (format "scratch directory must be removed: ~a" (path->str scratch-branding-dir))))
+
+  (define scratch-brand-dir (build-path repo-root "docs" "assets" "brand"))
+  (when (directory-exists? scratch-brand-dir)
+    (for ([p (in-list (directory-list scratch-brand-dir #:build? #t))])
+      (when (string-suffix? (string-downcase (path->str p)) ".jpg")
+        (raise-asset-error (format "scratch JPEG mockup must be removed: ~a" (path->str p))))))
+
+  (define alt-doc-path (build-path brand-dir "BRAND-ALTERNATIVES.md"))
+  (when (file-exists? alt-doc-path)
+    (raise-asset-error (format "superseded brand doc must be removed: ~a" (path->str alt-doc-path))))
+
+  (add-summary! "1979 waterline brand SVGs, mask favicon, PWA PNGs (192/512), and scratch cleanup valid")
+
   (reverse summary-rev))
 
 (define (main)

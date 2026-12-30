@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,21 +61,9 @@ function createCanvasMock() {
   };
 }
 
-test("Matching close-up WebP posters exist and scripts/check-retro-posters.rkt protects them", () => {
+test("Matching close-up WebP posters exist in assets/posters", () => {
   assertValidWebp(path.join(POSTERS_DIR, "flopperus-sign.webp"), 40_000);
   assertValidWebp(path.join(POSTERS_DIR, "flopperus-sign-noir.webp"), 40_000);
-  assertValidWebp(path.join(POSTERS_DIR, "os2-neon-billboard.webp"), 40_000);
-
-  const output = execFileSync(
-    process.execPath,
-    [path.join(REPO_ROOT, "scripts/run-racket.mjs"), "racket", path.join(REPO_ROOT, "scripts/check-retro-posters.rkt")],
-    {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-    },
-  );
-  assert.ok(output.includes("verified"));
-  assertValidWebp(path.join(POSTERS_DIR, "flopperus-sign.webp"), 40_000);
   assertValidWebp(path.join(POSTERS_DIR, "os2-neon-billboard.webp"), 40_000);
 });
 

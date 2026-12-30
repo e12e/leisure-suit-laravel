@@ -37,6 +37,9 @@ jobs:
       - name: Validate raster assets and manifest
         run: racket scripts/check-assets.rkt
 
+      - name: Validate retro poster WebP parity
+        run: racket scripts/check-retro-posters.rkt
+
   racket-build-and-test:
     runs-on: ubuntu-latest
     steps:

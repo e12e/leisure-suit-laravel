@@ -29,9 +29,13 @@ import {
   hasManifestRoom,
   isSafeBackdropUrl,
 } from "./stage.js";
-import { createModesController, readModeFromLocation, readSurfaceFromLocation } from "./modes.js";
+import {
+  createModesController,
+  readModeFromLocation,
+  readSurfaceFromLocation,
+  readStandaloneConfig,
+} from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
-import { initAuthControls } from "./auth.js";
 import {
   loadAiIntentModule,
   loadVaultModule,
@@ -64,9 +68,25 @@ import {
   unlockAuthWithHint,
 } from "./modes/helpers.js";
 import { fallbackMarkdownExcerpt, fallbackMarkdownToc } from "./modes/markdown.js";
-import { createSyncController } from "./sync.js";
 import { initPwaControls } from "./pwa.js";
 import { saveSiteSyncMeta } from "./storage.js";
+
+let authModulePromise = null;
+let syncModulePromise = null;
+
+function loadAuthModule() {
+  if (!authModulePromise) {
+    authModulePromise = import("./auth.js");
+  }
+  return authModulePromise;
+}
+
+function loadSyncModule() {
+  if (!syncModulePromise) {
+    syncModulePromise = import("./sync.js");
+  }
+  return syncModulePromise;
+}
 
 const SCUMM_VERBS = [
   { id: "look", label: "LOOK" },
@@ -281,6 +301,13 @@ const dom = {
   headerSponsorLink: document.getElementById("header-sponsor-link"),
   docsSponsorLink: document.getElementById("docs-sponsor-link"),
   localStorageBanner: document.getElementById("local-storage-banner"),
+  surfaceWebNav: document.getElementById("surface-web-nav"),
+  surfaceGameStrip: document.getElementById("surface-game-strip"),
+  surfaceGameTitle: document.getElementById("surface-game-title"),
+  surfaceGameRoom: document.getElementById("surface-game-room"),
+  surfaceGameMapBtn: document.getElementById("surface-game-map-btn"),
+  surfaceGameAudioBtn: document.getElementById("surface-game-audio-btn"),
+  surfaceGameSettingsBtn: document.getElementById("surface-game-settings-btn"),
 };
 
 function clamp(num, min, max) {
@@ -973,7 +1000,13 @@ function renderStatusStrip(scene, response) {
   const ledgerText = formatLedgerSummary(scene);
   dom.statusLedger.textContent = ledgerText;
   if (dom.gameStatusHud) {
-    const hasCustomStatus = Array.isArray(scene?.statusSummary) && scene.statusSummary.length > 0;
+    const summaryArr =
+      Array.isArray(scene?.statusSummary) && scene.statusSummary.length > 0
+        ? scene.statusSummary
+        : Array.isArray(scene?.ledgerSummary) && scene.ledgerSummary.length > 0
+          ? scene.ledgerSummary
+          : null;
+    const hasCustomStatus = Boolean(summaryArr);
     dom.gameStatusHud.textContent = hasCustomStatus ? ledgerText : "";
     dom.gameStatusHud.hidden = !hasCustomStatus;
   }
@@ -1057,6 +1090,53 @@ function renderAdventureUnlockBanner(response) {
   }
 }
 
+function renderSurfaceChrome(scene, sitemap = null) {
+  const standalone = readStandaloneConfig();
+  const activeSurface =
+    standalone?.surface ||
+    document.documentElement?.dataset?.surface ||
+    appState.modesController?.getSurface?.() ||
+    "";
+  const room = scene?.room || {};
+  if (dom.surfaceGameTitle) {
+    dom.surfaceGameTitle.textContent = scene?.title || dom.appTitle?.textContent || "World";
+  }
+  if (dom.surfaceGameRoom) {
+    dom.surfaceGameRoom.textContent = room.name || room.route || "Room";
+  }
+  if (dom.surfaceGameStrip) {
+    dom.surfaceGameStrip.hidden = activeSurface !== "game";
+  }
+  if (dom.surfaceWebNav) {
+    if (activeSurface !== "web") {
+      dom.surfaceWebNav.hidden = true;
+      dom.surfaceWebNav.replaceChildren();
+      return;
+    }
+    const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
+    const activeRoomId = room.id || "";
+    const links = rooms.map((entry) => {
+      const a = document.createElement("a");
+      a.className = "surface-web-nav-link";
+      const routePath = String(entry?.route || "/");
+      a.href = `#mode=browse&room=${encodeURIComponent(routePath)}`;
+      a.textContent = entry?.name || routePath;
+      if (entry?.id && entry.id === activeRoomId) {
+        a.setAttribute("aria-current", "page");
+      }
+      a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        if (entry?.id && entry.id !== appState.scene?.room?.id) {
+          void travelToRoom(entry.id);
+        }
+      });
+      return a;
+    });
+    dom.surfaceWebNav.replaceChildren(...links);
+    dom.surfaceWebNav.hidden = links.length === 0;
+  }
+}
+
 function renderScene(response) {
   if (!response) {
     return;
@@ -1091,13 +1171,20 @@ function renderScene(response) {
   if (dom.stageOpenBrowseBtn) {
     dom.stageOpenBrowseBtn.textContent = "Open in Web";
   }
-  document.title = `${room.name || "Room"} — ${scene.title || "Leisure Suit Laravel"} | Leisure Suit Laravel`;
+  const activeSurface =
+    readStandaloneConfig()?.surface || document.documentElement?.dataset?.surface || "";
+  if (activeSurface === "game" || activeSurface === "web") {
+    document.title = `${room.name || "Room"} — ${scene.title || "App"}`;
+  } else {
+    document.title = `${room.name || "Room"} — ${scene.title || "Leisure Suit Laravel"} | Leisure Suit Laravel`;
+  }
 
   if (appState.previousRoomId && room.id && room.id !== appState.previousRoomId) {
     appState.selectedTargetName = "";
   }
 
   updateHeaderTheme(worldId, scene);
+  renderSurfaceChrome(scene, appState.sitemap);
   renderStatusStrip(scene, response);
   renderVerbButtons(scene, appState.blueprint);
   renderHotspots(scene);
@@ -1148,6 +1235,7 @@ async function refreshSitemapAndViews() {
   }
   const theme = getMapThemeForWorld(worldId, appState.scene);
   appState.mapController?.updateModalIfOpen?.(appState.sitemap, theme);
+  renderSurfaceChrome(appState.scene, appState.sitemap);
   if (appState.computerModal?.getState?.().open) {
     appState.computerModal.setScene(appState.scene, appState.blueprint);
   }
@@ -1204,46 +1292,55 @@ async function handleResponseSideEffects(res, opts = {}) {
   const diffs = Array.isArray(res?.diffs) ? res.diffs : [];
   const openScreenDiff = diffs.find((d) => d?.type === "open-screen");
   if (openScreenDiff) {
-    const tab = String(openScreenDiff.tab || "form").trim().toLowerCase();
-    const mode = String(openScreenDiff.mode || "").trim().toLowerCase();
-    if (tab === "vault") {
-      void appState.vaultController?.openDialog?.({ provider: mode });
-    } else if (tab === "publish" || tab === "self-host") {
-      await appState.modesController?.setMode?.("wizard", { instant: true });
-      appState.authController?.refreshWizardPublish?.();
-      const targetSelect = document.getElementById("wizard-deploy-target");
-      if (
-        targetSelect &&
-        ["cloudflare-pages", "github-pages", "neocities"].includes(mode)
-      ) {
-        targetSelect.value = mode;
-        targetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    if (readStandaloneConfig()?.surface === "game") {
+      const tab = String(openScreenDiff.tab || "form").trim().toLowerCase();
+      if (tab === "media") {
+        appState.mediaCapture?.openVoiceoverRecorder?.({
+          scene: res?.scene || appState.scene,
+        });
       }
-      const focusTarget =
-        document.getElementById("wizard-deploy-target") ||
-        document.getElementById("wizard-publish-btn") ||
-        document.getElementById("wizard-publish-signin-btn");
-      const scrollTarget =
-        document.getElementById("wizard-publish-slot") || focusTarget;
-      scrollTarget?.scrollIntoView?.({ block: "nearest" });
-      focusTarget?.focus?.();
-    } else if (tab === "admin") {
-      const authState = appState.authController?.getState?.();
-      if (authState?.authenticated && authState?.user?.role === "super_admin") {
-        void appState.authController?.openAdminDialog?.();
-      } else {
-        appState.authController?.openDialog?.();
-      }
-    } else if (tab === "media") {
-      appState.mediaCapture?.openVoiceoverRecorder?.({
-        scene: res?.scene || appState.scene,
-      });
     } else {
-      appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
-        tab,
-        mode: mode || "browse",
-        kind: openScreenDiff.kind || "",
-      });
+      const tab = String(openScreenDiff.tab || "form").trim().toLowerCase();
+      const mode = String(openScreenDiff.mode || "").trim().toLowerCase();
+      if (tab === "vault") {
+        void appState.vaultController?.openDialog?.({ provider: mode });
+      } else if (tab === "publish" || tab === "self-host") {
+        await appState.modesController?.setMode?.("wizard", { instant: true });
+        appState.authController?.refreshWizardPublish?.();
+        const targetSelect = document.getElementById("wizard-deploy-target");
+        if (
+          targetSelect &&
+          ["cloudflare-pages", "github-pages", "neocities"].includes(mode)
+        ) {
+          targetSelect.value = mode;
+          targetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        const focusTarget =
+          document.getElementById("wizard-deploy-target") ||
+          document.getElementById("wizard-publish-btn") ||
+          document.getElementById("wizard-publish-signin-btn");
+        const scrollTarget =
+          document.getElementById("wizard-publish-slot") || focusTarget;
+        scrollTarget?.scrollIntoView?.({ block: "nearest" });
+        focusTarget?.focus?.();
+      } else if (tab === "admin") {
+        const authState = appState.authController?.getState?.();
+        if (authState?.authenticated && authState?.user?.role === "super_admin") {
+          void appState.authController?.openAdminDialog?.();
+        } else {
+          appState.authController?.openDialog?.();
+        }
+      } else if (tab === "media") {
+        appState.mediaCapture?.openVoiceoverRecorder?.({
+          scene: res?.scene || appState.scene,
+        });
+      } else {
+        appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
+          tab,
+          mode: mode || "browse",
+          kind: openScreenDiff.kind || "",
+        });
+      }
     }
   }
   const teleportDiff = diffs.find((d) => d?.type === "teleport" && d?.worldId);
@@ -2009,11 +2106,17 @@ function renderQuickWorldsBar(worlds, activeId, transport) {
   const featured = Array.isArray(worlds)
     ? worlds.filter((w) => w && w.featured === true && typeof w.id === "string" && w.id)
     : [];
-  const surface = document.body?.dataset?.surface || "";
+  const surface =
+    readStandaloneConfig()?.surface ||
+    document.documentElement?.dataset?.surface ||
+    document.body?.dataset?.surface ||
+    "";
   const hideBar =
     !transport ||
     transport.mode === "server" ||
     surface === "web-only" ||
+    surface === "web" ||
+    surface === "game" ||
     Boolean(readPublishedSiteFromLocation()) ||
     featured.length < 2;
   if (hideBar) {
@@ -2083,6 +2186,19 @@ function setupEventListeners() {
   dom.openMapBtn?.addEventListener("click", () => {
     closeUtilityDialogIfOpen();
     openMapModal();
+  });
+
+  dom.surfaceGameMapBtn?.addEventListener("click", () => {
+    closeUtilityDialogIfOpen();
+    openMapModal();
+  });
+
+  dom.surfaceGameAudioBtn?.addEventListener("click", () => {
+    openUtilityDialog({ tab: "audio", focusAudio: true });
+  });
+
+  dom.surfaceGameSettingsBtn?.addEventListener("click", () => {
+    openUtilityDialog();
   });
 
   dom.openComputerBtn?.addEventListener("click", () => {
@@ -2485,7 +2601,16 @@ async function importPublishedState(snapshot) {
 }
 
 async function initApp() {
-  const initialExplicitMode = readModeFromLocation({ allowNull: true });
+  const standaloneConfig = readStandaloneConfig();
+  const lockedStandaloneSurface =
+    standaloneConfig?.surface === "web" || standaloneConfig?.surface === "game"
+      ? standaloneConfig.surface
+      : "";
+  const initialExplicitMode = lockedStandaloneSurface
+    ? lockedStandaloneSurface === "web"
+      ? "browse"
+      : "adventure"
+    : readModeFromLocation({ allowNull: true });
   const initialRoomRoute = readRoomRouteFromLocation();
   applyThemePreference(readThemePreference(), { persist: false });
   applyDocumentGraphicsStyle(loadSavedGraphicsStyle());
@@ -2518,20 +2643,36 @@ async function initApp() {
   renderVerbButtons();
   updateSentenceBar();
   setupEventListeners();
-  appState.speechController = initSpeechControls(window.lslApp);
+  appState.speechController = initSpeechControls(window.lslApp, {
+    ttsAvailable: standaloneConfig?.ttsEnabled !== false,
+  });
   appState.trackerController = initTrackerControls(window.lslApp);
   appState.quickAudioController = initQuickAudioControls(window.lslApp);
-  appState.syncController = createSyncController({
-    statusSlotEl: dom.pwaStatusSlot,
-    dialogEl: dom.conflictDialog,
-    app: window.lslApp,
-  });
-  await appState.syncController.init().catch(() => null);
-  void initPwaControls(appState.syncController);
-  appState.authController = initAuthControls(window.lslApp, {
-    dialogEl: dom.authDialog,
-    adminDialogEl: dom.adminDialog,
-  });
+  if (lockedStandaloneSurface !== "game") {
+    const [syncMod, authMod] = await Promise.all([
+      loadSyncModule().catch(() => null),
+      loadAuthModule().catch(() => null),
+    ]);
+    if (syncMod?.createSyncController) {
+      appState.syncController = syncMod.createSyncController({
+        statusSlotEl: dom.pwaStatusSlot,
+        dialogEl: dom.conflictDialog,
+        app: window.lslApp,
+      });
+      await appState.syncController.init().catch(() => null);
+      void initPwaControls(appState.syncController);
+    } else {
+      void initPwaControls(null);
+    }
+    if (authMod?.initAuthControls) {
+      appState.authController = authMod.initAuthControls(window.lslApp, {
+        dialogEl: dom.authDialog,
+        adminDialogEl: dom.adminDialog,
+      });
+    }
+  } else {
+    void initPwaControls(null);
+  }
   appState.vaultController = (() => {
     let instance = null;
     let loading = null;
@@ -2559,14 +2700,6 @@ async function initApp() {
 
   if (typeof window.matchMedia === "function") {
     const mql = window.matchMedia("(max-width: 767px)");
-    const readSavedDrawer = () => {
-      try {
-        const raw = window.localStorage?.getItem?.(MOBILE_VERB_DRAWER_KEY);
-        return raw === "true" ? true : raw === "false" ? false : null;
-      } catch {
-        return null;
-      }
-    };
     const readSavedKey = (storageKey) => {
       try {
         const raw = window.localStorage?.getItem?.(storageKey);
@@ -2584,13 +2717,18 @@ async function initApp() {
       }
       if (dom.mobileVerbDrawer) {
         const savedVerb = readSavedKey(MOBILE_VERB_DRAWER_KEY);
-        dom.mobileVerbDrawer.open = savedVerb !== null ? savedVerb : false;
+        dom.mobileVerbDrawer.open = !mql.matches ? true : savedVerb !== null ? savedVerb : false;
       }
       if (dom.transcriptDrawer) {
         dom.transcriptDrawer.open = false;
       }
     };
     syncDrawers();
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", syncDrawers);
+    } else if (typeof mql.addListener === "function") {
+      mql.addListener(syncDrawers);
+    }
     dom.classicControlsDrawer?.addEventListener("toggle", () => {
       try {
         window.localStorage?.setItem?.(
@@ -2602,6 +2740,9 @@ async function initApp() {
       }
     });
     dom.mobileVerbDrawer?.addEventListener("toggle", () => {
+      if (!mql.matches) {
+        return;
+      }
       try {
         window.localStorage?.setItem?.(
           MOBILE_VERB_DRAWER_KEY,
@@ -2734,128 +2875,152 @@ async function initApp() {
     },
   });
 
+  if (lockedStandaloneSurface === "game") {
+    if (dom.openComputerBtn) dom.openComputerBtn.hidden = true;
+    if (dom.openCompanionBtn) dom.openCompanionBtn.hidden = true;
+  }
+  const noopModalController = {
+    open: async () => {},
+    close: () => {},
+    setScene: () => {},
+    getState: () => ({ open: false }),
+  };
+
   // Lazy-loaded modal controllers for heavy secondary modules (computer-ui.js,
   // static-bundle.js, chat-companion.js) to keep initial ES module startup lean.
-  appState.computerModal = (() => {
-    let instance = null;
-    let loading = null;
-    const ensureLoaded = async () => {
-      if (instance) return instance;
-      if (!loading) {
-        loading = Promise.all([
-          import("./computer-ui.js"),
-          import("./static-bundle.js"),
-        ]).then(([{ createComputerScreenController }, { compileStaticBundle }]) => {
-          instance = createComputerScreenController({
-            dialogEl: dom.computerDialog,
-            titleEl: dom.computerDialogTitle,
-            bodyEl: dom.computerDialogBody,
-            closeBtnEl: dom.computerCloseBtn,
-            onExecuteAction: executeStructuredAction,
-            onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
-            renderDesignPreviewHtml: (opts = {}) => {
-              try {
-                const bundle = compileStaticBundle({
-                  scene: opts.scene || appState.scene,
-                  blueprint: opts.blueprint || appState.blueprint,
-                  design: opts.design || "",
-                  themePreset: opts.design || "",
-                  sitePresentation: opts.sitePresentation || "",
+  appState.computerModal =
+    lockedStandaloneSurface === "game"
+      ? noopModalController
+      : (() => {
+          let instance = null;
+          let loading = null;
+          const ensureLoaded = async () => {
+            if (instance) return instance;
+            if (!loading) {
+              loading = Promise.all([
+                import("./computer-ui.js"),
+                import("./static-bundle.js"),
+              ]).then(([{ createComputerScreenController }, { compileStaticBundle }]) => {
+                instance = createComputerScreenController({
+                  dialogEl: dom.computerDialog,
+                  titleEl: dom.computerDialogTitle,
+                  bodyEl: dom.computerDialogBody,
+                  closeBtnEl: dom.computerCloseBtn,
+                  onExecuteAction: executeStructuredAction,
+                  onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
+                  renderDesignPreviewHtml: (opts = {}) => {
+                    try {
+                      const bundle = compileStaticBundle({
+                        scene: opts.scene || appState.scene,
+                        blueprint: opts.blueprint || appState.blueprint,
+                        design: opts.design || "",
+                        themePreset: opts.design || "",
+                        sitePresentation: opts.sitePresentation || "",
+                      });
+                      const html = bundle?.files?.["index.html"] || "";
+                      return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+                    } catch {
+                      return "";
+                    }
+                  },
+                  onAnnounce: announce,
                 });
-                const html = bundle?.files?.["index.html"] || "";
-                return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
-              } catch {
-                return "";
+                return instance;
+              });
+            }
+            return loading;
+          };
+          return {
+            open: async (...args) => (await ensureLoaded()).open(...args),
+            close: () => instance?.close?.(),
+            setScene: (...args) => instance?.setScene?.(...args),
+            getState: () => (instance ? instance.getState() : { open: false }),
+          };
+        })();
+
+  appState.aiIntentController =
+    lockedStandaloneSurface === "game"
+      ? {
+          getMode: () => "off",
+          translate: async () => null,
+          showFeedback: () => {},
+        }
+      : (() => {
+          let instance = null;
+          let loading = null;
+          const ensureLoaded = async () => {
+            if (instance) return instance;
+            if (!loading) {
+              loading = loadAiIntentModule().then(({ createBrowserIntentController }) => {
+                instance = createBrowserIntentController({
+                  slotEl: dom.aiIntentSlot,
+                  feedbackEl: dom.aiIntentFeedback,
+                  onConfirmAction: async (intent) => {
+                    const payload = intent.name ? { name: intent.name } : {};
+                    await executeStructuredAction(
+                      intent.verb,
+                      intent.direct,
+                      intent.indirect,
+                      payload,
+                    );
+                  },
+                  onAnnounce: announce,
+                });
+                return instance;
+              });
+            }
+            return loading;
+          };
+          dom.parserInput?.addEventListener("focus", () => {
+            void ensureLoaded();
+          }, { once: true });
+          return {
+            getMode: () => (instance ? instance.getMode() : "off"),
+            translate: async (...args) => (await ensureLoaded()).translate(...args),
+            showFeedback: (msg, opts) => {
+              if (!instance && !msg) return;
+              if (instance) {
+                instance.showFeedback(msg, opts);
+              } else {
+                void ensureLoaded().then((ctrl) => ctrl.showFeedback(msg, opts));
               }
             },
-            onAnnounce: announce,
-          });
-          return instance;
-        });
-      }
-      return loading;
-    };
-    return {
-      open: async (...args) => (await ensureLoaded()).open(...args),
-      close: () => instance?.close?.(),
-      setScene: (...args) => instance?.setScene?.(...args),
-      getState: () => (instance ? instance.getState() : { open: false }),
-    };
-  })();
+          };
+        })();
 
-  appState.aiIntentController = (() => {
-    let instance = null;
-    let loading = null;
-    const ensureLoaded = async () => {
-      if (instance) return instance;
-      if (!loading) {
-        loading = loadAiIntentModule().then(({ createBrowserIntentController }) => {
-          instance = createBrowserIntentController({
-            slotEl: dom.aiIntentSlot,
-            feedbackEl: dom.aiIntentFeedback,
-            onConfirmAction: async (intent) => {
-              const payload = intent.name ? { name: intent.name } : {};
-              await executeStructuredAction(
-                intent.verb,
-                intent.direct,
-                intent.indirect,
-                payload,
-              );
-            },
-            onAnnounce: announce,
-          });
-          return instance;
-        });
-      }
-      return loading;
-    };
-    dom.parserInput?.addEventListener("focus", () => {
-      void ensureLoaded();
-    }, { once: true });
-    return {
-      getMode: () => (instance ? instance.getMode() : "off"),
-      translate: async (...args) => (await ensureLoaded()).translate(...args),
-      showFeedback: (msg, opts) => {
-        if (!instance && !msg) return;
-        if (instance) {
-          instance.showFeedback(msg, opts);
-        } else {
-          void ensureLoaded().then((ctrl) => ctrl.showFeedback(msg, opts));
-        }
-      },
-    };
-  })();
-
-  appState.companionModal = (() => {
-    let instance = null;
-    let loading = null;
-    const ensureLoaded = async () => {
-      if (instance) return instance;
-      if (!loading) {
-        loading = import("./chat-companion.js").then(({ createChatCompanionController }) => {
-          instance = createChatCompanionController({
-            dialogEl: dom.companionDialog,
-            titleEl: dom.companionDialogTitle,
-            bodyEl: dom.companionDialogBody,
-            closeBtnEl: dom.companionCloseBtn,
-            getScene: () => appState.scene,
-            getVocabulary: () => appState.vocabulary,
-            onExecuteAction: executeStructuredAction,
-            onRunCommand: executeCommandString,
-            onSpeakReply: (text) => appState.speechController?.speakText?.(text),
-            onAnnounce: announce,
-            edgeAvailable: !isStaticSandboxOrigin(),
-          });
-          return instance;
-        });
-      }
-      return loading;
-    };
-    return {
-      open: async (...args) => (await ensureLoaded()).open(...args),
-      close: () => instance?.close?.(),
-    };
-  })();
+  appState.companionModal =
+    lockedStandaloneSurface === "game"
+      ? noopModalController
+      : (() => {
+          let instance = null;
+          let loading = null;
+          const ensureLoaded = async () => {
+            if (instance) return instance;
+            if (!loading) {
+              loading = import("./chat-companion.js").then(({ createChatCompanionController }) => {
+                instance = createChatCompanionController({
+                  dialogEl: dom.companionDialog,
+                  titleEl: dom.companionDialogTitle,
+                  bodyEl: dom.companionDialogBody,
+                  closeBtnEl: dom.companionCloseBtn,
+                  getScene: () => appState.scene,
+                  getVocabulary: () => appState.vocabulary,
+                  onExecuteAction: executeStructuredAction,
+                  onRunCommand: executeCommandString,
+                  onSpeakReply: (text) => appState.speechController?.speakText?.(text),
+                  onAnnounce: announce,
+                  edgeAvailable: !isStaticSandboxOrigin(),
+                });
+                return instance;
+              });
+            }
+            return loading;
+          };
+          return {
+            open: async (...args) => (await ensureLoaded()).open(...args),
+            close: () => instance?.close?.(),
+          };
+        })();
 
   if (dom.stageFrame && typeof globalThis.ResizeObserver === "function") {
     const stageRo = new globalThis.ResizeObserver(() => {
@@ -2906,13 +3071,16 @@ async function initApp() {
 
     const transport = await createTransport();
     appState.transport = transport;
-    const initRes = await transport.init();
+    const initRes = await transport.init(standaloneConfig?.worldId || null);
     appState.worlds = await transport.listWorlds().catch(() => []);
-    populateWorldPicker(appState.worlds, transport, initRes?.scene || null);
+    if (!lockedStandaloneSurface) {
+      populateWorldPicker(appState.worlds, transport, initRes?.scene || null);
+    }
     await refreshBlueprint();
 
     const urlSurface = readSurfaceFromLocation();
     const initialSurface =
+      lockedStandaloneSurface ||
       urlSurface ||
       initRes?.scene?.deploySurface ||
       appState.blueprint?.deploySurface ||

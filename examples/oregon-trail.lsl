@@ -7,7 +7,7 @@ Default mode is "adventure".
 Default scope is "room".
 Theme is "parchment".
 Map title is "Trail Map".
-Soundtrack is "la-midnight-rain".
+Soundtrack is "mach2-midnight".
 Status shows Supply and JournalEntry.
 
 # Domain Models & Properties

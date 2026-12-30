@@ -23,7 +23,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Map title is "Wire Floorplan".
-Soundtrack is "alley-vice".
+Soundtrack is "pina-colada-cove".
 Status shows WikiPage.
 
 Include "wiki".
@@ -31,7 +31,7 @@ Include "wiki".
 Newsroom is a room at "/newsroom".
 The description of Newsroom is "Bustling desk with green lamps.".
 The backdrop of Newsroom is "asset:newsroom-plate-01".
-The soundtrack of Newsroom is "leftys-lounge".
+The soundtrack of Newsroom is "concorde-first-class".
 The visual prompt of Newsroom is "16:9 noir newsroom with rain on tall windows".
 The exit north of Newsroom is at 42, 18 size 16 by 28.
 
@@ -39,7 +39,7 @@ Darkroom is a room at "/darkroom".
 Darkroom is north of Newsroom.
 The description of Darkroom is "Amber safelights over silver prints.".
 The backdrop of Darkroom is "darkroom.svg".
-The soundtrack of Darkroom is "vip-velvet".
+The soundtrack of Darkroom is "mach2-midnight".
 The visual prompt of Darkroom is "16:9 red amber darkroom with film strips".
 The exit south of Darkroom is at 45, 80 size 14 by 16.
 
@@ -78,7 +78,7 @@ Default mode is "adventure".
 Default scope is "room".
 Theme is "noir".
 Map title is "Diner Floorplan".
-Soundtrack is "alley-vice".
+Soundtrack is "mach2-midnight".
 Status shows Dish and Patron.
 
 A Dish is a kind of thing.
@@ -90,7 +90,7 @@ A Patron has a text called name.
 Counter is a room at "/counter".
 The description of Counter is "Chrome stools along a neon counter.".
 The backdrop of Counter is "counter.svg".
-The soundtrack of Counter is "leftys-lounge".
+The soundtrack of Counter is "concorde-first-class".
 
 Coffee is a Dish in Counter with name "Black Coffee" and price 3.
 The description of Coffee is "Hot mug of diner roast.".
@@ -436,7 +436,7 @@ export function registerTests(suite) {
       assert.equal(sc.defaultScope, "all");
       assert.equal(sc.mapTheme?.title, "Wire Floorplan");
       assert.equal(sc.mapTheme?.theme, "editorial");
-      assert.equal(sc.soundtrack, "alley-vice");
+      assert.equal(sc.soundtrack, "pina-colada-cove");
       assert.ok(bp.createKinds.some((k) => k.kind === "wikipage"), "Expected included wikipage kind");
       a.assertLedgerSummary(sc.ledgerSummary, [{ kind: "wikipage", count: 2 }]);
 
@@ -1118,6 +1118,17 @@ export function registerTests(suite) {
         await page.waitFor(() => !document.querySelector("dialog[open]"), { timeoutMs: 2500, label: "compose dialog closed" });
 
         await ensureModeActive(page, "adventure");
+        const classicClosed = await page.eval(() => {
+          const d = document.querySelector("#classic-controls-drawer");
+          return Boolean(d && !d.open);
+        });
+        if (classicClosed) {
+          await page.tap("#classic-controls-drawer > summary", { label: "Expand classic controls drawer" });
+          await page.waitFor(
+            () => Boolean(document.querySelector("#classic-controls-drawer")?.open),
+            { timeoutMs: 2500, label: "classic controls drawer open" },
+          );
+        }
         const drawerClosed = await page.eval(() => {
           const d = document.querySelector("#mobile-verb-drawer");
           return Boolean(d && !d.open);
@@ -1213,6 +1224,17 @@ export function registerTests(suite) {
         const res = await page.eval(async (lsl) => window.lslApp.loadCustomWorld(lsl, "adv-401-pair"), standaloneLsl);
         assert.equal(res?.ok, true);
         await ensureModeActive(page, "adventure");
+        const classicClosed = await page.eval(() => {
+          const d = document.querySelector("#classic-controls-drawer");
+          return Boolean(d && !d.open);
+        });
+        if (classicClosed) {
+          await page.click("#classic-controls-drawer > summary", { label: "Expand classic controls drawer" });
+          await page.waitFor(
+            () => Boolean(document.querySelector("#classic-controls-drawer")?.open),
+            { timeoutMs: 2500, label: "classic controls drawer open" },
+          );
+        }
 
         await page.click("#verb-grid button[data-verb='search']", { label: "Adventure SEARCH verb" });
         await page.waitFor(

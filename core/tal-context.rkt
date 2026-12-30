@@ -413,7 +413,14 @@
                                    (not (string=? room-part "/")))
                               (string-append "&room=" (encode-uri-component room-part))
                               ""))
-                        (define rewritten (string-append "/?world=" safe-world room-query))
+                        (define rewritten
+                          (string-append
+                           (cond
+                             [static-sub? "../?world="]
+                             [static-home? "./?world="]
+                             [else "/?world="])
+                           safe-world
+                           room-query))
                         (set! chunks
                               (cons (string-append "href=\"" (escape-html-string rewritten) "\"")
                                     chunks))
@@ -476,6 +483,14 @@
   (define subtitle (val->str (opts-ref opts '(subtitle) "")))
   (define intro (val->str (opts-ref opts '(intro) "")))
   (define static-mode? (if (opts-ref opts '(static-mode? staticMode) #f) #t #f))
+  (define interactive?
+    (if (opts-has-any? opts '(interactive? interactive))
+        (if (opts-ref opts '(interactive? interactive) #t) #t #f)
+        #t))
+  (define show-audio?
+    (if (opts-has-any? opts '(show-audio? showAudio))
+        (if (opts-ref opts '(show-audio? showAudio) #t) #t #f)
+        #t))
   (define record (opts-ref opts '(record) #f))
   (define is-home?
     (if (opts-has-any? opts '(is-home? isHome))
@@ -839,6 +854,7 @@
                   'footerNote (if (not (string=? updated-at ""))
                                   (string-append "Updated " updated-at)
                                   (if static-mode? "Static offline edition" "Public documentation"))
+                  'hideAudio (not show-audio?)
                   'homeHref home-href)
     'nav (hasheq 'primary primary
                  'sections sections)
@@ -850,7 +866,7 @@
                   'updatedLabel (if (not (string=? updated-at ""))
                                     (string-append "Updated " updated-at)
                                     "")
-                  'showSearch (or is-home? (pair? sections))
+                  'showSearch (and interactive? (or is-home? (pair? sections)))
                   'hasCards (and is-home? (pair? cards))
                   'cards cards
                   'hasBacklinks (and (not is-home?) (pair? backlinks))

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Leisure Suit Laravel 1979 monochrome waterline mark">
+  <defs>
+    <clipPath id="wl79-mono-above">
+      <path d="M 0 296 Q 64 278 128 296 T 256 296 T 384 296 T 512 296 V 0 H 0 Z"/>
+    </clipPath>
+    <clipPath id="wl79-mono-below">
+      <path d="M 0 312 Q 64 294 128 312 T 256 312 T 384 312 T 512 312 V 512 H 0 Z"/>
+    </clipPath>
+    <clipPath id="wl79-mono-scan">
+      <path d="M 0 300 H 512 V 336 H 0 Z M 0 352 H 512 V 376 H 0 Z M 0 392 H 512 V 420 H 0 Z"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#wl79-mono-above)" color="#000000">
+    <path d="M 104 88 H 140 A 14 14 0 0 1 154 102 V 402 A 14 14 0 0 1 140 416 H 104 A 14 14 0 0 1 90 402 V 102 A 14 14 0 0 1 104 88 Z" fill="currentColor"/>
+    <path d="M 304 232 C 296 196, 218 196, 210 234 C 202 270, 236 286, 258 296 C 282 308, 312 324, 304 362 C 296 398, 216 400, 204 360" fill="none" stroke="currentColor" stroke-width="52" stroke-linecap="round"/>
+    <path d="M 372 88 H 408 A 14 14 0 0 1 422 102 V 402 A 14 14 0 0 1 408 416 H 372 A 14 14 0 0 1 358 402 V 102 A 14 14 0 0 1 372 88 Z" fill="currentColor"/>
+  </g>
+
+  <g clip-path="url(#wl79-mono-below)">
+    <g clip-path="url(#wl79-mono-scan)" color="#000000">
+      <path d="M 104 88 H 140 A 14 14 0 0 1 154 102 V 402 A 14 14 0 0 1 140 416 H 104 A 14 14 0 0 1 90 402 V 102 A 14 14 0 0 1 104 88 Z" fill="currentColor"/>
+      <path d="M 304 232 C 296 196, 218 196, 210 234 C 202 270, 236 286, 258 296 C 282 308, 312 324, 304 362 C 296 398, 216 400, 204 360" fill="none" stroke="currentColor" stroke-width="52" stroke-linecap="round"/>
+      <path d="M 372 88 H 408 A 14 14 0 0 1 422 102 V 402 A 14 14 0 0 1 408 416 H 372 A 14 14 0 0 1 358 402 V 102 A 14 14 0 0 1 372 88 Z" fill="currentColor"/>
+    </g>
+  </g>
+</svg>

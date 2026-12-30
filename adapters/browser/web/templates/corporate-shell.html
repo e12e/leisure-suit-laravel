@@ -425,7 +425,7 @@
           <a href="#sponsor" target="_blank" rel="noopener noreferrer" tal:condition="xfa/sponsor" tal:attributes="href xfa/sponsor" tal:content="xfa/sponsorLabel">Support</a>
         </div>
       </div>
-      <details class="footer-audio-disclosure">
+      <details class="footer-audio-disclosure" tal:condition="not:site/hideAudio">
         <summary>Listen / Read Aloud</summary>
         <div class="footer-audio-panel" role="region" aria-label="Read aloud controls">
           <button type="button" id="pub-read-btn" accesskey="r">Read Aloud</button>

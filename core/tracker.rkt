@@ -58,6 +58,15 @@
 ;; ---------------------------------------------------------------------------
 ;; Tracker Pattern Helpers (Pure Portable #lang racket/base)
 ;; ---------------------------------------------------------------------------
+;; Samples (1..8):
+;;   1: Rhodes Mk1 Warm   (looped)
+;;   2: Concorde Pad      (looped)
+;;   3: Fretless Bass     (looped)
+;;   4: Beach Marimba     (looped)
+;;   5: Flugelhorn Air    (looped)
+;;   6: Bossa Rimshot     (one-shot)
+;;   7: Surf Shaker       (one-shot)
+;;   8: Felt Kick         (one-shot)
 
 (define (make-cell note sample effect param)
   (hasheq 'note note
@@ -75,212 +84,463 @@
     [(string? spec)
      (cond
        [(or (string=? spec "---") (string=? spec "")) empty-cell]
-       [(string=? spec "K") (make-cell "C-2" 4 0 0)]
-       [(string=? spec "S") (make-cell "E-2" 5 0 0)]
-       [(string=? spec "H") (make-cell "G-2" 6 0 0)]
-       [(string=? spec "OH") (make-cell "F-2" 6 12 42)]
+       [(string=? spec "K") (make-cell "C-2" 8 0 0)]
+       [(string=? spec "K-") (make-cell "C-2" 8 #x0C 48)]
+       [(string=? spec "Kd") (make-cell "C-2" 8 #x0E #xD2)]
+       [(string=? spec "R") (make-cell "E-2" 6 #x0C 52)]
+       [(string=? spec "R-") (make-cell "E-2" 6 #x0C 34)]
+       [(string=? spec "Rd") (make-cell "E-2" 6 #x0E #xD2)]
+       [(string=? spec "H") (make-cell "G-2" 7 #x0C 38)]
+       [(string=? spec "H+") (make-cell "G-2" 7 #x0C 50)]
+       [(string=? spec "H-") (make-cell "G-2" 7 #x0C 22)]
+       [(string=? spec "Hd") (make-cell "G-2" 7 #x0E #xD3)]
        [else (make-cell spec sample-default 0 0)])]
     [(pair? spec)
+     ;; Supports (note eff param) or (note sample eff param)
      (define note (car spec))
      (define rest (cdr spec))
-     (define eff (if (pair? rest) (car rest) 0))
-     (define prm (if (and (pair? rest) (pair? (cdr rest))) (cadr rest) 0))
-     (make-cell note sample-default eff prm)]
+     (cond
+       [(null? rest) (make-cell note sample-default 0 0)]
+       [(and (pair? (cdr rest)) (pair? (cddr rest)))
+        (make-cell note (car rest) (cadr rest) (caddr rest))]
+       [else
+        (define eff (car rest))
+        (define prm (if (pair? (cdr rest)) (cadr rest) 0))
+        (define smp (if (or (not note) (string=? note "---") (string=? note "")) 0 sample-default))
+        (make-cell note smp eff prm)])]
     [else empty-cell]))
 
-(define (expand-16-to-64 ch-lead1 ch-lead2 ch-arp1 ch-arp2 ch-bass1 ch-bass2 ch-drum)
-  (define lead-all (append ch-lead1 ch-lead2 ch-lead1 ch-lead2))
-  (define arp-all (append ch-arp1 ch-arp2 ch-arp1 ch-arp2))
-  (define bass-all (append ch-bass1 ch-bass2 ch-bass1 ch-bass2))
-  (define drum-all (append ch-drum ch-drum ch-drum ch-drum))
-  (let loop ([i 0] [ls lead-all] [as arp-all] [bs bass-all] [ds drum-all] [acc '()])
-    (if (or (>= i 64) (null? ls) (null? as) (null? bs) (null? ds))
+(define (join-4-bars b0 b1 b2 b3)
+  (append b0 b1 b2 b3))
+
+(define (build-pattern-rows ch0 ch1 ch2 ch3 [s0 1] [s1 2] [s2 3] [s3 8])
+  (let loop ([i 0] [c0s ch0] [c1s ch1] [c2s ch2] [c3s ch3] [acc '()])
+    (if (>= i 64)
         (reverse acc)
-        (let* ([c0 (cell-from-spec (car ls) 1)]
-               [c1 (cell-from-spec (car as) 2)]
-               [c2 (cell-from-spec (car bs) 3)]
-               [c3 (cell-from-spec (car ds) 4)])
+        (let ([a (if (pair? c0s) (cell-from-spec (car c0s) s0) empty-cell)]
+              [b (if (pair? c1s) (cell-from-spec (car c1s) s1) empty-cell)]
+              [c (if (pair? c2s) (cell-from-spec (car c2s) s2) empty-cell)]
+              [d (if (pair? c3s) (cell-from-spec (car c3s) s3) empty-cell)])
           (loop (+ i 1)
-                (cdr ls)
-                (cdr as)
-                (cdr bs)
-                (cdr ds)
-                (cons (list c0 c1 c2 c3) acc))))))
+                (if (pair? c0s) (cdr c0s) '())
+                (if (pair? c1s) (cdr c1s) '())
+                (if (pair? c2s) (cdr c2s) '())
+                (if (pair? c3s) (cdr c3s) '())
+                (cons (list a b c d) acc))))))
 
 ;; ---------------------------------------------------------------------------
-;; Original 80s Chiptune Compositions
+;; Track 1: Concorde First Class (92 BPM, Fmaj9 -> Dm9 -> Bbmaj9 -> C13sus4)
+;; 6 distinct 64-row patterns in A-A-B-A-C-A form (order '(0 1 2 3 4 5))
 ;; ---------------------------------------------------------------------------
 
-(define (build-alley-vice-rows)
-  ;; D minor nocturnal Miami Vice pulse (112 BPM)
-  (expand-16-to-64
-   '("D-3" "---" "F-3" "---" "A-3" "---" "G-3" "F-3"
-     "D-3" "---" "C-3" "---" "D-3" "---" "---" "---")
-   '("A-3" "---" "G-3" "---" "F-3" "---" "E-3" "F-3"
-     "D-3" "---" "A-2" "---" "C-3" "---" "D-3" "---")
-   '(("D-2" 0 #x47) "---" "A-2" "---" ("D-2" 0 #x37) "---" "F-2" "---"
-     ("C-2" 0 #x47) "---" "G-2" "---" ("A#1" 0 #x47) "---" "F-2" "---")
-   '(("D-2" 0 #x37) "---" "A-2" "---" ("G-1" 0 #x37) "---" "D-2" "---"
-     ("A-1" 0 #x47) "---" "E-2" "---" ("D-2" 0 #x37) "---" "A-2" "---")
-   '("D-1" "D-1" "D-2" "D-1" "D-1" "D-1" "D-2" "D-1"
-     "C-1" "C-1" "C-2" "C-1" "A#1" "A#1" "A-1" "G-1")
-   '("D-1" "D-1" "D-2" "D-1" "F-1" "F-1" "F-2" "F-1"
-     "G-1" "G-1" "A-1" "A-1" "D-1" "D-1" "A-1" "D-2")
-   '("K" "H" "H" "H" "S" "H" "K" "H"
-     "K" "H" "K" "H" "S" "H" "OH" "H")))
+(define concorde-bass-a
+  (join-4-bars
+   '("F-1" "---" "---" ("C-2" #x0C 48) "---" "---" "F-1" "---"
+     "A-1" "---" ("C-2" #x03 #x18) "---" "---" "---" ("E-2" #x04 #x52) "---")
+   '("D-1" "---" "---" ("A-1" #x0C 48) "---" "---" "D-1" "---"
+     "F-1" "---" ("A-1" #x03 #x18) "---" "---" "---" ("C-2" #x04 #x52) "---")
+   '("A#1" "---" "---" ("F-2" #x0C 48) "---" "---" "A#1" "---"
+     "D-2" "---" ("F-2" #x03 #x18) "---" "---" "---" ("C-2" #x04 #x52) "---")
+   '("C-2" "---" "---" ("G-1" #x0C 48) "---" "---" "C-2" "---"
+     "A#1" "---" ("G-1" #x03 #x18) "---" "---" "---" ("E-1" #x0C 44) "---")))
 
-(define (build-leftys-lounge-rows)
-  ;; F7 Leisure Suit Larry lounge-jazz swing groove (108 BPM)
-  (expand-16-to-64
-   '("C-3" "---" "A-2" "F-2" "G-2" "---" "A-2" "---"
-     "D#3" "---" "D-3" "C-3" "A-2" "---" "---" "---")
-   '("F-3" "---" "D#3" "D-3" "C-3" "---" "A-2" "---"
-     "G-2" "A-2" "C-3" "D-3" "C-3" "---" "F-2" "---")
-   '(("F-2" 0 #x47) "---" "---" ("A-2" 0 #x37) "---" "C-2" "---" "---"
-     ("D#2" 0 #x37) "---" "D-2" "---" ("C-2" 0 #x47) "---" "G-2" "---")
-   '(("A#1" 0 #x47) "---" "F-2" "---" ("C-2" 0 #x47) "---" "G-2" "---"
-     ("C-2" 0 #x47) "---" "A#2" "---" ("F-2" 0 #x47) "---" "---" "---")
-   '("F-1" "---" "A-1" "---" "C-2" "---" "D-2" "---"
-     "D#2" "---" "C-2" "---" "A-1" "---" "G-1" "---")
-   '("A#1" "---" "D-2" "---" "C-2" "---" "G-1" "---"
-     "C-2" "---" "G-1" "---" "F-1" "---" "C-2" "---")
-   '("K" "H" "H" "S" "H" "H" "K" "H"
-     "H" "H" "S" "H" "K" "H" "OH" "H")))
+(define concorde-bass-b
+  (join-4-bars
+   '("F-1" "---" "C-2" "---" "F-2" "---" ("E-2" #x03 #x14) "---"
+     "D-2" "---" "---" "C-2" "A-1" "---" ("G-1" #x04 #x52) "---")
+   '("D-1" "---" "A-1" "---" "D-2" "---" ("E-2" #x03 #x14) "---"
+     "F-2" "---" "---" "E-2" "D-2" "---" ("C-2" #x04 #x52) "---")
+   '("A#1" "---" "F-1" "---" "A#1" "---" ("C-2" #x03 #x14) "---"
+     "D-2" "---" "---" "F-2" "D-2" "---" ("A#1" #x04 #x52) "---")
+   '("C-2" "---" "G-1" "---" "A#1" "---" ("C-2" #x03 #x18) "---"
+     "G-1" "---" "A#1" "---" "C-2" "---" ("G-1" #x0A #x02) "---")))
 
-(define (build-vip-velvet-rows)
-  ;; A minor smooth midnight VIP synth pad (94 BPM)
-  (expand-16-to-64
-   '("E-3" "---" "---" "G-3" "E-3" "---" "D-3" "---"
-     "C-3" "---" "---" "B-2" "A-2" "---" "---" "---")
-   '("A-3" "---" "G-3" "---" "E-3" "---" "D-3" "C-3"
-     "B-2" "---" "E-2" "---" "A-2" "---" "---" "---")
-   '(("A-1" 0 #x37) "---" "E-2" "---" "C-2" "---" "G-2" "---"
-     ("F-1" 0 #x47) "---" "C-2" "---" "E-2" "---" "A-2" "---")
-   '(("D-2" 0 #x37) "---" "A-2" "---" "F-2" "---" "C-2" "---"
-     ("E-1" 0 #x47) "---" "B-1" "---" "G#2" "---" "E-2" "---")
-   '("A-1" "---" "---" "---" "E-2" "---" "G-1" "---"
-     "F-1" "---" "---" "---" "C-2" "---" "E-1" "---")
-   '("D-1" "---" "---" "---" "A-1" "---" "F-1" "---"
-     "E-1" "---" "---" "---" "B-1" "---" "G#1" "---")
-   '("K" "---" "H" "---" "S" "---" "H" "---"
-     "K" "---" "H" "K" "S" "---" "OH" "---")))
+(define concorde-pad-a
+  (join-4-bars
+   '(("A-1" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("E-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("F-1" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("E-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("D-2" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("C-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("F-2" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("E-2" #x0C 36) "---" "---" "---" ("---" #x0A #x02) "---" "---" "---")))
 
-(define (build-space-editorial-rows)
-  ;; C minor Space Quest adventure synth (122 BPM)
-  (expand-16-to-64
-   '("C-3" "D#3" "G-3" "---" "F-3" "D#3" "D-3" "---"
-     "C-3" "G-2" "A#2" "C-3" "D#3" "---" "G-3" "---")
-   '("G#3" "---" "G-3" "F-3" "D#3" "---" "C-3" "D-3"
-     "D#3" "D-3" "C-3" "B-2" "C-3" "---" "---" "---")
-   '("C-2" "D#2" "G-2" "D#2" "C-2" "D#2" "G-2" "D#2"
-     "G#1" "C-2" "D#2" "C-2" "A#1" "D-2" "F-2" "D-2")
-   '("G#1" "C-2" "D#2" "C-2" "F-1" "G#1" "C-2" "G#1"
-     "G-1" "B-1" "D-2" "B-1" "C-2" "G-2" "C-3" "G-2")
-   '("C-1" "---" "C-2" "---" "C-1" "C-1" "G-1" "---"
-     "G#1" "---" "G#2" "---" "A#1" "---" "F-1" "---")
-   '("G#1" "---" "G#2" "---" "F-1" "---" "F-2" "---"
-     "G-1" "---" "G-2" "---" "C-1" "G-1" "C-2" "---")
-   '("K" "H" "S" "H" "K" "K" "S" "H"
-     "K" "H" "S" "H" "K" "H" "S" "OH")))
+(define concorde-pad-b
+  (join-4-bars
+   '(("C-2" #x0C 38) "---" "---" "---" ("G-2" #x0C 34) "---" "---" "---"
+     ("---" #x0A #x10) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("A-1" #x0C 38) "---" "---" "---" ("E-2" #x0C 34) "---" "---" "---"
+     ("---" #x0A #x10) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("F-2" #x0C 38) "---" "---" "---" ("C-2" #x0C 34) "---" "---" "---"
+     ("---" #x0A #x10) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("G-2" #x0C 38) "---" "---" "---" ("F-2" #x0C 34) "---" "---" "---"
+     ("E-2" #x0C 34) "---" "---" "---" ("---" #x0A #x02) "---" "---" "---")))
 
-(define (build-rolodex-synth-rows)
-  ;; E minor neon synthpop directory theme (118 BPM)
-  (expand-16-to-64
-   '("B-2" "---" "E-3" "G-3" "F#3" "---" "D-3" "---"
-     "E-3" "---" "B-2" "G-2" "A-2" "---" "---" "---")
-   '("G-3" "---" "F#3" "E-3" "D-3" "---" "B-2" "---"
-     "C-3" "---" "D-3" "F#3" "E-3" "---" "---" "---")
-   '("E-2" "G-2" "B-2" "E-3" "D-2" "F#2" "A-2" "D-3"
-     "C-2" "E-2" "G-2" "C-3" "B-1" "D#2" "F#2" "B-2")
-   '("C-2" "E-2" "G-2" "B-2" "D-2" "F#2" "A-2" "D-3"
-     "E-2" "G-2" "B-2" "E-3" "E-2" "B-2" "G-2" "E-2")
-   '("E-1" "E-1" "E-2" "E-1" "D-1" "D-1" "D-2" "D-1"
-     "C-1" "C-1" "C-2" "C-1" "B-1" "B-1" "B-2" "B-1")
-   '("C-1" "C-1" "C-2" "C-1" "D-1" "D-1" "D-2" "D-1"
-     "E-1" "E-1" "E-2" "E-1" "B-1" "B-1" "E-1" "E-2")
-   '("K" "H" "H" "H" "S" "H" "K" "H"
-     "K" "K" "S" "H" "K" "H" "S" "OH")))
+(define concorde-drums-main
+  (join-4-bars
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H" "K-" "H+" "R" "H-")
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H" "K-" "H+" "R-" "H-")
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H" "K-" "H+" "R" "H-")
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H" "R+" "H-" "R-" "H+")))
 
-(define (build-la-midnight-rain-rows)
-  ;; F minor 90s LA street-noir synthpad & nocturnal brass lead (88 BPM)
-  (expand-16-to-64
-   '("C-3" "---" "---" "G-3" "F-3" "---" "D#3" "---"
-     "C#3" "---" "C-3" "---" "G#2" "---" "G-2" "---")
-   '("G-3" "---" "F-3" "D#3" "C#3" "---" "C-3" "---"
-     "G#2" "---" "G-2" "F-2" "G-2" "---" "---" "---")
-   '(("F-1" 0 #x47) "---" "C-2" "---" "G#2" "---" "D#2" "---"
-     ("C#1" 0 #x47) "---" "G#1" "---" "C-2" "---" "G-2" "---")
-   '(("A#1" 0 #x37) "---" "F-2" "---" "C#2" "---" "G#2" "---"
-     ("C-1" 0 #x47) "---" "G-1" "---" "E-2" "---" "C-2" "---")
-   '("F-1" "---" "---" "F-1" "D#1" "---" "---" "D#1"
-     "C#1" "---" "---" "C#1" "C-1" "---" "G-1" "---")
-   '("A#1" "---" "---" "A#1" "G#1" "---" "---" "G#1"
-     "C-1" "---" "G-1" "---" "F-1" "---" "C-2" "---")
-   '("K" "---" "H" "---" "S" "---" "H" "K"
-     "K" "---" "H" "---" "S" "---" "OH" "H")))
+(define concorde-drums-soft
+  (join-4-bars
+   '("K" "H-" "---" "H-" "R-" "H-" "---" "H-"
+     "K-" "H-" "Rd" "H-" "---" "H+" "---" "H-")
+   '("K" "H-" "---" "H-" "R-" "H-" "---" "H-"
+     "K-" "H-" "Rd" "H-" "---" "H+" "---" "H-")
+   '("K" "H-" "---" "H-" "R-" "H-" "---" "H-"
+     "K-" "H-" "Rd" "H-" "---" "H+" "---" "H-")
+   '("K" "H-" "---" "H-" "R-" "H-" "Rd" "H-"
+     "K-" "H-" "R" "H-" "R-" "H+" "---" "H-")))
+
+(define (build-concorde-patterns)
+  (list
+   ;; Pattern 0 (A1): Rhodes Mk1 intro melody over Fmaj9 -> Dm9 -> Bbmaj9 -> C13sus4
+   (build-pattern-rows
+    (join-4-bars
+     '(("A-2" 1 #x0C 52) "---" "---" ("C-3" 1 #x0E #xD2) "---" "---" ("G-2" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("A-2" 1 #x0C 48) "---" ("E-2" 1 #x0C 46) "---" "---" "---")
+     '(("F-2" 1 #x0C 52) "---" "---" ("A-2" 1 #x0E #xD2) "---" "---" ("E-2" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("C-3" 1 #x0C 48) "---" ("A-2" 1 #x0C 44) "---" "---" "---")
+     '(("D-2" 1 #x0C 52) "---" "---" ("F-2" 1 #x0E #xD2) "---" "---" ("C-3" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("A-2" 1 #x0C 48) "---" ("F-2" 1 #x0C 44) "---" "---" "---")
+     '(("G-2" 1 #x0C 52) "---" "---" ("A#2" 1 #x0E #xD2) "---" "---" ("F-2" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("E-2" 1 #x0C 48) "---" ("D-2" 1 #x0C 42) "---" "---" "---"))
+    concorde-pad-a
+    concorde-bass-a
+    concorde-drums-soft)
+   ;; Pattern 1 (A2): Rhodes + Beach Marimba response
+   (build-pattern-rows
+    (join-4-bars
+     '(("C-3" 1 #x0C 54) "---" ("A-2" 4 #x0C 46) "---" ("G-2" 1 #x0E #xD2) "---" ("E-2" 4 #x04 #x42) "---"
+       ("G-2" 1 #x0C 50) "---" ("A-2" 4 #x0C 46) "---" ("C-3" 1 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("A-2" 1 #x0C 54) "---" ("F-2" 4 #x0C 46) "---" ("E-2" 1 #x0E #xD2) "---" ("C-2" 4 #x04 #x42) "---"
+       ("E-2" 1 #x0C 50) "---" ("F-2" 4 #x0C 46) "---" ("A-2" 1 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("F-2" 1 #x0C 54) "---" ("D-2" 4 #x0C 46) "---" ("C-3" 1 #x0E #xD2) "---" ("A-2" 4 #x04 #x42) "---"
+       ("A#2" 1 #x0C 50) "---" ("A-2" 4 #x0C 46) "---" ("F-2" 1 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("G-2" 1 #x0C 54) "---" ("F-2" 4 #x0C 46) "---" ("E-2" 1 #x0E #xD2) "---" ("D-2" 4 #x04 #x42) "---"
+       ("G-2" 1 #x0C 50) "---" ("A-2" 4 #x0C 46) "---" ("E-2" 1 #x04 #x52) "---" ("---" #x0A #x02) "---"))
+    concorde-pad-a
+    concorde-bass-a
+    concorde-drums-main)
+   ;; Pattern 2 (B): Elevated Concorde Pad + Flugelhorn Air soaring melody
+   (build-pattern-rows
+    (join-4-bars
+     '(("E-3" 5 #x0C 52) "---" "---" "---" ("G-3" 5 #x03 #x18) "---" ("F-3" 5 #x04 #x63) "---"
+       ("E-3" 5 #x0C 48) "---" ("C-3" 5 #x0E #xD2) "---" ("A-2" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("D-3" 5 #x0C 52) "---" "---" "---" ("F-3" 5 #x03 #x18) "---" ("E-3" 5 #x04 #x63) "---"
+       ("C-3" 5 #x0C 48) "---" ("A-2" 5 #x0E #xD2) "---" ("E-2" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("D-3" 5 #x0C 52) "---" "---" "---" ("C-3" 5 #x03 #x18) "---" ("A#2" 5 #x04 #x63) "---"
+       ("A-2" 5 #x0C 48) "---" ("F-2" 5 #x0E #xD2) "---" ("C-3" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("A#2" 5 #x0C 52) "---" ("A-2" 5 #x03 #x16) "---" ("G-2" 5 #x04 #x63) "---" ("F-2" 5 #x0C 48) "---"
+       ("E-2" 5 #x0C 46) "---" ("G-2" 5 #x0E #xD2) "---" ("A-2" 5 #x04 #x52) "---" ("---" #x0A #x02) "---"))
+    concorde-pad-b
+    concorde-bass-b
+    concorde-drums-main)
+   ;; Pattern 3 (A3): Rhodes + Flugelhorn call-and-response reprise
+   (build-pattern-rows
+    (join-4-bars
+     '(("A-2" 1 #x0C 52) "---" ("C-3" 1 #x0C 48) "---" ("E-3" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("G-3" 5 #x03 #x18) "---" ("E-3" 5 #x0C 46) "---" ("C-3" 1 #x0E #xD2) "---" ("A-2" 1 #x0C 44) "---")
+     '(("F-2" 1 #x0C 52) "---" ("A-2" 1 #x0C 48) "---" ("C-3" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("E-3" 5 #x03 #x18) "---" ("C-3" 5 #x0C 46) "---" ("A-2" 1 #x0E #xD2) "---" ("E-2" 1 #x0C 44) "---")
+     '(("D-2" 1 #x0C 52) "---" ("F-2" 1 #x0C 48) "---" ("A-2" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("C-3" 5 #x03 #x18) "---" ("A-2" 5 #x0C 46) "---" ("F-2" 1 #x0E #xD2) "---" ("D-2" 1 #x0C 44) "---")
+     '(("G-2" 1 #x0C 52) "---" ("A#2" 1 #x0C 48) "---" ("D-3" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("C-3" 5 #x03 #x18) "---" ("A#2" 5 #x0C 46) "---" ("G-2" 1 #x0E #xD2) "---" ("E-2" 1 #x0C 44) "---"))
+    concorde-pad-a
+    concorde-bass-a
+    concorde-drums-main)
+   ;; Pattern 4 (C): Sunlit Beach Marimba arpeggiated lounge interlude
+   (build-pattern-rows
+    (join-4-bars
+     '(("C-3" 4 #x0C 50) ("E-3" 4 #x0C 44) ("G-3" 4 #x0C 48) ("A-2" 4 #x0E #xD2) ("C-3" 4 #x0C 46) ("G-2" 4 #x0C 42) ("E-3" 4 #x04 #x42) "---"
+       ("A-2" 4 #x0C 48) ("C-3" 4 #x0C 44) ("E-3" 4 #x0C 50) ("G-3" 4 #x0E #xD2) ("E-3" 4 #x0C 44) ("C-3" 4 #x0C 40) ("G-2" 4 #x04 #x42) "---")
+     '(("A-2" 4 #x0C 50) ("C-3" 4 #x0C 44) ("E-3" 4 #x0C 48) ("F-2" 4 #x0E #xD2) ("A-2" 4 #x0C 46) ("E-2" 4 #x0C 42) ("C-3" 4 #x04 #x42) "---"
+       ("F-2" 4 #x0C 48) ("A-2" 4 #x0C 44) ("C-3" 4 #x0C 50) ("E-3" 4 #x0E #xD2) ("C-3" 4 #x0C 44) ("A-2" 4 #x0C 40) ("E-2" 4 #x04 #x42) "---")
+     '(("D-3" 4 #x0C 50) ("F-3" 4 #x0C 44) ("A-3" 4 #x0C 48) ("C-3" 4 #x0E #xD2) ("A#2" 4 #x0C 46) ("F-2" 4 #x0C 42) ("D-3" 4 #x04 #x42) "---"
+       ("C-3" 4 #x0C 48) ("D-3" 4 #x0C 44) ("F-3" 4 #x0C 50) ("A-3" 4 #x0E #xD2) ("F-3" 4 #x0C 44) ("D-3" 4 #x0C 40) ("C-3" 4 #x04 #x42) "---")
+     '(("G-2" 4 #x0C 50) ("A#2" 4 #x0C 44) ("D-3" 4 #x0C 48) ("F-3" 4 #x0E #xD2) ("E-3" 4 #x0C 46) ("D-3" 4 #x0C 42) ("G-2" 4 #x04 #x42) "---"
+       ("A#2" 4 #x0C 48) ("C-3" 4 #x0C 44) ("E-3" 4 #x0C 50) ("G-3" 4 #x0E #xD2) ("E-3" 4 #x0C 44) ("C-3" 4 #x0C 40) ("G-2" 4 #x0A #x02) "---"))
+    concorde-pad-b
+    concorde-bass-b
+    concorde-drums-soft)
+   ;; Pattern 5 (A4): Warm Rhodes + Pad turnaround outro back to Pattern 0
+   (build-pattern-rows
+    (join-4-bars
+     '(("G-2" 1 #x0C 50) "---" ("A-2" 1 #x0C 52) "---" ("C-3" 1 #x0E #xD2) "---" ("E-3" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("C-3" 1 #x0C 46) "---" ("G-2" 1 #x0C 44) "---" ("E-2" 1 #x0C 40) "---")
+     '(("E-2" 1 #x0C 50) "---" ("F-2" 1 #x0C 52) "---" ("A-2" 1 #x0E #xD2) "---" ("C-3" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("A-2" 1 #x0C 46) "---" ("E-2" 1 #x0C 44) "---" ("C-2" 1 #x0C 40) "---")
+     '(("C-2" 1 #x0C 50) "---" ("D-2" 1 #x0C 52) "---" ("F-2" 1 #x0E #xD2) "---" ("A-2" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("A#2" 1 #x0C 46) "---" ("F-2" 1 #x0C 44) "---" ("D-2" 1 #x0C 40) "---")
+     '(("F-2" 1 #x0C 50) "---" ("G-2" 1 #x0C 52) "---" ("A#2" 1 #x0E #xD2) "---" ("C-3" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("G-2" 1 #x0C 46) "---" ("E-2" 1 #x0C 42) "---" ("---" #x0A #x03) "---"))
+    concorde-pad-a
+    concorde-bass-a
+    concorde-drums-main)))
+
+;; ---------------------------------------------------------------------------
+;; Track 2: Pina Colada Cove (96 BPM, Ebmaj9 -> Cm9 -> Abmaj7 -> Bb13)
+;; 4 distinct 64-row patterns (order '(0 1 2 3))
+;; ---------------------------------------------------------------------------
+
+(define cove-bass-main
+  (join-4-bars
+   '("D#1" "---" "---" ("A#1" #x0C 48) "---" "---" "D#1" "---"
+     "G-1" "---" ("A#1" #x03 #x18) "---" "---" "---" ("D-2" #x04 #x52) "---")
+   '("C-1" "---" "---" ("G-1" #x0C 48) "---" "---" "C-1" "---"
+     "D#1" "---" ("G-1" #x03 #x18) "---" "---" "---" ("A#1" #x04 #x52) "---")
+   '("G#1" "---" "---" ("D#2" #x0C 48) "---" "---" "G#1" "---"
+     "C-2" "---" ("D#2" #x03 #x18) "---" "---" "---" ("G-1" #x04 #x52) "---")
+   '("A#1" "---" "---" ("F-1" #x0C 48) "---" "---" "A#1" "---"
+     "D-2" "---" ("F-2" #x03 #x18) "---" "---" "---" ("G-1" #x0C 44) "---")))
+
+(define cove-pad-main
+  (join-4-bars
+   '(("G-1" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("D-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("D#1" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("D-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("C-2" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("G-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("D-2" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("G-2" #x0C 36) "---" "---" "---" ("---" #x0A #x02) "---" "---" "---")))
+
+(define cove-drums-bossa
+  (join-4-bars
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H+" "K-" "H-" "R" "H-")
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H+" "K-" "H-" "R-" "H-")
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H+" "K-" "H-" "R" "H-")
+   '("K" "H-" "R" "Kd" "H+" "H-" "R-" "H"
+     "K" "H-" "Rd" "H+" "R+" "H-" "R-" "H+")))
+
+(define (build-cove-patterns)
+  (list
+   ;; Pattern 0: Sunlit Beach Marimba bossa hook over Ebmaj9 -> Cm9 -> Abmaj7 -> Bb13
+   (build-pattern-rows
+    (join-4-bars
+     '(("G-2" 4 #x0C 52) "---" ("A#2" 4 #x0C 48) "---" ("D-3" 4 #x0E #xD2) "---" ("F-3" 4 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("D-3" 4 #x0C 48) "---" ("A#2" 4 #x0C 44) "---" ("G-2" 4 #x0C 40) "---")
+     '(("D#2" 4 #x0C 52) "---" ("G-2" 4 #x0C 48) "---" ("A#2" 4 #x0E #xD2) "---" ("D-3" 4 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("A#2" 4 #x0C 48) "---" ("G-2" 4 #x0C 44) "---" ("D#2" 4 #x0C 40) "---")
+     '(("C-2" 4 #x0C 52) "---" ("D#2" 4 #x0C 48) "---" ("G-2" 4 #x0E #xD2) "---" ("C-3" 4 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("G-2" 4 #x0C 48) "---" ("D#2" 4 #x0C 44) "---" ("C-2" 4 #x0C 40) "---")
+     '(("D-2" 4 #x0C 52) "---" ("F-2" 4 #x0C 48) "---" ("G-2" 4 #x0E #xD2) "---" ("C-3" 4 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("A#2" 4 #x0C 48) "---" ("G-2" 4 #x0C 44) "---" ("F-2" 4 #x0C 40) "---"))
+    cove-pad-main
+    cove-bass-main
+    cove-drums-bossa)
+   ;; Pattern 1: Rhodes Mk1 comping + Marimba syncopations
+   (build-pattern-rows
+    (join-4-bars
+     '(("F-3" 1 #x0C 52) "---" ("D-3" 4 #x0C 46) "---" ("A#2" 1 #x0E #xD2) "---" ("G-2" 4 #x0C 44) "---"
+       ("D-3" 1 #x0C 50) "---" ("F-3" 4 #x04 #x52) "---" ("G-3" 1 #x0C 48) "---" ("---" #x0A #x01) "---")
+     '(("D-3" 1 #x0C 52) "---" ("A#2" 4 #x0C 46) "---" ("G-2" 1 #x0E #xD2) "---" ("D#2" 4 #x0C 44) "---"
+       ("A#2" 1 #x0C 50) "---" ("D-3" 4 #x04 #x52) "---" ("D#3" 1 #x0C 48) "---" ("---" #x0A #x01) "---")
+     '(("C-3" 1 #x0C 52) "---" ("G-2" 4 #x0C 46) "---" ("D#2" 1 #x0E #xD2) "---" ("C-2" 4 #x0C 44) "---"
+       ("G-2" 1 #x0C 50) "---" ("C-3" 4 #x04 #x52) "---" ("D#3" 1 #x0C 48) "---" ("---" #x0A #x01) "---")
+     '(("G-2" 1 #x0C 52) "---" ("F-2" 4 #x0C 46) "---" ("D-2" 1 #x0E #xD2) "---" ("G-2" 4 #x0C 44) "---"
+       ("C-3" 1 #x0C 50) "---" ("A#2" 4 #x04 #x52) "---" ("G-2" 1 #x0C 48) "---" ("---" #x0A #x02) "---"))
+    cove-pad-main
+    cove-bass-main
+    cove-drums-bossa)
+   ;; Pattern 2: Flugelhorn Air coastal terrace chorus
+   (build-pattern-rows
+    (join-4-bars
+     '(("A#2" 5 #x0C 52) "---" "---" ("D-3" 5 #x03 #x18) "---" "---" ("F-3" 5 #x04 #x63) "---"
+       ("G-3" 5 #x0C 50) "---" ("F-3" 5 #x0E #xD2) "---" ("D-3" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("G-2" 5 #x0C 52) "---" "---" ("A#2" 5 #x03 #x18) "---" "---" ("D-3" 5 #x04 #x63) "---"
+       ("D#3" 5 #x0C 50) "---" ("D-3" 5 #x0E #xD2) "---" ("A#2" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("G#2" 5 #x0C 52) "---" "---" ("C-3" 5 #x03 #x18) "---" "---" ("D#3" 5 #x04 #x63) "---"
+       ("G-3" 5 #x0C 50) "---" ("D#3" 5 #x0E #xD2) "---" ("C-3" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("F-3" 5 #x0C 52) "---" ("D-3" 5 #x03 #x16) "---" ("C-3" 5 #x04 #x63) "---" ("A#2" 5 #x0C 48) "---"
+       ("G-2" 5 #x0C 46) "---" ("A#2" 5 #x0E #xD2) "---" ("D-3" 5 #x04 #x52) "---" ("---" #x0A #x02) "---"))
+    (join-4-bars
+     '(("F-2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("G-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+     '(("D-2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("D#2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+     '(("D#2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("C-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+     '(("G-2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("F-2" #x0C 36) "---" "---" "---" ("---" #x0A #x02) "---" "---" "---"))
+    cove-bass-main
+    cove-drums-bossa)
+   ;; Pattern 3: Marimba & Rhodes cascading turnaround
+   (build-pattern-rows
+    (join-4-bars
+     '(("D-3" 4 #x0C 50) ("F-3" 4 #x0C 44) ("G-3" 4 #x0C 48) ("A#2" 1 #x0E #xD2) ("D-3" 1 #x0C 46) ("G-2" 4 #x0C 42) ("F-3" 4 #x04 #x42) "---"
+       ("D-3" 1 #x0C 48) ("A#2" 4 #x0C 44) ("G-2" 1 #x0C 46) ("D-3" 4 #x0E #xD2) ("A#2" 4 #x0C 42) "---" ("G-2" 1 #x04 #x42) "---")
+     '(("A#2" 4 #x0C 50) ("D-3" 4 #x0C 44) ("D#3" 4 #x0C 48) ("G-2" 1 #x0E #xD2) ("A#2" 1 #x0C 46) ("D#2" 4 #x0C 42) ("D-3" 4 #x04 #x42) "---"
+       ("A#2" 1 #x0C 48) ("G-2" 4 #x0C 44) ("D#2" 1 #x0C 46) ("A#2" 4 #x0E #xD2) ("G-2" 4 #x0C 42) "---" ("D#2" 1 #x04 #x42) "---")
+     '(("C-3" 4 #x0C 50) ("D#3" 4 #x0C 44) ("G-3" 4 #x0C 48) ("G#2" 1 #x0E #xD2) ("C-3" 1 #x0C 46) ("D#2" 4 #x0C 42) ("G-3" 4 #x04 #x42) "---"
+       ("D#3" 1 #x0C 48) ("C-3" 4 #x0C 44) ("G#2" 1 #x0C 46) ("D#3" 4 #x0E #xD2) ("C-3" 4 #x0C 42) "---" ("G-2" 1 #x04 #x42) "---")
+     '(("C-3" 4 #x0C 50) ("D-3" 4 #x0C 44) ("G-3" 4 #x0C 48) ("F-3" 1 #x0E #xD2) ("D-3" 1 #x0C 46) ("A#2" 4 #x0C 42) ("G-2" 4 #x04 #x42) "---"
+       ("F-2" 1 #x0C 48) ("G-2" 4 #x0C 44) ("A#2" 1 #x0C 46) ("D-3" 4 #x0E #xD2) ("C-3" 1 #x0C 42) "---" ("---" #x0A #x02) "---"))
+    cove-pad-main
+    cove-bass-main
+    cove-drums-bossa)))
+
+;; ---------------------------------------------------------------------------
+;; Track 3: Mach 2 Midnight (86 BPM, Fm9 -> Dbmaj7 -> Bbm9 -> C7b9)
+;; 4 distinct 64-row patterns (order '(0 1 2 3))
+;; ---------------------------------------------------------------------------
+
+(define mach2-bass-main
+  (join-4-bars
+   '("F-1" "---" "---" ("C-2" #x0C 48) "---" "---" "F-1" "---"
+     "G#1" "---" ("C-2" #x03 #x18) "---" "---" "---" ("G-1" #x04 #x52) "---")
+   '("C#1" "---" "---" ("G#1" #x0C 48) "---" "---" "C#1" "---"
+     "F-1" "---" ("G#1" #x03 #x18) "---" "---" "---" ("C-2" #x04 #x52) "---")
+   '("A#1" "---" "---" ("F-2" #x0C 48) "---" "---" "A#1" "---"
+     "C#2" "---" ("F-2" #x03 #x18) "---" "---" "---" ("C-2" #x04 #x52) "---")
+   '("C-2" "---" "---" ("G-1" #x0C 48) "---" "---" "C-2" "---"
+     "E-1" "---" ("G-1" #x03 #x18) "---" "---" "---" ("C#2" #x04 #x52) "---")))
+
+(define mach2-pad-main
+  (join-4-bars
+   '(("G#1" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("G-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("F-1" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("C-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("C#2" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("C-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+   '(("E-2" #x0C 34) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+     ("C#2" #x0C 36) "---" "---" "---" ("---" #x0A #x02) "---" "---" "---")))
+
+(define mach2-drums-noir
+  (join-4-bars
+   '("K" "---" "H-" "Kd" "R" "---" "H" "---"
+     "K" "H-" "Rd" "---" "K-" "---" "H+" "H-")
+   '("K" "---" "H-" "Kd" "R" "---" "H" "---"
+     "K" "H-" "Rd" "---" "K-" "---" "H+" "H-")
+   '("K" "---" "H-" "Kd" "R" "---" "H" "---"
+     "K" "H-" "Rd" "---" "K-" "---" "H+" "H-")
+   '("K" "---" "H-" "Kd" "R" "---" "H" "---"
+     "K" "H-" "Rd" "H-" "R-" "H-" "Rd" "H-")))
+
+(define (build-mach2-patterns)
+  (list
+   ;; Pattern 0: Midnight Rhodes Mk1 chords over Fm9 -> Dbmaj7 -> Bbm9 -> C7b9
+   (build-pattern-rows
+    (join-4-bars
+     '(("C-3" 1 #x0C 52) "---" "---" ("G-2" 1 #x0E #xD2) "---" "---" ("G#2" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("D#3" 1 #x0C 48) "---" ("C-3" 1 #x0C 44) "---" "---" "---")
+     '(("C-3" 1 #x0C 52) "---" "---" ("G#2" 1 #x0E #xD2) "---" "---" ("F-2" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("C#3" 1 #x0C 48) "---" ("C-3" 1 #x0C 44) "---" "---" "---")
+     '(("C-3" 1 #x0C 52) "---" "---" ("F-2" 1 #x0E #xD2) "---" "---" ("C#3" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("A#2" 1 #x0C 48) "---" ("G#2" 1 #x0C 44) "---" "---" "---")
+     '(("C#3" 1 #x0C 52) "---" "---" ("A#2" 1 #x0E #xD2) "---" "---" ("G-2" 1 #x04 #x52) "---"
+       ("---" #x0A #x01) "---" ("E-2" 1 #x0C 48) "---" ("G-2" 1 #x0C 42) "---" "---" "---"))
+    mach2-pad-main
+    mach2-bass-main
+    mach2-drums-noir)
+   ;; Pattern 1: Muted Flugelhorn Air noir soliloquy
+   (build-pattern-rows
+    (join-4-bars
+     '(("G-3" 5 #x0C 52) "---" "---" "---" ("F-3" 5 #x03 #x18) "---" ("D#3" 5 #x04 #x63) "---"
+       ("C-3" 5 #x0C 48) "---" ("G#2" 5 #x0E #xD2) "---" ("G-2" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("G#3" 5 #x0C 52) "---" "---" "---" ("F-3" 5 #x03 #x18) "---" ("C#3" 5 #x04 #x63) "---"
+       ("C-3" 5 #x0C 48) "---" ("G#2" 5 #x0E #xD2) "---" ("F-2" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("F-3" 5 #x0C 52) "---" "---" "---" ("D#3" 5 #x03 #x18) "---" ("C#3" 5 #x04 #x63) "---"
+       ("C-3" 5 #x0C 48) "---" ("A#2" 5 #x0E #xD2) "---" ("F-2" 5 #x04 #x52) "---" ("---" #x0A #x01) "---")
+     '(("G-2" 5 #x0C 52) "---" ("C#3" 5 #x03 #x18) "---" ("C-3" 5 #x04 #x63) "---" ("A#2" 5 #x0C 48) "---"
+       ("G-2" 5 #x0C 46) "---" ("E-2" 5 #x0E #xD2) "---" ("G-2" 5 #x04 #x52) "---" ("---" #x0A #x02) "---"))
+    mach2-pad-main
+    mach2-bass-main
+    mach2-drums-noir)
+   ;; Pattern 2: Late-flight Rhodes & Flugelhorn duet
+   (build-pattern-rows
+    (join-4-bars
+     '(("G-2" 1 #x0C 50) "---" ("C-3" 1 #x0C 48) "---" ("G-3" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("D#3" 5 #x03 #x18) "---" ("C-3" 5 #x0C 46) "---" ("G#2" 1 #x0E #xD2) "---" ("G-2" 1 #x0C 44) "---")
+     '(("F-2" 1 #x0C 50) "---" ("G#2" 1 #x0C 48) "---" ("F-3" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("C#3" 5 #x03 #x18) "---" ("C-3" 5 #x0C 46) "---" ("G#2" 1 #x0E #xD2) "---" ("F-2" 1 #x0C 44) "---")
+     '(("C#2" 1 #x0C 50) "---" ("F-2" 1 #x0C 48) "---" ("C#3" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("C-3" 5 #x03 #x18) "---" ("A#2" 5 #x0C 46) "---" ("F-2" 1 #x0E #xD2) "---" ("C#2" 1 #x0C 44) "---")
+     '(("E-2" 1 #x0C 50) "---" ("G-2" 1 #x0C 48) "---" ("C#3" 5 #x04 #x52) "---" "---" ("---" #x0A #x01)
+       ("A#2" 5 #x03 #x18) "---" ("G-2" 5 #x0C 46) "---" ("E-2" 1 #x0E #xD2) "---" ("C-2" 1 #x0C 44) "---"))
+    (join-4-bars
+     '(("D#2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("C-2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+     '(("C#2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("G#1" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+     '(("F-2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("C#2" #x0C 36) "---" "---" "---" ("---" #x0A #x01) "---" "---" "---")
+     '(("G-2" #x0C 38) "---" "---" "---" ("---" #x0A #x10) "---" "---" "---"
+       ("E-2" #x0C 36) "---" "---" "---" ("---" #x0A #x02) "---" "---" "---"))
+    mach2-bass-main
+    mach2-drums-noir)
+   ;; Pattern 3: Nocturnal Rhodes & sparse Marimba echo outro
+   (build-pattern-rows
+    (join-4-bars
+     '(("G#2" 1 #x0C 50) "---" ("C-3" 4 #x0C 44) "---" ("D#3" 1 #x0E #xD2) "---" ("G-3" 4 #x04 #x42) "---"
+       ("F-3" 1 #x0C 48) "---" ("D#3" 4 #x0C 42) "---" ("C-3" 1 #x0C 46) "---" ("---" #x0A #x01) "---")
+     '(("F-2" 1 #x0C 50) "---" ("G#2" 4 #x0C 44) "---" ("C-3" 1 #x0E #xD2) "---" ("F-3" 4 #x04 #x42) "---"
+       ("D#3" 1 #x0C 48) "---" ("C#3" 4 #x0C 42) "---" ("C-3" 1 #x0C 46) "---" ("---" #x0A #x01) "---")
+     '(("F-2" 1 #x0C 50) "---" ("A#2" 4 #x0C 44) "---" ("C#3" 1 #x0E #xD2) "---" ("F-3" 4 #x04 #x42) "---"
+       ("C#3" 1 #x0C 48) "---" ("C-3" 4 #x0C 42) "---" ("A#2" 1 #x0C 46) "---" ("---" #x0A #x01) "---")
+     '(("G-2" 1 #x0C 50) "---" ("A#2" 4 #x0C 44) "---" ("C#3" 1 #x0E #xD2) "---" ("E-3" 4 #x04 #x42) "---"
+       ("C#3" 1 #x0C 48) "---" ("A#2" 4 #x0C 42) "---" ("G-2" 1 #x0C 44) "---" ("---" #x0A #x03) "---"))
+    mach2-pad-main
+    mach2-bass-main
+    mach2-drums-noir)))
+
+;; ---------------------------------------------------------------------------
+;; Canonical 3-Track Lounge Soundtrack Registry
+;; ---------------------------------------------------------------------------
 
 (define soundtracks-alist
-  (list
-   (cons "alley-vice"
-         (hasheq 'id "alley-vice"
-                 'title "Rain on 401 Street"
-                 'subtitle "Miami Vice / Back Alley Synth"
-                 'bpm 112
-                 'speed 6
-                 'channels 4
-                 'synthPreset "vice"
-                 'modAsset "./assets/leftys-theme.mod"
-                 'rows (build-alley-vice-rows)))
-   (cons "leftys-lounge"
-         (hasheq 'id "leftys-lounge"
-                 'title "Lefty's Last Call"
-                 'subtitle "Leisure Suit Lounge Swing"
-                 'bpm 108
-                 'speed 6
-                 'channels 4
-                 'synthPreset "lounge"
-                 'modAsset "./assets/leftys-theme.mod"
-                 'rows (build-leftys-lounge-rows)))
-   (cons "vip-velvet"
-         (hasheq 'id "vip-velvet"
-                 'title "Velvet Middleware"
-                 'subtitle "VIP Mezzanine Nocturne"
-                 'bpm 94
-                 'speed 6
-                 'channels 4
-                 'synthPreset "velvet"
-                 'modAsset "./assets/leftys-theme.mod"
-                 'rows (build-vip-velvet-rows)))
-   (cons "space-editorial"
-         (hasheq 'id "space-editorial"
-                 'title "Press Room Orbit"
-                 'subtitle "Space Quest SCI Synth"
-                 'bpm 122
-                 'speed 6
-                 'channels 4
-                 'synthPreset "space"
-                 'modAsset "./assets/leftys-theme.mod"
-                 'rows (build-space-editorial-rows)))
-   (cons "rolodex-synth"
-         (hasheq 'id "rolodex-synth"
-                 'title "Executive Rolodex"
-                 'subtitle "80s Corporate Synthwave"
-                 'bpm 118
-                 'speed 6
-                 'channels 4
-                 'synthPreset "rolodex"
-                 'modAsset "./assets/leftys-theme.mod"
-                 'rows (build-rolodex-synth-rows)))
-   (cons "la-midnight-rain"
-         (hasheq 'id "la-midnight-rain"
-                 'title "LA Midnight Rain"
-                 'subtitle "Early-90s MT-32 Street-Noir Synth"
-                 'bpm 88
-                 'speed 6
-                 'channels 4
-                 'synthPreset "noir-mt32"
-                 'modAsset "./assets/leftys-theme.mod"
-                 'rows (build-la-midnight-rain-rows)))))
+  (let* ([concorde-pats (build-concorde-patterns)]
+         [cove-pats (build-cove-patterns)]
+         [mach2-pats (build-mach2-patterns)])
+    (list
+     (cons "concorde-first-class"
+           (hasheq 'id "concorde-first-class"
+                   'title "Concorde First Class"
+                   'subtitle "Supersonic Cabin / Fmaj9 Lounge"
+                   'bpm 92
+                   'speed 6
+                   'channels 4
+                   'synthPreset "concorde"
+                   'modAsset "./assets/music/concorde-first-class.mod"
+                   'order '(0 1 2 3 4 5)
+                   'patterns concorde-pats
+                   'rows (car concorde-pats)))
+     (cons "pina-colada-cove"
+           (hasheq 'id "pina-colada-cove"
+                   'title "Pina Colada Cove"
+                   'subtitle "Sunlit Loft / Ebmaj9 Bossa"
+                   'bpm 96
+                   'speed 6
+                   'channels 4
+                   'synthPreset "cove"
+                   'modAsset "./assets/music/pina-colada-cove.mod"
+                   'order '(0 1 2 3)
+                   'patterns cove-pats
+                   'rows (car cove-pats)))
+     (cons "mach2-midnight"
+           (hasheq 'id "mach2-midnight"
+                   'title "Mach 2 Midnight"
+                   'subtitle "Noir Night Flight / Fm9 Rhodes"
+                   'bpm 86
+                   'speed 6
+                   'channels 4
+                   'synthPreset "mach2"
+                   'modAsset "./assets/music/mach2-midnight.mod"
+                   'order '(0 1 2 3)
+                   'patterns mach2-pats
+                   'rows (car mach2-pats))))))
 
 (define (list-soundtracks)
   (map (lambda (entry)
@@ -304,10 +564,33 @@
 (define (room-noir-motif? wid rid)
   (define hay (string-append (str-downcase wid) " " (str-downcase rid)))
   (or (str-contains? hay "noir")
-      (str-contains? hay "diner")
-      (str-contains? hay "street")
+      (str-contains? hay "night")
       (str-contains? hay "rain")
-      (str-contains? hay "midnight")))
+      (str-contains? hay "street")
+      (str-contains? hay "diner")
+      (str-contains? hay "midnight")
+      (str-contains? hay "vip")
+      (str-contains? hay "alley")))
+
+(define (room-cove-motif? wid rid)
+  (define hay (string-append (str-downcase wid) " " (str-downcase rid)))
+  (or (str-contains? hay "daylight")
+      (str-contains? hay "loft")
+      (str-contains? hay "office")
+      (str-contains? hay "web")
+      (str-contains? hay "editorial")
+      (str-contains? hay "cove")
+      (str-contains? hay "patio")
+      (str-contains? hay "terrace")
+      (str-contains? hay "blog")
+      (str-contains? hay "wiki")
+      (str-contains? hay "rss")
+      (str-contains? hay "chirper")
+      (str-contains? hay "linkedin")
+      (str-contains? hay "catalog")
+      (str-contains? hay "corporate")
+      (str-contains? hay "client-homepage")
+      (str-contains? hay "browse")))
 
 (define (non-empty-track-str v)
   (and (string? v)
@@ -327,14 +610,19 @@
          [(world-state? world-or-id) (world-state-current-room world-or-id)]
          [else (world-spec-initial-room spec)]))
      (define rdef (and rid-sym (world-room spec rid-sym)))
+     (define r-id-str (if rdef (symbol->string (room-def-id rdef)) ""))
+     (define r-bd-str (if rdef (room-def-backdrop rdef) ""))
      (or (and rdef (non-empty-track-str (room-def-soundtrack rdef)))
          (non-empty-track-str (world-spec-soundtrack spec))
-         (if (or (string=? (world-spec-theme spec) "noir")
-                 (and rdef
-                      (room-noir-motif? (room-def-backdrop rdef)
-                                        (symbol->string (room-def-id rdef)))))
-             "la-midnight-rain"
-             "leftys-lounge"))]
+         (cond
+           [(or (string=? (world-spec-theme spec) "noir")
+                (room-noir-motif? r-bd-str r-id-str))
+            "mach2-midnight"]
+           [(or (string=? (world-spec-default-mode spec) "browse")
+                (string=? (world-spec-theme spec) "editorial")
+                (room-cove-motif? r-bd-str r-id-str))
+            "pina-colada-cove"]
+           [else "concorde-first-class"]))]
     [else
      (define wid (if (string? world-or-id) world-or-id ""))
      (define rid
@@ -342,13 +630,16 @@
          [(string? room-or-id) room-or-id]
          [(symbol? room-or-id) (symbol->string room-or-id)]
          [else ""]))
-     (if (room-noir-motif? wid rid)
-         "la-midnight-rain"
-         "leftys-lounge")]))
+     (cond
+       [(room-noir-motif? wid rid) "mach2-midnight"]
+       [(room-cove-motif? wid rid) "pina-colada-cove"]
+       [else "concorde-first-class"])]))
 
 ;; ---------------------------------------------------------------------------
-;; Pure ProTracker "M.K." Binary .MOD Exporter
+;; Pure ProTracker "M.K." Binary .MOD Exporter (8 Lounge PCM Instruments)
 ;; ---------------------------------------------------------------------------
+
+(define PI 3.141592653589793)
 
 (define (write-ascii! buf offset width str)
   (define len (string-length str))
@@ -366,91 +657,138 @@
   (bytes-set! buf (+ offset 1) (bitwise-and val #xFF)))
 
 (define (signed->u8 s)
-  (define clamped (max -127 (min 127 s)))
+  ;; Clamp within [-120, 120] so 8-bit signed PCM never clips at +/-128.
+  (define clamped (max -120 (min 120 s)))
   (if (< clamped 0) (+ 256 clamped) clamped))
 
-(define (make-pulse-sample len duty amp)
+(define (make-looped-lounge-sample len cycle-len repeat-offset h1 h2 h3 attack-h4 attack-peak sustain-amp attack-fade-samples)
+  ;; Produces deterministic 8-bit signed PCM where:
+  ;;   - value at repeat-offset is 0 (sin(0) = 0)
+  ;;   - phase across [repeat-offset, repeat-offset + loop-len) is an exact integer
+  ;;     multiple of 2*pi, ensuring zero-crossing continuity at loop wraparound.
   (define out (make-bytes len 0))
-  (define cut (inexact->exact (floor (* len duty))))
   (let loop ([i 0])
     (when (< i len)
-      (bytes-set! out i (signed->u8 (if (< i cut) amp (- amp))))
-      (loop (+ i 1))))
-  out)
-
-(define (make-triangle-sample len amp)
-  (define out (make-bytes len 0))
-  (define half (/ len 2.0))
-  (let loop ([i 0])
-    (when (< i len)
-      (define phase (/ i len))
-      (define tri
+      (define phase (/ (* 2.0 PI (- i repeat-offset)) cycle-len))
+      (define fade-in (if (< i 16) (/ (* 1.0 i) 16.0) 1.0))
+      (define env
         (cond
-          [(< phase 0.25) (* 4.0 phase)]
-          [(< phase 0.75) (- 2.0 (* 4.0 phase))]
-          [else (- (* 4.0 phase) 4.0)]))
-      (bytes-set! out i (signed->u8 (inexact->exact (round (* amp tri)))))
+          [(< i repeat-offset)
+           (let* ([t (/ (* 1.0 i) (max 1 repeat-offset))]
+                  [decay (exp (* -3.8 t))]
+                  [smooth (- 1.0 (/ (* 1.0 i) (max 1 repeat-offset)))])
+             (* fade-in (+ sustain-amp (* (- attack-peak sustain-amp) decay smooth))))]
+          [else sustain-amp]))
+      (define bell-env
+        (if (< i attack-fade-samples)
+            (exp (* -5.5 (/ (* 1.0 i) (max 1 attack-fade-samples))))
+            0.0))
+      (define wave
+        (+ (* h1 (sin phase))
+           (* h2 (sin (* 2.0 phase)))
+           (* h3 (sin (* 3.0 phase)))
+           (* attack-h4 bell-env (sin (* 4.0 phase)))))
+      (define raw-sample
+        (if (= i repeat-offset)
+            0
+            (inexact->exact (round (* env wave)))))
+      (bytes-set! out i (signed->u8 raw-sample))
       (loop (+ i 1))))
   out)
 
-(define (make-saw-sample len amp)
+(define (make-pad-lounge-sample len cycle-len repeat-offset amp)
   (define out (make-bytes len 0))
   (let loop ([i 0])
     (when (< i len)
-      (define saw (- (* 2.0 (/ i len)) 1.0))
-      (bytes-set! out i (signed->u8 (inexact->exact (round (* amp saw)))))
+      (define phase (/ (* 2.0 PI (- i repeat-offset)) cycle-len))
+      (define env
+        (if (< i repeat-offset)
+            (* amp (sin (* 0.5 PI (/ (* 1.0 i) (max 1 repeat-offset)))))
+            amp))
+      (define wave
+        (+ (* 0.72 (sin phase))
+           (* 0.20 (sin (* 2.0 phase)))
+           (* 0.08 (sin (* 3.0 phase)))))
+      (define raw-sample
+        (if (= i repeat-offset)
+            0
+            (inexact->exact (round (* env wave)))))
+      (bytes-set! out i (signed->u8 raw-sample))
       (loop (+ i 1))))
   out)
 
-(define (make-kick-sample len)
+(define (make-rimshot-sample len)
   (define out (make-bytes len 0))
-  (define pi 3.141592653589793)
+  (let loop ([i 0] [seed 4242])
+    (when (< i len)
+      (define next-seed (bitwise-and (+ (* seed 1103515245) 12345) #x7FFFFFFF))
+      (define n (- (/ (remainder next-seed 256) 128.0) 1.0))
+      (define t (/ (* 1.0 i) len))
+      (define fade-in (if (< i 8) (/ (* 1.0 i) 8.0) 1.0))
+      (define woody
+        (+ (* 0.58 (sin (* 2.0 PI 1620.0 (/ i 8287.0))))
+           (* 0.30 (sin (* 2.0 PI 760.0 (/ i 8287.0))))
+           (* 0.12 n)))
+      (define env (* 104.0 fade-in (exp (* -11.5 t))))
+      (bytes-set! out i (signed->u8 (inexact->exact (round (* env woody)))))
+      (loop (+ i 1) next-seed)))
+  out)
+
+(define (make-shaker-sample len)
+  (define out (make-bytes len 0))
+  (let loop ([i 0] [seed 7717] [prev 0.0])
+    (when (< i len)
+      (define next-seed (bitwise-and (+ (* seed 1103515245) 12345) #x7FFFFFFF))
+      (define raw (- (/ (remainder next-seed 256) 128.0) 1.0))
+      (define hp (* 0.52 (- raw prev)))
+      (define t (/ (* 1.0 i) len))
+      (define win (* (sin (* PI t)) (exp (* -3.2 t))))
+      (bytes-set! out i (signed->u8 (inexact->exact (round (* 112.0 win hp)))))
+      (loop (+ i 1) next-seed raw)))
+  out)
+
+(define (make-felt-kick-sample len)
+  (define out (make-bytes len 0))
   (let loop ([i 0] [phase 0.0])
     (when (< i len)
-      (define t (/ i len))
-      (define env (* 118.0 (exp (* -5.5 t))))
-      (define freq (+ 45.0 (* 125.0 (exp (* -14.0 t)))))
-      (define next-phase (+ phase (/ (* 2.0 pi freq) 8287.0)))
+      (define t (/ (* 1.0 i) len))
+      (define fade-in (if (< i 12) (/ (* 1.0 i) 12.0) 1.0))
+      (define env (* 114.0 fade-in (exp (* -5.2 t))))
+      (define freq (+ 44.0 (* 82.0 (exp (* -12.0 t)))))
+      (define next-phase (+ phase (/ (* 2.0 PI freq) 8287.0)))
       (bytes-set! out i (signed->u8 (inexact->exact (round (* env (sin phase))))))
       (loop (+ i 1) next-phase)))
   out)
 
-(define (make-snare-sample len)
-  (define out (make-bytes len 0))
-  (define pi 3.141592653589793)
-  (let loop ([i 0] [seed 1337])
-    (when (< i len)
-      (define next-seed (bitwise-and (+ (* seed 1103515245) 12345) #x7FFFFFFF))
-      (define n (- (/ (remainder next-seed 256) 128.0) 1.0))
-      (define t (/ i len))
-      (define env (exp (* -7.0 t)))
-      (define body (sin (* 2.0 pi 185.0 (/ i 8287.0))))
-      (define val (* 108.0 env (+ (* 0.65 n) (* 0.35 body))))
-      (bytes-set! out i (signed->u8 (inexact->exact (round val))))
-      (loop (+ i 1) next-seed)))
-  out)
-
-(define (make-hihat-sample len)
-  (define out (make-bytes len 0))
-  (let loop ([i 0] [seed 9001] [prev 0.0])
-    (when (< i len)
-      (define next-seed (bitwise-and (+ (* seed 1103515245) 12345) #x7FFFFFFF))
-      (define raw (- (/ (remainder next-seed 256) 128.0) 1.0))
-      (define hp (* 0.55 (- raw prev)))
-      (define env (exp (* -11.0 (/ i len))))
-      (bytes-set! out i (signed->u8 (inexact->exact (round (* 96.0 env hp)))))
-      (loop (+ i 1) next-seed raw)))
-  out)
-
 (define (build-default-samples)
   ;; (name bytes-data vol loop-start loop-len)
+  ;; All 8 sample lengths and loop intervals are even; looped melodic instruments
+  ;; align loop boundaries at exact zero crossings.
   (list
-   (list "LSL Lead Pulse" (make-pulse-sample 32 0.28 84) 56 0 32)
-   (list "LSL Pad Tri" (make-triangle-sample 32 76) 44 0 32)
-   (list "LSL Bass Saw" (make-saw-sample 64 96) 60 0 64)
-   (list "LSL Kick 80s" (make-kick-sample 1280) 64 0 2)
-   (list "LSL Gate Snare" (make-snare-sample 1024) 58 0 2)
-   (list "LSL Crisp Hat" (make-hihat-sample 512) 42 0 2)))
+   (list "Rhodes Mk1 Warm"
+         (make-looped-lounge-sample 1280 32 1024 0.78 0.20 0.02 0.22 104.0 44.0 512)
+         58 1024 256)
+   (list "Concorde Pad"
+         (make-pad-lounge-sample 512 64 256 76.0)
+         44 256 256)
+   (list "Fretless Bass"
+         (make-looped-lounge-sample 768 64 512 0.76 0.20 0.04 0.05 108.0 62.0 256)
+         62 512 256)
+   (list "Beach Marimba"
+         (make-looped-lounge-sample 1024 32 768 0.84 0.14 0.02 0.28 102.0 30.0 256)
+         54 768 256)
+   (list "Flugelhorn Air"
+         (make-looped-lounge-sample 768 32 512 0.68 0.24 0.08 0.04 94.0 62.0 256)
+         56 512 256)
+   (list "Bossa Rimshot"
+         (make-rimshot-sample 512)
+         52 0 2)
+   (list "Surf Shaker"
+         (make-shaker-sample 384)
+         38 0 2)
+   (list "Felt Kick"
+         (make-felt-kick-sample 1024)
+         64 0 2)))
 
 (define (encode-cell! buf offset sample period effect param)
   (define s (bitwise-and sample #x1F))
@@ -462,12 +800,21 @@
   (bytes-set! buf (+ offset 2) (bitwise-ior (arithmetic-shift (bitwise-and s #x0F) 4) e))
   (bytes-set! buf (+ offset 3) prm))
 
+(define (max-in-order order)
+  (let loop ([xs order] [m 0])
+    (if (null? xs)
+        m
+        (loop (cdr xs) (if (> (car xs) m) (car xs) m)))))
+
 (define (export-soundtrack->mod-bytes song-id)
   (define track (get-soundtrack song-id))
-  (define title (hash-ref track 'title "LSL Track"))
-  (define bpm (hash-ref track 'bpm 112))
+  (define title (hash-ref track 'title "Concorde Lounge"))
+  (define bpm (hash-ref track 'bpm 92))
   (define speed (hash-ref track 'speed 6))
-  (define rows (hash-ref track 'rows '()))
+  (define order (hash-ref track 'order '(0)))
+  (define patterns (hash-ref track 'patterns (list (hash-ref track 'rows '()))))
+  (define song-len (max 1 (min 128 (length order))))
+  (define pattern-count (max (length patterns) (+ 1 (max-in-order order))))
   (define samples (build-default-samples))
   (define sample-data-size
     (let loop ([ss samples] [acc 0])
@@ -476,7 +823,8 @@
           (loop (cdr ss) (+ acc (bytes-length (cadr (car ss))))))))
   (define header-size 1084)
   (define pattern-size 1024)
-  (define total-size (+ header-size pattern-size sample-data-size))
+  (define patterns-total-size (* pattern-count pattern-size))
+  (define total-size (+ header-size patterns-total-size sample-data-size))
   (define buf (make-bytes total-size 0))
 
   ;; 0..19: Song title
@@ -505,45 +853,54 @@
          (write-be16! buf (+ off 28) 1)
          (loop (+ idx 1) '())])))
 
-  ;; 950: song length = 1, 951: restart byte = 127, 952..1079: order 0, 1080..1083: "M.K."
-  (bytes-set! buf 950 1)
+  ;; 950: song length, 951: restart byte = 127, 952..1079: order table, 1080..1083: "M.K."
+  (bytes-set! buf 950 song-len)
   (bytes-set! buf 951 127)
+  (let oloop ([i 0] [os order])
+    (when (and (< i 128) (pair? os))
+      (bytes-set! buf (+ 952 i) (bitwise-and (car os) #x7F))
+      (oloop (+ i 1) (cdr os))))
   (write-ascii! buf 1080 4 "M.K.")
 
-  ;; 1084..2107: 64 rows x 4 channels x 4 bytes
-  (let rloop ([r 0] [rs rows])
-    (when (< r 64)
-      (define row-cells
-        (if (pair? rs)
-            (car rs)
-            (list empty-cell empty-cell empty-cell empty-cell)))
-      (let cloop ([ch 0] [cs row-cells])
-        (when (< ch 4)
-          (define c (if (pair? cs) (car cs) empty-cell))
-          (define off (+ header-size (* r 16) (* ch 4)))
-          (define eff (hash-ref c 'effect 0))
-          (define prm (hash-ref c 'param 0))
-          (define final-eff
-            (cond
-              [(and (= r 0) (= ch 2) (= eff 0)) #x0F]
-              [(and (= r 0) (= ch 3) (= eff 0)) #x0F]
-              [else eff]))
-          (define final-prm
-            (cond
-              [(and (= r 0) (= ch 2) (= eff 0)) (max 1 (min 31 speed))]
-              [(and (= r 0) (= ch 3) (= eff 0)) (max 32 (min 255 bpm))]
-              [else prm]))
-          (encode-cell! buf
-                        off
-                        (hash-ref c 'sample 0)
-                        (hash-ref c 'period 0)
-                        final-eff
-                        final-prm)
-          (cloop (+ ch 1) (if (pair? cs) (cdr cs) '()))))
-      (rloop (+ r 1) (if (pair? rs) (cdr rs) '()))))
+  ;; 1084..(+ 1084 (* pattern-count 1024)): P patterns x 64 rows x 4 channels x 4 bytes
+  (let ploop ([p-idx 0] [ps patterns])
+    (when (< p-idx pattern-count)
+      (define pat-base (+ header-size (* p-idx pattern-size)))
+      (define pat-rows (if (pair? ps) (car ps) '()))
+      (let rloop ([r 0] [rs pat-rows])
+        (when (< r 64)
+          (define row-cells
+            (if (pair? rs)
+                (car rs)
+                (list empty-cell empty-cell empty-cell empty-cell)))
+          (let cloop ([ch 0] [cs row-cells])
+            (when (< ch 4)
+              (define c (if (pair? cs) (car cs) empty-cell))
+              (define off (+ pat-base (* r 16) (* ch 4)))
+              (define eff (hash-ref c 'effect 0))
+              (define prm (hash-ref c 'param 0))
+              (define final-eff
+                (cond
+                  [(and (= p-idx 0) (= r 0) (= ch 2) (= eff 0)) #x0F]
+                  [(and (= p-idx 0) (= r 0) (= ch 3) (= eff 0)) #x0F]
+                  [else eff]))
+              (define final-prm
+                (cond
+                  [(and (= p-idx 0) (= r 0) (= ch 2) (= eff 0)) (max 1 (min 31 speed))]
+                  [(and (= p-idx 0) (= r 0) (= ch 3) (= eff 0)) (max 32 (min 255 bpm))]
+                  [else prm]))
+              (encode-cell! buf
+                            off
+                            (hash-ref c 'sample 0)
+                            (hash-ref c 'period 0)
+                            final-eff
+                            final-prm)
+              (cloop (+ ch 1) (if (pair? cs) (cdr cs) '()))))
+          (rloop (+ r 1) (if (pair? rs) (cdr rs) '()))))
+      (ploop (+ p-idx 1) (if (pair? ps) (cdr ps) '()))))
 
   ;; Append PCM sample data
-  (let sloop ([ss samples] [pos (+ header-size pattern-size)])
+  (let sloop ([ss samples] [pos (+ header-size patterns-total-size)])
     (when (pair? ss)
       (define s-bytes (cadr (car ss)))
       (define s-len (bytes-length s-bytes))

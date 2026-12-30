@@ -556,3 +556,97 @@
     (check-equal? (fmt-spec->comparable (lsl-compile-result-spec c-fmt))
                   (fmt-spec->comparable (lsl-compile-result-spec c-orig))
                   (format "Consec case ~a semantic drift" idx))))
+
+(test-case "markdown->html renders GFM pipe tables, alignment, escaped pipes, XSS escaping, <ol>/<ul> transitions, and <hr class=\"md-hr\">"
+  (define md
+    (string-append
+     "## Comparison\n\n"
+     "| Name | Align L | Align C | Align R |\n"
+     "|---|:---|:---:|---:|\n"
+     "| `A\\|B` | [[page-a|Page A]] | **bold** | 100 |\n"
+     "| Short |\n"
+     "| Over | 1 | 2 | 3 | extra |\n\n"
+     "1. First step\n"
+     "2. Second step\n"
+     "- Bullet one\n"
+     "+ Bullet two\n\n"
+     "---\n\n"
+     "***\n\n"
+     "___\n\n"
+     "```markdown\n"
+     "| Code | Table |\n"
+     "|---|---|\n"
+     "| 1 | 2 |\n"
+     "---\n"
+     "```\n"))
+  (define rec (hasheq 'id "page-a" 'name "Page A" 'properties (hasheq 'slug "page-a" 'title "Page A")))
+  (define html (markdown->html md (list rec)))
+  (check-true (string-contains? html "<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr>"))
+  (check-true (string-contains? html "<th>Name</th>"))
+  (check-true (string-contains? html "<th style=\"text-align:left\">Align L</th>"))
+  (check-true (string-contains? html "<th style=\"text-align:center\">Align C</th>"))
+  (check-true (string-contains? html "<th style=\"text-align:right\">Align R</th>"))
+  (check-true (string-contains? html "<td><code>A|B</code></td>"))
+  (check-true (string-contains? html "<td style=\"text-align:left\"><a href=\"#wiki/page-a\">Page A</a></td>"))
+  (check-true (string-contains? html "<td style=\"text-align:center\"><strong>bold</strong></td>"))
+  (check-true (string-contains? html "<td style=\"text-align:right\">100</td>"))
+  ;; Short row padded to 4 columns; extra column truncated
+  (check-true (string-contains? html "<tr><td>Short</td><td style=\"text-align:left\"></td><td style=\"text-align:center\"></td><td style=\"text-align:right\"></td></tr>"))
+  (check-true (string-contains? html "<tr><td>Over</td><td style=\"text-align:left\">1</td><td style=\"text-align:center\">2</td><td style=\"text-align:right\">3</td></tr>"))
+  (check-false (string-contains? html "<td>extra</td>"))
+  ;; Ordered/unordered list transitions
+  (check-true (string-contains? html "<ol><li>First step</li><li>Second step</li></ol>"))
+  (check-true (string-contains? html "<ul><li>Bullet one</li><li>Bullet two</li></ul>"))
+  ;; Horizontal rules (3 outside fence, none from table separator or fenced block)
+  (check-true (string-contains? html "<hr class=\"md-hr\">"))
+  (check-true (string-contains? html "<pre><code class=\"language-markdown\">| Code | Table |"))
+
+  ;; Zero body rows emits consistent empty <tbody></tbody>
+  (define empty-body-html (markdown->html "| Only Header |\n|---|\n"))
+  (check-equal? empty-body-html
+                "<div class=\"md-table-wrap\"><table class=\"md-table\"><thead><tr><th>Only Header</th></tr></thead><tbody></tbody></table></div>")
+
+  ;; XSS inside table cells is strictly escaped
+  (define xss-md
+    (string-append
+     "| <script>alert(1)</script> | [Click](javascript:alert(1)) |\n"
+     "|---|---|\n"
+     "| <img src=x onerror=alert(1)> | [Link](https://example.com) |\n"))
+  (define xss-html (markdown->html xss-md))
+  (check-false (string-contains? xss-html "<script>"))
+  (check-false (string-contains? xss-html "<img"))
+  (check-false (string-contains? xss-html "javascript:"))
+  (check-true (string-contains? xss-html "&lt;script&gt;alert(1)&lt;/script&gt;"))
+  (check-true (string-contains? xss-html "&lt;img src=x onerror=alert(1)&gt;")))
+
+(test-case "markdown->plain-text and markdown->excerpt strip <hr>, GFM table separators, and pipe syntax cleanly"
+  (define md
+    (string-append
+     "## Telemetry\n\n"
+     "---\n\n"
+     "| Store | Static c=64 | Notes |\n"
+     "|---|---:|:---:|\n"
+     "| NSFW-LSL | 89,459 rps | `401\\|403` [[page-a|Alpha]] |\n\n"
+     "***\n"))
+  (define plain (markdown->plain-text md))
+  (check-equal? plain "Telemetry Store Static c=64 Notes NSFW-LSL 89,459 rps 401|403 Alpha")
+  (check-false (string-contains? plain "|---"))
+  (check-false (string-contains? plain "---"))
+  (check-equal? (markdown->excerpt md 200) plain))
+
+(test-case "markdown->excerpt parity on inclusive max-cut space boundary and empty list markers"
+  ;; Space at exact index 157 (limit - 3 for limit=160) keeps preceding word "bbbbbb"
+  (define md-space-157 (string-append (make-string 150 #\a) " bbbbbb ccc dddd"))
+  (check-equal? (string-length (markdown->excerpt md-space-157 160)) 160)
+  (check-equal? (markdown->excerpt md-space-157 160)
+                (string-append (make-string 150 #\a) " bbbbbb..."))
+
+  ;; Space at exact min-cut (quotient limit 2 = 80) is honored
+  (define md-space-80 (string-append (make-string 80 #\a) " " (make-string 90 #\b)))
+  (check-equal? (markdown->excerpt md-space-80 160)
+                (string-append (make-string 80 #\a) "..."))
+
+  ;; Empty list markers with trailing whitespace strip cleanly without leaving "1. -"
+  (check-equal? (markdown->plain-text "1. \n- \n2. real") "real")
+  (check-equal? (markdown->excerpt "1. \n- \n2. real" 160) "real")
+  (check-equal? (markdown->excerpt "Hello world" 2) "He"))

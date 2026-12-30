@@ -10,7 +10,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "noir".
 Map title is "Gazette Floorplan".
-Soundtrack is "alley-vice".
+Soundtrack is "pina-colada-cove".
 Status shows Article and Mug.
 
 An Article is a kind of content.
@@ -22,7 +22,7 @@ A Mug has a text called roast.
 Newsroom is a room at "/newsroom".
 The description of Newsroom is "A bustling desk lit by green bankers lamps.".
 The backdrop of Newsroom is "asset:newsroom-plate-01".
-The soundtrack of Newsroom is "leftys-lounge".
+The soundtrack of Newsroom is "concorde-first-class".
 The visual prompt of Newsroom is "16:9 noir newsroom with rain on tall windows".
 The exit north of Newsroom is at 42, 18 size 16 by 28.
 
@@ -30,7 +30,7 @@ Darkroom is a room at "/darkroom".
 Darkroom is north of Newsroom.
 The description of Darkroom is "Amber safelights glow over fresh silver prints.".
 The backdrop of Darkroom is "darkroom.svg".
-The soundtrack of Darkroom is "vip-velvet".
+The soundtrack of Darkroom is "mach2-midnight".
 The visual prompt of Darkroom is "16:9 red amber darkroom with film strips".
 The exit south of Darkroom is at 45, 80 size 14 by 16.
 
@@ -385,8 +385,8 @@ export function registerTests(suite) {
       const bp = await cli.getBlueprintJs(st);
       assert.assert.equal(scene.mapTheme?.title, "Gazette Floorplan");
       assert.assert.equal(bp.mapTheme?.title, "Gazette Floorplan");
-      assert.assert.equal(scene.soundtrack, "alley-vice");
-      assert.assert.equal(bp.soundtrack, "alley-vice");
+      assert.assert.equal(scene.soundtrack, "pina-colada-cove");
+      assert.assert.equal(bp.soundtrack, "pina-colada-cove");
       assert.assertLedgerSummary(scene.ledgerSummary, [
         { kind: "article", count: 2 },
         { kind: "mug", count: 1 },
@@ -502,10 +502,10 @@ export function registerTests(suite) {
       const st = await cli.initCustomWorldJs(CUSTOM_PRESENTATION_LSL, "gazette");
       const scene = await cli.getSceneJs(st);
       const bp = await cli.getBlueprintJs(st);
-      assert.assert.equal(scene.room.soundtrack, "leftys-lounge");
+      assert.assert.equal(scene.room.soundtrack, "concorde-first-class");
       const darkroom = bp.routes.find((r) => r.id === "darkroom");
       assert.assert.ok(darkroom, "Expected darkroom route in blueprint");
-      assert.assert.equal(darkroom.soundtrack, "vip-velvet");
+      assert.assert.equal(darkroom.soundtrack, "mach2-midnight");
     },
   });
 
@@ -568,7 +568,7 @@ export function registerTests(suite) {
       const moved = await cli.runActionJs(st, "go", "north");
       assert.assertEnvelope(moved, { ok: true, status: 200 });
       assert.assert.equal(moved.scene.room.id, "darkroom");
-      assert.assert.equal(moved.scene.room.soundtrack, "vip-velvet");
+      assert.assert.equal(moved.scene.room.soundtrack, "mach2-midnight");
       assert.assert.equal(moved.scene.room.backdrop, "darkroom.svg");
       assert.assertHotspotRect(moved.scene.room.exitHotspots?.south, "darkroom.exitHotspots.south");
     },
@@ -601,12 +601,12 @@ export function registerTests(suite) {
     title: "Room omitting soundtrack inherits world Soundtrack while overridden room uses room soundtrack",
     tags: ["ir", "soundtrack"],
     fn: async ({ assert, cli }) => {
-      const lsl = CUSTOM_PRESENTATION_LSL.replace('The soundtrack of Newsroom is "leftys-lounge".\n', "");
+      const lsl = CUSTOM_PRESENTATION_LSL.replace('The soundtrack of Newsroom is "concorde-first-class".\n', "");
       const st = await cli.initCustomWorldJs(lsl, "fallback-sound");
       const scene = await cli.getSceneJs(st);
-      assert.assert.equal(scene.soundtrack, "alley-vice");
+      assert.assert.equal(scene.soundtrack, "pina-colada-cove");
       assert.assert.ok(
-        scene.room.soundtrack === null || scene.room.soundtrack === false || scene.room.soundtrack === "alley-vice",
+        scene.room.soundtrack === null || scene.room.soundtrack === false || scene.room.soundtrack === "pina-colada-cove",
         `Expected null/false or fallback world soundtrack, got ${String(scene.room.soundtrack)}`,
       );
     },
@@ -1805,7 +1805,7 @@ The player starts in Hub.
         assert.assert.equal(obj.subtitle, "Independent hypertext wire and café ledger");
         assert.assert.equal(obj.defaultMode, "browse");
         assert.assert.equal(obj.defaultScope, "all");
-        assert.assert.equal(obj.soundtrack, "alley-vice");
+        assert.assert.equal(obj.soundtrack, "pina-colada-cove");
         assert.assert.ok(obj.mapTheme && typeof obj.mapTheme === "object");
         assert.assert.equal(obj.mapTheme.title, "Gazette Floorplan");
       }

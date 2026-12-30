@@ -618,42 +618,275 @@
        (values i stripped-trail)]
       [else (values #f #f)])))
 
+(define (str-trim-left s)
+  (define len (string-length s))
+  (define start 0)
+  (run-iterative
+   (lambda () (and (< start len) (char-whitespace? (string-ref s start))))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (< start len) (char-whitespace? (string-ref s start)))
+         (set! start (+ start 1))
+         (inner (+ k 1))))))
+  (if (= start 0) s (substring s start len)))
+
 (define (strip-block-prefix line)
-  (define trimmed (str-trim line))
-  (define len (string-length trimmed))
+  (define left-trimmed (str-trim-left line))
+  (define len (string-length left-trimmed))
   (define-values (hlvl htext) (match-atx-heading line))
   (cond
     [hlvl htext]
-    [(and (> len 0) (char=? (string-ref trimmed 0) #\>))
-     (str-trim (substring trimmed 1))]
+    [(and (> len 0) (char=? (string-ref left-trimmed 0) #\>))
+     (str-trim (substring left-trimmed 1))]
     [(and (>= len 2)
-          (or (char=? (string-ref trimmed 0) #\-)
-              (char=? (string-ref trimmed 0) #\*)
-              (char=? (string-ref trimmed 0) #\+))
-          (char-whitespace? (string-ref trimmed 1)))
-     (str-trim (substring trimmed 2))]
+          (or (char=? (string-ref left-trimmed 0) #\-)
+              (char=? (string-ref left-trimmed 0) #\*)
+              (char=? (string-ref left-trimmed 0) #\+))
+          (char-whitespace? (string-ref left-trimmed 1)))
+     (str-trim (substring left-trimmed 2))]
     [else
      ;; Ordered list prefix: <digits>. <text>
      (define i 0)
      (run-iterative
       (lambda ()
         (and (< i len)
-             (let ([c (char->integer (string-ref trimmed i))])
+             (let ([c (char->integer (string-ref left-trimmed i))])
                (and (>= c 48) (<= c 57)))))
       (lambda ()
         (let d-inner ([m 0])
           (when (and (< m 32)
                      (< i len)
-                     (let ([c (char->integer (string-ref trimmed i))])
+                     (let ([c (char->integer (string-ref left-trimmed i))])
                        (and (>= c 48) (<= c 57))))
             (set! i (+ i 1))
             (d-inner (+ m 1))))))
      (if (and (> i 0)
               (< (+ i 1) len)
-              (char=? (string-ref trimmed i) #\.)
-              (char-whitespace? (string-ref trimmed (+ i 1))))
-         (str-trim (substring trimmed (+ i 2)))
-         trimmed)]))
+              (char=? (string-ref left-trimmed i) #\.)
+              (char-whitespace? (string-ref left-trimmed (+ i 1))))
+         (str-trim (substring left-trimmed (+ i 2)))
+         (str-trim left-trimmed))]))
+
+(define (find-valid-wikilink-close-cached s find-wikiclose open-pos len)
+  (define close (find-wikiclose (+ open-pos 2)))
+  (and close
+       (not (bounded-find-char s #\[ (+ open-pos 2) close))
+       (not (bounded-find-char s #\] (+ open-pos 2) close))
+       (not (bounded-find-char s #\newline (+ open-pos 2) close))
+       close))
+
+(define (has-unescaped-pipe? s)
+  (if (not (bounded-find-char s #\| 0))
+      #f
+      (let* ([len (string-length s)]
+             [find-wikiclose (make-cached-substr-finder s "]]" len)]
+             [i 0]
+             [hit? #f])
+        (run-iterative
+         (lambda () (and (not hit?) (< i len)))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 32) (not hit?) (< i len))
+               (define ch (string-ref s i))
+               (cond
+                 [(and (char=? ch #\\)
+                       (< (+ i 1) len)
+                       (char=? (string-ref s (+ i 1)) #\|))
+                  (set! i (+ i 2))
+                  (inner (+ k 1))]
+                 [(and (char=? ch #\[)
+                       (< (+ i 1) len)
+                       (char=? (string-ref s (+ i 1)) #\[))
+                  (define close (find-valid-wikilink-close-cached s find-wikiclose i len))
+                  (set! i (if close (+ close 2) (+ i 1)))
+                  (inner (+ k 1))]
+                 [(char=? ch #\|)
+                  (set! hit? #t)]
+                 [else
+                  (set! i (+ i 1))
+                  (inner (+ k 1))])))))
+        hit?)))
+
+(define (parse-table-row-cells line)
+  (define trimmed (str-trim line))
+  (define len (string-length trimmed))
+  (cond
+    [(= len 0) '()]
+    [(and (= len 1) (char=? (string-ref trimmed 0) #\|)) '("")]
+    [else
+     (define find-wikiclose (make-cached-substr-finder trimmed "]]" len))
+     (define i (if (char=? (string-ref trimmed 0) #\|) 1 0))
+     (define buf '())
+     (define cells '())
+     (define trailing-outer-pipe? #f)
+     (run-iterative
+      (lambda () (< i len))
+      (lambda ()
+        (let inner ([k 0])
+          (when (and (< k 32) (< i len))
+            (define ch (string-ref trimmed i))
+            (cond
+              [(and (char=? ch #\\)
+                    (< (+ i 1) len)
+                    (char=? (string-ref trimmed (+ i 1)) #\|))
+               (set! buf (cons "|" buf))
+               (set! i (+ i 2))
+               (inner (+ k 1))]
+              [(and (char=? ch #\[)
+                    (< (+ i 1) len)
+                    (char=? (string-ref trimmed (+ i 1)) #\[))
+               (define close (find-valid-wikilink-close-cached trimmed find-wikiclose i len))
+               (cond
+                 [close
+                  (set! buf (cons (substring trimmed i (+ close 2)) buf))
+                  (set! i (+ close 2))]
+                 [else
+                  (set! buf (cons "[" buf))
+                  (set! i (+ i 1))])
+               (inner (+ k 1))]
+              [(char=? ch #\|)
+               (set! cells (cons (str-trim (safe-string-append (safe-reverse buf))) cells))
+               (set! buf '())
+               (cond
+                 [(= (+ i 1) len)
+                  (set! trailing-outer-pipe? #t)
+                  (set! i len)]
+                 [else
+                  (set! i (+ i 1))
+                  (inner (+ k 1))])]
+              [else
+               (define j (+ i 1))
+               (run-iterative
+                (lambda ()
+                  (and (< j len)
+                       (let ([c (string-ref trimmed j)])
+                         (not (or (char=? c #\\)
+                                  (char=? c #\[)
+                                  (char=? c #\|))))))
+                (lambda ()
+                  (let span-inner ([m 0])
+                    (when (and (< m 32)
+                               (< j len)
+                               (let ([c (string-ref trimmed j)])
+                                 (not (or (char=? c #\\)
+                                          (char=? c #\[)
+                                          (char=? c #\|)))))
+                      (set! j (+ j 1))
+                      (span-inner (+ m 1))))))
+               (set! buf (cons (substring trimmed i j) buf))
+               (set! i j)
+               (inner (+ k 1))])))))
+     (unless trailing-outer-pipe?
+       (set! cells (cons (str-trim (safe-string-append (safe-reverse buf))) cells)))
+     (safe-reverse cells)]))
+
+(define (parse-table-separator-cell cell)
+  (define s (str-trim cell))
+  (define len (string-length s))
+  (if (< len 3)
+      #f
+      (let* ([left? (char=? (string-ref s 0) #\:)]
+             [right? (char=? (string-ref s (- len 1)) #\:)]
+             [start (if left? 1 0)]
+             [end (if right? (- len 1) len)])
+        (if (< (- end start) 3)
+            #f
+            (let ([i start] [ok? #t])
+              (run-iterative
+               (lambda () (and ok? (< i end)))
+               (lambda ()
+                 (let inner ([k 0])
+                   (when (and (< k 32) ok? (< i end))
+                     (unless (char=? (string-ref s i) #\-)
+                       (set! ok? #f))
+                     (set! i (+ i 1))
+                     (inner (+ k 1))))))
+              (if (not ok?)
+                  #f
+                  (cond
+                    [(and left? right?) 'center]
+                    [right? 'right]
+                    [left? 'left]
+                    [else 'none])))))))
+
+(define (table-separator-chars-only? s)
+  (define len (string-length s))
+  (define i 0)
+  (define ok? #t)
+  (run-iterative
+   (lambda () (and ok? (< i len)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) ok? (< i len))
+         (define c (string-ref s i))
+         (unless (or (char=? c #\-)
+                     (char=? c #\:)
+                     (char=? c #\|)
+                     (char-whitespace? c))
+           (set! ok? #f))
+         (set! i (+ i 1))
+         (inner (+ k 1))))))
+  ok?)
+
+(define (match-table-separator-line line)
+  (define tline (str-trim line))
+  (if (or (< (string-length tline) 3)
+          (not (table-separator-chars-only? tline)))
+      #f
+      (let ([cells (parse-table-row-cells tline)])
+        (if (and (pair? cells)
+                 (or (bounded-find-char tline #\| 0)
+                     (>= (safe-length cells) 2)))
+            (let ([cur cells] [acc '()] [ok? #t])
+              (run-iterative
+               (lambda () (and ok? (pair? cur)))
+               (lambda ()
+                 (let inner ([k 0])
+                   (when (and (< k 16) ok? (pair? cur))
+                     (define al (parse-table-separator-cell (car cur)))
+                     (if al
+                         (begin
+                           (set! acc (cons al acc))
+                           (set! cur (cdr cur))
+                           (inner (+ k 1)))
+                         (set! ok? #f))))))
+              (if ok? (safe-reverse acc) #f))
+            #f))))
+
+(define (match-hr-line line)
+  (define tline (str-trim line))
+  (define len (string-length tline))
+  (if (< len 3)
+      #f
+      (let ([ch (string-ref tline 0)])
+        (if (not (or (char=? ch #\-) (char=? ch #\*) (char=? ch #\_)))
+            #f
+            (let ([i 1] [ok? #t])
+              (run-iterative
+               (lambda () (and ok? (< i len)))
+               (lambda ()
+                 (let inner ([k 0])
+                   (when (and (< k 32) ok? (< i len))
+                     (unless (char=? (string-ref tline i) ch)
+                       (set! ok? #f))
+                     (set! i (+ i 1))
+                     (inner (+ k 1))))))
+              ok?)))))
+
+(define (table-cells->plain-text cells)
+  (define cur cells)
+  (define parts '())
+  (run-iterative
+   (lambda () (pair? cur))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (pair? cur))
+         (define plain (normalize-ws (strip-inline-markdown (car cur))))
+         (unless (string=? plain "")
+           (set! parts (cons plain parts)))
+         (set! cur (cdr cur))
+         (inner (+ k 1))))))
+  (str-join (safe-reverse parts) " "))
 
 (define (truncate-at-word s limit)
   (define len (string-length s))
@@ -683,6 +916,7 @@
       ""
       (let ([cur (str-split-char (normalize-newlines md) #\newline)]
             [in-code? #f]
+            [in-table? #f]
             [parts '()])
         (run-iterative
          (lambda () (pair? cur))
@@ -694,10 +928,43 @@
                (define tline (str-trim line))
                (cond
                  [(str-prefix? tline "```")
-                  (set! in-code? (not in-code?))]
+                  (set! in-code? (not in-code?))
+                  (set! in-table? #f)]
                  [in-code? (void)]
-                 [(string=? tline "") (void)]
+                 [(string=? tline "")
+                  (set! in-table? #f)]
+                 [(and (not in-table?)
+                       (has-unescaped-pipe? line)
+                       (pair? cur)
+                       (let* ([hdr (parse-table-row-cells line)]
+                              [sep (match-table-separator-line (car cur))])
+                         (and sep
+                              (pair? hdr)
+                              (= (safe-length hdr) (safe-length sep))
+                              hdr)))
+                  => (lambda (hdr-cells)
+                       (set! cur (cdr cur))
+                       (set! in-table? #t)
+                       (define plain (table-cells->plain-text hdr-cells))
+                       (unless (string=? plain "")
+                         (set! parts (cons plain parts))))]
+                 [(match-table-separator-line line)
+                  (void)]
+                 [(match-hr-line line)
+                  (set! in-table? #f)]
+                 [(and in-table?
+                       (table-body-row? line))
+                  (define plain (table-cells->plain-text (parse-table-row-cells line)))
+                  (unless (string=? plain "")
+                    (set! parts (cons plain parts)))]
+                 [(and (str-prefix? tline "|")
+                       (has-unescaped-pipe? line))
+                  (set! in-table? #f)
+                  (define plain (table-cells->plain-text (parse-table-row-cells line)))
+                  (unless (string=? plain "")
+                    (set! parts (cons plain parts)))]
                  [else
+                  (set! in-table? #f)
                   (define plain (normalize-ws (strip-inline-markdown (strip-block-prefix line))))
                   (unless (string=? plain "")
                     (set! parts (cons plain parts)))])
@@ -1661,6 +1928,85 @@
         (if (string=? rest "") #f rest))
       #f))
 
+(define (table-body-row? line)
+  (define tline (str-trim line))
+  (cond
+    [(string=? tline "") #f]
+    [(str-prefix? tline "```") #f]
+    [(match-hr-line line) #f]
+    [(match-blockquote-line line) #f]
+    [(match-unordered-list-line line) #f]
+    [(match-ordered-list-line line) #f]
+    [else
+     (define-values (hlvl _htext) (match-atx-heading line))
+     (and (not hlvl)
+          (has-unescaped-pipe? line))]))
+
+(define (table-align-attr align)
+  (cond
+    [(eq? align 'left) " style=\"text-align:left\""]
+    [(eq? align 'center) " style=\"text-align:center\""]
+    [(eq? align 'right) " style=\"text-align:right\""]
+    [else ""]))
+
+(define (normalize-table-row cells col-count)
+  (define cur cells)
+  (define i 0)
+  (define acc '())
+  (run-iterative
+   (lambda () (< i col-count))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (< i col-count))
+         (cond
+           [(pair? cur)
+            (set! acc (cons (car cur) acc))
+            (set! cur (cdr cur))]
+           [else
+            (set! acc (cons "" acc))])
+         (set! i (+ i 1))
+         (inner (+ k 1))))))
+  (safe-reverse acc))
+
+(define (render-table-cells-html tag cells aligns lookup)
+  (define cur-c cells)
+  (define cur-a aligns)
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? cur-c))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 16) (pair? cur-c))
+         (define align (if (pair? cur-a) (car cur-a) 'none))
+         (set! acc
+               (cons (string-append "<" tag (table-align-attr align) ">"
+                                    (render-inline-md (car cur-c) lookup)
+                                    "</" tag ">")
+                     acc))
+         (set! cur-c (cdr cur-c))
+         (when (pair? cur-a)
+           (set! cur-a (cdr cur-a)))
+         (inner (+ k 1))))))
+  (safe-string-append (safe-reverse acc)))
+
+(define (render-table-html header-cells aligns body-rows lookup)
+  (define thead-html
+    (string-append "<thead><tr>"
+                   (render-table-cells-html "th" header-cells aligns lookup)
+                   "</tr></thead>"))
+  (define rows-html
+    (safe-map (lambda (row)
+                (string-append "<tr>"
+                               (render-table-cells-html "td" row aligns lookup)
+                               "</tr>"))
+              body-rows))
+  (string-append "<div class=\"md-table-wrap\"><table class=\"md-table\">"
+                 thead-html
+                 "<tbody>"
+                 (safe-string-append rows-html)
+                 "</tbody>"
+                 "</table></div>"))
+
 (define (markdown->html md [records '()])
   (if (not (string? md))
       ""
@@ -1741,6 +2087,42 @@
                         (flush-para!)
                         (flush-list!)
                         (flush-quote!)]
+                       [(and (has-unescaped-pipe? line)
+                             (pair? cur)
+                             (let* ([hdr (parse-table-row-cells line)]
+                                    [sep (match-table-separator-line (car cur))])
+                               (and sep
+                                    (pair? hdr)
+                                    (= (safe-length hdr) (safe-length sep))
+                                    (cons hdr sep))))
+                        => (lambda (hdr+sep)
+                             (flush-para!)
+                             (flush-list!)
+                             (flush-quote!)
+                             (set! cur (cdr cur))
+                             (define header-cells (car hdr+sep))
+                             (define aligns (cdr hdr+sep))
+                             (define col-count (safe-length header-cells))
+                             (define body-rows '())
+                             (run-iterative
+                              (lambda () (and (pair? cur) (table-body-row? (car cur))))
+                              (lambda ()
+                                (let row-inner ([m 0])
+                                  (when (and (< m 16) (pair? cur) (table-body-row? (car cur)))
+                                    (define raw-row (car cur))
+                                    (set! cur (cdr cur))
+                                    (set! body-rows
+                                          (cons (normalize-table-row (parse-table-row-cells raw-row) col-count)
+                                                body-rows))
+                                    (row-inner (+ m 1))))))
+                             (set! blocks
+                                   (cons (render-table-html header-cells aligns (safe-reverse body-rows) lookup)
+                                         blocks)))]
+                       [(match-hr-line line)
+                        (flush-para!)
+                        (flush-list!)
+                        (flush-quote!)
+                        (set! blocks (cons "<hr class=\"md-hr\">" blocks))]
                        [else
                         (define-values (hlvl htext) (match-atx-heading line))
                         (cond
