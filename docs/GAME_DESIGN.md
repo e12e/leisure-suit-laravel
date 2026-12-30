@@ -73,14 +73,39 @@ Every bundled world maps to a themed drink across three flights. Players return 
    - Flight 3 (client, storefront, and engineering handbook showcases) upstairs in `The VIP Lounge`.
 3. **Return loop:** Lefty reminds the player that `Lighter Fluid` brings them back to `/bar` from any world, and climbing `up` across the alley leads to authoring, voiceover recording, and publishing tools.
 
-## 5. Side Quests & Dual-Lens Mechanics
+## 5. Diegetic In-Game Terminal & Project-Room UX
+
+### Two-Level Mental Model (Project -> Rooms as Pages)
+
+- **Application / project level:** Each named application (`corporate-wiki`, `blog-wiki`, `nsfw-catalog`, or a user's forked sandbox) is a world.
+- **Page / section level:** Each room inside that world corresponds to a route/page/section (for example `/`, `/architecture`, and `/runbooks`).
+- Walking between rooms navigates the application; interacting with a room's **Terminal / Workstation** is how the player inspects or edits that page and system from inside Game mode.
+
+### What Already Exists
+
+- `core/compiler/rules.rkt` (`open screen "<tab>"`) already parses 9 targets: `form`, `datasheet`, `modern`, `vintage`, `vault`, `publish`, `self-host`, `admin`, and `media`.
+- `adapters/browser/web/computer-ui.js` (`<dialog id="computer-dialog">`) already renders 4 schema-driven screens with zero hardcoded world IDs: `Form View` (`Browse` / `Find` / `Layout`), `Datasheet View`, `Modern Web`, and `Vintage CRT / 1996`.
+- Only 2 of the 11 bundled worlds currently wire `open screen` props (`examples/leftys-crud-bar.lsl` via `Bar Terminal` and `/office` desks, and 1 rule in `examples/webapp-tutorial.lsl`). The remaining 9 worlds have no in-room terminal prop yet.
+
+### Target Diegetic Terminal Experience
+
+1. **Clean room stage outside the terminal.** In Game mode, keep the room backdrop, hotspots, and compact response/prompt uncluttered rather than stacking layered builder panels, forms, and text drawers around the viewport.
+2. **Step-up terminal takeover.** Using an in-room Terminal or Workstation opens a full-frame diegetic terminal overlay with a bezel, a status line showing the active project and current room/route, keyboard-first navigation, and `Esc` / `Log Out` returning directly to the room.
+3. **Unified terminal views for working on the system:**
+   - **Page / Record Editor (`Form` / `Datasheet`):** Create, edit, search, and version records or pages for the active room or whole project.
+   - **CRT / CLI Shell (`Vintage CRT` / command shell):** Run `artisan`-style commands (`route:list`, `search`, `edit`, `publish`, `diff`, `fork`) inside a green-phosphor or clean monospace terminal UI.
+   - **Live Web Preview (`Modern Web`):** Preview the room or project as its standalone website without leaving the terminal.
+   - **Spec & Studio (proposed `open screen "spec"` / `"build"` target):** Edit the `#lang lsl` source, format, compile, or submit a fork patch ([ADR 0030](adr/0030-user-sandboxes-forks-and-secure-merges.md)) directly from the terminal rather than leaving for a separate top-level workbench tab.
+4. **Standard terminal convention across worlds.** Web-app worlds (`corporate-wiki`, `blog-wiki`, `tiny-linkedin`, `nsfw-catalog`, `chirper`, `rss-reader`) can expose an optional diegetic Terminal/Desk hotspot per room (or via a reusable `Include "terminal".` stdlib pack) so Game mode consistently provides a direct terminal interface to the live application.
+
+## 6. Side Quests & Dual-Lens Mechanics
 
 - **PowerBuilder Trade Quest:** Order `$5` `Hot Soup` from Lefty inside `/bar`, carry it east to `/alley`, and trade it to `PowerBuilder Hawker` for `PowerBuilder License`.
 - **Lotus Peddler Trade:** Pay `$8` cash to `Lotus Seller` inside `/bar` for `Lotus License`.
 - **Retro Props:** `Bar Terminal` opens the OS/2 Warp Connect POS form view; `Elite Status Radio` plays the 1984 BBC Micro Order of Elite bulletin.
 - **Game / Web / Build Lenses:** Every object and drink in `/bar`, `/alley`, `/office`, and `/vip` corresponds to a live record and route accessible in Web mode and inspectable in Build mode.
 
-## 6. Community Mini-Games & Guest Taps
+## 7. Community Mini-Games & Guest Taps
 
 Aligned with [docs/GOALS.md](GOALS.md) and [ADR 0030](adr/0030-user-sandboxes-forks-and-secure-merges.md), community forks, custom mini-games, and alternate voiceover packs fit the fiction as **Guest Taps** on Lefty's chalkboard:
 
@@ -88,8 +113,10 @@ Aligned with [docs/GOALS.md](GOALS.md) and [ADR 0030](adr/0030-user-sandboxes-fo
 - Community-published forks and mini-games appear under `/u/@handle/<slug>` without altering the main system.
 - Approved patches submitted through `site_patches` can promote popular community rooms, mini-games, or voiceover packs into the canonical tap list after automated security gates and maintainer review.
 
-## 7. Current Implementation Gaps (Planned Follow-Up)
+## 8. Current Implementation Gaps (Planned Follow-Up)
 
 1. **Missing portal drinks & map entry:** Add `Workshop Matcha` (`webapp-tutorial`), `Workgroup Coffee` (`nsfw-catalog`), and `Handbook Earl Grey` (`corporate-wiki`), and add the `corporate-wiki` link to `The Bar Map` in `examples/leftys-crud-bar.lsl`.
 2. **Guided tour dialogue:** Expand Lefty's `talk`/`examine` rules in `examples/leftys-crud-bar.lsl` to walk players through the three drink flights and point `up` across the alley to Creative/Operator mode.
 3. **Creative mode trigger in `/office`:** Add a dedicated drafting/workbench desk in `Larrys Office` (`/office`) that switches directly to Build mode, New World creation, or Fork Sandbox once ADR 0030 lands.
+4. **Standard diegetic terminal pack:** Add `open screen "spec"` (or `"terminal"`) in `core/compiler/rules.rkt` and `adapters/browser/web/computer-ui.js` (adding a Spec/CLI tab and full-frame terminal presentation), and wire an optional `Include "terminal".` / in-room terminal prop across application worlds (`blog-wiki`, `tiny-linkedin`, `chirper`, `rss-reader`, `nsfw-catalog`, `corporate-wiki`).
+5. **Standalone game-mode chrome:** Strip remaining workbench layers when viewing a world in dedicated Game mode so the room stage and its diegetic terminal are the entire interface.
