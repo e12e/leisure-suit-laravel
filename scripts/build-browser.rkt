@@ -54,6 +54,7 @@
     "theme-init.js"
     "style.css"
     "app.js"
+    "lazy-modules.js"
     "stage.js"
     "modes.js"
     "modes/catalog-pack.js"

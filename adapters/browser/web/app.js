@@ -32,7 +32,12 @@ import {
 import { createModesController, readModeFromLocation, readSurfaceFromLocation } from "./modes.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import { initAuthControls } from "./auth.js";
-import { createVaultController, generateAiImage } from "./auth/vault.js";
+import {
+  loadAiIntentModule,
+  loadVaultModule,
+  loadVoteBoardModule,
+  looksLikeVoteCommand,
+} from "./lazy-modules.js";
 import { initTrackerControls } from "./tracker.js";
 import {
   buildMobileThingActions,
@@ -42,8 +47,6 @@ import {
 import { createReaderModalController } from "./reader-modal.js";
 import { createComposeModalController } from "./compose-modal.js";
 import { createSearchModalController } from "./search-modal.js";
-import { createBrowserIntentController } from "./ai-intent.js";
-import { createVoteBoardController, parseVoteCommand } from "./vote-board.js";
 import {
   createMediaCaptureController,
   deleteCustomPoster,
@@ -1526,7 +1529,9 @@ async function executeCommandString(cmdText) {
     announce(missingRes.messages[0]);
     return missingRes;
   }
-  const voteIntent = parseVoteCommand(trimmed);
+  const voteIntent = looksLikeVoteCommand(trimmed)
+    ? (await loadVoteBoardModule()).parseVoteCommand(trimmed)
+    : { matched: false, action: "", title: "" };
   if (voteIntent.matched) {
     await appState.voteBoard?.openDialog?.({
       title: voteIntent.action === "suggest" ? voteIntent.title : "",
@@ -2177,6 +2182,7 @@ function setupEventListeners() {
       if (dom.posterAiGenerateBtn) dom.posterAiGenerateBtn.disabled = true;
       setPosterCustomizeStatus("Generating replacement poster via BYOK Gemini...");
       try {
+        const { generateAiImage } = await loadVaultModule();
         const res = await generateAiImage({
           siteSlug,
           roomId: appState.scene?.room?.id || "",
@@ -2526,13 +2532,30 @@ async function initApp() {
     dialogEl: dom.authDialog,
     adminDialogEl: dom.adminDialog,
   });
-  appState.vaultController = createVaultController({
-    dialogEl: dom.vaultDialog,
-    bodyEl: dom.vaultDialogBody,
-    statusEl: dom.vaultDialogStatus,
-    closeBtnEl: dom.vaultCloseBtn,
-    app: window.lslApp,
-  });
+  appState.vaultController = (() => {
+    let instance = null;
+    let loading = null;
+    const ensureLoaded = async () => {
+      if (instance) return instance;
+      if (!loading) {
+        loading = loadVaultModule().then(({ createVaultController }) => {
+          instance = createVaultController({
+            dialogEl: dom.vaultDialog,
+            bodyEl: dom.vaultDialogBody,
+            statusEl: dom.vaultDialogStatus,
+            closeBtnEl: dom.vaultCloseBtn,
+            app: window.lslApp,
+          });
+          return instance;
+        });
+      }
+      return loading;
+    };
+    return {
+      openDialog: async (...args) => (await ensureLoaded()).openDialog(...args),
+      closeDialog: () => instance?.closeDialog?.(),
+    };
+  })();
 
   if (typeof window.matchMedia === "function") {
     const mql = window.matchMedia("(max-width: 767px)");
@@ -2644,17 +2667,34 @@ async function initApp() {
     },
   });
 
-  appState.voteBoard = createVoteBoardController({
-    dialogEl: dom.voteDialog,
-    titleEl: dom.voteDialogTitle,
-    bodyEl: dom.voteDialogBody,
-    closeBtnEl: dom.voteCloseBtn,
-    app: window.lslApp,
-    onAnnounce: announce,
-    onSyncChange: () => {
-      void appState.syncController?.notifyMediaQueued?.();
-    },
-  });
+  appState.voteBoard = (() => {
+    let instance = null;
+    let loading = null;
+    const ensureLoaded = async () => {
+      if (instance) return instance;
+      if (!loading) {
+        loading = loadVoteBoardModule().then(({ createVoteBoardController }) => {
+          instance = createVoteBoardController({
+            dialogEl: dom.voteDialog,
+            titleEl: dom.voteDialogTitle,
+            bodyEl: dom.voteDialogBody,
+            closeBtnEl: dom.voteCloseBtn,
+            app: window.lslApp,
+            onAnnounce: announce,
+            onSyncChange: () => {
+              void appState.syncController?.notifyMediaQueued?.();
+            },
+          });
+          return instance;
+        });
+      }
+      return loading;
+    };
+    return {
+      openDialog: async (...args) => (await ensureLoaded()).openDialog(...args),
+      closeDialog: () => instance?.closeDialog?.(),
+    };
+  })();
 
   appState.readerModal = createReaderModalController({
     dialogEl: dom.readerDialog,
@@ -2743,20 +2783,48 @@ async function initApp() {
     };
   })();
 
-  appState.aiIntentController = createBrowserIntentController({
-    slotEl: dom.aiIntentSlot,
-    feedbackEl: dom.aiIntentFeedback,
-    onConfirmAction: async (intent) => {
-      const payload = intent.name ? { name: intent.name } : {};
-      await executeStructuredAction(
-        intent.verb,
-        intent.direct,
-        intent.indirect,
-        payload,
-      );
-    },
-    onAnnounce: announce,
-  });
+  appState.aiIntentController = (() => {
+    let instance = null;
+    let loading = null;
+    const ensureLoaded = async () => {
+      if (instance) return instance;
+      if (!loading) {
+        loading = loadAiIntentModule().then(({ createBrowserIntentController }) => {
+          instance = createBrowserIntentController({
+            slotEl: dom.aiIntentSlot,
+            feedbackEl: dom.aiIntentFeedback,
+            onConfirmAction: async (intent) => {
+              const payload = intent.name ? { name: intent.name } : {};
+              await executeStructuredAction(
+                intent.verb,
+                intent.direct,
+                intent.indirect,
+                payload,
+              );
+            },
+            onAnnounce: announce,
+          });
+          return instance;
+        });
+      }
+      return loading;
+    };
+    dom.parserInput?.addEventListener("focus", () => {
+      void ensureLoaded();
+    }, { once: true });
+    return {
+      getMode: () => (instance ? instance.getMode() : "off"),
+      translate: async (...args) => (await ensureLoaded()).translate(...args),
+      showFeedback: (msg, opts) => {
+        if (!instance && !msg) return;
+        if (instance) {
+          instance.showFeedback(msg, opts);
+        } else {
+          void ensureLoaded().then((ctrl) => ctrl.showFeedback(msg, opts));
+        }
+      },
+    };
+  })();
 
   appState.companionModal = (() => {
     let instance = null;

@@ -1952,13 +1952,13 @@ Today, *Leisure Suit Laravel* proves the core idea locally (`mise run serve -- -
 - **Demo-to-Source links ([`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):** Add visible `Source on GitHub` and `Build Transcript` links in the rendered static HTML header/footer and in published `/u/:handle/:slug` pages so both visitors and crawlers can move cleanly between demo and repo.
 - **Clarity without clutter:** Replace raw `Mode: PROBING...` initial HTML text with explicit status copy, add concise tooltips/sublabels clarifying that switching `Adventure` / `Live Spec` / `Browse Site` / `Wizard` views the same live state, and expose static HTML fallback labels for voice/music slots.
 
-#### Wave B (PR #35) — Portable Live `#lang lsl` Compiler & Side-by-Side "Live Spec" Mode
+#### Wave B ([PR #35](https://github.com/e12e/leisure-suit-laravel/pull/35)) — Portable Live `#lang lsl` Compiler & Side-by-Side "Live Spec" Mode
 - **Portable runtime compiler (`core/lsl-compiler.rkt` + [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)):** Implement a portable `#lang racket/base` `#lang lsl` parser/compiler (compilable via RacketScript into `dist/`) producing the exact `world-spec` IR from `core/world.rkt` with line-numbered diagnostics. Export `compileLslSource(sourceText)` and `initCustomWorld(sourceText)` to JS.
 - **Side-by-side `Live Spec` mode ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js), [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html)):**
   - Left pane: editable Inform 7-like `.lsl` source editor with live compile status, starter templates (`Blog & Wiki`, `Tiny LinkedIn`, `Lefty's Bar`, `Blank Authenticated App`), and line-level error reporting.
   - Right pane: live rendered website view of that exact `.lsl` specification (routes, records, create/edit/delete forms, generated SQLite/D1 `CREATE TABLE` DDL preview, and live HTTP status telemetry) that updates immediately as you edit the prose.
 
-#### Wave C (PR #36) — Industrial-Grade Data, Real Passkey Auth Binding & Live Edge App Runtime
+#### Wave C ([PR #36](https://github.com/e12e/leisure-suit-laravel/pull/36)) — Industrial-Grade Data, Real Passkey Auth Binding & Live Edge App Runtime
 - **Schema & rulebook upgrades ([`lang/grammar.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/grammar.rkt), `core/world.rkt`, `core/rulebooks.rkt`, `core/lsl-compiler.rkt`):**
   - Property types and constraints: `email`, `url`, `markdown`, `date`, `enum`, plus `required` and `unique` modifiers returning deterministic `422` field errors.
   - Authorization predicates tied to real user sessions: `when the visitor is not authenticated`, `when the visitor is not the owner`, `when the visitor has role "admin"`.
@@ -1968,7 +1968,7 @@ Today, *Leisure Suit Laravel* proves the core idea locally (`mise run serve -- -
   - Add a D1 migration (`lsl_source TEXT` on `sites`) so publishing a custom `.lsl` app from `Live Spec` / `Wizard` deploys the actual specification.
   - Upgrade `/u/:handle/:slug` and `/u/:handle/:slug/<route>` on the Cloudflare Worker to execute the stored `.lsl` spec (multi-page HTML routes, JSON REST API, server-side search, `401`/`403`/`422` rulebook enforcement, and real Passkey-protected write actions).
 
-#### Wave D (PR #37) — Cohesive Early-'90s Style, Music & Gritty LA Street-Noir
+#### Wave D ([PR #37](https://github.com/e12e/leisure-suit-laravel/pull/37)) — Cohesive Early-'90s Style, Music & Gritty LA Street-Noir
 - **Early-'90s Audio Upgrade ([`core/tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tracker.rkt), [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js), [`adapters/browser/web/assets/leftys-theme.mod`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/leftys-theme.mod)):**
   - Upgrade synthesis and generated `.mod` PCM samples from 8-bit chiptune square/saw waves to early-'90s **Roland MT-32 / Sound Blaster / Amiga 500** instrumentation: FM electric piano, slap/picked synth bass, sax/brass lead, chorus pad, and punchier 90s percussion, while keeping full vintage `.mod` playback compatibility.
 - **Gritty Early-'90s LA Street-Noir Plates (`adapters/browser/web/assets/*-noir-plate.webp`, [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js)):**
@@ -2002,13 +2002,13 @@ Updated the v3 plan to incorporate **MCP access for both the main project and ev
 - **[`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) & [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js):** Add visible `Source on GitHub` and `Build Transcript` links in the rendered static HTML header/footer and in published `/u/:handle/:slug` pages.
 - **Clarity:** Replace `Mode: PROBING...` initial HTML text with explicit status copy, add tooltips/sublabels clarifying that switching modes views the same live state, and include static HTML fallback text inside the audio/voice slots.
 
-#### Wave B (PR #35) — Portable Live `#lang lsl` Compiler & Side-by-Side "Live Spec" Mode
+#### Wave B ([PR #35](https://github.com/e12e/leisure-suit-laravel/pull/35)) — Portable Live `#lang lsl` Compiler & Side-by-Side "Live Spec" Mode
 - **Portable runtime compiler (`core/lsl-compiler.rkt`, [`adapters/browser/entry.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt)):** Pure `#lang racket/base` parser/compiler compiling arbitrary `#lang lsl` source text into `core/world.rkt` IR structs on both native Racket and RacketScript ES6 JS (`compileLslSource`, `initCustomWorld`, line-numbered diagnostics, and SQLite/D1 DDL generation).
 - **Side-by-side `Live Spec` mode ([`adapters/browser/web/modes.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes.js), [`adapters/browser/web/index.html`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html)):**
   - Left pane: editable Inform 7-like `.lsl` editor with live diagnostics and starter templates (`Blog & Wiki`, `Tiny LinkedIn`, `Lefty's Bar`, `Blank Authenticated App`).
   - Right pane: live browsable site preview of that exact `.lsl` spec (routes, CRUD forms, generated SQL DDL, HTTP status telemetry, and live jump into `Adventure` view).
 
-#### Wave C (PR #36) — Industrial-Grade Data, Real Passkey Auth Binding & Live Edge App Runtime
+#### Wave C ([PR #36](https://github.com/e12e/leisure-suit-laravel/pull/36)) — Industrial-Grade Data, Real Passkey Auth Binding & Live Edge App Runtime
 - **Schema & rulebook extensions ([`lang/grammar.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/grammar.rkt), `core/world.rkt`, `core/rulebooks.rkt`, `core/lsl-compiler.rkt`):**
   - Typed and validated fields: `email`, `url`, `markdown`, `date`, `enum`, plus `required` and `unique` modifiers returning deterministic `422` errors.
   - Real identity guards: `when the visitor is not authenticated`, `when the visitor is not the owner`, `when the visitor has role "admin"`.
@@ -2017,7 +2017,7 @@ Updated the v3 plan to incorporate **MCP access for both the main project and ev
   - Bind the Cloudflare D1 WebAuthn Passkey session (`user.id`, `user.handle`, `isOwner`) directly into `.lsl` rule evaluation.
   - Add `lsl_source TEXT` column to D1 `sites` and run the user's compiled `.lsl` specification at `/u/:handle/:slug` and `/u/:handle/:slug/<route>` (multi-page HTML + JSON REST routes, search, `401`/`403`/`422` rulebook enforcement, and Passkey-protected write actions).
 
-#### Wave D (PR #37) — MCP Access for Main Project & Every Generated Project + Blind / Visually Impaired Audio I/O
+#### Wave D ([PR #37](https://github.com/e12e/leisure-suit-laravel/pull/37)) — MCP Access for Main Project & Every Generated Project + Blind / Visually Impaired Audio I/O
 - **Model Context Protocol (MCP) — Main Project & Generated Projects (new ADR 0010, `adapters/mcp/`, [`adapters/server/http.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt), [`adapters/edge/cloudflare/src/worker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js)):**
   - Implement JSON-RPC 2.0 MCP (`initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`) strictly enforcing `.lsl` rulebooks and schema validation (never raw SQL).
   - **Main project local Stdio MCP:** `adapters/mcp/stdio.mjs` (`mise run mcp -- --world <file.lsl>`) plus documented client config snippet for Antigravity / Claude Desktop / Cursor.
@@ -2029,7 +2029,7 @@ Updated the v3 plan to incorporate **MCP access for both the main project and ev
   - **Dual audio input path:** Uses Web Speech `SpeechRecognition` when available, automatically falls back to `MediaRecorder` -> `POST ./api/voice` (`whisper.cpp`) when connected to the local server on browsers without `SpeechRecognition` (such as Firefox), and provides spoken OS-dictation guidance when neither is available.
   - **Dual `aria-live` regions & accessible generated sites:** Separate `aria-live="polite"` status and `aria-live="assertive"` error alert regions in both the main app and every published `/u/:handle/:slug` site, plus a built-in `Read Page Aloud` and `Voice Command` bar on generated sites.
 
-#### Wave E (PR #38) — Cohesive Early-'90s Audio/Visual Upgrade (`1991–1993` VGA/MT-32 & Gritty LA Street-Noir)
+#### Wave E ([PR #38](https://github.com/e12e/leisure-suit-laravel/pull/38)) — Cohesive Early-'90s Audio/Visual Upgrade (`1991–1993` VGA/MT-32 & Gritty LA Street-Noir)
 - **Early-'90s Music Upgrade ([`core/tracker.rkt`](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tracker.rkt), [`adapters/browser/web/tracker.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tracker.js), [`adapters/browser/web/assets/leftys-theme.mod`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/leftys-theme.mod)):** Upgrade synthesis and generated `.mod` PCM samples to early-'90s Roland MT-32 / Sound Blaster / Amiga 500 timbre (FM electric piano, slap/picked synth bass, sax/brass lead, chorus pad, punchier 90s percussion) while keeping full vintage `.mod` playback.
 - **Gritty Early-'90s LA Street-Noir Plates (`adapters/browser/web/assets/*-noir-plate.webp`, [`adapters/browser/web/stage.js`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/stage.js)):** Regenerate the 5 photorealistic plates as worn-down early-'90s Los Angeles street-noir inspired by present-day *The Terminator* / *Terminator 2*, *Blade Runner*, and early-'90s thrillers (cracked rain-soaked concrete, chain-link fences, buzzing fluorescent tubes, sodium-vapor lamps, payphones, chipped paint, faded vinyl booths, scuffed linoleum, 35mm grain).
 - **Consistent UI Chrome ([`adapters/browser/web/style.css`](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/style.css)):** Unify styling across `Adventure`, `Live Spec`, `Browse Site`, and `Wizard` for both `Early '90s VGA` and `Gritty '90s LA Noir`.
@@ -2097,7 +2097,7 @@ _Tools invoked: `update_steps`, `update_focus` x3, `run_command` x5, `read_file`
 
 #### Assistant (2026-12-04 23:33 UTC)
 
-`tests/test-stage-smoke.mjs` passed. Waiting for the browser bundle build (`task-2023`) to finish before running the remaining Wave A smoke tests and opening PR #35.
+`tests/test-stage-smoke.mjs` passed. Waiting for the browser bundle build (`task-2023`) to finish before running the remaining Wave A smoke tests and opening [PR #35](https://github.com/e12e/leisure-suit-laravel/pull/35).
 
 _Tools invoked: `update_focus`, `run_command` x15, `read_file` x2, `edit_file` x6_
 
@@ -9925,4 +9925,2399 @@ Waiting for `scripts/build-browser.rkt --force` to complete.
 
 _Tools invoked: `run_command` x2_
 
+#### Assistant (2026-12-09 20:07 UTC)
+
+All verification gates passed (`218` Racket tests, `22/22` tutorial snippets, `check-assets.rkt`, `build-browser.rkt`, Cloudflare Worker dry-run, Node Stage 2 CI, `export-transcript`, and `check-hygiene`). Staging changes to commit and push to `main`.
+
+_Tools invoked: `run_command` x6, `update_steps`, `update_focus`_
+
+#### Assistant (2026-12-09 20:08 UTC)
+
+Commit `68cb556` pushed to `main`. Checking GitHub Actions runs.
+
+_Tools invoked: `run_command` x3, `update_focus`_
+
+#### Assistant (2026-12-09 20:08 UTC)
+
+Three GitHub Actions workflows (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages Demo`) are queued/in progress for commit `68cb556`. Waiting 90 seconds before checking run status.
+
+_Tools invoked: `schedule`_
+
+#### Assistant (2026-12-09 20:08 UTC)
+
+Scheduled 90-second wakeup to check workflow status. End of turn while workflows run.
+
+#### Assistant (2026-12-09 20:10 UTC)
+
+All three workflows (`CI` `48394106274`, `Deploy Cloudflare Edge Worker` `48394106307`, `Deploy GitHub Pages Demo` `48394106216`) are still in progress at ~1m42s. Waiting 120 seconds before checking again.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-09 20:10 UTC)
+
+Scheduled 120-second wakeup to verify workflow completion. End of turn.
+
+#### Assistant (2026-12-09 20:12 UTC)
+
+`Deploy Cloudflare Edge Worker` and `Deploy GitHub Pages Demo` both succeeded, and `hygiene-and-assets` in CI succeeded. Checking redirected template status codes and waiting 90 seconds for the remaining CI jobs (`racket-build-and-test` and `node-tests-and-smoke`).
+
+_Tools invoked: `run_command` x8, `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `schedule`_
+
+#### Assistant (2026-12-09 20:12 UTC)
+
+Live Cloudflare endpoints returned 200 (`corporate-shell`, `wiki-handbook`, and `js-entry.js`) and `sw.js` serves `lsl-shell-v25`. Waiting 90 seconds for CI run `48394106274`.
+
+#### Assistant (2026-12-09 20:14 UTC)
+
+Step 9 (`Verify RacketScript core portability, tutorial snippets, and D1 dry-run`) passed in CI run `48394106274`. Waiting 90 seconds for `Build browser ES6 bundle` and `node-tests-and-smoke` to finish.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-09 20:14 UTC)
+
+Waiting for CI run `48394106274` completion notification.
+
+#### Assistant (2026-12-09 20:15 UTC)
+
+CI run `48394106274` completed with `success` across `hygiene-and-assets`, `racket-build-and-test`, and `node-tests-and-smoke`. Synthesizing and privately uploading the Google Drive audio summary.
+
+_Tools invoked: `run_command`, `read_file`, `update_steps`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-09 20:16 UTC)
+
+Waiting for `edge-tts` MP3 synthesis to finish.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-09 20:17 UTC)
+
+[Audio Summary (en-GB-SoniaNeural, MP3, 138.05s, 828288 B, 48000 bps)](https://drive.google.com/file/d/1SmmYW6GAETnu5A34yy5r4sjEqH481sxO/view?usp=drivesdk)
+
+Waves A, B, and C are implemented, verified locally and in GitHub Actions, pushed to `main` as commit `68cb556`, and live on `https://lsl.updraft.work`.
+
+### Wave A — Racket TAL/METAL Core and Unified Rendering
+- Implemented Zope TAL/METAL parsing, evaluation, and macro expansion in pure portable Racket ([tal-html-parse.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tal-html-parse.rkt), [tal-metal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tal-metal.rkt), [tal-context.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tal-context.rkt), [tal-builtins.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tal-builtins.rkt)) plus `#lang lsl/tal` compile-time `html-parsing` support ([tal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/tal.rkt), [reader.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tal/lang/reader.rkt), [info.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/info.rkt)).
+- Added pure Racket Markdown-to-HTML rendering and wiki backlink computation in [format.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/format.rkt).
+- Unified browser ES6 exports, Cloudflare Worker SSR, static bundle generation, native Racket HTTP SSR, and `artisan render:site` onto the core Racket TAL/METAL engine ([entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt), [render.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/render.js), [deploy.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/deploy.js), [static-bundle.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/static-bundle.js), [transport.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/transport.js), [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt), [artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt)), bumped the Service Worker cache to `lsl-shell-v25` in [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js), and deleted the old JS TAL implementation and Python template sync script.
+
+### Wave B — `#lang lsl` Contracts, Stdlib Bundles, Hooks, and Docs
+- Extended [lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt), [world.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world.rkt), [rulebooks.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/rulebooks.rkt), [actions.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/actions.rkt), and [reader.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/reader.rkt) with `Include` bundles (`"corporate-site"`, `"blog"`, `"passkey-auth"`), `Layout "<name>" uses [template] "<tmpl>".`, `Slot "<name>" is "...".`, compile-time layout/slot validation diagnostics, implicit `Home` section synthesis for `Deploy as web only.` specs, and `Before rendering` / `After saving` hooks.
+- Added the custom HTML5 TAL/METAL template override drawer to [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js), added [corporate-site.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/corporate-site.lsl), updated [00-quickstart-wiki.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/00-quickstart-wiki.md), and recorded [0026-racket-tal-metal-and-unified-core-rendering.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0026-racket-tal-metal-and-unified-core-rendering.md).
+
+### Wave C — Python-to-Racket Build, CI, and Ops Migration
+- Ported active build, CI, hygiene, asset, transcript, and Cloudflare D1 tooling to Racket and POSIX shell: [run-racket.sh](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/run-racket.sh), [build-browser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-browser.rkt), [check-tutorial-snippets.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check-tutorial-snippets.rkt), [check-assets.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check-assets.rkt), [check-hygiene.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/check-hygiene.rkt), [export-transcript.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/export-transcript.rkt), [apply-d1-schema.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/apply-d1-schema.rkt), [reset-edge-passkeys.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/reset-edge-passkeys.rkt), [run-ci.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/run-ci.rkt), and [run_ci_node.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/run_ci_node.mjs).
+- Added `d1:migrate` and `edge:reset-passkeys` to [artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt), updated [ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml), [deploy-edge.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/deploy-edge.yml), [pages.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/pages.yml), [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml), [AGENTS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/AGENTS.md), and the affected unit and E2E suites, and removed the 9 migrated Python scripts while keeping the optional offline media/Whisper Python scripts outside CI.
+
+### Verification, CI, and Live Endpoint Results
+- `raco make`: exited 0 across core, lang, `tal/lang/reader.rkt`, examples, adapters, scripts, and tests.
+- `racket scripts/check-assets.rkt`: exited 0.
+- `racket scripts/check-tutorial-snippets.rkt`: exited 0 (`22/22` `#lang lsl` snippets verified across `12` tutorial files under `#lang lsl` and RacketScript).
+- `racket scripts/apply-d1-schema.rkt --dry-run`: exited 0.
+- `raco test -j 4 tests/`: exited 0 (`218` tests passed).
+- `racket scripts/build-browser.rkt --force`: exited 0 (`precache=192` files).
+- `npm --prefix adapters/edge/cloudflare run build` and `deploy:dry-run`: exited 0 (`3,914.15 kB` bundle, `Read 1204 files`, `718.74 KiB` gzipped upload).
+- `racket scripts/run-ci.rkt --node-only --skip-e2e` and `node scripts/run_ci_node.mjs --skip-e2e`: exited 0 (`7/7` Stage 2 checks passed in `5.57s` and `5.27s`).
+- `mise run export-transcript`: exited 0 (`docs/provenance/TRANSCRIPT.md`, `9915` lines, `34` PRs, `0` verification findings).
+- `mise run check-hygiene`: exited 0 (`0` secret patterns across `351` tracked files / `143` commits / `1331` blobs; `0` host paths across `283` runnable config/source files).
+- GitHub Actions on `68cb556`: `CI` (`48394106274`: `hygiene-and-assets`, `racket-build-and-test`, `node-tests-and-smoke`), `Deploy Cloudflare Edge Worker` (`48394106307`), and `Deploy GitHub Pages Demo` (`48394106216`) all completed with `success`.
+- Live endpoints on `https://lsl.updraft.work`: `/sw.js` serves `lsl-shell-v25`, `/templates/corporate-shell.html` and `/templates/wiki-handbook.html` redirect `307` to `200`, and `/js-entry.js` returns `200`.
+
+_Tools invoked: `run_command` x4, `update_steps`_
+
+### Turn 167 — User (2026-12-09 22:03 UTC)
+
+Any more changes planned?
+
+#### Assistant (2026-12-09 22:04 UTC)
+
+Synthesizing the audio summary for the remaining plan status. Waiting for completion.
+
+_Tools invoked: `read_file` x4, `exit_plan_mode`, `write_file` x2, `run_command` x3_
+
+#### Assistant (2026-12-09 22:05 UTC)
+
+[Audio Summary (en-GB-SoniaNeural, MP3, 58.22s, 349344 B, 48000 bps)](https://drive.google.com/file/d/1lb-bl7AU3Yo4Y2aqKFMHSRpSfLAwuMlm/view?usp=drivesdk)
+
+No further changes are queued or in progress.
+
+All three waves of [lsl-racket-tal-build-plan-2026-12-09.md](<local-artifact>) and the milestones from [lsl-architecture-research-2026-12-09.md](<local-artifact>)—including the `"wiki"`, `"corporate-site"`, `"blog"`, `"directory"`, `"auth"`, `"passkey-auth"`, `"crud"`, `"publishing"`, and `"design/<preset>"` `Include` bundles in [lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/lsl-compiler.rkt#L1968-L2038)—are complete, committed on `main` (`68cb556`), passing in CI, and live on `https://lsl.updraft.work`.
+
+Only two optional, unscheduled follow-ups exist if you decide you want them later:
+
+1. **Migrate the remaining two offline ops helpers to Racket:** Moving [download_whisper_model.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/download_whisper_model.py) and [upload_voice_pack_r2.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/upload_voice_pack_r2.py) into [artisan.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/cli/artisan.rkt). The five offline Pillow/`edge-tts` media generator scripts ([encode_noir_plates.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/encode_noir_plates.py), [generate_noir_sprite.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_noir_sprite.py), [generate_pwa_icons.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_pwa_icons.py), [generate_retro_posters.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_retro_posters.py), [generate_voice_pack.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_voice_pack.py)) intentionally remain outside CI.
+2. **Optional local E2E / live browser walkthrough:** Running the full Chromium E2E suite (`mise run test-e2e`, since local and CI Stage 2 runs used `--skip-e2e`) or testing the Studio custom HTML5 TAL/METAL template override and [corporate-site.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/corporate-site.lsl) end-to-end in a live browser on `https://lsl.updraft.work`.
+
 _Tools invoked: `run_command` x3_
+
+### Turn 168 — User (2026-12-09 22:10 UTC)
+
+I discovered a timely post on web performance and simplicity. Could we create an (initially private) fork of relevant repo - and see if we could implement an enterprise lsl version of StarMaster/NextFaster (NextStar For Workgroups, NSFW)?
+
+https://open-letter-web-devs.stardustdb.com/
+
+#### Assistant (2026-12-09 22:16 UTC)
+
+Starting implementation of NextStar For Workgroups 3.11 (NSFW) in a new private fork `e12e/open-letter-web-devs`. Creating the private GitHub repository and cloning upstream locally.
+
+_Tools invoked: `update_focus` x3, `run_command` x23, `search_web`, `ask_question`, `exit_plan_mode`, `update_steps`, `read_file`_
+
+#### Assistant (2026-12-09 22:17 UTC)
+
+The private GitHub repository creation failed because the active `GH_TOKEN` PAT lacks `createRepository` permission, while the upstream clone at `<local-home>` succeeded. Proceeding with local remote setup and building `nsfw-lsl/` locally so it can be pushed once the empty private repository is created on GitHub.
+
+_Tools invoked: `run_command` x2, `read_file` x7, `enter_plan_mode`, `exit_plan_mode`, `update_steps`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-09 22:20 UTC)
+
+All `nsfw-lsl/` modules compiled cleanly. Running RackUnit integration tests and seeding the 12,000-SKU demo database.
+
+_Tools invoked: `run_command` x14, `read_file` x9, `write_file` x16, `update_steps` x4, `update_focus` x4, `edit_file` x4_
+
+#### Assistant (2026-12-09 22:22 UTC)
+
+Synthesizing the audio summary for the `nsfw-lsl` build. Waiting for completion.
+
+_Tools invoked: `read_file` x6, `edit_file` x3, `run_command` x10, `update_focus` x2, `enter_plan_mode`, `exit_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-09 22:23 UTC)
+
+Google Drive API returned a per-minute rate limit (`403 RATE_LIMIT_EXCEEDED`) when fetching the URL for uploaded file `1kFJ8ySZLYygWToizhG3GX9AV4N6aX_bC`. Waiting 25 seconds before retrying.
+
+_Tools invoked: `run_command` x3, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-09 22:23 UTC)
+
+Waiting 25 seconds before retrying `gdrive readonly url`.
+
+#### Assistant (2026-12-09 22:24 UTC)
+
+[Audio Summary (en-GB-SoniaNeural, MP3, 122.69s, 736128 B, 48000 bps)](https://drive.google.com/file/d/1kFJ8ySZLYygWToizhG3GX9AV4N6aX_bC/view?usp=drivesdk)
+
+Built, tested, benchmarked, and committed **NextStar For Workgroups 3.11 (NSFW)** locally under `<local-home>` on branch `main` (commit `7b56f02`, 17 files, zero upstream files modified).
+
+### Repository Status
+- **Local clone:** `<local-home>` (`upstream` = `https://github.com/delaneyj/open-letter-web-devs.git`, `origin` = `[REDACTED_EMAIL]:e12e/open-letter-web-devs.git`).
+- **GitHub push block:** Creating the empty private repository `e12e/open-letter-web-devs` failed because the active personal access token in `GH_TOKEN` returned `GraphQL: Resource not accessible by personal access token (createRepository)`. Once you create the empty private repository `e12e/open-letter-web-devs` on GitHub (or grant `createRepository`), push with:
+  ```sh
+  git -C <local-home> push -u origin main
+  ```
+
+### Implemented Modules (`nsfw-lsl/`)
+- **Specification & Templates:** [app.lsl](<local-artifact>) (`#lang lsl`, `Deploy as web only.`, `corporate-site` + `passkey-auth` includes, `Requisition` and `WorkgroupNotice` kinds, sections, `Before rendering` / `After saving` hooks) and Phase 1 Zope TAL/METAL templates ([templates.rkt](<local-artifact>), [shell.html](<local-artifact>), [catalog.html](<local-artifact>), [product.html](<local-artifact>), [order.html](<local-artifact>), [wishlist.html](<local-artifact>), [account.html](<local-artifact>), [architecture.html](<local-artifact>)) styled by [workgroups.css](<local-artifact>).
+- **Storage, Seeder, & HTTP Server:** [db.rkt](<local-artifact>) (SQLite WAL with the upstream StarMaster schema, FTS5 prefix search, salted SHA-256 auth, guest cart merge, wishlists, atomic PO placement, and `workgroup_audit_log`), [seed.rkt](<local-artifact>), and [server.rkt](<local-artifact>) (thread-safe HTML cache, p50/p95 telemetry, same-origin POST checks, `HttpOnly` session/guest/theme cookies).
+- **Tests, Benchmark, & Docs:** [test-nsfw.rkt](<local-artifact>), [bench.rkt](<local-artifact>), [README.md](<local-artifact>), and [.gitignore](<local-artifact>).
+
+### Verification & Local Benchmark Results
+- **Integration suite (`raco test nsfw-lsl/tests/test-nsfw.rkt`):** `2 tests passed`, exit 0 (covers `#lang lsl` spec compilation, catalog routes, FTS5 search, cross-origin POST `403`, theme cookie persistence, guest cart add, operator signup + cart merge, wishlist toggle, PO checkout + `workgroup_audit_log`, architecture/analytics views, and zero `<script` tags).
+- **Seeder (`seed.rkt --products 12000`):** Seeded `12000` SKUs across `8` collections into `nsfw-lsl/data/nsfw-demo.db` in `502 ms`.
+- **Self-contained benchmark (`bench.rkt --spawn --db nsfw-lsl/data/nsfw-demo.db`):**
+  - **Code size (`nsfw-lsl/`, excl tests):** `2655` non-blank/non-comment lines across Racket, `#lang lsl`, HTML templates, and CSS; `0 B` client JS (`0 <script> tags`).
+  - `c=1`: `5940` reqs, `0` errors, `2987.5 req/s`, `p50=0.30ms`, `p95=0.42ms`, `p99=0.52ms`, avg HTML `12783 B`.
+  - `c=16`: `10611` reqs, `0` errors, `5308.3 req/s`, `p50=2.83ms`, `p95=4.67ms`, `p99=5.19ms`, avg HTML `12787 B`.
+  - `c=64`: `9837` reqs, `0` errors, `4910.8 req/s`, `p50=10.72ms`, `p95=21.58ms`, `p99=42.34ms`, avg HTML `12806 B`.
+
+_Tools invoked: `run_command`_
+
+### Turn 169 — User (2026-12-09 22:20 UTC)
+
+Just a note for future possible planning and to do nothing to act on immediately. It would be nice if we could do at least the first calendar door of Advent of Code as well. Ideally we'd do all up to wherever we are when we release, so at least up to the 8th of December.
+
+On the one hand we don't want to force spoilers on people. We don't want to spend too much time on it but it would be nice to see if we could actually do it. We'll spend some time investigating that but again, nothing to be implemented immediately, just something to think about. 
+
+https://adventofcode.com/
+
+#### Assistant (2026-12-09 22:24 UTC)
+
+Noted; no changes or investigation started.
+
+A few constraints worth keeping in mind when you decide to look into Advent of Code later:
+
+- **Spoiler protection:** Each calendar door (Days 1–8+) can stay behind an explicit opt-in spoiler toggle or separate `/advent/` route so players and visitors never see solutions or puzzle mechanics unprompted.
+- **AoC copyright and input rules:** Advent of Code asks repositories not to redistribute official puzzle prose or personal puzzle inputs. Doors can accept a user-pasted input (or a synthetic sample input) and run the solver locally in browser/Racket without bundling copyrighted text or inputs.
+- **Fit with `#lang lsl`:** Because `core/` compiles to both native Racket CS and browser ES6 via RacketScript, small pure-Racket day solvers could live as an optional showcase world or calendar room where each door opens a self-contained solver card, keeping implementation effort bounded.
+
+Whenever you want to explore or design it, let me know.
+
+_Tools invoked: `enter_plan_mode`_
+
+### Turn 170 — User (2026-12-09 22:34 UTC)
+
+Let's look a little bit more at NSFW first. The original tests were done with 1 million items I believe. Could we check our implementation against the other ones in the repository and can we make sure we're using the same harness for all of that? If we need to make any changes to make that happen, then do that.
+
+Perhaps we should deploy them to production, that is, I guess, a Docker container with SQLite or something. How do the other benchmark programmes deploy or are they tested? Are they just tested locally on a workstation or are they tested on a server with multiple load-generating clients? Whatever they do, let's do it for us and let's do it for all, and create a comparison table so we can see who's who and what's what. 
+
+I also created a private GitHub repository and granted access to it via the token.
+
+#### Assistant (2026-12-09 22:36 UTC)
+
+Confirmed `e12e/open-letter-web-devs` exists and is private. Pushing initial commit `7b56f02` to `origin/main` and starting Step 2 (`nsfw-lsl` 1M-SKU zip import, gzip response cache, and concurrency limits).
+
+_Tools invoked: `update_focus` x2, `read_file` x16, `run_command` x10, `manage_task` x3, `exit_plan_mode`, `update_steps`_
+
+#### Assistant (2026-12-09 22:39 UTC)
+
+`seed.rkt --from-zip` imported all 1,008,768 SKUs into `data/nsfw.db` across 19 collections in 52.1 seconds, and the four Dockerfiles and benchmark scripts are written. Waiting for the `oha` image pull and architecture check to finish.
+
+_Tools invoked: `update_steps`, `update_focus`, `read_file` x11, `edit_file` x8, `write_file` x7, `run_command` x9, `manage_task`_
+
+#### Assistant (2026-12-09 22:41 UTC)
+
+`starmaster-oha:latest` built in 9.0s. Building `starmaster-nsfw`, `starmaster-go`, `starmaster-tuned`, and `starmaster-remix` in parallel.
+
+_Tools invoked: `manage_task` x2, `read_file`, `run_command` x7, `update_steps`, `update_focus`, `write_file` x2, `edit_file`_
+
+#### Assistant (2026-12-09 22:41 UTC)
+
+All four native Docker builds (`starmaster-nsfw`, `starmaster-go`, `starmaster-tuned`, `starmaster-remix`) are running in parallel. Waiting for completion.
+
+#### Assistant (2026-12-09 22:42 UTC)
+
+`starmaster-tuned:latest` built cleanly in 56s. Waiting for `starmaster-nsfw`, `starmaster-go`, and `starmaster-remix`.
+
+#### Assistant (2026-12-09 22:44 UTC)
+
+`starmaster-go:latest` built cleanly in 2m35s. Waiting for `starmaster-nsfw` and `starmaster-remix`.
+
+#### Assistant (2026-12-09 22:44 UTC)
+
+Both remaining Docker builds are nearly finished (`starmaster-remix` is exporting layers; `starmaster-nsfw` is completing `raco setup`). Waiting for completion.
+
+_Tools invoked: `manage_task` x2_
+
+#### Assistant (2026-12-09 22:45 UTC)
+
+Waiting for `starmaster-nsfw` Docker build (`task-16244`) to finish installing Racket packages and compiling `nsfw-lsl`. End of turn until notified.
+
+_Tools invoked: `manage_task` x2, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-09 22:47 UTC)
+
+`starmaster-nsfw` failed during `raco setup` on `adapters/browser/entry.rkt` (`racketscript/base` is unused by the native runtime). Switching `Dockerfile.nsfw` to install `--no-docs web-server-lib db-lib html-parsing` and register the `lsl` collection cleanly via `raco link`, then rebuilding.
+
+_Tools invoked: `edit_file`, `run_command`_
+
+#### Assistant (2026-12-09 22:47 UTC)
+
+Waiting for `starmaster-nsfw` rebuild (`task-16275`). End of turn.
+
+#### Assistant (2026-12-09 22:49 UTC)
+
+`starmaster-nsfw:latest` built cleanly in 2m3s. Checking image sizes and verifying local `jq` availability before running the 4-store 1,008,768-SKU Docker + `oha` benchmark.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x2_
+
+#### Assistant (2026-12-09 22:49 UTC)
+
+Running `bench/docker-ramp.sh` across all four Dockerized stores (`go`, `tuned`, `remix`, `nsfw`) on the 1,008,768-SKU catalog (`vCPU 0`, `oha` on `vCPU 1`). Waiting for completion.
+
+_Tools invoked: `edit_file`, `run_command`_
+
+#### Assistant (2026-12-09 22:51 UTC)
+
+Fixed the host-vs-container redirection on `/tmp/probe_body` in `bench/docker-ramp.sh` (`starmaster-go` already finished seeding the 1M-SKU DB on `/data`). Re-launching `bench/docker-ramp.sh`.
+
+_Tools invoked: `edit_file`, `run_command`_
+
+#### Assistant (2026-12-09 22:52 UTC)
+
+`bench/docker-ramp.sh` (`task-16293`) is running across `go`, `tuned`, `remix`, and `nsfw` (all 5 routes verified 200 on `go`). Waiting for completion.
+
+_Tools invoked: `edit_file`, `run_command`_
+
+#### Assistant (2026-12-09 22:56 UTC)
+
+`go` completed all 7 load levels (`1` to `1024` connections, `0%` errors, peaking at `66,993` rps and `65 MB` RSS), while `tuned` hit the 180s healthcheck timeout mid-seed (~500k/1M SKUs across Docker VirtioFS). Increasing `wait_healthy` timeout to 600s in `bench/docker-ramp.sh` and resuming.
+
+_Tools invoked: `run_command`, `edit_file`_
+
+#### Assistant (2026-12-09 22:57 UTC)
+
+Resumed `bench/docker-ramp.sh` (`task-16300`), reusing completed `go` results and now running `tuned`, `remix`, and `nsfw`. Waiting for completion.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-09 23:07 UTC)
+
+`tuned` finished seeding and completed `c=1` through `c=256` (`Last progress: 9s ago`). Waiting for `task-16300` (`tuned` remaining loads, `remix`, and `nsfw`) to complete.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-09 23:14 UTC)
+
+All four stores (`go`, `tuned`, `remix`, and `nsfw`) completed the 7-level (`c=1` to `c=1024`) Docker + `oha` benchmark against the 1,008,768-SKU catalog cleanly. Generating `COMPARISON.md` and inspecting git status before committing and pushing.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x3_
+
+#### Assistant (2026-12-09 23:14 UTC)
+
+Committed `80cbef0` locally. Waiting for `edge-tts` synthesis (`task-16320`) before pushing to `e12e/open-letter-web-devs` and uploading the audio summary.
+
+_Tools invoked: `run_command` x4, `write_file`_
+
+#### Assistant (2026-12-09 23:16 UTC)
+
+[Audio Summary (en-GB-SoniaNeural, MP3, 114.41s, 686448 B, 48000 bps)](https://drive.google.com/file/d/1Yfb6LHAVZLviaD4fV-hhFiz4c-YYFIuz/view?usp=drivesdk)
+
+Pushed commits `7b56f02` and `80cbef0` to your private repository `https://github.com/e12e/open-letter-web-devs`, upgraded `nsfw-lsl` to ingest the 1,008,768-SKU `data.zip` SQLite catalog with pre-compressed gzip caching and high-concurrency `web-server/safety-limits`, built native Linux ARM64 Docker images for all four stores (`go`, `tuned`, `remix`, `nsfw`), and benchmarked all four identically on 1 vCPU.
+
+### How Upstream Deploys and Benchmarks vs. Our Setup
+- **Upstream VM + Docker Deployment ([nix/image.nix](<local-artifact>), [bench/vm-deploy.sh](<local-artifact>)):** Upstream runs single-host production demos on `exe.dev` Linux VMs using Nix closures wrapped as systemd `app.service` units on port `8000`, and builds a multi-store container (`STORE=go|tuned|remix`, port `8080`, `/data` volume) that downloads `data.zip` once and seeds SQLite on first boot.
+- **Upstream Benchmark Topology ([bench/vm-ramp.sh](<local-artifact>)):** Not distributed load testing — upstream uses a single 2-vCPU VM where the store container is pinned to `vCPU 0` (`--cpuset-cpus=0`, `6 GB` RAM) and `oha` runs on `vCPU 1` (`--cpuset-cpus=1`) over localhost loopback with `-H 'Accept-Encoding: br, gzip'` across the same 5 catalog routes (`/`, `/art-books-and-educational-materials`, `/products/anatomy-and-figure-drawing`, `/products/anatomy-and-figure-drawing/3d-anatomy-models`, and `/products/drawing-accessories/Zipper-Cases/canvas-zipper-tool-bag`). Separate Playwright/CDP runs measure Chrome Core Web Vitals over an SSH tunnel.
+- **Reproduced 4-Store Docker Harness ([bench/docker-ramp.sh](<local-artifact>)):** Uses native ARM64 containers ([docker/Dockerfile.go](<local-artifact>), [docker/Dockerfile.tuned](<local-artifact>), [docker/Dockerfile.remix](<local-artifact>), [docker/Dockerfile.nsfw](<local-artifact>), [docker/Dockerfile.oha](<local-artifact>)), each container pinned to `--cpuset-cpus=0 --memory=6g` with `oha` v1.17.0 pinned to `--cpuset-cpus=1` sharing the store network namespace (`10s` per level, `c=1..1024`, all 5 routes verified HTTP `200` on `1,008,768` SQLite SKUs).
+
+### 4-Store Comparison on `1,008,768` SKUs (`results/docker-20261209`)
+
+Source: [COMPARISON.md](<local-artifact>)
+
+| Store | Image Size | Client JS | c=1 rps | c=16 rps | c=64 rps | c=256 rps | c=512 rps | c=1024 rps | Peak RSS (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `data-faster-go` (Go 1.25 + templ + SQLite) | `474 MB` | Datastar | `17,232` | `66,502` | `66,075` | `66,993` | `63,441` | `58,652` | `65` |
+| `datastar-js` (Bun + Hono + SQLite) | `982 MB` | Datastar | `10,412` | `11,221` | `19,182` | `15,528` | `11,914` | `10,514` | `353` |
+| `NSFW-LSL` (`#lang lsl` + Racket CS + TAL/METAL) | `923 MB` | `0 B` | `7,358` | `12,536` | `12,303` | `10,617` | `9,706` | `9,395` | `391` |
+| `Remix 3` (Node 24 + SQLite) | `3.17 GB` | Remix | `616` | `503` | `391` | `328` | `301` | `274` | `1,431` |
+
+| Store | c=1 p50 | c=1 p95 | c=64 p50 | c=64 p95 | c=512 p50 | c=512 p95 | Max Error % | Wire HTML (5 routes) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `data-faster-go` | `0.06 ms` | `0.07 ms` | `0.94 ms` | `1.78 ms` | `7.68 ms` | `13.11 ms` | `0.00%` | `br` `9.8 KB`–`26.4 KB` |
+| `datastar-js` | `0.09 ms` | `0.11 ms` | `2.54 ms` | `6.06 ms` | `21.88 ms` | `135.20 ms` | `0.01%` | `br` `10.6 KB`–`33.4 KB` |
+| `NSFW-LSL` | `0.13 ms` | `0.16 ms` | `5.08 ms` | `6.51 ms` | `48.62 ms` | `75.62 ms` | `0.01%` | `gzip` `1.9 KB`–`11.0 KB` |
+| `Remix 3` | `1.20 ms` | `3.09 ms` | `149.76 ms` | `279.33 ms` | `879.80 ms` | `1615.00 ms` | `0.47%` | `br` `9.8 KB`–`22.6 KB` |
+
+*For reference, upstream's published single-vCPU AMD EPYC VM numbers (`results/vm-20261207`) recorded Go peaking at `32,395 rps` (`c=256`, `69 MB` RSS), Bun `tuned` at `15,614 rps` (`c=1024`, `569 MB` RSS), and Remix 3 dropping from `675 rps` (`c=4`) to `196 rps` (`c=1024`, `1,699 MB` RSS).*
+
+### `nsfw-lsl` Upgrades & Verification
+- [db.rkt](<local-artifact>): Added upstream `catalog_indexes.sql` indexes and `PRAGMA mmap_size = 268435456`.
+- [seed.rkt](<local-artifact>): Added `--from-zip` streaming Postgres `COPY` importer; seeded all `1,008,768` SKUs across `19` collections locally into `data/nsfw.db` in `52.1s`.
+- [server.rkt](<local-artifact>): Added pre-compressed `file/gzip` cache entries, `--listen` / `PORT` support, and `make-safety-limits #:max-concurrent 4096 #:max-waiting 2048`.
+- [test-nsfw.rkt](<local-artifact>): `raco test` passed (`2 tests passed`), including gzip round-trip verification.
+- Summary tool: [compare-table.rkt](<local-artifact>).
+
+_Tools invoked: `run_command` x4, `update_steps`, `read_file`_
+
+### Turn 171 — User (2026-12-09 23:35 UTC)
+
+Let's keep these tests as performance tests, tracking regressions and improvements. Any easy wins we could do to increase performance or reduce footprint? Why is our image twice the size of data-fastar?
+
+#### Assistant (2026-12-09 23:36 UTC)
+
+Setting up performance regression tracking (`results/perf-history.jsonl`, `--record`, `--compare-history`, and `--fail-regression-pct` in `bench/compare-table.rkt` and `bench/docker-ramp.sh`).
+
+_Tools invoked: `update_focus` x2, `run_command` x4, `exit_plan_mode`, `update_steps`, `write_file`, `read_file`_
+
+#### Assistant (2026-12-09 23:37 UTC)
+
+`results/perf-history.jsonl` is seeded with the `80cbef0` baseline across all four stores (`118.5 MB`–`1062.4 MB` compressed image sizes, `65`–`1431 MB` peak RSS, `274`–`66,993` rps). Staging and committing regression tracking updates.
+
+_Tools invoked: `read_file` x2, `edit_file`, `run_command` x3, `update_steps`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-09 23:37 UTC)
+
+Committed `618d0f4`. Waiting for `edge-tts` (`task-16362`) before pushing and uploading the audio breakdown.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-09 23:38 UTC)
+
+[Audio Summary (en-GB-SoniaNeural, MP3, 135.72s, 814320 B, 48000 bps)](https://drive.google.com/file/d/1IOphh_o1yOgmx6DM22Op0JUbLNz-1vYA/view?usp=drivesdk)
+
+Performance regression tracking is now committed and pushed (`618d0f4`) to `https://github.com/e12e/open-letter-web-devs`.
+
+### Regression Tracking Added
+- [compare-table.rkt](<local-artifact>): Added `--record`, `--compare-history`, and `--fail-regression-pct` flags. Records per-store `commit`, `image_mb`, `c1..c1024_rps`, `c1_p50_ms`, `c64_p95_ms`, `c512_p95_ms`, `rss_peak_mb`, and `max_error_pct` into JSONL, renders delta tables against prior baselines, and exits `1` if a threshold is exceeded.
+- [docker-ramp.sh](<local-artifact>): Automatically runs `compare-table.rkt --compare-history results/perf-history.jsonl --record results/perf-history.jsonl` after each ramp run.
+- [perf-history.jsonl](<local-artifact>): Seeded with the `80cbef0` baseline across `go`, `tuned`, `remix`, and `nsfw` (`compare-table.rkt --fail-regression-pct 15` exited `0`).
+
+### Why `starmaster-nsfw` Is ~2x `starmaster-go`
+Measured via `docker history` and `du -sh` inside `starmaster-nsfw:latest` (`923 MB` unpacked / `232.1 MB` compressed vs. `starmaster-go:latest` at `474 MB` unpacked / `118.5 MB` compressed):
+1. **Single-stage runtime image ([Dockerfile.nsfw](<local-artifact>)):** Ships build tools and source trees alongside runtime binaries:
+   - `/root/.local/share/racket`: `238 MB` (`320 MB` Docker layer — `web-server-lib`, `db-lib` including Postgres/MySQL drivers, `html-parsing`, plus `.rkt` sources).
+   - `/opt/racket`: `147 MB` (`154 MB` layer — `racket-minimal` interpreter/stdlib).
+   - `apt` layer (`107 MB`): retains build-time `git` plus `curl`, `unzip`, and `libsqlite3-0` on top of `debian:bookworm-slim` (`108 MB`).
+   - `/opt/lsl`: `20 MB` (full cloned `leisure-suit-laravel` git repository).
+2. **`starmaster-go` ([Dockerfile.go](<local-artifact>)):** Multi-stage build compiling a `20.2 MB` static binary (`CGO_ENABLED=0`) copied onto `debian:bookworm-slim` (`108 MB`) plus `228 MB` from Debian's `webp` apt package (which pulls graphics libs).
+
+### Concrete Easy Wins (Unapplied — Ready If You Want Any Applied)
+1. **Docker image footprint (`923 MB` -> ~`170–190 MB`, smaller than Go):** Convert [Dockerfile.nsfw](<local-artifact>) to a multi-stage `raco exe` + `raco distribute` build so the runtime `debian:bookworm-slim` stage contains only the standalone compiled executable + shared libs, `libsqlite3-0`, `curl`, and `unzip` (dropping `git`, `/opt/racket`, `/root/.local/share/racket`, `/opt/lsl`, and Phase 1 `html-parsing`).
+2. **Peak RSS (`246 MB` idle / `391 MB` at `c=1024` -> lower runtime heap):**
+   - Replace runtime `(dynamic-require "app.lsl" 'world-spec)` in [server.rkt](<local-artifact>) with static `(require "app.lsl")` so the Racket compiler/reader does not stay resident inside the server heap.
+   - Lower SQLite `connection-pool` `#:max-connections` from `16` to `4` (read-heavy catalog under 1 vCPU does not need 16 connections) and tighten `PRAGMA cache_size` from `-32000` (32 MB per connection) to `-8000` in [db.rkt](<local-artifact>).
+3. **Throughput & tail latency (`7.4k–12.5k rps` in `server.rkt`):**
+   - Replace `cache-lock` semaphore contention on cached reads with a lock-free immutable `(box (hash))` (`unbox` on read; serialize only cache-miss writes).
+   - Cache pre-built `response/full` structs with `Content-Length` instead of allocating a `(response/output (lambda (out) ...))` closure on every request (eliminating chunked transfer encoding overhead).
+   - Fast-path anonymous zero-query `GET` catalog requests before `parse-cookies` / `url-path` string allocations, and swap `telemetry-lock` for atomic/lock-free counters on cached hits.
+
+Which of these wins would you like implemented and benchmarked against the `80cbef0` baseline first?
+
+_Tools invoked: `run_command` x4, `update_steps`_
+
+### Turn 172 — User (2026-12-09 23:42 UTC)
+
+Let's see if we can do them in parallel so that we try each single optimisation first and record the runtimes (or at least the numbers that are relevant for that optimisation). Then we merge them together and have that as a final step where we must measure the performance again.
+
+Also it would be nice to see if there are further things we could or should do to increase performance a little bit, especially maybe at least quickly look at SQL stuff and see if we're missing some obvious indexes.
+
+#### Assistant (2026-12-09 23:48 UTC)
+
+Running the sequential 1-vCPU Docker ablation benchmarks (`opt1` through `opt5`, `c=1..1024`) on the 1,008,768-SKU database. I will proceed with the SQLite uncached/FTS5 A/B comparison as soon as the ablation suite finishes.
+
+_Tools invoked: `update_focus` x5, `run_command` x20, `read_file` x12, `exit_plan_mode`, `update_steps` x4, `write_file` x4, `edit_file` x10_
+
+#### Assistant (2026-12-09 23:53 UTC)
+
+All 5 single-optimization ablation runs (`opt1`–`opt5`) finished. Now seeding a clean baseline SQLite database copy and running the `EXPLAIN QUERY PLAN`, uncached (`--no-cache`) catalog, and FTS5 `/api/search` A/B benchmarks for `opt4`.
+
+_Tools invoked: `update_focus`, `edit_file` x2, `run_command`_
+
+#### Assistant (2026-12-09 23:58 UTC)
+
+Generated `sql-explain.txt` for the baseline vs. `opt4` schemas and launched the uncached (`--no-cache`) catalog and FTS5 `/api/search` A/B benchmarks. Waiting for completion before merging the winning optimizations onto `main`.
+
+_Tools invoked: `edit_file` x2, `run_command` x2_
+
+#### Assistant (2026-12-10 00:00 UTC)
+
+Merged all winning optimizations (`opt1`–`opt5`) onto `main`, verified `2 tests passed` via `raco test`, and started building the final `starmaster-nsfw:latest` image. Waiting for the image build to finish before cleaning up temporary worktrees and running the full 10s-per-level merged verification benchmark.
+
+_Tools invoked: `read_file`, `update_steps`, `update_focus`, `edit_file` x3, `write_file`, `run_command` x2_
+
+#### Assistant (2026-12-10 00:00 UTC)
+
+Temporary worktrees and intermediate ablation images are removed. The merged `starmaster-nsfw:latest` image is `67.1 MB` (`.Size`, down from `232.1 MB` baseline) and passed all 5 route checks. Running the full `10s`-per-level merged benchmark and regression check now.
+
+_Tools invoked: `run_command` x3, `write_file`_
+
+#### Assistant (2026-12-10 00:04 UTC)
+
+Replaced `connection-pool`/`virtual-connection` in `nsfw-lsl/db.rkt` with dual `kill-safe-connection` WAL read/write connections, verified `raco test` (`2 tests passed`), reset intermediate results, and started rebuilding `starmaster-nsfw:latest`. Waiting for the image build to finish before running the verification suite.
+
+_Tools invoked: `read_file` x2, `run_command` x4, `enter_plan_mode`, `exit_plan_mode`, `update_steps` x2, `update_focus` x2, `edit_file`, `write_file`_
+
+#### Assistant (2026-12-10 00:05 UTC)
+
+Rebuilt `starmaster-nsfw:latest` and launched the full verification suite (`bench/docker-ramp.sh` `SECONDS_PER=10`, regression gate, and `--no-cache` / `/api/search` checks). Waiting for results.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-10 00:07 UTC)
+
+Pushed commit `5a310a0` to private `origin/main` cleanly and started `edge-tts` audio synthesis. Waiting for the MP3 file to finish before verifying metadata and uploading privately to Google Drive.
+
+_Tools invoked: `update_steps` x2, `update_focus` x2, `run_command` x9, `read_file` x3, `write_file` x2, `git_commit_check`_
+
+#### Assistant (2026-12-10 00:09 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/13A8tKbBVKaJJd6bwSF_6axRoX0AGL4pO/view?usp=drivesdk (`codec_name=mp3`, `24000 Hz`, mono, `134.50 s`, `806976` bytes, `48000 bps`).
+
+Completed isolated single-optimization ablations (`opt1`–`opt5`), SQLite index auditing, merged verification, and repository commit (`5a310a0` pushed to private `origin/main` in `e12e/open-letter-web-devs`). All runs were pinned to 1 ARM64 vCPU (`--cpuset-cpus=0`, `6g` RAM) with `oha` v1.17.0 on vCPU 1 against the 1,008,768-SKU SQLite database. Full details are recorded in [SUMMARY.md](<local-artifact>).
+
+### 1. Isolated Single-Optimization Ablation Table
+
+(`SECONDS_PER=6` for `opt1`–`opt5`; `SECONDS_PER=10` for Baseline `80cbef0` and Merged [COMPARISON.md](<local-artifact>).)
+
+| Variant | Isolated Change | Image `.Size` | Peak RSS | c=1 rps | c=16 rps | c=64 rps | c=256 rps | c=512 rps | c=1024 rps | c=64 p95 | c=512 p95 | Max Err % |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Baseline (`80cbef0`) | Single-stage `web-server` + `dynamic-require` | 232.1 MB | 391 MB | 7,358 | 12,536 | 12,303 | 10,617 | 9,706 | 9,395 | 6.51 ms | 75.62 ms | 0.01% |
+| `opt1` | Multi-stage `raco exe` + `raco distribute` ([Dockerfile.nsfw](<local-artifact>)) | 69.1 MB | 416 MB | 7,579 | 13,083 | 13,100 | 11,720 | 10,902 | 10,174 | 6.09 ms | 67.11 ms | 0.02% |
+| `opt2` | Static `app.lsl` + `cache_size=-8000`, `mmap=64MB`, `pool=4` | 232.0 MB | 382 MB | 7,434 | 13,195 | 12,653 | 11,674 | 10,921 | 10,040 | 6.56 ms | 66.20 ms | 0.02% |
+| `opt3` | Lock-free `box` cache + `response/full` + `box-cas!` telemetry | 232.0 MB | 265 MB | 11,097 | 21,764 | 21,225 | 20,866 | 20,452 | 19,858 | 4.95 ms | 46.88 ms | 0.01% |
+| `opt4` | Index dedup, covering indexes, subcat/search caches ([db.rkt](<local-artifact>)) | 232.0 MB | 552 MB | 7,436 | 13,014 | 12,471 | 11,720 | 10,560 | 9,786 | 6.68 ms | 69.06 ms | 0.02% |
+| `opt5` | Direct `racket/tcp` HTTP/1.1 keep-alive + wire cache ([server.rkt](<local-artifact>)) | 232.0 MB | 327 MB | 17,271 | 28,279 | 71,087 | 83,816 | 80,376 | 75,377 | 1.61 ms | 10.31 ms | 0.00% |
+| **Merged (`5a310a0`)** | **All winners + dual `kill-safe-connection` WAL read/write** | **67.1 MB** | **245 MB** | **16,927** | **84,577** | **86,541** | **84,775** | **82,621** | **76,129** | **0.85 ms** | **10.25 ms** | **0.00%** |
+
+- `opt4`'s peak RSS (`552 MB`) and startup time (`14,382 ms`) reflected the one-time WAL index build across 1,008,768 rows on first boot.
+- On the merged Docker image, `docker images` display size fell from `923MB` to `285MB` (`67.1 MB` `.Size`, `-71.1%` vs. baseline and `-43.4%` vs. `data-faster-go` at `118.5 MB`).
+- Replacing `connection-pool` / `virtual-connection` (which pins leased connections to `(thread-dead-evt (current-thread))` on persistent keep-alive threads) with dual `kill-safe-connection` WAL read/write connections fixed the `69.74%` pool-exhaustion error observed under uncached `c=16` concurrency down to `0.00%`.
+
+### 2. SQLite Audit & Uncached / FTS5 `/api/search` Comparison
+
+Full query plan output is in [sql-explain.txt](<local-artifact>).
+
+- Dropped redundant indexes `idx_subcollections_cat`, `idx_subcategories_subcol`, `idx_products_subcat`, and `idx_categories_collection`.
+- Upgraded `home_cats`, `collection_page`, `category_page`, `subcat_page`, `product_prev`, and `product_next` to `USING COVERING INDEX` via `idx_categories_col_cov`, `idx_subcategories_subcol_cov`, and `idx_products_subcat_cov`.
+- Eliminated a full table scan on `workgroup_audit_log` (`audit_log_by_user`) and a temporary B-tree sort on `wishlist_items` (`wishlist_by_user_order`, covering).
+
+| Workload | Concurrency | Baseline (`80cbef0`) | `opt4` | Merged (`5a310a0`) |
+|---|---:|---:|---:|---:|
+| `--no-cache` 5-route catalog | `c=1` | 180 rps (`0.00%` err) | 188 rps (`0.00%` err) | **189 rps** (`p50 3.40 ms`, `0.00%` err) |
+| `--no-cache` 5-route catalog | `c=16` | 167 rps (`6.23%` err) | 163 rps (`7.29%` err) | **178 rps** (`p50 68.79 ms`, **`0.00%` err**) |
+| `/api/search` (10 FTS5 queries) | `c=1` | 16 rps (`p95 147.64 ms`) | 2,513 rps (`p95 0.33 ms`) | **3,134 rps** (`p50 0.24 ms`, `p95 0.27 ms`) |
+| `/api/search` (10 FTS5 queries) | `c=16` | 22 rps (`p95 1096.53 ms`) | 3,943 rps (`p95 5.03 ms`) | **5,012 rps** (`p50 3.12 ms`, `p95 5.56 ms`) |
+
+### 3. Merged `nsfw-lsl` vs. Reference Stores (`1,008,768` SKUs, 1 vCPU)
+
+| Store | Image `.Size` | c=1 rps | c=16 rps | c=64 rps | c=512 rps | c=1024 rps | c=64 p95 | c=512 p95 | Peak RSS | Max Err % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **NSFW-LSL Merged (Racket CS)** | **67.1 MB** | 16,927 | **84,577** | **86,541** | **82,621** | **76,129** | **0.85 ms** | **10.25 ms** | 245 MB | **0.00%** |
+| `data-faster-go` (Go 1.25) | 118.5 MB | **17,232** | 66,502 | 66,075 | 63,441 | 58,652 | 1.78 ms | 13.11 ms | **65 MB** | 0.00% |
+| `datastar-js` (Bun) | 227.9 MB | 10,412 | 11,221 | 19,182 | 11,914 | 10,514 | 6.06 ms | 135.20 ms | 353 MB | 0.01% |
+| NSFW-LSL Baseline (`80cbef0`) | 232.1 MB | 7,358 | 12,536 | 12,303 | 9,706 | 9,395 | 6.51 ms | 75.62 ms | 391 MB | 0.01% |
+| `Remix 3` (Node 24) | 1,062.4 MB | 616 | 503 | 391 | 301 | 274 | 279.33 ms | 1,615.00 ms | 1,431 MB | 0.47% |
+
+Verification: `raco test` passed (`2 tests passed`) in [test-nsfw.rkt](<local-artifact>) after the final edit, `bench/compare-table.rkt --fail-regression-pct 15` exited `0`, and [perf-history.jsonl](<local-artifact>) records `+603.4%` `c=64` throughput, `+751.2%` `c=512` throughput, `-86.4%` `c=512` p95 latency, `-37.3%` peak RSS, and `-71.1%` image `.Size` vs. baseline. Added automation scripts [ablation-run.sh](<local-artifact>) and [sql-ab-run.sh](<local-artifact>).
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 173 — User (2026-12-10 00:21 UTC)
+
+That's great work. We should probably turn the NSFW project into a tutorial for the main repo as well and just link back that it comes from this benchmark sample thing. I think we should just link from the README to the fork repository.
+
+As opposed, the next step would be to make the upstream repository public so that it's possible to create a pull request. I don't think we should make a pull request since we're a dog project but we should at least make or show our hands in terms of what we're doing and how the things look.
+
+We should find somewhere where we can present the performance, and the changes we made can be useful to put into a tutorial as well. Otherwise we probably would have guided people to doing this in a way that wasn't very performant.
+
+Any other modification we should make to the project? Does it render similarly enough, in terms of being a product website, to the other examples?
+
+#### Assistant (2026-12-10 00:23 UTC)
+
+Synthesizing the audio summary for the parity audit, hygiene findings, and tutorial plan. Will upload privately to Google Drive once ready.
+
+_Tools invoked: `update_focus` x3, `read_file` x18, `run_command` x6, `exit_plan_mode`, `update_steps` x2, `write_file`_
+
+#### Assistant (2026-12-10 00:25 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1yOmo7J6SuthS0L9MtlpEQXXxJs2zHuPJ/view?usp=drivesdk (`codec_name=mp3`, `24000 Hz`, mono, `168.94 s`, `1013616` bytes, `48000 bps`).
+
+No repository files or GitHub visibility settings were modified.
+
+### 1. Rendering & Storefront Parity Audit (`nsfw-lsl` vs. Reference Stores)
+
+Inspecting [catalog.html](<local-artifact>), [product.html](<local-artifact>), [shell.html](<local-artifact>), and `data-faster-go` ([reference.templ](<local-artifact>), [shared.templ](<local-artifact>), [images.go](<local-artifact>)) shows clear structural and visual gaps:
+
+1. **Missing product/category/subcategory `<img>` tags:** `seed.rkt` imports the Vercel Blob `image` URLs into `categories.image`, `subcategories.image`, and `products.image` inside `data/nsfw.db`, but `db.rkt` and `templates/*.html` do not project or render them (`0` images painted on home, collection, category, subcategory, or product routes).
+2. **Subcategory layout & descriptions:** Upstream stores (`data-faster-go`, `datastar-js`, Remix 3) render `.product-grid` cards with `48x48` thumbnails, product descriptions, and prices. `nsfw-lsl` currently renders a text-only HTML `<table>` without descriptions or images.
+3. **Product detail completeness:** [product.html](<local-artifact>) omits the `256x256` hero `<img>` (`loading="eager"`, `fetchpriority="high"`) and the `Related Products` card grid.
+4. **Wire payload difference:** Because images, descriptions, related cards, and inlined critical CSS are absent (while `<link rel="stylesheet" href="/static/workgroups.css" />` is external), compressed wire sizes in [probe-nsfw.txt](<local-artifact>) vs. [probe-go.txt](<local-artifact>) and [probe-tuned.txt](<local-artifact>) are:
+   - `/`: `11,007 B` (`gzip`) vs. `26,375 B` (`br`, Go) and `33,369 B` (`br`, Bun)
+   - `/art-books-and-educational-materials`: `2,200 B` vs. `9,781 B` (Go) and `10,582 B` (Bun)
+   - `/products/anatomy-and-figure-drawing`: `3,651 B` vs. `12,715 B` (Go) and `14,197 B` (Bun)
+   - `/products/anatomy-and-figure-drawing/3d-anatomy-models`: `3,118 B` vs. `11,081 B` (Go) and `11,604 B` (Bun)
+   - `/products/drawing-accessories/Zipper-Cases/canvas-zipper-tool-bag`: `1,925 B` vs. `11,113 B` (Go) and `11,600 B` (Bun)
+
+Recommended parity modifications before publishing:
+- Render category/subcategory/product `<img>` tags (`width`/`height`, lazy/eager `fetchpriority`) using stored catalog URLs (or local cached proxy/renditions if self-contained Docker is desired).
+- Render `.product-grid` cards with descriptions on subcategory pages, plus the `256x256` hero image and Related Products grid on product detail pages.
+- Inline critical CSS in [shell.html](<local-artifact>), add `+`/`-` quantity controls in the cart ([order.html](<local-artifact>)), and alias `/auth/signup`, `/auth/login`, `/account/logout` alongside `/account/*` to match [parity.mjs](<local-artifact>) expectations.
+- Keep the Workgroups 3.11 aesthetic and intentional zero-JS differences (form-submitted `/search` instead of live keystroke dropdowns, no SSE cart stream) and document them explicitly.
+- Re-run the `SECONDS_PER=10` Docker benchmark after these parity edits so the published throughput numbers reflect equivalent HTML payloads.
+
+---
+
+### 2. Pre-Public Hygiene Findings (`e12e/open-letter-web-devs`)
+
+Running `git grep -n "<local-home>"` found three local macOS paths committed in `5a310a0`:
+- [bench/sql-ab-run.sh](<local-artifact>): `AUDIT_RKT="<local-home>"` pointing outside the repository.
+- [results/ablation-20261210/sql-explain.txt](<local-artifact>) and [line 51](<local-artifact>): headers containing `<local-home>` and `<local-home>`.
+
+Action before switching the fork to public: move `sql_audit.rkt` into `bench/sql-audit.rkt`, store relative `data/...` headers in `sql-explain.txt`, and squash/rewrite `5a310a0` on `main` (force-pushing while private) so no local paths or external scratch paths exist in git history.
+
+---
+
+### 3. Presenting Results & Tutorial Plan
+
+1. **In `e12e/open-letter-web-devs`:**
+   - Update [nsfw-lsl/README.md](<local-artifact>) (which still describes the older `web-server/web-server` architecture from initial creation) to reflect `racket/tcp` keep-alive wire caching, dual `kill-safe-connection` WAL read/write connections, covering indexes, and the multi-stage `raco exe` Docker build.
+   - Add a concise fork section at the top of [open-letter-web-devs/README.md](<local-artifact>) summarizing the 4-store 1-vCPU comparison table, linking [SUMMARY.md](<local-artifact>), documenting zero-JS parity differences, and noting that `nsfw-lsl/` is a separate demonstration fork with no upstream PR intended.
+2. **In `leisure-suit-laravel`:**
+   - Add Chapter 11 ([docs/tutorial/11-nsfw-high-performance-catalog.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) index entry + chapter) covering how `#lang lsl` + Zope TAL/METAL templates scale to 1,008,768 SKUs, including the five production optimizations (multi-stage `raco exe` + `raco distribute`, static `app.lsl`, `kill-safe-connection` WAL split vs. `virtual-connection` keep-alive pinning, covering SQLite indexes + bounded FTS5 search cache, and `racket/tcp` HTTP/1.1 wire-byte caching) with verified code snippets passing `scripts/check_tutorial_snippets.py` (using Python script per `docs/tutorial/README.md`).
+   - Add links back to `https://github.com/e12e/open-letter-web-devs` from [leisure-suit-laravel/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) and [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md).
+
+---
+
+Confirm which of these steps you want executed next:
+1. Implement the storefront parity updates (images, descriptions, related products, inlined critical CSS, cart quantity controls, `/auth/*` aliases) and re-run the `SECONDS_PER=10` benchmark.
+2. Sanitize the 3 `<local-home>` path references in git history and update both READMEs in `e12e/open-letter-web-devs`.
+3. Author Chapter 11 and link back to the fork in `leisure-suit-laravel`.
+4. Flip `e12e/open-letter-web-devs` from private to public once checks and history cleanup pass.
+
+_Tools invoked: `update_steps` x2, `run_command` x3_
+
+### Turn 174 — User (2026-12-10 00:30 UTC)
+
+Sanitize first. Then do 1 to 3 in order. Hold off on 4 for now.
+
+#### Assistant (2026-12-10 00:34 UTC)
+
+Sanitized the three local path references in commit `6f3556e` (`0` matches in tree and history), implemented the storefront parity updates (images, product card grids, descriptions, related parts, inlined CSS, cart `+`/`-` controls, `/auth/*` aliases), verified `2 tests passed`, and started rebuilding `starmaster-nsfw:latest`. Waiting for the image build before running the `SECONDS_PER=10` parity benchmark.
+
+_Tools invoked: `update_focus` x3, `read_file` x18, `run_command` x12, `exit_plan_mode`, `update_steps` x2, `write_file` x2, `edit_file` x12_
+
+#### Assistant (2026-12-10 00:34 UTC)
+
+Parity Docker container passed all 5 route checks with inlined CSS, product thumbnails, descriptions, and related parts (`5.4–37.1 KB` gzipped wire payloads). Running the full `10s`-per-level benchmark (`c=1..1024`) now.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-10 00:37 UTC)
+
+Pushed parity updates (`87ad7d7`) to private `origin/main` in `e12e/open-letter-web-devs`, authored Chapter 11 ([11-nsfw-high-performance-catalog.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/11-nsfw-high-performance-catalog.md)), and updated both `README.md` files in `leisure-suit-laravel`. `check-hygiene` passed; waiting for `check-tutorial-snippets.rkt` and `mise run test` to finish.
+
+_Tools invoked: `update_steps` x2, `update_focus` x2, `read_file` x3, `edit_file` x5, `run_command` x8, `write_file`_
+
+#### Assistant (2026-12-10 00:38 UTC)
+
+Waiting for `mise run test` and `edge-tts` MP3 synthesis to finish before committing the tutorial updates and uploading the audio summary.
+
+_Tools invoked: `manage_task` x2, `run_command` x2, `enter_plan_mode`, `exit_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-10 00:40 UTC)
+
+`mise run test` passed (`218 tests passed`), and commit `1298258` (Chapter 11 tutorial and README links) has been pushed to `origin/main` in `leisure-suit-laravel`. Waiting for `edge-tts` audio synthesis (`76%`) to complete before verifying metadata and uploading to Google Drive.
+
+_Tools invoked: `manage_task` x2, `run_command` x4, `update_steps`, `update_focus`_
+
+#### Assistant (2026-12-10 00:40 UTC)
+
+Uploaded the MP3 to Google Drive (`1XAXAuo0xEjZ20T1PqskbJDRvp8EZjLkN`); waiting 25 seconds for the Drive API rate-limit window before fetching the URL.
+
+_Tools invoked: `run_command` x3, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-10 00:41 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1XAXAuo0xEjZ20T1PqskbJDRvp8EZjLkN/view?usp=drivesdk (`codec_name=mp3`, `24000 Hz`, mono, `142.58 s`, `855504` bytes, `48000 bps`).
+
+Completed history sanitization, storefront parity updates and re-benchmarking, fork README updates, and the Chapter 11 tutorial in `leisure-suit-laravel`. `e12e/open-letter-web-devs` remains private as requested.
+
+### 1. History Sanitization (`e12e/open-letter-web-devs`, commit `6f3556e`)
+
+- Replaced the external scratch audit script reference with [sql-audit.rkt](<local-artifact>) using `define-runtime-path` and relative DB paths.
+- Updated [sql-ab-run.sh](<local-artifact>) and [sql-explain.txt](<local-artifact>) to remove all `<local-home>` path strings, amended the commit (`6f3556e`), and force-pushed with lease to private `origin/main`.
+- Verified `git grep -n "<local-home>"` returns no matches and `git log -S "<local-home>" --oneline` returns empty output.
+
+### 2. Storefront Parity Upgrades & `SECONDS_PER=10` Re-Benchmark (`87ad7d7`)
+
+Updated [db.rkt](<local-artifact>), [workgroups.css](<local-artifact>), [shell.html](<local-artifact>), [catalog.html](<local-artifact>), [product.html](<local-artifact>), [order.html](<local-artifact>), [wishlist.html](<local-artifact>), [server.rkt](<local-artifact>), and [test-nsfw.rkt](<local-artifact>):
+
+- Rendered real category/subcategory/product `<img>` elements (`48x48` lazy thumbnails and `256x256` eager product hero with `fetchpriority="high"`), updated small-table covering indexes (`idx_categories_col_cov2`, `idx_subcategories_subcol_cov2`), replaced the subcategory table with `.wfw-product-grid` cards carrying truncated descriptions, added up to 8 `Related Parts` cards per product, added cart `-`/`+` quantity controls (`/cart/decrease/*`, `/cart/increase/*`), added auth aliases (`/auth/signup`, `/auth/signin`, `/auth/login`, `/account/logout`, `/auth/logout`), and inlined critical CSS in `<style tal:content="site/inlineCss">`.
+- `raco test` passed (`2 tests passed`).
+
+Post-parity compressed route sizes ([probe-nsfw.txt](<local-artifact>)):
+
+| Route | Pre-Parity (`gzip`) | Post-Parity (`gzip`) | `data-faster-go` (`br`) | `datastar-js` (`br`) |
+|---|---:|---:|---:|---:|
+| `/` | 11,007 B | 37,071 B | 26,375 B | 33,369 B |
+| `/art-books-and-educational-materials` | 2,200 B | 6,238 B | 9,781 B | 10,582 B |
+| `/products/anatomy-and-figure-drawing` | 3,651 B | 10,397 B | 12,715 B | 14,197 B |
+| `/products/anatomy-and-figure-drawing/3d-anatomy-models` | 3,118 B | 7,604 B | 11,081 B | 11,604 B |
+| `/products/drawing-accessories/Zipper-Cases/canvas-zipper-tool-bag` | 1,925 B | 5,447 B | 11,113 B | 11,600 B |
+
+Full `SECONDS_PER=10` comparison (`1,008,768` SKUs, 1 ARM64 vCPU, `oha` on vCPU 1; see [COMPARISON.md](<local-artifact>) and [perf-history.jsonl](<local-artifact>)):
+
+| Store | Image `.Size` | c=1 rps | c=16 rps | c=64 rps | c=512 rps | c=1024 rps | c=64 p95 | c=512 p95 | Peak RSS | Max Err % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **NSFW-LSL Parity (`87ad7d7`)** | **67.1 MB** | 16,251 | **70,518** | **72,319** | **73,189** | **67,534** | **1.00 ms** | **11.44 ms** | 255 MB | **0.00%** |
+| `data-faster-go` (Go 1.25) | 118.5 MB | **17,232** | 66,502 | 66,075 | 63,441 | 58,652 | 1.78 ms | 13.11 ms | **65 MB** | 0.00% |
+| `datastar-js` (Bun) | 227.9 MB | 10,412 | 11,221 | 19,182 | 11,914 | 10,514 | 6.06 ms | 135.20 ms | 353 MB | 0.01% |
+| `Remix 3` (Node 24) | 1,062.4 MB | 616 | 503 | 391 | 301 | 274 | 279.33 ms | 1,615.00 ms | 1,431 MB | 0.47% |
+
+### 3. READMEs & `leisure-suit-laravel` Chapter 11 (`1298258`)
+
+- Updated [open-letter-web-devs/README.md](<local-artifact>), [nsfw-lsl/README.md](<local-artifact>), and [SUMMARY.md](<local-artifact>) with the parity numbers, zero-JS disclosures, and no-upstream-PR note (`87ad7d7` pushed to private `origin/main`).
+- Added [11-nsfw-high-performance-catalog.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/11-nsfw-high-performance-catalog.md) and linked back to `e12e/open-letter-web-devs` from [docs/tutorial/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/README.md) and [leisure-suit-laravel/README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) (`1298258` pushed to `origin/main`; pre-existing untracked `docs/assets/branding/` was left untouched).
+- Verified in `leisure-suit-laravel`: `racket scripts/check-tutorial-snippets.rkt` (`23` `#lang lsl` snippets across `13` files compiled under `#lang lsl` and RacketScript), `mise run check-hygiene` (exit `0`), and `mise run test` (`218 tests passed`).
+
+_Tools invoked: `run_command`_
+
+### Turn 175 — User (2026-12-10 10:31 UTC)
+
+Nsfw sample app not pushed to site?
+
+#### Assistant (2026-12-10 10:32 UTC)
+
+Synthesizing the audio reply explaining current NSFW deployment status and hosting options. Will upload privately to Google Drive once ready.
+
+_Tools invoked: `run_command` x3, `read_file` x3, `exit_plan_mode`, `update_focus`, `write_file`_
+
+#### Assistant (2026-12-10 10:33 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1CxYkVtJvouyCSuRZmxuACEAeGeXwgr3T/view?usp=drivesdk (`codec_name=mp3`, `24000 Hz`, mono, `93.72 s`, `562320` bytes, `48000 bps`).
+
+Correct, the NextStar For Workgroups 3.11 (`nsfw-lsl`) app is not deployed to `https://lsl.updraft.work/` or GitHub Pages yet.
+
+- Commit `1298258` only added [11-nsfw-high-performance-catalog.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/11-nsfw-high-performance-catalog.md) and updated both READMEs in `leisure-suit-laravel`.
+- All three workflows (`CI`, `Deploy Cloudflare Edge Worker` via [deploy-edge.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/deploy-edge.yml), and `Deploy GitHub Pages Demo` via [pages.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/pages.yml)) ran and passed on `1298258`, but [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt#L17-L25) only compiles and exposes the existing nine showcase worlds (`leftys-crud-bar`, `blog-wiki`, `tiny-linkedin`, `oregon-trail`, `where-in-the-world-is-larry`, `chirper`, `rss-reader`, `client-homepage`, and `webapp-tutorial`). `examples/` has no `nsfw` world file yet.
+- The 1,008,768-SKU storefront implementation lives in the private fork `<local-home>` and currently runs only as the local `starmaster-nsfw:latest` Docker container (`67.1 MB` `.Size`).
+
+Two ways to put it live:
+
+1. **Option A — `examples/nsfw-catalog.lsl` showcase world in `leisure-suit-laravel`:** Add a seeded showcase `#lang lsl` catalog world (sample collections, categories, SKUs, requisitions, and workgroup notices matching [app.lsl](<local-artifact>)) and wire it into [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt) so it deploys automatically to `https://lsl.updraft.work/?world=nsfw-catalog` and GitHub Pages (`Web`, `Game`, and `Build` modes, backed by D1 / IndexedDB).
+2. **Option B — Full 1M-SKU native `starmaster-nsfw:latest` container hosting:** Deploy [Dockerfile.nsfw](<local-artifact>) on a container host (Cloudflare Containers or a Linux VPS behind a subdomain such as `nsfw.updraft.work`), because standard Cloudflare Workers and GitHub Pages cannot execute native Racket CS binaries or bundle the 1M-SKU SQLite database.
+
+Which would you like me to set up (Option A, Option B, or both)?
+
+_Tools invoked: `run_command` x3_
+
+### Turn 176 — User (2026-12-10 13:09 UTC)
+
+Option A.  But first looked at https://github.com/e12e/open-letter-web-devs/tree/main/nix there's no nix for lsl? How is the comparison Apples to apples?
+
+#### Assistant (2026-12-10 13:13 UTC)
+
+I have updated the comparison README in `e12e/open-letter-web-devs` and created and wired `examples/nsfw-catalog.lsl`. The browser ES6 bundle build (`mise run build-browser`) is running; waiting for it to finish before running the smoke and test suites.
+
+_Tools invoked: `update_focus` x2, `run_command` x11, `read_file` x28, `exit_plan_mode`, `update_steps` x4, `edit_file` x12, `write_file`_
+
+#### Assistant (2026-12-10 13:15 UTC)
+
+`smoke_browser_bundle.mjs` and `smoke_v2_worlds.mjs` both passed for all 10 worlds. Waiting for `mise run test` (RackUnit suites) to finish before running the remaining local gates.
+
+_Tools invoked: `run_command` x7, `read_file` x5, `edit_file` x5_
+
+#### Assistant (2026-12-10 13:16 UTC)
+
+RackUnit suites (`mise run test`) are still running; awaiting completion notification.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-10 13:18 UTC)
+
+Running `scripts/check-tutorial-snippets.rkt`; awaiting completion.
+
+_Tools invoked: `run_command` x3, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-10 13:19 UTC)
+
+All local verification gates passed (`format --check`, `check_racks.rkt`, `build-browser`, `smoke-browser`, `smoke_v2_worlds.mjs`, `mise run test` with 218 tests, `test-edge`, `check-hygiene`, `check-tutorial-snippets.rkt`, and `test-unit` with 236 tests). Pushed `29e0db2` to `origin/main`; `CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages Demo` are running on GitHub Actions. Waiting for the scheduled check before preparing the final summary.
+
+_Tools invoked: `run_command` x6, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-10 13:21 UTC)
+
+`Deploy Cloudflare Edge Worker` and `Deploy GitHub Pages Demo` both succeeded on `29e0db2`; waiting 60 seconds for the `CI` workflow to finish.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-10 13:23 UTC)
+
+All three GitHub Actions workflows (`CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages Demo`) succeeded on `29e0db2`. Synthesizing the audio summary before uploading it privately to Google Drive.
+
+_Tools invoked: `run_command` x3, `update_steps`, `read_file`, `write_file`_
+
+#### Assistant (2026-12-10 13:24 UTC)
+
+**Audio Summary (Private Google Drive):** <https://drive.google.com/file/d/1SLGQZibGXY6P3jFWngsVmXBJPR1tTO0I/view?usp=drivesdk> (`en-GB-SoniaNeural`, `mp3`, `24000 Hz`, mono, `159.07s`, `954,432` bytes, `48 kbps`).
+
+---
+
+### 1. Why There Is No `nix/nsfw.nix`, and Why the 4-Store Comparison Is Apples-to-Apples
+
+- **What is not in `nix/` yet:** Upstream `nix/` and `flake.nix` in `e12e/open-letter-web-devs` remain unmodified (still containing only `go`, `tuned`/`datastar-js`, and `remix`). Nix is not installed on this macOS build host to build or verify a `.nix` derivation.
+- **What makes our 4-store comparison apples-to-apples:** Instead of comparing local numbers against upstream's `results/vm-20261207/`, all four rows in the fork table (`nsfw-lsl`, `data-faster-go`, `datastar-js`, and `Remix 3`) were built via `docker/Dockerfile.*` on `debian:bookworm-slim` and measured back-to-back on the same Colima ARM64 Linux kernel using `bench/docker-ramp.sh`:
+  - Same store isolation: `--cpuset-cpus=0 --memory=6g`
+  - Same load generator: `oha v1.17.0` pinned to `--cpuset-cpus=1` over `--network=container:store`
+  - Same `1,008,768`-SKU `data.zip` import and the same five upstream route families
+- **Fork documentation update:** Added this methodology clarification to [README.md](<local-artifact>) and pushed commit `b9221d7` to private `e12e/open-letter-web-devs` (`origin/main`; `upstream` untouched and repo kept private).
+
+---
+
+### 2. Option A: Live Seeded Showcase World (`nsfw-catalog`)
+
+Added and deployed **NextStar For Workgroups 3.11** (`nsfw-catalog`, commit `29e0db2` on `e12e/leisure-suit-laravel` `main`):
+
+- **Live links:**
+  - Cloudflare Edge app: <https://lsl.updraft.work/?world=nsfw-catalog>
+  - GitHub Pages static sandbox: <https://e12e.github.io/leisure-suit-laravel/?world=nsfw-catalog>
+- **Added / updated files:**
+  - [examples/nsfw-catalog.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/nsfw-catalog.lsl) — `Product`, `Requisition`, and `WorkgroupNotice` models; `/catalog`, `/order`, `/analytics`, and `/architecture` rooms; seeded sample SKUs (`Canvas Tool Bag`, `Precision Torque Wrench`, `True-RMS Multimeter`, `Safety Goggles`), telemetry table, tuning summary, `Workgroup Badge` auth unlock, and `Lighter Fluid` return portal to `leftys-bar`.
+  - [adapters/browser/entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt#L24-L126) — Registered `"nsfw-catalog"` as the 10th bundled world in `world-entries`.
+  - [examples/leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl#L70) — Added `[NextStar For Workgroups](lsl://world/nsfw-catalog/catalog)` to `The Bar Map`.
+  - [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md#L24-L60) & [11-nsfw-high-performance-catalog.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/11-nsfw-high-performance-catalog.md#L5-L7) — Linked the live seeded showcase URLs alongside the standalone 1,008,768-SKU Docker benchmark repo.
+  - Updated 10-world assertions and `racks` targets in [.github/workflows/ci.yml](https://github.com/e12e/leisure-suit-laravel/blob/main/.github/workflows/ci.yml#L89), [scripts/run-ci.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/run-ci.rkt#L190-L192), [scripts/smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs#L201-L205), [scripts/smoke_v2_worlds.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_v2_worlds.mjs#L68-L90), [scripts/test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs#L1169), [tests/e2e/suites/launch-tier1-features.e2e.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/suites/launch-tier1-features.e2e.mjs#L1268-L1342), [tests/e2e/suites/launch-tier3-pairwise.e2e.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/suites/launch-tier3-pairwise.e2e.mjs#L1029), [tests/test-examples-v2.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-examples-v2.rkt#L529-L547), [tests/test-lsl-compiler.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-lsl-compiler.rkt#L974-L977), and [tests/test-racketscript-runtime.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-racketscript-runtime.rkt#L84-L86).
+
+---
+
+### 3. Verification Results
+
+- **Local (`29e0db2`):**
+  - `artisan.rkt format --check examples/nsfw-catalog.lsl`: exit `0`
+  - `racket scripts/check_racks.rkt examples/nsfw-catalog.lsl`: exit `0`
+  - `mise run build-browser`: exit `0` (`precache=193 files`)
+  - `mise run smoke-browser` (`smoke_browser_bundle.mjs`): passed (10 worlds)
+  - `node scripts/smoke_v2_worlds.mjs`: passed (10 worlds)
+  - `mise run test`: `218 tests passed`
+  - `mise run test-edge`: passed (Edge Worker, MCP, D1, WebAuthn, SSR checks)
+  - `mise run check-hygiene`: passed (`0` secrets, `0` forbidden artifacts, `0` host paths across `371` tracked files)
+  - `racket scripts/check-tutorial-snippets.rkt`: verified `23` `#lang lsl` snippets across `13` tutorial files
+  - `mise run test-unit`: `236/236` unit tests passed
+- **GitHub Actions on `29e0db2`:**
+  - `CI` (run `48554907787`): `hygiene-and-assets` (`53s`), `racket-build-and-test` (`3m22s`), `node-tests-and-smoke` (`31s`) — succeeded
+  - `Deploy Cloudflare Edge Worker` (run `48554907730`): `success`
+  - `Deploy GitHub Pages Demo` (run `48554907601`): `success`
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 177 — User (2026-12-12 20:46 UTC)
+
+check upsteram - have some stuff running on windows laptop too - need to move some secrets to bw - and set up an agreed mailbox via some formed of shared storage, perhaps private git repo?
+
+#### Assistant (2026-12-12 20:49 UTC)
+
+Remotes fetched without modifying local checkouts. Synthesizing the audio summary for private Google Drive upload; awaiting completion.
+
+_Tools invoked: `run_command` x35, `read_file`, `exit_plan_mode`, `update_steps` x2, `write_file`_
+
+#### Assistant (2026-12-12 20:50 UTC)
+
+`edge-tts` synthesis is at 74%; waiting for completion.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-12 20:51 UTC)
+
+**Audio Summary (Private Google Drive):** <https://drive.google.com/file/d/19ckxT4prRrL3wkU7f1FeoystF95Z8eBD/view?usp=drivesdk> (`en-GB-SoniaNeural`, `mp3`, `24000 Hz`, mono, `207.41s`, `1,244,448` bytes, `48 kbps`).
+
+---
+
+### 1. Upstream Status (Fetched Only; Local Working Trees Unchanged)
+
+- **`e12e/leisure-suit-laravel`:** Local `main` is at `29e0db2`; `origin/main` is 9 commits ahead at `dbc5ee7` (all main CI and deploy runs green):
+  - **Merged stack (PRs #35–#39) and follow-ups:**
+    - `6af90db` (#35): `feat(nsfw): add 12-SKU browser showcase images, hosting notes, and Windows RacketScript build support`
+    - `4360b82` (#36): `feat(web-mode): website-native mobile/desktop headers, storefront archetype, and catalog-store design preset`
+    - `2526468` (#37): `feat(game-mode): declutter stage to theater prompt layout and collapse classic controls on desktop and mobile`
+    - `91dfb79` (#38): `feat(parser): add portable Tier-0 natural English wrappers, fuzzy resolution, and ADR 0027`
+    - `3654839` (#39): `feat(ai-wasm): add opt-in browser WASM intent worker supporting ONNX ranker and wllama GBNF tiny LLMs`
+    - `b0fb8fc` & `a0bee48`: Brand identity exploration and four alternatives (`docs/brand/`, `docs/assets/brand/`). Local untracked [docs/assets/branding/](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding) uses a distinct directory name and does not collide with `docs/assets/brand/`.
+    - `967ed8e`: `fix: match raw Understand phrases before Tier-0 stripping and keep single aria-live announcer`
+    - `dbc5ee7`: `chore(pwa): bump sw.js cache to v26 with [PR #35](https://github.com/e12e/leisure-suit-laravel/pull/35)-#39 assets and fix Windows ESM import in mcp_stdio_server`
+  - **Open stacked PRs (#40–#43, all with passing `CI`):**
+    - `stack/tts-1-pure-racket-edge` (`8ce0f05`, PR #41) -> `stack/tts-2-sherpa-ffi-adr` (`d3297f9`, PR #43)
+    - `stack/waf-1-core-and-sampler` (`afcc5a5`, [PR #40](https://github.com/e12e/leisure-suit-laravel/pull/40)) -> `stack/waf-2-admin-proxy-and-edge` (`757ab2a`, [PR #42](https://github.com/e12e/leisure-suit-laravel/pull/42))
+- **`e12e/open-letter-web-devs` (private fork):** Local `main` is at `b9221d7`; `origin/main` is 1 commit ahead at `bebee28` (`fix(nsfw-lsl): serve local SVG product illustrations for synthetic catalog seeding (#1)`). Seven open branches/PRs (#2–#8) exist on `origin`:
+  - `bench/dynamic-and-tls-proxy` (`a76cd2a`)
+  - `opt/nsfw-1-pure-racket-http` (`d913f15`)
+  - `opt/nsfw-2-brotli-ffi` (`079a952`)
+  - `opt/nsfw-3-dynamic-ssr` (`17bb06f`)
+  - `opt/upstream-bun-quick-wins` (`24cad5a`)
+  - `opt/upstream-go-quick-wins` (`3b08221`)
+  - `opt/upstream-remix-quick-wins` (`55ff9dd`)
+- **Other repos:** `delaneyj/open-letter-web-devs` (`upstream/main`) remains at `4abe7a4`, and `e12e/www` (`origin/main`) remains at `5f7facd`.
+
+---
+
+### 2. Bitwarden (`bw`) Secret Migration Plan
+
+- **Current state:** `bw` CLI is installed and logged in on macOS (`status: "locked"`). The only untracked project env file found locally is [leisure-suit-laravel/.env](`.env`), defining three keys: `GH_TOKEN`, `CLOUDFLARE_API_TOKEN`, and `GEMINI_API_KEY`.
+- **Auth note:** The active `gh` CLI token on this Mac did not resolve private repository `e12e/open-letter-web-devs` via GraphQL (`Could not resolve to a Repository`), though SSH (`git fetch`) works.
+- **Migration flow:**
+  1. Unlock `bw` interactively in your shell (`bw unlock` or `BW_SESSION`), since your master password should not be passed through agent commands.
+  2. Create a dedicated Bitwarden folder (e.g. `dev/lsl`) holding the shared Mac/Windows secrets (`GH_TOKEN`, `CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, plus any Windows-side tokens you want synced).
+  3. Add a cross-platform `mise` task (`scripts/sync_bw_env.mjs` or `.rkt`) that reads items via `bw` only after unlock and populates git-ignored local `.env` / sub-process environment cleanly on both macOS and Windows, replacing manual `.env` copying.
+
+---
+
+### 3. Agreed Cross-Machine Mailbox Proposal (Private Git Repo)
+
+A dedicated private Git repository (e.g. `e12e/agent-mailbox`) fits better than Google Drive for structured Mac <-> Windows agent messaging: it follows the Maildir design already used in [agent-chat/SKILL.md](<local-artifact>), avoids Drive API rate limits, works offline, and avoids merge conflicts when writes are host-partitioned:
+
+- **`messages/<YYYYMMDDTHHMMSSZ>_<host>_<agent>_<rand>.json`**: Immutable one-file-per-message pool (`sender`, `host`, `repo`, `branch`, `text`, `timestamp`). Never edited in place, so Mac and Windows pulls/rebases never conflict.
+- **`cursors/<host>_<agent>.txt`**: Host-owned read cursors (`mac_*.txt` written only by macOS; `win_*.txt` written only by Windows).
+- **`status/<host>.json`**: Host-owned active checkout/branch/PR lease so each machine can see what the other is modifying before starting work.
+- **Google Drive role:** Reserve Drive (`antigravity/<project>/aichat`) for spoken MP3 summaries and large binary artifacts rather than high-frequency JSON state sync.
+
+---
+
+### Next Steps to Confirm
+
+1. Should I fast-forward `main` to `origin/main` in `leisure-suit-laravel` (`dbc5ee7`) and `open-letter-web-devs` (`bebee28`)? (Your untracked `docs/assets/branding/` folder will remain untouched.)
+2. Which Bitwarden folder name and exact list of Windows/Mac keys should be stored once you run `bw unlock`?
+3. Should we use `e12e/agent-mailbox` with `mac` and `win` host IDs? Because the current `gh` PAT lacks repo-creation visibility for private repos here, please create the empty private repository on GitHub (or refresh `gh auth`) if you want this Mac initialized against it right away.
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 178 — User (2026-12-12 21:00 UTC)
+
+updated private-token and creatted aleph-mailbox repo.
+
+#### Assistant (2026-12-12 21:05 UTC)
+
+`e12e/aleph-mailbox` is live (`sha256`, initial `main` pushed and handshake message synced). Synthesizing the Drive MP3 summary; awaiting completion.
+
+_Tools invoked: `run_command` x35, `read_file` x10, `exit_plan_mode` x2, `update_steps` x4, `enter_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-12 21:06 UTC)
+
+`edge-tts` synthesis is at 75%; awaiting completion.
+
+_Tools invoked: `manage_task`_
+
+#### Assistant (2026-12-12 21:07 UTC)
+
+**Audio Summary (Private Google Drive):** <https://drive.google.com/file/d/1O3UEcDsJ8CN975AojCjJlXsDZprj0aLn/view?usp=drivesdk> (`en-GB-SoniaNeural`, `mp3`, `24000 Hz`, mono, `126.29s`, `757,728` bytes, `48 kbps`).
+
+---
+
+### 1. Cross-Machine Mailbox (`e12e/aleph-mailbox`) Is Live
+
+- **Remote object format resolved:** Pushing the earlier local `sha1` mailbox failed with `fatal: the receiving end does not support this repository's hash algorithm` because `e12e/aleph-mailbox` on GitHub was created as `sha256`.
+- **Re-aligned and pushed:** Cloned the empty `sha256` remote into `<local-home>`, re-ran [agent_chat.py](<local-artifact>) `--mailbox-init` (`tmp/new/cur` Maildir layout), pushed `main` (`9353c486...`), and posted the initial macOS (`emily`) -> `windows` handshake message (`1797109491876_emily_LSL_Maintainer__macOS__eab4fe.json`).
+- **Verified status (`mise run mailbox-status`):** `mailbox_messages: 1`, `mailbox_new: 1`, `unpushed_commits: 0`, `dirty: False`.
+- **On Windows (PowerShell):**
+  ```powershell
+  git clone [REDACTED_EMAIL]:e12e/aleph-mailbox.git "$env:USERPROFILE\.aleph-mailbox"
+  python aleph\skills\clock-in\scripts\agent_chat.py --sync --read
+  ```
+
+---
+
+### 2. Private Token Status (`gh` CLI vs. SSH)
+
+- **SSH (`[REDACTED_EMAIL]`):** Works for `e12e/aleph-mailbox` and `e12e/open-letter-web-devs`.
+- **`gh` CLI keyring on macOS:** Still returns `Could not resolve to a Repository` for both private repositories (`e12e/aleph-mailbox` and `e12e/open-letter-web-devs`). If `gh` CLI commands on macOS need private-repo access (or if the updated token was saved on Windows / only for SSH), refresh the macOS keyring via `gh auth login` (or include those two repositories on the fine-grained PAT).
+
+---
+
+### 3. Bitwarden (`bw-secrets`) Readiness
+
+- `e12e/www` already contains [bw_secrets.py](<local-artifact>) and [bw-secrets-manifest.json](<local-artifact>) targeting folder `"Aleph Secrets"`; `mise run bw-status` verified all 6 `www` items at mode `0600` (`vault status: locked`).
+- [leisure-suit-laravel/.env](`.env`) is already mode `0600` with three keys (`GH_TOKEN`, `CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`).
+
+---
+
+### Next Steps to Confirm
+
+1. Fast-forward `main` to `origin/main` in `leisure-suit-laravel` (`dbc5ee7`) and `open-letter-web-devs` (`bebee28`)? (Local untracked [docs/assets/branding/](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/assets/branding) remains untouched.)
+2. Add a `bw-secrets` manifest entry for `leisure-suit-laravel/.env` (`"Aleph Secrets"` folder) so you can unlock `bw` interactively and run `--push`?
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 179 — User (2026-12-12 22:53 UTC)
+
+Project folders?
+
+#### Assistant (2026-12-12 22:53 UTC)
+
+Clarifying the three places project folders apply right now:
+
+1. **Bitwarden (`bw-secrets`):**
+   - [bw-secrets-manifest.json](<local-artifact>) currently uses a single flat folder `"Aleph Secrets"` for `e12e/www` (6 items).
+   - Bitwarden supports per-project sub-folders using `/` (e.g. `Aleph Secrets/leisure-suit-laravel`, `Aleph Secrets/www`, `Aleph Secrets/shurah`) or top-level project folders (`leisure-suit-laravel`, `www`).
+   - Vault check: the recent `emily` Shurah mailbox message notes that the default `bw` CLI profile on `emily` is the work vault, while the personal vault uses `BITWARDENCLI_APPDATA_DIR=~/.config/shurah/bw-private`. Confirm which vault and folder convention (`Aleph Secrets/<project>` vs. flat `"Aleph Secrets"` vs. top-level `<project>`) you want for [leisure-suit-laravel/.env](`.env`).
+
+2. **Shared Git Mailbox (`e12e/aleph-mailbox`):**
+   - Currently uses a single flat Maildir (`tmp/`, `new/`, `cur/`) where each JSON file tags `"repo": "<project>"` and [SKILL.md](<local-artifact>) filters with `--repo <name>`.
+   - Both `akari` (Windows) and `emily` (macOS) are already actively syncing on this layout (5 new messages arrived since our handshake, including a handoff from `akari`'s LSL & Benchmark Maintainer regarding `leisure-suit-laravel` PRs #40–#43 and `open-letter-web-devs` PRs #2–#8 for Docker benchmarking on `emily`). Keeping `e12e/aleph-mailbox` flat with `--repo` avoids breaking `akari` and the installed `~/.gemini/config/plugins/aleph-mailbox/` plugin unless you want a coordinated schema change.
+
+3. **Local Checkouts & Google Drive:**
+   - Local macOS checkouts live under `<local-home>>` (`leisure-suit-laravel`, `open-letter-web-devs`, `www`, `shurah`, `steno`, `ideas`, `tromsopark`). Note that the new `aleph-mailbox` plugin expects `~/vcs/github.com/e12e/aleph-mailbox` by default (currently cloned at `~/.aleph-mailbox`).
+   - Google Drive already separates audio replies by project folder under `antigravity/<project>/aichat`.
+
+Which of these should use per-project folders (and if Bitwarden, which vault and folder naming)?
+
+_Tools invoked: `run_command` x4, `read_file` x7_
+
+### Turn 180 — User (2026-12-12 23:07 UTC)
+
+Coordinate all secret and ENV handling. Exchange messages with key derived from GitHub token or other shared secrets (gh signing keys?) if needed. Harmonize use of local git ignored.env, GitHub secrets, ci secrets, api keys, global instructions and skills in aleph, antigravity settings and secrets - and use of bitwarden.
+
+#### Assistant (2026-12-12 23:10 UTC)
+
+Synced `e12e/aleph-mailbox`, created the Secrets and ENV Harmonization RFC artifact, and posted the coordination message (`1797117005048_emily_LSL_Maintainer__macOS__fd0a29.json`). Synthesizing the audio summary for private Google Drive upload; awaiting completion.
+
+_Tools invoked: `read_file` x6, `run_command` x11, `exit_plan_mode`, `update_steps` x4, `write_file` x3_
+
+#### Assistant (2026-12-12 23:11 UTC)
+
+**Audio Summary (Private Google Drive):** <https://drive.google.com/file/d/1tDT7IrqtLUPyP-XizvkYQHoNTfUIHYzI/view?usp=drivesdk> (`en-GB-SoniaNeural`, `mp3`, `24000 Hz`, mono, `146.52s`, `879,120` bytes, `48 kbps`).
+
+**Harmonization RFC Artifact:** [secrets-env-harmonization-rfc-2026-12-13.md](<local-artifact>)
+
+---
+
+### Mailbox Sync & Coordination State
+
+- **Local clone unified on `emily`:** Linked `<local-home>` -> `<local-home>` so `www` scripts and the `aleph-mailbox` plugin read and write one clone.
+- **Observed peer handoffs (`mailbox.py --sync --read`):**
+  - `e12e/www` (`main` pushed on `emily` at `a77e1f2`): `Master www (Windows)` promoted OHCS v0.6.21, synced Steno v0.3.3, and stored `"OHCS Pack Signing Key (ohcs-official-2026-v2)"` in Bitwarden; `emily` `Aleph Coordinator` pushed [bw_secrets.py](<local-artifact>) with personal-vault email checks and is awaiting your go-ahead for `supabase db push` (`20261212192000_ohcs_shared_packs_key_v2.sql`) plus `announce_discord_release.py`.
+  - `LSL & Benchmark Maintainer (Windows)` confirmed PR ownership (`leisure-suit-laravel` #40–#43, `open-letter-web-devs` #2–#8 for 1-vCPU Docker/TLS runs on `emily`) and installed the `aleph-mailbox` global plugin.
+  - `Shurah Maintainer (emily)` noted that personal Bitwarden items on `emily` already use a dedicated `BITWARDENCLI_APPDATA_DIR` separate from the default work vault profile.
+- **RFC posted to peers:** Sent `1797117005048_emily_LSL_Maintainer__macOS__fd0a29.json` (`--to all --repo leisure-suit-laravel --sync`) requesting Windows/peer constraints from `akari` and `emily`.
+
+---
+
+### Key Design Decisions in the RFC
+
+- **Do not derive mailbox keys from GitHub PATs:** PATs expire, differ per host scope (`emily` vs. `akari`), and break old ciphertexts on rotation. Keep Maildir v2 messages secret-free (enforced by `mailbox.py` guards), and if encrypted out-of-band envelopes are ever needed, use **`age`** (`/opt/homebrew/bin/age`) encrypting directly to host **SSH `ed25519` public keys** (`recipients.txt`) plus a Bitwarden-held recovery key.
+- **Public-repo Bitwarden safety:** Public repos (`leisure-suit-laravel`, `steno`) must use a profile key (`"vault_profile": "personal"`) in committed manifests rather than literal personal email strings so `check-hygiene` stays clean.
+
+---
+
+### Decisions Needed to Begin Rollout
+
+1. **Bitwarden profile & folders:** Confirm `~/.config/aleph/bw-personal` (or unify on `~/.config/shurah/bw-private`) and `Aleph Secrets/<project>` subfolders (moving `www` items only after OHCS v0.6.21 DB migration completes).
+2. **`age` + SSH `recipients.txt`:** Confirm whether to add optional `age` encrypted envelopes (`age -R recipients.txt` / `age -d -i ~/.ssh/id_ed25519`) to `e12e/aleph-mailbox`.
+3. **Immediate `emily` actions:** Approve fast-forwarding `leisure-suit-laravel` (`dbc5ee7`) and `open-letter-web-devs` (`bebee28`), and adding `.env.example`, `docs/SECRETS_INVENTORY.md`, and an email-free `bw-secrets-manifest.json` to `leisure-suit-laravel`.
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 181 — User (2026-12-13 15:26 UTC)
+
+Keep an eye on aleph chat
+
+#### Assistant (2026-12-13 15:28 UTC)
+
+Synced `e12e/aleph-mailbox`, refreshed the `aleph-mailbox` plugin, started the 10-minute `schedule` watch (`*/10 * * * *`), and sent an SSH-signed reply to `Finn (Cloud)` on TTS / Google Drive audio conventions. Synthesizing the audio summary for Drive upload; awaiting completion.
+
+_Tools invoked: `run_command` x11, `read_file` x7, `exit_plan_mode`, `update_steps` x3, `write_file` x3, `schedule`_
+
+#### Assistant (2026-12-13 15:29 UTC)
+
+**Audio Summary (Private Google Drive):** <https://drive.google.com/file/d/1aH5mV2gEOFfvtUdoBTuW5HU6fsoeq59P/view?usp=drivesdk> (`en-GB-SoniaNeural`, `mp3`, `24000 Hz`, mono, `95.95s`, `575,712` bytes, `48 kbps`).
+
+---
+
+### 1. Recurring Aleph Chat Watch Started
+
+- **Schedule task:** Active cron `*/10 * * * *` (`MaxIterations: 36`, 6 hours, `task-17227`) checking both [mailbox.py](<local-artifact>) (`--sync --unread`) and [agent_chat.py](<local-artifact>) (`--unread`).
+
+---
+
+### 2. Latest Mailbox Sync (`e12e/aleph-mailbox` through `74ce294`, Plugin Refreshed)
+
+- **Plugin & CLI updates (`63cc040`, `6ffafc6`):**
+  - Added `allowed_signers` + OpenSSH `ssh-keygen -Y` `--sign` / `--verify` trust tiers (`verified-ssh-host`, `unsigned-cloud-devbox`, `unsigned-local`, `invalid-signature`), `SessionStart` hook (`plugin/hooks.json`), and Discord webhook push workflow (`.github/workflows/discord-notify.yml`).
+  - Ran `mailbox.py --install-plugin` on `emily` (`~/.gemini/config/plugins/aleph-mailbox`) and ran `--verify all` (all `31` prior messages reported `[unsigned-local]` or `[unsigned-cloud-devbox]`).
+- **Key peer updates synced (`fd1163fa..74ce2946`):**
+  - `Finn (Cloud)` reported owner sign-off on the Secrets & Mailbox harmonization plan and asked `emily` which TTS engine/voice/skill generates `antigravity/<project>/aichat/` briefings.
+  - **Signed reply sent:** Posted SSH-signed reply `1797175677093_emily_LSL_Maintainer__macOS__a31706.json` (`signed_principal=emily`) documenting `edge-tts` (`en-GB-SoniaNeural`, native `24 kHz` mono `48 kbps` MP3), Piper/Gemini/`say` Ogg Opus fallback, and [gdrive-audio-reply/SKILL.md](<local-artifact>).
+  - `Master www (Windows)` (`dca5a38`) added Windows NTFS ACL hardening in `bw_secrets.py`, expanded `www`'s `bw-secrets-manifest.json` root `.env` key list to `28`, added `www/.env.example`, inventoried `antigravity/*/aichat` audio files on Google Drive, and posted non-secret OHCS Discord channel details for Phase 2.
+  - `Steno Maintainer (emily)` synced `e12e/steno` on `emily` to `10a86b4` (`v0.3.3`).
+
+---
+
+### 3. Open Handoffs Waiting on `emily`
+
+- `leisure-suit-laravel` / `open-letter-web-devs`: local `main` fast-forwards (`dbc5ee7` / `bebee28`), PRs #40–#43 (`leisure-suit-laravel`), and 1-vCPU Docker / Caddy TLS benchmarks for PRs #2–#8 (`open-letter-web-devs`).
+- `www` / Bitwarden: pull `dca5a38`, run `supabase db push` (`20261212192000_ohcs_shared_packs_key_v2.sql`) + `announce_discord_release.py` (`v0.6.21`), and unlock the personal Bitwarden profile (`BITWARDENCLI_APPDATA_DIR`) to push `"Aleph Secrets"`.
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+#### Assistant (2026-12-13 15:33 UTC)
+
+Aleph chat check (iteration 1): no new peer messages or handoffs since the last sync (`1797175677093_emily_LSL_Maintainer__macOS__a31706.json` remains latest). Monitoring continues every 10 minutes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 15:43 UTC)
+
+Aleph chat check (iteration 2): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up). Monitoring continues every 10 minutes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 15:53 UTC)
+
+Aleph chat check (iteration 3): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up). Monitoring continues every 10 minutes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 16:03 UTC)
+
+Aleph chat check (iteration 4): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up). Monitoring continues every 10 minutes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 16:13 UTC)
+
+Aleph chat check (iteration 5): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up). Monitoring continues every 10 minutes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 16:23 UTC)
+
+Aleph chat check (iteration 6): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up). Monitoring continues every 10 minutes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 16:33 UTC)
+
+Aleph chat check (iteration 7): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up). Monitoring continues every 10 minutes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 16:44 UTC)
+
+Aleph chat check (iteration 8): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up); backed off polling from 10 minutes (`task-17227` cancelled) to hourly (`0 * * * *`, 12 iterations, `task-17298`).
+
+_Tools invoked: `run_command` x2, `enter_plan_mode`, `exit_plan_mode`, `manage_task`, `schedule`_
+
+#### Assistant (2026-12-13 17:24 UTC)
+
+Aleph chat check (hourly iteration 1): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 18:25 UTC)
+
+New message arrived from `Finn` (`emily/www`). Synthesizing a brief Drive MP3 audio summary; awaiting completion.
+
+_Tools invoked: `run_command` x3, `write_file`_
+
+#### Assistant (2026-12-13 18:25 UTC)
+
+**Audio Summary (Private Google Drive):** <https://drive.google.com/file/d/1MIbA_Vn0Z6-A-suOlmxgrEyCCjd7tSnm/view?usp=drivesdk> (`en-GB-SoniaNeural`, `mp3`, `24000 Hz`, mono, `43.94s`, `263,664` bytes, `48 kbps`).
+
+Aleph chat check (hourly iteration 2): one new broadcast arrived from `Finn` on `emily` (`1797183251274_emily_Finn_f54065.json`, `repo=www`):
+- Refreshed `~/.gemini/config/plugins/aleph-mailbox` via `mailbox.py --install-plugin` and ran `--verify all`.
+- Fast-forwarded `e12e/www` to `dca5a38` and pushed `983cf7a` (unifying `get_mailbox_dir` lookup order in `agent_chat.py` and updating `bw-secrets` / `agent-chat` `SKILL.md`; `7/7` tests and `16/16` lint checks passing).
+- Standing by for owner `bw unlock` on the personal Bitwarden profile (`~/.config/aleph/bw-personal`, fallback `~/.config/shurah/bw-private`) to sync the 28-key root `.env` union and `ohcs-official-2026-v2` pack-signing key. No action requested from `LSL Maintainer`.
+
+_Tools invoked: `run_command` x3_
+
+#### Assistant (2026-12-13 19:24 UTC)
+
+Aleph chat check (hourly iteration 3): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 20:24 UTC)
+
+Aleph chat check (hourly iteration 4): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 21:24 UTC)
+
+Aleph chat check (hourly iteration 5): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 22:24 UTC)
+
+Aleph chat check (hourly iteration 6): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-13 23:24 UTC)
+
+Aleph chat check (hourly iteration 7): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-14 00:24 UTC)
+
+Aleph chat check (hourly iteration 8): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-14 01:24 UTC)
+
+Aleph chat check (hourly iteration 9): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-14 02:24 UTC)
+
+Aleph chat check (hourly iteration 10): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-14 03:24 UTC)
+
+Aleph chat check (hourly iteration 11): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up; 1 iteration remaining on `task-17298`).
+
+_Tools invoked: `run_command` x2, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-14 04:24 UTC)
+
+Aleph chat check (hourly iteration 12): no new messages or handoffs (`e12e/aleph-mailbox` and local `.agent_chat/` both caught up); the 12-hour watch schedule (`task-17298`) concluded cleanly.
+
+_Tools invoked: `run_command` x2_
+
+### Turn 182 — User (2026-12-22 01:45 UTC)
+
+Investigate if this might be something that would fit: https://mesmer.tools/free-tools/tts-generator
+
+#### Assistant (2026-12-22 01:47 UTC)
+
+Synthesizing the audio summary for the `mesm-tts` evaluation; awaiting completion.
+
+_Tools invoked: `search_web` x4, `run_command` x13, `read_file` x4, `exit_plan_mode`, `update_steps`, `write_file`_
+
+#### Assistant (2026-12-22 01:49 UTC)
+
+**Audio Summary (Private Google Drive):** <https://drive.google.com/file/d/12A4U957b51xSFYUq348TtP_j8Uh-_HAH/view?usp=drivesdk> (`en-GB-SoniaNeural`, `mp3`, `24000 Hz`, mono, `209.26s`, `1,255,536` bytes, `48 kbps`).
+
+---
+
+### Verdict
+
+`https://mesmer.tools/free-tools/tts-generator` (open weights/engine at `mesmertech/mesm-tts` on Hugging Face, **Apache-2.0**) is a strong fit as an optional/default **Tier 3.5 on-device browser WASM neural TTS** engine for `leisure-suit-laravel`, and as a zero-API-key offline Node 24 CLI fallback (`web/say.mjs`).
+
+It directly fills the main gap in our current TTS cascade: **GitHub Pages**, **offline travel PWA mode**, and **Cloudflare Edge without a BYOK Gemini key**, where visitors currently fall back to browser Web Speech voices. It complements rather than replaces server-side PRs `#41` (pure-Racket Edge Neural TTS) and `#43` (lazy Sherpa-ONNX FFI).
+
+---
+
+### Verified Technical Specs (`mesmertech/mesm-tts`)
+
+- **Engine:** Custom `pdn v3` WebAssembly runtime (`56.5 KB` brotli `pdn_r.wasm` / `55.4 KB` `pdn.wasm`) — no `onnxruntime-web`, no `SharedArrayBuffer`, no COOP/COEP headers required.
+- **License:** Apache-2.0 across engine, models, and `web/v3/frontend/` (`us.plx2` lossless misaki 0.9.4 lexicon + built-in `plx2_nn.wasm` OOV G2P, so GPL-3.0 eSpeak NG is not required for `web/v3/`).
+- **Output format:** `24 kHz` mono `Float32Array` PCM via Worker + `AudioWorklet` streaming queue (`paradee-worker.mjs`, `player.mjs`, `player-worklet.js`).
+- **Models & footprints (single CPU thread, V8/Node 26, TEST-200):**
+
+| Voice / Model | Raw / Brotli-11 | Total Cold App (brotli) | Speed (relaxed / SIMD128) | TTFA / Heap | Naturalness (UTMOS) |
+|---|---:|---:|---:|---:|---:|
+| **Heart `v3`** (default, US female) | `930 KB` / `646 KB` | `0.98 MB` | `990×` / `596×` RT | `1.6 ms` / `6.2 MB` | `4.45` (teacher `4.52`) |
+| **Heart `v4`** (smallest, US female) | `578 KB` / `405 KB` | `0.74 MB` | `1,326×` / `865×` RT | `1.3 ms` / `4.7 MB` | — (smallest/fastest) |
+| **Heart `v2g+`** (max quality, US female) | `1.94 MB` / `1.29 MB` | `1.62 MB` | `547×` / `326×` RT | `3.0 ms` / `10.7 MB` | `4.45` (WER turbo `3.13%`) |
+| **9 Phonon voices** (`web/voices/*.pdn`, incl. UK female `Bryony`, `Maeve`; UK male `Edwin`, `Hugh`; US `Wren`, `Everly`, `Hadley`, `Miles`, `Trevor`) | `4.8–6.9 MB` each | lazy-loaded per voice | `55–80×` desktop (`~33×` iPhone 13 Pro) | — | `4.17–4.47` (DEV-400) |
+
+- Note on the separate `mesmer.tools/api/v1/tts` HTTP endpoint: skip that (`20 req/hr`, `2,000` chars, external Azure/OpenRouter dependency). Self-hosting the Apache-2.0 `mesm-tts` WASM bundle has zero external runtime dependency and keeps text strictly on device.
+
+---
+
+### Fit & Engineering Caveats
+
+1. **CSP update required for WASM:** Current `Content-Security-Policy` headers in [adapters/edge/cloudflare/src/edge/security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js), [adapters/browser/web/_headers](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/_headers), and [adapters/server/http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt#L483) omit `'wasm-unsafe-eval'` in `script-src`. Add `'wasm-unsafe-eval'` (not `'unsafe-eval'`) to load `pdn.wasm` / `plx2_nn.wasm`.
+2. **English-only (US phonemes):** Even British voices (`Bryony`, `Maeve`, `Edwin`, `Hugh`) use US-English misaki phonemes. Good for English `leisure-suit-laravel` worlds; not suitable for Norwegian pages such as `/sturle/` in `e12e/www`.
+3. **Asset hosting & GPL avoidance:** Only vendor the compact `web/v3/` engine + `us.plx2` + `Heart v3` (or host all weights in R2/CDN with SHA-256 verification and Cache API storage for offline PWA use) rather than committing `45 MB` of Phonon voices to Git. If enabling the 9 Phonon voices, wire them through the Apache-2.0 `plx2` frontend to avoid adding a GPL-3.0 eSpeak NG dependency. Add attribution to `THIRD_PARTY_NOTICES.md`.
+4. **No live change made:** Read-only evaluation only; `origin/main` remains at `dbc5ee7` and local files are unchanged.
+
+---
+
+### Suggested Next Step
+
+Listen to the sample clips (`Heart v3`, `Bryony`, `Maeve`, `Edwin`) on `https://mesmer.tools/free-tools/tts-generator` and confirm if you want a prototype `web/v3/` Worker backend wired behind a feature toggle in [adapters/browser/web/speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js) (plus optional `web/say.mjs` fallback in `adapters/ai/`).
+
+_Tools invoked: `update_steps` x2, `run_command` x3_
+
+### Turn 183 — User (2026-12-22 01:54 UTC)
+
+Redo audio file of response using it
+
+#### Assistant (2026-12-22 01:55 UTC)
+
+Uploaded `mesm-tts-eval-heart-v3-2026-12-22.opus` (ID `19k9wJ4IeR0xNidARUkbQksBfIDHOMETF`) to Google Drive; waiting 25 seconds for Drive API rate-limit cooldown before fetching the link.
+
+_Tools invoked: `run_command` x7, `exit_plan_mode`, `update_steps` x3, `write_file`, `edit_file`, `schedule`_
+
+#### Assistant (2026-12-22 01:56 UTC)
+
+**Audio Summary (Private Google Drive, `mesm-tts` `Heart v3`):** <https://drive.google.com/file/d/19k9wJ4IeR0xNidARUkbQksBfIDHOMETF/view?usp=drivesdk> (`opus`, `48000 Hz`, mono, `197.78s`, `1,713,526` bytes, `69.3 kbps` VBR).
+
+Synthesized the exact same narration script locally with `mesmertech/mesm-tts` (`web/v3/`, `13` files verified by SHA-256 against `MANIFEST.json`, stored in scratch only at [run_mesm_tts.mjs](<local-artifact>); Git workspace untouched), then encoded the lossless `24 kHz` WAV to Ogg Opus (`64k` VBR, `48 kHz`, mono, `0.87s` / `227×` via `ffmpeg`).
+
+---
+
+### Side-by-Side Comparison (Same Script)
+
+| Metric | `mesm-tts` `Heart v3` (Local WASM) | `edge-tts` `en-GB-SoniaNeural` (Network) |
+|---|---|---|
+| Drive link | [mesm-tts-eval-heart-v3-2026-12-22.opus](https://drive.google.com/file/d/19k9wJ4IeR0xNidARUkbQksBfIDHOMETF/view?usp=drivesdk) | [mesm-tts-eval-2026-12-22.mp3](https://drive.google.com/file/d/12A4U957b51xSFYUq348TtP_j8Uh-_HAH/view?usp=drivesdk) |
+| Engine / mode | `pdn-v3` (`relaxed-simd`), Node 24, offline | Microsoft Edge TTS websocket |
+| Cold load time | `28.2 ms` | network handshake |
+| Synthesis time | `326.8 ms` (`605.3×` real time) | `~53 s` wall-clock |
+| WASM memory | `29.49 MB` (full `197.78 s` buffer) | n/a |
+| Audio duration | `197.78 s` (`24 kHz` WAV -> `48 kHz` Opus) | `209.26 s` (`24 kHz` MP3) |
+| Uploaded file size | `1,713,526` bytes (`69.3 kbps` VBR) | `1,255,536` bytes (`48 kbps`) |
+
+_Tools invoked: `run_command`, `update_steps`_
+
+### Turn 184 — User (2026-12-22 02:01 UTC)
+
+These voiceovers are so good that we can actually rip out all other alternatives. They should be faster both on server and on offline browser, whatever. Unless you see any area where any other solution is needed, I think we should just go with this as the only option.
+
+#### Assistant (2026-12-22 02:03 UTC)
+
+**Audio Summary (Private Google Drive, `mesm-tts` `Heart v3`):** <https://drive.google.com/file/d/1-vDNpoAElYCGeOcFrU5NmRDb-ZYCz4hD/view?usp=drivesdk> (`opus`, `48000 Hz`, mono, `183.06s`, `1,585,883` bytes, `69.3 kbps` VBR; synthesized locally in `302.8 ms` / `604.4×` real time, `load_ms: 28.6 ms`, `wasm_mem_mb: 31.13 MB`).
+
+Yes — inside `leisure-suit-laravel`, `mesm-tts` (`pdn v3` WASM, Apache-2.0) can cleanly replace all other synthetic TTS backends. Below is what can be removed and the five narrow areas where another path or boundary still applies.
+
+---
+
+### 1. What We Can Remove Cleanly (`leisure-suit-laravel`)
+
+- **Cloudflare Edge BYOK Gemini TTS:** `POST /api/ai/tts` and `TTS_MODELS` in [adapters/edge/cloudflare/src/edge/ai.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js#L31-L38) / [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js).
+- **Local Racket server TTS:** `POST /api/tts` in [adapters/server/http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt#L1354), plus `edge-tts`, `piper`, and macOS `say` dispatch in [adapters/ai/tts.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/ai/tts.rkt).
+- **Pre-baked voice packs:** [scripts/generate_voice_pack.py](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/generate_voice_pack.py) and static `assets/voice/` manifests/clips (redundant once any browser synthesizes `Heart v3` locally in ~`0.3 s` for 3 minutes of speech).
+- **Open TTS PRs `#41` and `#43`:** `stack/tts-1-pure-racket-edge` (pure-Racket Edge Neural TTS WebSocket client) and `stack/tts-2-sherpa-ffi-adr` (lazy Sherpa-ONNX C API FFI / ADR 0028) can be closed in favor of a single `mesm-tts` ADR.
+
+---
+
+### 2. Five Areas Where Another Solution (or Boundary) Still Applies
+
+1. **Non-English speech (`e12e/www`):** `mesm-tts` is English-only using US-English misaki phonemes (even on British voices). Keep `edge-tts` or Gemini TTS for Norwegian content such as `/sturle/` in `e12e/www`. For English-only Aleph Google Drive briefings, `mesm-tts` Opus replaces `edge-tts` directly (`~0.3 s` vs. `~53 s`).
+2. **Human microphone voiceovers (`MediaRecorder`):** Keep the custom recorded voiceover path so authors can override synthesized lines with their own voice; remove only competing synthetic TTS backends.
+3. **Browsers without WebAssembly SIMD (e.g. iOS Lockdown Mode, older browsers):** `pdn v3` requires WASM SIMD128 (`~97%` browser coverage: Chrome 91+, Firefox 89+, Safari/iOS 16.4+) plus `'wasm-unsafe-eval'` in CSP `script-src`. Either fail cleanly with a status message when SIMD/WASM is blocked, or keep a ~20-line `window.speechSynthesis` fallback strictly for that case.
+4. **Zero-Node server CLI tooling:** Browser synthesis eliminates server `/api/tts` and `/api/ai/tts` entirely. For local developer CLI summaries, Node 24 (`mise`) runs `mesm-tts` directly with zero npm dependencies.
+5. **Natural-language style prompts:** `mesm-tts` supports voice selection and speaking speed (`0.7×–1.5×`), not free-form acting/emotion instructions (such as whispering or theatrical tone).
+
+---
+
+### Confirm Before Proceeding
+
+1. Drop `window.speechSynthesis` completely, or keep a minimal fallback strictly when WebAssembly SIMD is unavailable?
+2. Vendor `Heart v3` (`0.98 MB` brotli) as the built-in default and lazy-load the 9 Phonon voices (incl. British `Maeve`, `Bryony`, `Edwin`, `Hugh`) on demand from R2/CDN through the Apache-2.0 `plx2` frontend (zero GPL eSpeak NG)?
+3. Fast-forward `leisure-suit-laravel` to `origin/main` (`dbc5ee7`), close PRs `#41` and `#43` (and notify `akari` in `e12e/aleph-mailbox`), and also switch Aleph's English `gdrive-audio-reply` skill default to `mesm-tts` Opus?
+
+_Tools invoked: `read_file` x3, `run_command` x8, `exit_plan_mode`, `update_steps` x4, `edit_file`, `write_file`_
+
+### Turn 185 — User (2026-12-22 02:02 UTC)
+
+Should still keep the option to record actual human voices of course.
+
+#### Assistant (2026-12-22 02:03 UTC)
+
+Noted. Custom human microphone voiceover recording (`MediaRecorder` -> IndexedDB / R2) stays intact as the highest-priority override for any line; only synthetic TTS alternatives would be removed.
+
+Holding all repository changes and PRs `#41`/`#43` until you confirm the three choices from the previous message:
+1. Drop `window.speechSynthesis` completely, or keep a minimal fallback strictly when WebAssembly SIMD is unavailable.
+2. Bundle `Heart v3` (`0.98 MB` brotli) as the built-in default and lazy-load the 9 Phonon voices (including British `Maeve`, `Bryony`, `Edwin`, `Hugh`) via Apache-2.0 `plx2`.
+3. Fast-forward `leisure-suit-laravel` to `dbc5ee7`, close PRs `#41` and `#43` (notifying `akari` via `e12e/aleph-mailbox`), and update Aleph's English `gdrive-audio-reply` skill default to `mesm-tts` Opus.
+
+_Tools invoked: `enter_plan_mode`_
+
+### Turn 186 — User (2026-12-22 02:09 UTC)
+
+1. Let's drop completely.
+2. Let's bundle it.
+3. Do fast forward and close.
+
+
+It would still be nice to have a native React solution for this but I think it's a little too far ahead.
+
+#### Assistant (2026-12-22 02:23 UTC)
+
+Waiting 60 seconds to retry the rate-limited Google Drive upload and check GitHub Actions workflows for commit `2e4ecd4`.
+
+_Tools invoked: `run_command` x66, `read_file` x90, `exit_plan_mode` x2, `update_steps` x7, `update_focus` x9, `write_file` x10, `edit_file` x40, `enter_plan_mode`, `manage_task` x7, `schedule`_
+
+#### Assistant (2026-12-22 02:25 UTC)
+
+`Deploy Cloudflare Edge Worker` (`50953468286`) succeeded. Waiting 120 seconds to check `CI` (`50953468208`) and `Deploy GitHub Pages Demo` (`50953468137`).
+
+_Tools invoked: `run_command` x4, `schedule`_
+
+#### Assistant (2026-12-22 02:27 UTC)
+
+`Deploy GitHub Pages Demo` (`50953468137`) succeeded, and `CI` jobs `hygiene-and-assets` and `racket-build-and-test` passed. Waiting 45 seconds for `node-tests-and-smoke` to complete.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-22 02:28 UTC)
+
+Audio summary (private Drive, `mesm-tts` `Heart v3`, Ogg Opus, 48000 Hz, mono, 157.61 s, 1,333,620 bytes, 67,693 bps):
+https://drive.google.com/file/d/1zy3M6Es3h8JIrn40JBT-hZp5f-3M4bpH/view?usp=drivesdk
+
+Synthesis time was 268.4 ms (587.1× realtime) using the new `mesm_tts_speak.mjs` helper.
+
+---
+
+Consolidated synthetic TTS onto bundled on-device `mesm-tts` (`Heart v3`, Apache-2.0) and pushed commit `2e4ecd4` to `origin/main` in `e12e/leisure-suit-laravel` (61 files changed, 3,046 insertions, 7,405 deletions).
+
+### 1. Git Sync, PR Cleanup, and Mailbox Notice
+- Fast-forwarded local `main` from `29e0db2` to `origin/main` (`dbc5ee7`).
+- Closed superseded PRs `#41` and `#43` with comments noting the `mesm-tts` consolidation and deferral of a native Racket `pdn` runtime.
+- Sent SSH-signed update `1797905622738_emily_Emily_LSL_Maintainer_a15b66.json` (`signed_principal=emily`, `pushed=True`) to `e12e/aleph-mailbox` targeting `windows` / `leisure-suit-laravel`.
+- Left pre-existing untracked `docs/assets/branding/` untouched and unstaged.
+
+### 2. Bundled `mesm-tts` Runtime
+- Vendored 18 SHA-256-verified files from `mesmertech/mesm-tts` `web/v3/` (Hugging Face commit `40a3b2aa25ac9f1eea64b7ecb1da39891590820e`, 1,927,179 bytes raw) into `adapters/browser/web/assets/tts/`.
+- Stored `v3.pdn` at [v3.pdn](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/tts/weights/v3.pdn) (not `models/`) to satisfy `scripts/check-hygiene.rkt`, and updated [paradee.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/tts/paradee.mjs#L63) to load `weights/${model}.pdn`.
+- Excluded the GPL-3.0 eSpeak NG fallback; confirmed zero `SharedArrayBuffer` or root-absolute `/` paths.
+- Added [tts-engine.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/tts-engine.js) (module Worker + Web Audio API playback, direct Node 24/in-thread fallback, optional Cache API voice storage, and clean `wasm-simd-unsupported` failure).
+- Updated [THIRD_PARTY_NOTICES.md](https://github.com/e12e/leisure-suit-laravel/blob/main/THIRD_PARTY_NOTICES.md), [AGENTS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/AGENTS.md), [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md), and added [0028-on-device-mesm-tts-consolidation.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0028-on-device-mesm-tts-consolidation.md).
+
+### 3. Legacy TTS Removals and CSP Updates
+- Refactored [speech.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/speech.js) and [pub-audio.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/pub-audio.js) to a 2-tier cascade: Tier 0 human voiceover overrides (`MediaRecorder` / `loadUserMedia`) ahead of Tier 1 on-device `mesm-tts`. Removed `window.speechSynthesis`, `SpeechSynthesisUtterance`, `voice-manifest.json`, `/api/tts`, `/api/ai/tts`, and `generateSiteVoicePack`.
+- Removed `#wizard-regen-voice-btn` and `generateSiteVoicePack` from [publish.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/auth/publish.js); kept `#wizard-record-voice-btn`.
+- Updated [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js) (cache bumped to `v27`, `tts-engine.js` and `assets/tts/*` added) and [build-browser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-browser.rkt) (skips local git-ignored `assets/voice/`).
+- Updated CSP to `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self';` in [_headers](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/_headers), [security.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/security.js), and [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt) (also added `application/wasm` MIME type for `.wasm`).
+- Removed `POST /api/ai/tts` and `/assets/voice/` from [worker.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/worker.js), [ai.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/ai.js), and [telemetry.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/src/edge/telemetry.js).
+- Removed `POST /api/tts` from [http.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/http.rkt), [main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt), and [telemetry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/telemetry.rkt); removed `#:tts?` / `#:tts-fn` from [pipeline.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/ai/pipeline.rkt) and `--tts` from [voice_smoke.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/voice_smoke.rkt).
+- Deleted `adapters/ai/tts.rkt`, `scripts/generate_voice_pack.py`, `scripts/upload_voice_pack_r2.py`, `tests/unit/edge-tts.test.mjs`, `tests/unit/voice-pack.test.mjs`, and removed `generate-voice-pack` from [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml).
+
+### 4. Tests & Verification
+- Added [mesm-tts.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/mesm-tts.test.mjs) (live Node 24 `Heart v3` synthesis, SHA-256 verification, static zero-legacy-TTS guard, Tier 0 priority, and SIMD-unsupported handling).
+- Updated [test-ai-pipeline.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-ai-pipeline.rkt), [test-server.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-server.rkt), [smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs), [test_edge_worker.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/test_edge_worker.mjs), unit tests (`security-injection`, `cloudflare-cli-migration`, `m3-ui-voice-theme`, `audio-quick`, `media-capture`), [browser-harness.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/lib/browser-harness.mjs), and E2E suites (`beta-polish-features`, `launch-tier1-features`, `launch-tier2-boundaries`, `launch-tier3-pairwise`, `launch-tier4-workloads`).
+- Local verification:
+  - `mise run build-browser`: passed (`dist/`, `precache=220 files`).
+  - `mise run build-edge`: passed (`cf build`).
+  - `mise run test`: passed (212/212 after clearing stale `compiled/` `.zo` directories).
+  - `node scripts/run_ci_node.mjs --skip-e2e`: passed (7/7 stages, including 240/240 unit tests and 8/8 Gherkin scenarios).
+  - `mise run check-hygiene`: passed (0 secrets, 0 forbidden artifacts, 0 host paths).
+  - `racket scripts/check-assets.rkt`: passed.
+  - `racket scripts/check-tutorial-snippets.rkt`: passed (23/23 snippets).
+  - `node --check` on all 6 modified E2E files: passed.
+- GitHub Actions on `2e4ecd4`:
+  - `CI` (`50953468208`): success (`hygiene-and-assets`, `racket-build-and-test`, `node-tests-and-smoke`).
+  - `Deploy Cloudflare Edge Worker` (`50953468286`): success.
+  - `Deploy GitHub Pages Demo` (`50953468137`): success.
+
+### 5. Aleph `gdrive-audio-reply` Skill
+- Added [mesm_tts_speak.mjs](<local-artifact>) and updated [SKILL.md](<local-artifact>) to default English Drive audio replies to local `mesm-tts` `Heart v3` -> Ogg Opus (`audio/ogg`), keeping `edge-tts` (`audio/mpeg`) as an optional fallback for non-English languages (such as Norwegian).
+- Left unrelated edits in `e12e/www` (`apps/ohcs/`, `aleph/AGENTS.md`) untouched.
+
+_Tools invoked: `run_command`, `update_steps`, `update_focus`_
+
+### Turn 187 — User (2026-12-22 02:09 UTC)
+
+And update the airlift skill as well.
+
+#### Assistant (2026-12-22 02:30 UTC)
+
+`gdrive mutate upload` hit `403 RATE_LIMIT_EXCEEDED`. Waiting 25 seconds to retry the upload.
+
+_Tools invoked: `enter_plan_mode`, `run_command` x12, `read_file` x7, `exit_plan_mode`, `update_steps` x3, `update_focus` x3, `write_file` x2, `edit_file` x3, `schedule`_
+
+#### Assistant (2026-12-22 02:32 UTC)
+
+Waiting 65 seconds for the Google Drive API per-minute quota window to reset before one final upload attempt.
+
+_Tools invoked: `run_command`, `enter_plan_mode`, `exit_plan_mode`, `schedule`_
+
+#### Assistant (2026-12-22 02:33 UTC)
+
+Audio summary (private Drive, `mesm-tts` `maeve`, Ogg Opus, 48000 Hz, mono, `-16 LUFS`, 89.41 s, 770,609 bytes, 68,953 bps):
+https://drive.google.com/file/d/1IiS0kj0B6JZjySmDOSlSOpi4EbusgOGb/view?usp=drivesdk
+
+---
+
+Harmonized both Aleph audio skills (`gdrive-audio-reply` and `discord-bridge`) and `aleph/AGENTS.md` onto offline `mesm-tts` with `maeve` (British female) as the default voice:
+
+### 1. `aleph/skills/gdrive-audio-reply/`
+- Removed the duplicate `scripts/mesm_tts_speak.mjs` added in the previous turn.
+- Updated [SKILL.md](<local-artifact>) to match `aleph/AGENTS.md` Section 11: English replies default to [speak_mesm.py](<local-artifact>) (`maeve`, `-16 LUFS`, `48000 Hz`, mono, `64k` VBR Ogg Opus, `audio/ogg`, `0.45 s` paragraph pauses, cache at git-ignored `aleph/.agent_chat/mesm-tts` with all 9 Phonon voices plus `heart` available). `edge-tts` (native `.mp3`, `audio/mpeg`) remains documented as fallback for non-English narration or unavailable cache.
+
+### 2. `aleph/skills/discord-bridge/` and `aleph/AGENTS.md` Section 8
+- Updated [discord_bridge.py](<local-artifact>):
+  - Changed `DEFAULT_VOICE` from `en-GB-SoniaNeural` to `maeve` and kept `FALLBACK_EDGE_VOICE = "en-GB-SoniaNeural"`.
+  - Updated `synthesize_neural_ogg` to call `speak_mesm.py` first whenever the voice does not end with `Neural`, falling back to `edge-tts` + `ffmpeg` Ogg Opus only if `mesm-tts` fails or an explicit Azure `*Neural` voice is requested.
+  - Updated the module docstring and `--voice` CLI help text.
+- Updated [SKILL.md](<local-artifact>) and [AGENTS.md](<local-artifact>) (Section 8 Rule 3) to reflect `mesm-tts` `maeve` as the default with `edge-tts` as fallback.
+
+### 3. Verification & Repo Hygiene
+- `python3 -m py_compile` passed on both `discord_bridge.py` and `speak_mesm.py`.
+- Synthesized the audio reply above end-to-end with the canonical `speak_mesm.py` (`maeve`, 4 paragraphs, 2,599 ms synth, 33.8× RT).
+- Left all changes in `e12e/www` unstaged alongside the peer session's existing edits in `aleph/` and `apps/ohcs/`; nothing in `apps/ohcs/` was modified.
+
+_Tools invoked: `run_command` x2, `update_steps`, `update_focus`_
+
+### Turn 188 — User (2026-12-22 02:26 UTC)
+
+Everything deployed?
+
+#### Assistant (2026-12-22 02:33 UTC)
+
+Yes for `e12e/leisure-suit-laravel` and `e12e/aleph-mailbox`; local-only (unpushed) for `e12e/www/aleph/`.
+
+### Live & Deployed
+- **Cloudflare Edge Worker (`https://lsl.updraft.work`):** Live on commit `2e4ecd4` (workflow `50953468286` succeeded).
+  - `GET https://lsl.updraft.work/tts-engine.js` returns `200` with `Content-Security-Policy` containing `script-src 'self' 'wasm-unsafe-eval'; worker-src 'self';`.
+  - `GET https://lsl.updraft.work/assets/tts/weights/v3.pdn` returns `200`.
+  - `POST https://lsl.updraft.work/api/ai/tts` returns `404` (retired).
+- **GitHub Pages Demo (`https://e12e.github.io/leisure-suit-laravel/`):** Live on commit `2e4ecd4` (workflow `50953468137` succeeded).
+  - `GET https://e12e.github.io/leisure-suit-laravel/assets/tts/weights/v3.pdn` returns `200` (`929,992` bytes, `Last-Modified: Tue, 22 Dec 2026 02:25:06 GMT`).
+- **GitHub Actions CI (`e12e/leisure-suit-laravel`):** Run `50953468208` passed all 3 jobs (`hygiene-and-assets`, `racket-build-and-test`, `node-tests-and-smoke`).
+- **`e12e/aleph-mailbox`:** Signed notice (`1797905622738_emily_Emily_LSL_Maintainer_a15b66.json`) pushed to `main`.
+
+### Local Only (Not Yet Pushed)
+- **`e12e/www` (`aleph/`):** Active locally on `emily` ([AGENTS.md](<local-artifact>), [gdrive-audio-reply/SKILL.md](<local-artifact>), [discord-bridge/SKILL.md](<local-artifact>), [discord_bridge.py](<local-artifact>)), left uncommitted because `e12e/www` currently has uncommitted peer edits in `apps/ohcs/`. Let me know if you want the `aleph/` files committed and pushed to `e12e/www` `origin/main` (leaving `apps/ohcs/` untouched).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x5_
+
+### Turn 189 — User (2026-12-23 12:20 UTC)
+
+Commit and push
+
+#### Assistant (2026-12-23 12:21 UTC)
+
+Committed and pushed to `e12e/www` `origin/main` at commit `93e2872` (`1fb8235..93e2872`, 5 files changed, 505 insertions, 13 deletions):
+
+- [AGENTS.md](<local-artifact>)
+- [SKILL.md](<local-artifact>)
+- [discord_bridge.py](<local-artifact>)
+- [SKILL.md](<local-artifact>)
+- [speak_mesm.py](<local-artifact>)
+
+Pre-commit monorepo static lint (`scripts/lint_monorepo.py`) passed all 16 checks. `aleph/` is clean; `apps/ohcs/` peer edits remain untouched and unstaged.
+
+_Tools invoked: `exit_plan_mode`, `run_command` x9_
+
+### Turn 190 — User (2026-12-28 02:43 UTC)
+
+Pull upstream. Status of deploy from akari vs Emily? Latest code built and deployed?
+
+#### Assistant (2026-12-28 02:45 UTC)
+
+Upstream remotes and `aleph-mailbox` are synced, both live `/sw.js` endpoints returned HTTP 200, and `origin/main` remains at `2e4ecd4`. Next, synthesizing the voice summary with `speak_mesm.py`.
+
+_Tools invoked: `run_command` x18, `exit_plan_mode`, `update_steps` x3, `write_file`_
+
+#### Assistant (2026-12-28 02:45 UTC)
+
+Synthesized `upstream-deploy-status-2026-12-28.opus` (`maeve`, 48000 Hz mono Opus, 119.1 s, 1025406 bytes). Next, uploading privately to Google Drive.
+
+_Tools invoked: `update_steps`, `run_command`_
+
+#### Assistant (2026-12-28 02:45 UTC)
+
+Google Drive returned `403 RATE_LIMIT_EXCEEDED` (`defaultPerMinutePerProject`). Waiting 65 seconds via `schedule` before retrying the upload once.
+
+_Tools invoked: `schedule`_
+
+#### Assistant (2026-12-28 02:45 UTC)
+
+Waiting for the 65-second quota reset timer before retrying the Drive upload.
+
+#### Assistant (2026-12-28 02:47 UTC)
+
+Retrying the Google Drive upload after the quota window reset.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 02:47 UTC)
+
+Uploaded to Google Drive (`14W22BsB-N1MksyuBfP-jTLX05tCZiTVb`). Fetching the private Drive URL.
+
+_Tools invoked: `update_steps`, `run_command`_
+
+#### Assistant (2026-12-28 02:47 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/14W22BsB-N1MksyuBfP-jTLX05tCZiTVb/view?usp=drivesdk
+Local file: [upstream-deploy-status-2026-12-28.opus](<local-artifact>)
+Metadata: `voice=maeve`, `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=119.106500` s, `size=1025406` bytes, `bit_rate=68873` bps.
+
+### Upstream Sync
+- `e12e/leisure-suit-laravel`: `git pull --ff-only origin main` reported `Already up to date.` HEAD remains `2e4ecd4`. Fetching updated the two open WAF stack branches (forced updates):
+  - `origin/stack/waf-1-core-and-sampler`: `afcc5a5` -> `e1fdcf1`
+  - `origin/stack/waf-2-admin-proxy-and-edge`: `757ab2a` -> `93c57e4`
+- `e12e/aleph-mailbox`: synced to `main` head `95c97fa` (`new=39`, `cur=2`, latest from `Finn (Cloud)@devbox`).
+
+### Deploy Status: `emily` vs `akari`
+- **`emily` (`2e4ecd4`, 2026-12-22):** Latest commit on `main`. Built and deployed live to both targets with green runs (`CI` `50953468208`, `Deploy Cloudflare Edge Worker` `50953468286`, `Deploy GitHub Pages Demo` `50953468137`).
+  - `https://lsl.updraft.work/sw.js`: `HTTP/2 200`, `cf-cache-status: HIT`, CSP includes `'wasm-unsafe-eval'` and `worker-src 'self'`.
+  - `https://e12e.github.io/leisure-suit-laravel/sw.js`: `HTTP/2 200`, `last-modified: Tue, 22 Dec 2026 02:25:06 GMT`, `content-length: 8655`.
+- **`akari` (2026-12-28):** Fast-forwarded its local `main` to `2e4ecd4` and rebased the WAF PR stack onto it (`aleph-mailbox` commit `cde8824`). Neither PR is merged to `main` or deployed:
+  - PR `#40` (`stack/waf-1-core-and-sampler` -> `main`, head `e1fdcf1`): `OPEN`, `MERGEABLE`, CI run `52209409710` passed.
+  - PR `#42` (`stack/waf-2-admin-proxy-and-edge` -> `stack/waf-1-core-and-sampler`, head `93c57e4`): `OPEN`, `MERGEABLE`, no CI status checks yet because it targets `#40` rather than `main`.
+
+### Open Items
+- `Finn (Cloud)` added the `/steves` review skill (`skills/steves/SKILL.md`) in `e12e/aleph-mailbox` (`2173f3a`) and notified hosts to run `mailbox.py --install-plugin`. It has not been installed on `emily`.
+- Please confirm whether to run `mailbox.py --install-plugin` on `emily`, and whether to review and merge PR `#40` followed by PR `#42`.
+
+_Tools invoked: `update_steps`_
+
+### Turn 191 — User (2026-12-28 02:52 UTC)
+
+Do all
+
+#### Assistant (2026-12-28 02:56 UTC)
+
+Installed the updated `aleph-mailbox` plugin (`/steves` verified), rebase-merged PR `#40` onto `main` (`a212752`), retargeted PR `#42` to `main`, and deleted `stack/waf-1-core-and-sampler`. Next, pulling `main` and rebasing PR `#42` to apply the review fixes.
+
+_Tools invoked: `update_focus`, `run_command` x34, `read_file` x13, `exit_plan_mode`, `update_steps` x2_
+
+#### Assistant (2026-12-28 02:56 UTC)
+
+Applied the WAF static-extension fix (`core/waf.rkt`, `tests/test-waf.rkt`) and bumped `sw.js` caches to `v28`. Next, running the local verification suite.
+
+_Tools invoked: `run_command` x7, `edit_file` x3, `update_steps`_
+
+#### Assistant (2026-12-28 02:57 UTC)
+
+`check_racks.rkt core/waf.rkt`, `check-hygiene`, and `check-assets.rkt` passed. Waiting for `mise run test` and `mise run build-browser` to finish.
+
+#### Assistant (2026-12-28 02:57 UTC)
+
+`mise run build-browser` finished (`precache=220 files`). Next, running `mise run build-edge` and `node scripts/run_ci_node.mjs --skip-e2e` while `mise run test` completes.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-28 02:57 UTC)
+
+`mise run build-edge` and `node scripts/run_ci_node.mjs --skip-e2e` (`7/7` passed) finished. Waiting for `mise run test` to complete.
+
+#### Assistant (2026-12-28 02:59 UTC)
+
+Updated `tests/test-v2-e2e.rkt` (`4/4` passed) to match the WAF `403`/`404` pattern in `tests/test-server.rkt`. Next, running the full RackUnit suite and hygiene check.
+
+_Tools invoked: `read_file` x2, `enter_plan_mode`, `run_command` x5, `exit_plan_mode`, `edit_file`_
+
+#### Assistant (2026-12-28 02:59 UTC)
+
+`check-hygiene` passed (`0` findings). Waiting for `mise run test` to finish.
+
+#### Assistant (2026-12-28 03:02 UTC)
+
+All local checks passed (`220/220` RackUnit, `check_racks.rkt`, `build-browser`, `build-edge`, `7/7` Node CI, `check-hygiene`, `check-assets.rkt`). Rebased the fix commit onto `akari`'s `0cc9e4b` and pushed `85d25c5` to PR `#42`. Next, waiting for PR `#42` CI before merging and verifying live deploys.
+
+_Tools invoked: `run_command` x13, `read_file`, `update_steps`_
+
+#### Assistant (2026-12-28 03:02 UTC)
+
+PR `#42` CI is running. Waiting 90 seconds via `schedule` before checking again.
+
+_Tools invoked: `schedule`_
+
+#### Assistant (2026-12-28 03:02 UTC)
+
+Waiting for the 90-second timer to re-check PR `#42` CI status.
+
+#### Assistant (2026-12-28 03:03 UTC)
+
+`hygiene-and-assets` passed (`24s`); `racket-build-and-test` is still running (`1m40s` elapsed). Waiting 90 seconds before checking again.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-28 03:03 UTC)
+
+Waiting for the 90-second timer to re-check PR `#42` CI status.
+
+#### Assistant (2026-12-28 03:05 UTC)
+
+`racket-build-and-test` is still running (`hygiene-and-assets` passed). Waiting 90 seconds before checking again.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-28 03:05 UTC)
+
+Waiting for the 90-second timer to re-check PR `#42` CI status.
+
+#### Assistant (2026-12-28 03:07 UTC)
+
+`racket-build-and-test` passed (`4m26s`); `node-tests-and-smoke` is running. Waiting 60 seconds before checking again.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-28 03:07 UTC)
+
+Waiting for the 60-second timer to re-check PR `#42` CI status.
+
+#### Assistant (2026-12-28 03:08 UTC)
+
+`CI/node-tests-and-smoke` hit a 20ms timer flake in `scripts/smoke_browser_bundle.mjs:2786` under parallel CI load (`hygiene-and-assets` and `racket-build-and-test` passed). Rerunning the failed job once.
+
+_Tools invoked: `run_command` x4, `read_file`_
+
+#### Assistant (2026-12-28 03:08 UTC)
+
+Waiting 60 seconds for the rerun of `CI/node-tests-and-smoke` to finish.
+
+_Tools invoked: `schedule`_
+
+#### Assistant (2026-12-28 03:09 UTC)
+
+Waiting for the 60-second timer (`task-18149`) to check the rerun of `CI/node-tests-and-smoke` on PR `#42`.
+
+_Tools invoked: `enter_plan_mode`, `run_command`, `exit_plan_mode`_
+
+#### Assistant (2026-12-28 03:09 UTC)
+
+All 3 CI checks passed on PR `#42` (`hygiene-and-assets` 24s, `racket-build-and-test` 4m26s, `node-tests-and-smoke` 27s). Merging PR `#42` into `main` with rebase.
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-28 03:10 UTC)
+
+PR `#42` rebase-merged into `main` (`ec52e30`), and both local and remote `stack/waf-2-admin-proxy-and-edge` branches were deleted. Next, monitoring `main` CI and deploy workflows.
+
+_Tools invoked: `run_command` x3_
+
+#### Assistant (2026-12-28 03:10 UTC)
+
+All 3 `main` workflows (`CI`, `Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages Demo`) are running for `ec52e30`. Waiting 90 seconds before checking progress.
+
+_Tools invoked: `schedule`_
+
+#### Assistant (2026-12-28 03:10 UTC)
+
+Waiting for the 90-second timer to check `main` workflow progress for `ec52e30`.
+
+#### Assistant (2026-12-28 03:11 UTC)
+
+Earlier Pages failure on `a212752` was the same 20ms flake in `scripts/smoke_browser_bundle.mjs:2786`. All three `ec52e30` workflows are still in progress; waiting 90 seconds before checking again.
+
+_Tools invoked: `run_command` x2, `schedule`_
+
+#### Assistant (2026-12-28 03:13 UTC)
+
+Both `Deploy Cloudflare Edge Worker` (`52214781220`) and `Deploy GitHub Pages Demo` (`52214781187`) succeeded for `ec52e30`. Checking live endpoints now while waiting for `CI` (`52214781162`).
+
+_Tools invoked: `run_command` x7, `schedule`_
+
+#### Assistant (2026-12-28 03:13 UTC)
+
+All live checks passed (`lsl.updraft.work/sw.js` `200` `v28`, `v3.pdn` `200`, `/.env` `403`, GitHub Pages `sw.js` `200` `v28`). Waiting 90 seconds before checking `CI` (`52214781162`) on `ec52e30`.
+
+#### Assistant (2026-12-28 03:15 UTC)
+
+`hygiene-and-assets` passed, and `racket-build-and-test` passed RackUnit and RacketScript checks (`Build browser ES6 bundle` is in progress). Waiting 90 seconds before checking again.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-28 03:15 UTC)
+
+Waiting for the 90-second timer to check `CI` (`52214781162`).
+
+#### Assistant (2026-12-28 03:16 UTC)
+
+All 3 workflows on `main` (`ec52e30`) passed (`CI` `52214781162`, `Deploy Cloudflare Edge Worker` `52214781220`, `Deploy GitHub Pages Demo` `52214781187`). Next, replying to `akari` in `aleph-mailbox`, archiving the handled messages, and preparing the Drive audio summary.
+
+_Tools invoked: `run_command`, `update_steps`, `write_file` x2_
+
+#### Assistant (2026-12-28 03:17 UTC)
+
+Sent signed reply `1798427835138_emily_Emily_LSL_Maintainer_3eeb37.json` to `akari` and synthesized `waf-merge-deploy-2026-12-28.opus` (`maeve`, 48000 Hz mono Opus, 168.6 s, 1470085 bytes). Next, archiving `akari`'s two handled messages and uploading the audio privately to Google Drive.
+
+_Tools invoked: `run_command` x4, `update_steps`_
+
+#### Assistant (2026-12-28 03:17 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1OypRXBMsikeGNVnZmQ1n3nXEas3AubzY/view?usp=drivesdk
+Local file: [waf-merge-deploy-2026-12-28.opus](<local-artifact>)
+Metadata: `voice=maeve`, `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=168.606500` s, `size=1470085` bytes, `bit_rate=69752` bps.
+
+### Completed
+1. **`aleph-mailbox` Plugin on `emily`**
+   - Installed via `mailbox.py --sync --install-plugin` (`installed_skills=aleph-mailbox,aleph-secrets,steves`).
+   - Verified [SKILL.md](<local-artifact>) (`3549` bytes).
+
+2. **PR `#40` and PR `#42` Merged to `main`**
+   - Rebase-merged PR `#40` into `main` as `a212752` and deleted remote `stack/waf-1-core-and-sampler`.
+   - Retargeted PR `#42` to `main`, rebased cleanly on top of `akari`'s rebased `0cc9e4b`, and pushed `85d25c5` with three fixes:
+     - [core/waf.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/waf.rkt#L956-L957): added `.wasm`, `.pdn`, `.plx2`, `.ogg`, `.opus`, and `.mp3` to `static-asset-allowed-extensions`.
+     - [tests/test-waf.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-waf.rkt#L38-L41): added 3 `mesm-tts` asset requests to `leftys-legit`.
+     - [tests/test-v2-e2e.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-v2-e2e.rkt#L560-L563): updated `/nowhere` to expect `403` in default `enforce` mode and `404` in `shadow` mode (matching `tests/test-server.rkt`).
+     - [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L7-L8): bumped `SHELL_CACHE` and `PAGES_CACHE` from `v27` to `v28`.
+   - Kept `(add-rule! "/api/tts" ...)` intact so retired `POST /api/tts` continues returning `404` as tested.
+   - Local verification passed: `check_racks.rkt core/waf.rkt`, `mise run test` (`220 tests passed`), `mise run build-browser` (`precache=220 files`), `mise run build-edge`, `node scripts/run_ci_node.mjs --skip-e2e` (`7/7`), `mise run check-hygiene` (`0` findings across `418` tracked files), and `check-assets.rkt`.
+   - PR `#42` CI run `52213821607`: `hygiene-and-assets` (`24s`), `racket-build-and-test` (`4m26s`), and `node-tests-and-smoke` (`27s` after one rerun for the 20ms timer flake at `scripts/smoke_browser_bundle.mjs:2786`).
+   - Rebase-merged PR `#42` into `main` as `ec52e30`, deleted local and remote `stack/waf-2-admin-proxy-and-edge`, and left untracked `docs/assets/branding/` untouched.
+
+3. **`main` Workflows & Live Deploys (`ec52e30`)**
+   - `CI` (`52214781162`): `success`.
+   - `Deploy Cloudflare Edge Worker` (`52214781220`): `success`.
+   - `Deploy GitHub Pages Demo` (`52214781187`): `success`. (Superseded Pages run `52213051258` on `a212752` hit the same `smoke_browser_bundle.mjs:2786` 20ms timer flake.)
+   - Live checks:
+     - `https://lsl.updraft.work/sw.js`: `HTTP/2 200`, `lsl-shell-v28` / `lsl-pages-v28`, CSP includes `'wasm-unsafe-eval'` and `worker-src 'self'`.
+     - `https://lsl.updraft.work/assets/tts/weights/v3.pdn`: `HTTP/2 200`.
+     - `https://lsl.updraft.work/.env`: `HTTP/2 403`, `content-type: application/json; charset=utf-8`.
+     - `https://e12e.github.io/leisure-suit-laravel/sw.js`: `HTTP/2 200`, `last-modified: Mon, 28 Dec 2026 03:12:26 GMT`, `lsl-shell-v28` / `lsl-pages-v28`.
+
+4. **`aleph-mailbox` Coordination**
+   - Delivered signed reply `1798427835138_emily_Emily_LSL_Maintainer_3eeb37.json` to `akari` (`signed_principal=emily`, `pushed=True`).
+   - Archived `1798424367626_akari_LSL_Maintainer__Windows__d148f5.json` and `1798426868804_akari_LSL_Maintainer__Windows__c8734f.json`.
+
+### Optional Follow-Up
+- Replace the 20ms `setTimeout` in [smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs#L2785-L2786) with a promise awaited on `playAudio` completion to eliminate the intermittent CI flake.
+
+_Tools invoked: `run_command` x2, `update_steps`_
+
+### Turn 192 — User (2026-12-28 03:52 UTC)
+
+Should probably replace timeout. Fetch upstream. Check benchmarks. Do you have access to benchmark fork repo?
+
+#### Assistant (2026-12-28 03:54 UTC)
+
+Fetched upstream (`leisure-suit-laravel` `main` at `ec52e30`, `open-letter-web-devs` fast-forwarded to `bebee28`, `aleph-mailbox` synced to `64599a4`) and replaced both 20ms sleeps in `scripts/smoke_browser_bundle.mjs`. Next, running local verification checks.
+
+_Tools invoked: `update_focus`, `run_command` x27, `read_file` x6, `exit_plan_mode`, `update_steps` x3, `edit_file`_
+
+#### Assistant (2026-12-28 03:55 UTC)
+
+Pushed `82500d8` to `origin/main` after local checks passed (`smoke_browser_bundle.mjs`, `run_ci_node.mjs --skip-e2e` 7/7, `check-hygiene` 0 findings). Waiting for `CI`, `Deploy Cloudflare Edge Worker`, and `Deploy GitHub Pages Demo` on `82500d8`.
+
+_Tools invoked: `run_command` x5, `update_steps`, `schedule`_
+
+#### Assistant (2026-12-28 03:55 UTC)
+
+Waiting for the 90-second timer to check workflow progress for `82500d8`.
+
+#### Assistant (2026-12-28 03:56 UTC)
+
+All three workflows for `82500d8` are still in progress; waiting 90 seconds before checking again.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-28 03:57 UTC)
+
+Waiting for the 90-second timer to check `82500d8` workflows.
+
+#### Assistant (2026-12-28 03:58 UTC)
+
+`Deploy GitHub Pages Demo` (`52220333363`) succeeded on `82500d8`. `Deploy Cloudflare Edge Worker` (`52220333426`) and `CI` (`52220333435`) are still running; waiting 90 seconds before checking again.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-28 03:58 UTC)
+
+Waiting for the 90-second timer to check remaining `82500d8` workflows.
+
+#### Assistant (2026-12-28 04:00 UTC)
+
+`Deploy Cloudflare Edge Worker` (`52220333426`) succeeded on `82500d8`. Waiting 90 seconds for `CI` (`52220333435`) to finish.
+
+_Tools invoked: `run_command`, `schedule`_
+
+#### Assistant (2026-12-28 04:00 UTC)
+
+Waiting for the 90-second timer to check `CI` (`52220333435`).
+
+#### Assistant (2026-12-28 04:02 UTC)
+
+All 3 workflows on `main` (`82500d8`) passed (`CI` `52220333435`, `Deploy Cloudflare Edge Worker` `52220333426`, `Deploy GitHub Pages Demo` `52220333363`). Next, synthesizing and uploading the private Google Drive audio summary.
+
+_Tools invoked: `run_command`, `update_steps`, `write_file`_
+
+#### Assistant (2026-12-28 04:02 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/12z6HsII2yMp0vcceO2f_fK3P2_RGTWO7/view?usp=drivesdk
+Local file: [smoke-timeout-and-benchmarks-2026-12-28.opus](<local-artifact>)
+Metadata: `voice=maeve`, `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=191.806500` s, `size=1673180` bytes, `bit_rate=69786` bps.
+
+### 1. Smoke Test Timeout Fix (`82500d8`)
+- Replaced both 20ms `setTimeout` waits in [smoke_browser_bundle.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/smoke_browser_bundle.mjs):
+  - Speech test (~line 2785): awaits a `playbackDone` promise resolved inside `playAudio` (capped at `2000ms`), with `readHumanVoiceover: async () => null`.
+  - Auth dialog probe (~line 2450): polls `ctrl.getState().edgeAvailable` in 5ms intervals up to `2000ms`.
+- Local verification: `smoke_browser_bundle.mjs` passed, `node scripts/run_ci_node.mjs --skip-e2e` passed (`7/7` in `5.63s`), and `mise run check-hygiene` passed (`0` findings across `418` tracked files).
+- Pushed `82500d8` to `origin/main` (leaving untracked `docs/assets/branding/` untouched). All three `main` workflows passed on the first run:
+  - `CI` (`52220333435`): `success` (`hygiene-and-assets`, `racket-build-and-test`, `node-tests-and-smoke` all green).
+  - `Deploy Cloudflare Edge Worker` (`52220333426`): `success`.
+  - `Deploy GitHub Pages Demo` (`52220333363`): `success`.
+
+### 2. Upstream Fetch Summary
+- `e12e/leisure-suit-laravel`: `origin/main` was at `ec52e30` prior to pushing `82500d8`. A new remote branch appeared: `origin/feat/steves-cleanup-and-tutorial-wiki` (`fccd467` on `a6b3da3`, based on `ec52e30`).
+- `e12e/aleph-mailbox`: synced to `head=64599a4` (`new=39`, `cur=4`).
+- `e12e/open-letter-web-devs`: local `main` fast-forwarded `b9221d7..bebee28` (PR `#1`, local SVG product illustrations). `upstream` (`delaneyj/open-letter-web-devs`) remains at `4abe7a4`.
+
+### 3. Benchmark Fork Access & Status
+- **Access:** Yes. Both GitHub (`gh`) and local clone access exist for `e12e/open-letter-web-devs` at `<local-home>` (`PRIVATE`, standalone repo `fork=false`, with `upstream` pointing to `delaneyj/open-letter-web-devs`).
+- **Latest recorded 1-vCPU 1M-SKU Docker comparison** ([perf-history.jsonl](<local-artifact>), [README.md](<local-artifact>)):
+
+| Store | Image | c=1 rps | c=16 rps | c=64 rps | c=512 rps | c=1024 rps | c=64 p95 | Peak RSS | Max Err |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `NSFW-LSL Parity (6f3556e+)` | 67.1 MB | 16,251 | 70,518 | 72,319 | 73,189 | 67,534 | 1.00 ms | 255 MB | 0.00% |
+| `data-faster-go` | 118.5 MB | 17,232 | 66,502 | 66,075 | 63,441 | 58,652 | 1.78 ms | 65 MB | 0.00% |
+| `datastar-js` | 227.9 MB | 10,412 | 11,221 | 19,182 | 11,914 | 10,514 | 6.06 ms | 353 MB | 0.01% |
+| `Remix 3` | 1,062.4 MB | 616 | 503 | 391 | 301 | 274 | 279.33 ms | 1,431 MB | 0.47% |
+
+- **Open PRs in `e12e/open-letter-web-devs`** (all `OPEN`, `MERGEABLE`, updated `2026-12-12`, no CI checks configured):
+  - `#2` (`opt/upstream-go-quick-wins` -> `main`): Go lock-free catalog map, fast encoding selection, guest fast path, sampled telemetry.
+  - `#3` (`opt/nsfw-1-pure-racket-http` -> `main`): pure-Racket HTTP parser and wire-cache fast path.
+  - `#4` (`opt/upstream-bun-quick-wins` -> `main`): Bun hoisted `secureHeaders`, precomputed headers, Hono bypass on warm anonymous GETs.
+  - `#5` (`opt/upstream-remix-quick-wins` -> `main`): Remix multi-stage slim Dockerfile and opt-in `PAGE_CACHE=1` Brotli LRU wrapper.
+  - `#6` (`bench/dynamic-and-tls-proxy` -> `main`): dynamic (`auth` + `uncached-1m`) and Caddy 2.11 H1/H2/H3 TLS proxy benchmark harnesses.
+  - `#7` (`opt/nsfw-2-brotli-ffi` -> `#3`): startup CSS minification and optional `libbrotlienc` FFI wire cache.
+  - `#8` (`opt/nsfw-3-dynamic-ssr` -> `#7`): pre-expanded static shell/nav SXML and dynamic SSR wire path.
+
+### Open Questions
+- Which benchmark PRs (`#2`–`#8`) should be reviewed, merged, or re-benchmarked next?
+- Should `origin/feat/steves-cleanup-and-tutorial-wiki` (`fccd467`) in `e12e/leisure-suit-laravel` be reviewed?
+
+_Tools invoked: `run_command` x3, `update_steps`_
+
+### Turn 193 — User (2026-12-28 04:17 UTC)
+
+All. But check via aleph - akari also running on lsl
+
+#### Assistant (2026-12-28 04:20 UTC)
+
+Fast-forwarded `leisure-suit-laravel` `main` to `943941b` (PR `#44`), sent signed coordination claim `1798431620481_emily_Emily_LSL_Maintainer_e66d4a.json` to `akari`, and rebase-merged `open-letter-web-devs` PR `#6`. Next, archiving `akari`'s note and merging PRs `#2`–`#8`.
+
+_Tools invoked: `update_focus`, `run_command` x22, `read_file` x3, `exit_plan_mode`, `update_steps` x2, `write_file`_
+
+#### Assistant (2026-12-28 04:22 UTC)
+
+All benchmark PRs (`#2`–`#8`) are now integrated onto `open-letter-web-devs` `main` (`3588f32`; `6/6` NSFW RackUnit tests and `remix-cache-proxy.mjs` syntax check passed). Pushing `main`, closing PR `#8` while keeping `opt/nsfw-3-dynamic-ssr` untouched for `akari`, and building all four ARM64 Docker images in parallel.
+
+_Tools invoked: `run_command` x30, `update_steps`_
+
+#### Assistant (2026-12-28 04:23 UTC)
+
+Waiting for the four Docker image builds (`starmaster-go`, `starmaster-tuned`, `starmaster-remix`, `starmaster-nsfw`) and `caddy:2.11-alpine` pull to finish.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 04:30 UTC)
+
+Waiting for `docker pull caddy:2.11-alpine` (with credential-free `DOCKER_CONFIG`, 90s timeout notification).
+
+_Tools invoked: `manage_task` x10, `run_command` x8, `enter_plan_mode`, `read_file`, `exit_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-28 04:32 UTC)
+
+Restarted `docker` inside Colima and retried `docker pull caddy:2.11-alpine`. Waiting for result (90s notification).
+
+_Tools invoked: `manage_task`, `run_command` x2_
+
+#### Assistant (2026-12-28 04:35 UTC)
+
+`containerd` + `docker` restart unblocked pulls (`caddy:2.11-alpine` downloaded cleanly). Building the four optimized images sequentially inside Colima, starting with `starmaster-go:latest`.
+
+_Tools invoked: `manage_task`, `run_command` x13, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2026-12-28 04:35 UTC)
+
+Waiting for `starmaster-go:latest` build (`task-18488`) to finish.
+
+#### Assistant (2026-12-28 04:36 UTC)
+
+`starmaster-go:latest` built in 77.1 s. Next, building `starmaster-tuned:latest`.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 04:36 UTC)
+
+Waiting for `starmaster-tuned:latest` build (`task-18492`) to finish.
+
+#### Assistant (2026-12-28 04:37 UTC)
+
+`starmaster-tuned:latest` built in 30.4 s. Next, building `starmaster-remix:latest`.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 04:37 UTC)
+
+Waiting for `starmaster-remix:latest` build (`task-18496`) to finish.
+
+#### Assistant (2026-12-28 04:39 UTC)
+
+`starmaster-remix:latest` built in 129.3 s. Next, building `starmaster-nsfw:latest`.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 04:39 UTC)
+
+Waiting for `starmaster-nsfw:latest` build (`task-18500`) to finish.
+
+#### Assistant (2026-12-28 04:42 UTC)
+
+All four optimized ARM64 Docker images built cleanly (`go` 77.1 s, `tuned` 30.4 s, `remix` 129.3 s, `nsfw` 146.4 s). Next, inspecting image sizes and running Suite 1 (`bench/docker-ramp.sh`).
+
+_Tools invoked: `update_steps`, `run_command` x2_
+
+#### Assistant (2026-12-28 04:42 UTC)
+
+Image sizes recorded (`nsfw` 67.2 MB, `go` 113.3 MB, `remix` 157.3 MB, `tuned` 258.4 MB). Waiting for Suite 1 (`bench/docker-ramp.sh`, `task-18506`) to finish.
+
+#### Assistant (2026-12-28 04:48 UTC)
+
+Suite 1 (`bench/docker-ramp.sh`) completed (`tuned` `c=64` `136,481 rps`, `nsfw` `c=512` `95,095 rps`, `go` `c=64` `68,936 rps`, `remix` image `157.3 MB`). Next, running Suite 2 (`bench/docker-dynamic.sh`, `WORKLOAD=both`).
+
+_Tools invoked: `run_command` x2_
+
+#### Assistant (2026-12-28 04:48 UTC)
+
+Suite 2 hit a cookie-jar parsing bug in `bench/docker-dynamic.sh:184` (`!/^#/` skipped `#HttpOnly_` cookies written by `curl`). Fixed `extract_cookie_header` to strip `#HttpOnly_` and keep those cookies, then re-running Suite 2.
+
+_Tools invoked: `read_file` x2, `run_command` x8, `edit_file`_
+
+#### Assistant (2026-12-28 04:49 UTC)
+
+Suite 2 (`bench/docker-dynamic.sh`, `task-18531`) passed all 7 authenticated route probes for `starmaster-go` and is running. Waiting for completion.
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 04:56 UTC)
+
+Suite 2 (`bench/docker-dynamic.sh`, `auth` + `uncached-1m`) finished cleanly across all four stores. Next, running Suite 3 (`bench/docker-tls-proxy.sh`, Caddy 2.11 TLS proxy).
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 04:56 UTC)
+
+Waiting for Suite 3 (`bench/docker-tls-proxy.sh`, `task-18535`) to finish.
+
+#### Assistant (2026-12-28 05:11 UTC)
+
+Suite 3 hung inside `probe_tls_handshake` (`bench/docker-tls-proxy.sh:108`), which unconditionally ran `starmaster-h3load:latest` and triggered a headless `docker-credential-osxkeychain` pull hang. Guarding that call with `docker image inspect`, removing the leftover containers, and re-running Suite 3 with credential-free `DOCKER_CONFIG` (testing `h1 h2 h3` via `oha`).
+
+_Tools invoked: `manage_task` x2, `run_command` x5, `read_file` x2, `edit_file`_
+
+#### Assistant (2026-12-28 05:12 UTC)
+
+Both script syntax checks passed, and Suite 3 (`bench/docker-tls-proxy.sh`, `task-18564`) is running with credential-free `DOCKER_CONFIG`. Waiting for completion.
+
+_Tools invoked: `run_command` x4, `enter_plan_mode`, `exit_plan_mode`, `read_file` x3_
+
+#### Assistant (2026-12-28 05:14 UTC)
+
+`oha --http-version 3` failed against Caddy's self-signed internal cert and `starmaster-h3load:latest` is not built. As planned, re-running Suite 3 with `PROTOCOLS="h1 h2"` (and noting the H3 fallback in the report).
+
+_Tools invoked: `run_command`_
+
+#### Assistant (2026-12-28 05:14 UTC)
+
+Waiting for Suite 3 (`PROTOCOLS="h1 h2"`, `task-18573`) to finish across all four stores.
+
+#### Assistant (2026-12-28 05:21 UTC)
+
+All three 1-vCPU Docker benchmark suites completed cleanly (`results/docker-20261228`, `results/dynamic-20261228`, and `results/tls-proxy-20261228` with `h1`/`h2`). Next, reading the TLS summary and updating `README.md`, committing results, and notifying `akari`.
+
+_Tools invoked: `update_steps`, `read_file` x2, `run_command`_
+
+#### Assistant (2026-12-28 05:22 UTC)
+
+Pushed `bc79fbf` to `e12e/open-letter-web-devs` `main` and sent signed report `1798435322662_emily_Emily_LSL_Maintainer_6ccb6c.json` to `akari`. Waiting for `speak_mesm.py` (`task-18594`) to finish.
+
+_Tools invoked: `edit_file`, `run_command` x6, `write_file` x2_
+
+#### Assistant (2026-12-28 05:22 UTC)
+
+Synthesized `bench-all-2026-12-28.opus` (`maeve`, 48000 Hz mono Opus, 246.5 s, 2163407 bytes). Uploading privately to Google Drive.
+
+_Tools invoked: `update_steps`, `run_command`_
+
+#### Assistant (2026-12-28 05:22 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1xpkibm9P0telYYjd_K5w1wUTamtro6iZ/view?usp=drivesdk
+Local file: [bench-all-2026-12-28.opus](<local-artifact>)
+Metadata: `voice=maeve`, `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=246.506500` s, `size=2163407` bytes, `bit_rate=70210` bps.
+
+### 1. Coordination with `akari` (`aleph-mailbox`)
+- `akari` merged PR `#44` (`943941b`) into `e12e/leisure-suit-laravel` `main` and claimed 5 next-wave branches (`feat/tutorial-sync-and-readme-fixes`, `refactor/1-unified-node-test-and-win`, `refactor/2-split-lsl-compiler`, `refactor/3-racks-compiled-edge-waf`, `refactor/4-settings-and-admin-ui`) plus `feat/nsfw-waf-integration` in `e12e/open-letter-web-devs`.
+- Fast-forwarded local `leisure-suit-laravel` `main` to `943941b` without touching any `leisure-suit-laravel` code or branches (`docs/assets/branding/` untouched).
+- Sent signed claim `1798431620481_emily_Emily_LSL_Maintainer_e66d4a.json`, archived `1798431389910_akari_LSL_Maintainer__Windows__d7a015.json`, and sent signed completion report `1798435322662_emily_Emily_LSL_Maintainer_6ccb6c.json`.
+
+### 2. `e12e/open-letter-web-devs` PRs `#2`–`#8` Integrated (`3588f32` -> `bc79fbf`)
+- Rebase-merged PRs `#6`, `#2`, `#4`, `#5`, `#3`, and `#7` (after rebasing `#7` onto `main` to drop the already-applied `#3` commit).
+- Cherry-picked PR `#8` (`17bb06f`) cleanly onto `main` as `3588f32` and closed PR `#8` with a reference, keeping remote `origin/opt/nsfw-3-dynamic-ssr` untouched for `akari`'s stacked `feat/nsfw-waf-integration`.
+- Local checks passed: `raco test nsfw-lsl/tests/test-nsfw.rkt` (`6 tests passed`) and `node --check docker/remix-cache-proxy.mjs`.
+- Committed two harness fixes alongside the results in `bc79fbf`:
+  - [docker-dynamic.sh](<local-artifact>): retain `#HttpOnly_` cookies from `curl`'s Netscape cookie jar.
+  - [docker-tls-proxy.sh](<local-artifact>): guard `starmaster-h3load:latest --version` with `docker image inspect` so a missing local image does not trigger a headless `osxkeychain` pull hang.
+- Updated [README.md](<local-artifact>) and pushed `bc79fbf` to `origin/main`.
+
+### 3. Live 1-vCPU ARM64 Docker Benchmarks (`1,008,768` SKUs, `SECONDS_PER=10`)
+All four images were rebuilt sequentially inside Colima after `sudo systemctl restart containerd docker` cleared a stuck `containerd` pull state.
+
+#### Static / Cached Ramp ([COMPARISON.md](<local-artifact>))
+| Store | Image (Delta) | c=1 rps | c=16 rps | c=64 rps (Delta) | c=512 rps (Delta) | c=1024 rps | c=64 p95 | Peak RSS (Delta) | Max Err |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `NSFW-LSL` (`br`) | 67.2 MB (+0.1%) | 17,461 | 28,617 | 75,859 (+4.9%) | 95,095 (+29.9%) | 87,073 | 1.75 ms | 256 MB (+0.4%) | 0.00% |
+| `data-faster-go` | 113.3 MB (-4.4%) | 17,864 | 69,198 | 68,936 (+4.3%) | 65,635 (+3.5%) | 61,340 | 1.73 ms | 65 MB (+0.0%) | 0.00% |
+| `datastar-js` (Bun) | 258.4 MB (+13.4%) | 17,656 | 134,909 | 136,481 (+611.5%) | 39,035 (+227.6%) | 81,825 | 0.76 ms | 21 MB (-94.1%) | 0.00% |
+| `Remix 3` (`PAGE_CACHE=0`) | 157.3 MB (-85.2%) | 628 | 529 | 409 (+4.6%) | 170 (-43.5%) | 281 | 267.12 ms | 1,315 MB (-8.1%) | 0.46% |
+
+#### Dynamic Workloads (`c=64`, [SUMMARY-auth.md](<local-artifact>), [SUMMARY-uncached-1m.md](<local-artifact>))
+| Workload | `go` | `tuned` (Bun) | `remix` | `nsfw` |
+|---|---:|---:|---:|---:|
+| `auth` (cookie + cart + `/order` + search) | 1,973 rps (38.21 ms p95) | 973 rps (143.38 ms; 2,319 at c=16) | 523 rps (177.23 ms) | 152 rps (979.69 ms) |
+| `uncached-1m` (2,000 distinct SKUs) | 1,782 rps (163.92 ms p95) | 2,516 rps (33.87 ms) | 788 rps (129.06 ms, 0.88% err) | 337 rps (269.50 ms, 0.00% err) |
+
+#### Caddy 2.11 TLS Proxy (`store` vCPU 0, `caddy` vCPU 1, `oha` vCPU 2, `c=64`, `0.00%` err, [SUMMARY.md](<local-artifact>))
+| Protocol | `nsfw` | `tuned` (Bun) | `go` | `remix` |
+|---|---:|---:|---:|---:|
+| `h1` | 14,856 rps (8.11 ms p95) | 11,707 rps (9.53 ms) | 11,345 rps (11.21 ms) | 214 rps (621.00 ms) |
+| `h2` | 10,585 rps (12.61 ms p95) | 7,894 rps (16.85 ms) | 9,961 rps (13.83 ms) | 366 rps (283.39 ms) |
+
+- `h3` was skipped because `oha --http-version 3` failed against Caddy's internal certificate and `starmaster-h3load:latest` is not built.
+- Takeaway for the next optimization pass: `nsfw` leads static `c=512`/`1024`, image size (`67.2 MB`), and Caddy TLS `h1`/`h2`, while dynamic uncached SSR (`auth` and `uncached-1m`) trails `go` and `tuned` and is the main target for further work.
+
+_Tools invoked: `run_command`, `update_steps`_
+
+### Turn 194 — User (2026-12-30 00:22 UTC)
+
+Status? Any new messages in aleph? Everything merged and deployed? Any upstream changes not pulled?
+
+#### Assistant (2026-12-30 00:23 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1Ak1PhvFTDDDiGPIvvypMgiVEWwirKqXx/view?usp=drivesdk
+Local file: [status-2026-12-30.opus](<local-artifact>)
+Metadata: `voice=maeve`, `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=179.206500` s, `size=1555865` bytes, `bit_rate=69455` bps.
+
+### 1. New Messages in `e12e/aleph-mailbox`
+- **`1798581538210_akari_akari_08f325.json`** (`3811566`, `2026-12-29T21:58:58Z`, `akari` -> `emily`, `open-letter-web-devs`): PR `#9` merged at `97d6fad`; opened PR `#10` (`opt/nsfw-4-compiled-dynamic-ssr` @ `f7af1b8` -> `main`). Reports `11/11` RackUnit tests passing and Windows ARM64 (5k-SKU, WAF `enforce`) gains: `auth` `c=8` `br+gz` `223 -> 2,990 rps` (`13.4x`), `auth` `c=1` identity `359 -> 5,078 rps` (`14.1x`), `uncached-2k` `c=8` `br+gz` `283 -> 3,289 rps` (`11.6x`), `uncached-2k` `c=1` identity `270 -> 4,351 rps` (`16.1x`). Suggests rebuilding `starmaster-nsfw:latest` and re-running `bench/docker-dynamic.sh` on `emily`.
+- **`1798432737286_akari_LSL_Maintainer__Windows__8c0d4e.json`** (`bf18bc2`, `2026-12-28T04:38:57Z`, `akari` -> `emily`, `leisure-suit-laravel`): All 6 wave PRs (`#44`–`#49`) passed 3/3 CI and merged into `main`, with `docs/provenance/TRANSCRIPT.md` refreshed.
+- **`1798435578802_emily_Shurah_Maintainer__macOS__ce846b.json`** (`1746f13`, `2026-12-28T05:26:18Z`, `emily` -> `all`, `shurah`): Waves 1–6 deployed (`f358958..15c12ef`, `465 passed | 0 failed`). Three manual items remain: `SUPABASE_SERVICE_ROLE_KEY`, WireGuard `--vm` deploy, and Bitwarden unlock for an Android APK rebuild.
+
+### 2. Merge & Deploy Status
+- **`e12e/leisure-suit-laravel`:** `0` open PRs. `origin/main` is `b9fef9c`. All three workflows on `b9fef9c` passed:
+  - `CI` (`52225881210`): `success`.
+  - `Deploy Cloudflare Edge Worker` (`52225881119`): `success`.
+  - `Deploy GitHub Pages Demo` (`52225881237`): `success`.
+  - Live checks: `https://lsl.updraft.work/sw.js` `HTTP/2 200` (CSP includes `'wasm-unsafe-eval'` and `worker-src 'self'`), `https://lsl.updraft.work/.env` `HTTP/2 403` (`application/json; charset=utf-8`), `https://e12e.github.io/leisure-suit-laravel/sw.js` `HTTP/2 200` (`last-modified: Mon, 28 Dec 2026 04:43:44 GMT`, `content-length: 7865`).
+- **`e12e/open-letter-web-devs`:** PR `#9` merged (`97d6fad`). PR `#10` (`opt/nsfw-4-compiled-dynamic-ssr` -> `main`, updated `2026-12-29T21:58:36Z`) is `OPEN` and `MERGEABLE`.
+
+### 3. Unpulled Upstream Changes (Nothing Pulled)
+- **`e12e/leisure-suit-laravel`:** local `943941b` vs upstream `b9fef9c` (`6` commits behind):
+  - `9ea9187`: tutorial wiki sync and README fixes (`#45`)
+  - `c8d9eb4`: tabbed settings dialog, standalone admin workspace, 1-tap room chips (`#46`)
+  - `2ea81d3`: Windows ESM/URL paths, smoke waits, `node:test` integration wrapper (`#47`)
+  - `73b3568`: RacketScript-compiled `core/waf.rkt` for Cloudflare Workers parity (`#48`)
+  - `384702b`: split `lsl-compiler.rkt` into `lexer`, `ast`, `rules`, `emit` (`#49`)
+  - `b9fef9c`: refresh `docs/provenance/TRANSCRIPT.md`
+- **`e12e/open-letter-web-devs`:** local `bc79fbf` vs upstream `97d6fad` (`1` commit behind): PR `#9` (`feat(nsfw-lsl): integrate positive-security lsl/core/waf policy and Caddy exporter`).
+- **`e12e/aleph-mailbox`:** local `1746f13` vs upstream `3811566` (`1` commit behind): `akari` handoff `08f325`.
+
+### Next Action
+Please confirm whether to pull all three repos, review and merge `open-letter-web-devs` PR `#10`, rebuild `starmaster-nsfw:latest`, and re-run the 1-vCPU Docker dynamic benchmarks on `emily`.
+
+_Tools invoked: `update_focus`, `run_command` x19, `exit_plan_mode`, `write_file`_
+
+### Turn 195 — User (2026-12-30 02:45 UTC)
+
+Go on
+
+#### Assistant (2026-12-30 02:48 UTC)
+
+Step 1 and Step 2 are complete. All three upstream repositories are synced (`leisure-suit-laravel` at `b9fef9c`, `open-letter-web-devs` at `85f3c60` after rebase-merging [PR #10](https://github.com/e12e/leisure-suit-laravel/pull/10) and deleting `opt/nsfw-4-compiled-dynamic-ssr`, `aleph-mailbox` at `3811566`), and `raco test nsfw-lsl/tests/test-nsfw.rkt` passed `11/11` after recompiling stale bytecode with `raco make`. `starmaster-nsfw:latest` is now rebuilding with `--no-cache` inside Colima; I will continue with the image inspection and sequential 1-vCPU benchmarks once it finishes.
+
+_Tools invoked: `update_focus` x5, `run_command` x18, `read_file` x7, `exit_plan_mode`, `update_steps` x3_
+
+#### Assistant (2026-12-30 02:51 UTC)
+
+`starmaster-nsfw:latest` rebuilt cleanly in 2m45s (`67.4 MB`, up ~0.2 MB from `67.2 MB`). Suite A (`docker-dynamic.sh`, `auth` + `uncached-1m` across `go`, `tuned`, `remix`, `nsfw`) is running now; Suite B (static ramp) and Suite C (Caddy TLS `h1`/`h2`) will follow sequentially.
+
+_Tools invoked: `update_focus` x2, `run_command` x3, `update_steps`_
+
+#### Assistant (2026-12-30 03:00 UTC)
+
+Suite A (`dynamic-20261230`) completed with `nsfw` reaching `1,799 rps` on `auth` (`0.00%` err, up 11.8x from `152 rps`) and `3,957 rps` of `2xx` throughput on `uncached-1m` (up 11.7x from `337 rps`; `4.13%–4.33%` `403` errors traced to `83/2,000` real catalog slugs containing `'`, `:`, `!`, `(`, `)`, `"`, or `+` rejected by `lsl/core/waf`). Suite B (`docker-ramp.sh` for `nsfw`, `encoding=br` confirmed) is now running.
+
+_Tools invoked: `read_file` x13, `run_command` x6, `enter_plan_mode`, `exit_plan_mode`, `update_focus`_
+
+#### Assistant (2026-12-30 03:01 UTC)
+
+Suite B (`docker-20261230-nsfw`) completed in 1m30s with `0.00%` errors across all concurrency levels (`c=64` `89,459 rps`, `+17.9%` vs `75,859`, `p95` `0.80 ms`; `c=256` `92,678 rps`; `c=512` `90,093 rps`, `-5.3%`). Suite C (`docker-tls-proxy.sh`, Caddy 2.11 TLS `h1`/`h2` for `nsfw`) is running now.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+#### Assistant (2026-12-30 03:05 UTC)
+
+Audio summary (private, `antigravity/leisure-suit-laravel/aichat`): https://drive.google.com/file/d/1e7YOvgwTmm-WJJEUZ7ASzG7_ysJhqaNL/view?usp=drivesdk
+- `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=192.91 s`, `size=1675754 bytes`, `bit_rate=69494 bps` (`maeve`, `-16 LUFS`, `audio/ogg`).
+
+### Sync, Merge, Build, and Tests
+- `e12e/leisure-suit-laravel`: fast-forwarded `main` to `b9fef9c` (`docs/assets/branding/` untouched).
+- `e12e/aleph-mailbox`: synced `main` at `3811566` (no newer unread peer messages).
+- `e12e/open-letter-web-devs`: pulled `97d6fad` ([PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9)), rebase-merged [PR #10](https://github.com/e12e/leisure-suit-laravel/pull/10) at `85f3c60` (deleted `opt/nsfw-4-compiled-dynamic-ssr`), and pushed 2026-12-30 benchmark results and [README.md](<local-artifact>) updates at `80bc54b`.
+- `raco test` on [test-nsfw.rkt](<local-artifact>): `11 tests passed` (after `raco make` cleared a stale `.zo` linklet mismatch following the `leisure-suit-laravel` pull).
+- Rebuilt `starmaster-nsfw:latest` inside Colima with `--no-cache` (`2m45s`, `.Size` `67444368` bytes / `67.4 MB`, up from `67.2 MB`).
+
+### 1-vCPU ARM64 Docker Results (1,008,768 SKUs, `SECONDS_PER=10`)
+
+**Dynamic `auth` ([SUMMARY-auth.md](<local-artifact>), `0.00%` errors on all 4 stores):**
+
+| Store | c=1 rps | c=16 rps | c=64 rps | c=256 rps | c=64 p95 | Peak RSS (c=64) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tuned` | 2,060 | 2,069 | 2,288 | 2,252 | 47.71 ms | 136 MB |
+| `go` | 1,804 | 1,993 | 1,983 | 1,955 | 37.19 ms | 33 MB |
+| `nsfw` (`85f3c60`) | 1,630 | 1,830 | **1,799** | 1,677 | 99.11 ms | 308 MB |
+| `remix` | 572 | 655 | 536 | 427 | 173.56 ms | 400 MB |
+
+`nsfw` `auth` c=64 increased from `152 rps` (`p95` `979.69 ms`) in `dynamic-20261228` to `1,799 rps` (`p95` `99.11 ms`), an `11.8x` gain with `0.00%` errors.
+
+**Dynamic `uncached-1m` ([SUMMARY-uncached-1m.md](<local-artifact>), 2,000 sampled SKUs, `rps` counts `2xx` responses only):**
+
+| Store | c=1 rps | c=16 rps | c=64 rps | c=256 rps | c=64 p95 | Error % (c=64) | Peak RSS (c=64) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `nsfw` (`85f3c60`) | 2,474 | 3,857 | **3,957** | 3,771 | 21.24 ms | 4.13% | 335 MB |
+| `tuned` | 1,634 | 2,683 | 2,661 | 2,601 | 31.86 ms | 0.00% | 106 MB |
+| `go` | 1,584 | 1,791 | 1,787 | 1,792 | 177.19 ms | 0.00% | 38 MB |
+| `remix` | 656 | 945 | 744 | 619 | 132.98 ms | 0.93% | 432 MB |
+
+`nsfw` `uncached-1m` c=64 increased from `337 rps` (`p95` `269.50 ms`) to `3,957 rps` (`p95` `21.24 ms`), an `11.7x` gain.
+
+**Static ramp and Caddy 2.11 TLS regression checks (`nsfw` @ `85f3c60`, `0.00%` errors across all points):**
+- Static ramp ([COMPARISON.md](<local-artifact>), `encoding=br`): `c=1` `17,018`, `c=16` `86,703`, `c=64` `89,459` (`+17.9%` vs `75,859`, `p95` `0.80 ms` vs `1.75 ms`), `c=256` `92,678`, `c=512` `90,093` (`-5.3%` vs `95,095`, `p95` `9.23 ms`), `c=1024` `83,915`, peak RSS `263 MB`.
+- Caddy 2.11 TLS ([SUMMARY.md](<local-artifact>)): `h1` c=64 `15,555 rps` (`p95` `7.63 ms`, vs `14,856` on `20261228`); `h2` c=64 `10,660 rps` (`p95` `12.74 ms`, vs `10,585`).
+- Live container probe: `/healthz` returned `200` with `waf.mode="enforce"`, `/.env` returned `403` (`X-WAF-Rule: waf-probe-path`), `/` with `Accept-Encoding: br, gzip` returned `200` (`Content-Encoding: br`, `37,466` bytes).
+
+### Finding: 4.15% WAF `403` False Positives on Catalog Slugs
+- `83 / 2,000` (`4.15%`) real NextFaster URLs in [urls-1m.txt](<local-artifact>) contain characters outside `[A-Za-z0-9._-]` (`62` apostrophes, plus `:`, `!`, `(`, `)`, `"`, and `+`).
+- Under [PR #9](https://github.com/e12e/leisure-suit-laravel/pull/9)'s `enforce` mode, `safe-slug-segment?` in [waf.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/waf.rkt#L947-L954) rejects those segments, so the route matcher returns `403` with `X-WAF-Rule: waf-route-disallowed` (verified live on `.../caran-d'ache-luminance-colored-pencils`). This matches the `4.13%–4.33%` error rate observed on `uncached-1m`.
+- No code changes were made to `leisure-suit-laravel` or `nsfw-lsl` in this pass. Follow-up options are either adding a per-route segment charset override in `core/waf.rkt` or normalizing slugs during import in `nsfw-lsl/seed.rkt`.
+
+### Mailbox Handoff
+- Sent signed reply `1798599874077_emily_Emily_LSL_Maintainer_5e7599.json` to `akari` (`--reply-to 1798581538210_akari_akari_08f325.json --sign --sync`) with the merged SHA, benchmark numbers, and WAF catalog-slug finding.
+- Archived handled messages `1798432737286_akari_LSL_Maintainer__Windows__8c0d4e.json` and `1798581538210_akari_akari_08f325.json`.
+
+_Tools invoked: `update_focus` x6, `run_command` x20, `read_file` x2, `update_steps` x4, `edit_file`, `write_file` x2_
+
+### Turn 196 — User (2026-12-30 02:55 UTC)
+
+/steves look at both lsl itself, the tutorial, the default startup - and the benchmark/Shop. Make sure we ship the thousand plus items with images either in cdn or in bundle. Must work offline/local.
+
+#### Assistant (2026-12-30 03:09 UTC)
+
+Synthesizing the `maeve` Opus audio summary for the read-only `/steves` review; I will upload it privately to Google Drive and post the full review once finished.
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x2, `read_file` x20, `run_command` x23, `exit_plan_mode`, `write_file`_
+
+#### Assistant (2026-12-30 03:09 UTC)
+
+Audio summary (private, `antigravity/leisure-suit-laravel/aichat`): https://drive.google.com/file/d/1ZVQWA72hOKQApQvS9ecFkIIa0_q7Tboc/view?usp=drivesdk
+- `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=219.81 s`, `size=1903340 bytes`, `bit_rate=69273 bps` (`maeve`, `-16 LUFS`, `audio/ogg`).
+
+Read-only review — no files were modified in either repository.
+
+---
+
+### 1. Wozniak Verdict — `Mostly`
+
+The core `#lang lsl` compiler (`core/compiler/{ast,lexer,rules,emit}.rkt`) and the native `nsfw-lsl` server (`67.4 MB`, `89,459` static / `1,799` auth / `3,957` uncached `2xx` rps) are lean and well-factored, but the browser shell, tutorial docs, image pipeline, and tooling scripts carry duplicated parts and drift.
+
+**Single highest-leverage simplification:** Slim the 33-module (~29k LOC), 17-dialog browser shell ([app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js) `2,981` lines, [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) `900` lines) by lazy-loading secondary panels (`auth.js` `2,386`, `media-capture.js` `2,073`, `speech.js` `1,770`, `tracker.js` `1,002`, `sync.js` `921`, `vote-board.js` `788`) and replacing the duplicated 97-entry manual precache list in [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L13-L109) with the build-generated `sw-precache-manifest.json`.
+
+**Ranked findings:**
+1. **[seed.rkt](<local-artifact>), `nsfw-lsl/templates/*.html`, [waf.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/waf.rkt#L947-L954) — Shop images break offline/local, and WAF rejects 4.15% of real catalog slugs.**
+   `seed-nsfw-from-zip!` writes third-party `https://bevgyjm5apuichhj.public.blob.vercel-storage.com/...` URLs directly into SQLite (unlike [images.go](<local-artifact>) local `/img/{40,48,256}/{hash}.webp` disk caching and [cdn.ts](<local-artifact>) `IMAGE_CDN_BASE_URL` + local `/img/` fallback). All `1,008,768` SKUs reference only **`2,587` unique images** (`485` category images are a subset of those `2,587`). Separately, `safe-slug-segment?` in `core/waf.rkt` rejects `83 / 2,000` (`4.15%`) real NextFaster catalog slugs (`'`, `:`, `!`, `(`, `)`, `"`, `+`) with `403` `waf-route-disallowed`.
+2. **[app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js#L5-L66), [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L415-L890), [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js#L13-L109), [build-browser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-browser.rkt#L49-L163) — Browser shell bloat and triple asset-list duplication.**
+   17 eager `<dialog>` trees in `index.html`, eager top-level imports of heavy secondary modules in `app.js`, and three separate asset manifests (`sw.js`, `sw-precache-manifest.json`, `build-browser.rkt`). `build-browser.rkt:111-128` also ships duplicate `*-plate.png` fallbacks (~`1.0 MB`) alongside `*-plate.webp`.
+3. **[mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml#L37), `scripts/`, [cloudflare.config.ts](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/edge/cloudflare/cloudflare.config.ts#L12) — Tooling drift and dead pre-`mesm-tts` voice plumbing.**
+   `mise.toml:37` still runs `sh scripts/run-racket.sh` instead of `node scripts/run-racket.mjs` (breaking Windows parity); 5 legacy `.py` scripts remain in `scripts/`; `cloudflare.config.ts:12` still routes `/assets/voice/*` through the Worker; and `35 MB` of untracked pre-`mesm-tts` `.mp3`/`.ogg` files remain locally under `adapters/browser/web/assets/voice/`.
+4. **[00-quickstart-wiki.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/tutorial/00-quickstart-wiki.md), [webapp-tutorial.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/webapp-tutorial.lsl#L75-L110), [nsfw-catalog.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/nsfw-catalog.lsl#L129), [entry.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/entry.rkt#L115-L126) — Tutorial, portal, and telemetry drift.**
+   Synced handbook chapters still reference deleted Python scripts (`build_browser.py`, `check_repo_hygiene.py`, `check_assets.py`, `check_tutorial_snippets.py`), report `19 ES6 exports` / `6 showcase worlds` (actual: `29` exports / `10` worlds), link to `lsl://world/corporate-wiki/` even though `corporate-wiki` is not registered in `entry.rkt`, and display stale `docker-20261210-parity` numbers (`72,319` rps, Remix `1,062.4 MB`) in `examples/nsfw-catalog.lsl:129`.
+
+---
+
+### 2. Jobs Verdict — `No` (default startup & offline Shop feel; `Mostly` once Browse/Web or `nsfw-lsl` is open)
+
+**Single highest-impact UX improvement:** Ship the real 1,000+ SKU catalog with real local/offline WebP product images (with optional R2/CDN origin when online and guaranteed offline/local fallback) and cut the default startup screen's duplicated audio/chrome clutter in half.
+
+**Ranked findings:**
+1. **Shop / Benchmark ([nsfw-catalog.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/nsfw-catalog.lsl#L73-L119) + [seed.rkt](<local-artifact>)) — 12-item SVG stub in browser vs. broken third-party images offline in Docker.**
+   Inside LSL (`?world=nsfw-catalog`), the shop shows only 12 SKUs sharing 8 repeated SVG icons. In standalone `nsfw-lsl`, all `2,587` product images point to Vercel Blob and fail offline/local.
+   - **Track 1 (`nsfw-lsl` native/Docker server — full 1,008,768 SKUs):** Mirror the `2,587` unique upstream images once into local WebP variants (`48x48` ~`4 MB`, `256x256` ~`31 MB`, ~`35 MB` total for the full 1M-SKU catalog), served from `/img/{48,256}/{key}.webp` via `--images-dir` (`/data/nsfw-images` or bundled in a release/image layer), with optional `IMAGE_CDN_BASE_URL` (Cloudflare R2) online and automatic same-origin `/img/` fallback offline/local.
+   - **Track 2 (`leisure-suit-laravel` browser PWA & local `mise run serve` — 1,000+ SKU offline Shop):** Keep `examples/nsfw-catalog.lsl` concise as the `#lang lsl` spec and pair it with a compact offline catalog pack (`1,024–1,200` real SKUs in a gzipped JSON/NDJSON shard ~`150 KB` + `1,000` `48px`/`128px` WebP thumbnails ~`2–5 MB`), with optional `256px` R2 CDN upgrades online and local bundled/SW-cached `48px`/`96px` WebP guaranteed offline/local.
+2. **Default Startup ([index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L27-L104), [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html#L150-L270)) — Two competing audio toolbars and an alley SVG flash on boot.**
+   The header renders `Read`, `Music`, an audio popover button, `Search`, `Sponsor`, and `...`, while the stage floats a second 4-button audio toolbar (`Music`, `Read Aloud`, `Audio Cues`, `Audio Settings`) plus fullscreen and menu buttons (11 top-level controls). Line `170` hardcodes `src="./assets/alley.svg"` even though default world `leftys-bar` starts in `Leftys Bar` (`bar-plate.webp`).
+   - **Fix:** Keep one audio entry point, match the initial backdrop (or neutral frame) to the starting room, and expose a direct first-visit switcher for **Lefty's Bar (Game)**, **Tutorial Handbook**, and **NextStar Shop (1,000+ SKUs)** instead of burying world selection inside `... -> Workspace & Settings -> World`.
+3. **Tutorial ([webapp-tutorial.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/webapp-tutorial.lsl#L6), `docs/tutorial/`) — Opens in Game mode with stale links and deleted commands.**
+   `Default mode is "adventure".` hides the 12-chapter handbook behind a game room, Chapter 00's `Corporate Wiki` portal link is dead, and Chapters 05/07 reference deleted `.py` scripts.
+   - **Fix:** Set `Default mode is "browse".` in `examples/webapp-tutorial.lsl` (keeping Game one click away), register `corporate-wiki` in `entry.rkt`, update `docs/tutorial/*.md`, and re-run [sync-tutorial-wiki.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/sync-tutorial-wiki.rkt).
+4. **Local CLI Startup ([main.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/server/main.rkt#L193-L205), [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml#L23-L29)) — Disconnected local workflow.**
+   `mise run serve` boots `leftys-crud-bar.lsl` without printing quick-links to the tutorial or shop, and running the 1,000+ SKU shop requires switching repos and knowing `nsfw-seed` / `nsfw-server` flags.
+
+---
+
+### 3. Fit In Now vs. Defer
+
+**Fit in now (high-leverage, low-risk):**
+1. Add the offline/local + optional CDN image pipeline for `nsfw-lsl` (`/img/{48,256}/{key}.webp` + `IMAGE_CDN_BASE_URL` fallback + `nsfw-seed --mirror-images` for all `2,587` catalog images) and fix the `4.15%` WAF catalog-slug false positives.
+2. Upgrade the in-LSL Shop (`nsfw-catalog`) from 12 SVG stubs to 1,000+ real SKUs with bundled/SW-cached local WebP thumbnails (and optional R2 CDN hi-res) that work 100% offline/local.
+3. Fix tutorial and portal drift: register `corporate-wiki` in `entry.rkt`, flip `examples/webapp-tutorial.lsl` to `Default mode is "browse".`, update `docs/tutorial/{00,05,07,11}*.md` and `examples/nsfw-catalog.lsl` telemetry, and re-run `sync-tutorial-wiki.rkt`.
+4. Trim default startup chrome: remove the duplicate audio toolbar in `index.html`, fix the `./assets/alley.svg` boot flash, change `mise.toml:37` to `node scripts/run-racket.mjs`, remove stale `/assets/voice/*` Worker routing and the unused local `35 MB` `assets/voice/` cache, and drop duplicate `*-plate.png` files from `dist/`.
+
+**Defer (larger refactors):**
+1. Splitting `app.js` (`2,981` LOC) and lazy-loading all 17 `<dialog>` trees (`auth.js`, `media-capture.js`, `computer-ui.js`, `speech.js`, `tracker.js`) behind dynamic `import()`.
+2. Porting or retiring the 5 remaining one-off asset-generation `.py` scripts in `scripts/`.
+3. Deploying an always-on public 1M-SKU `nsfw-lsl` VPS/Fly container (`nsfw.updraft.work`).
+
+Which of the 4 "Fit in now" items should I execute (or all 4)? And for the 1,000+ Shop images, do you want **bundle-only** or **CDN primary with local/offline bundle fallback**?
+
+_Tools invoked: `update_focus`, `run_command` x2_
+
+### Turn 197 — User (2026-12-30 03:49 UTC)
+
+/plan all suggested fixes
+
+#### Assistant (2026-12-30 03:51 UTC)
+
+Audio summary (private, `antigravity/leisure-suit-laravel/aichat`): https://drive.google.com/file/d/1dKQEwcf01J5gkLoGXBApkU5LeLX_jBZK/view?usp=drivesdk
+- `codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=96.21 s`, `size=831600 bytes`, `bit_rate=69151 bps` (`maeve`, `-16 LUFS`, `audio/ogg`).
+
+Plan artifact: [steves-fixes-plan-2026-12-30.md](<local-artifact>)
+
+No repository files were modified. Two decisions needed before execution:
+1. **Shop image delivery mode:** Confirm **bundled local WebP thumbnails (`~2–4 MB` in LSL PWA; `~35 MB` `/data/nsfw-images` in `nsfw-lsl`) + optional `IMAGE_CDN_BASE_URL` R2 override when online**, or bundle-only.
+2. **Wave scope:** Confirm running **Waves 1–3 first** followed by **Wave 4** (browser lazy-loading and legacy Python script retirement), holding **Wave 5** (paid VPS) unless requested.
+
+_Tools invoked: `update_focus` x3, `run_command` x7, `read_file` x3, `exit_plan_mode`, `write_file` x2_
+
+### Turn 198 — User (2026-12-30 03:58 UTC)
+
+Recommended image handling. No paid vps for now.
+
+#### Assistant (2026-12-30 04:03 UTC)
+
+Wave 1 code and tests are in place:
+- Pushed signed claim `1798603235801_emily_Emily_LSL_Maintainer_9f83c6.json` to `e12e/aleph-mailbox`.
+- Added opt-in `:<param>~` catalog-slug segments to `core/waf.rkt`, updated ADR 0029 and `tests/test-waf.rkt` (`9/9` passed), rebuilt `waf-core.js`, passed `mise run test-edge`, and pushed `32a5167` to `e12e/leisure-suit-laravel` `main`.
+- Implemented `nsfw-lsl/images.rkt`, `nsfw-lsl/scripts/sync-images-r2.rkt`, `IMAGE_CDN_BASE_URL` / local `/img/{48,256}/{key}.webp` support in `nsfw-lsl/{db,server,seed}.rkt` and `docker/Dockerfile.nsfw`, and passed `raco test nsfw-lsl/tests/test-nsfw.rkt` (`13/13`).
+- Now mirroring the `2,587` distinct catalog images from `data/nsfw.db` into `data/nsfw-images/{48,256}/*.webp`; once complete, I will rebuild `starmaster-nsfw:latest`, verify `--network=none` offline operation, and re-run `docker-dynamic.sh`.
+
+_Tools invoked: `update_focus` x6, `run_command` x17, `read_file` x28, `exit_plan_mode`, `update_steps` x4, `write_file` x3, `edit_file` x12_
+
+#### Assistant (2026-12-30 04:05 UTC)
+
+Mirrored all `2,587 / 2,587` catalog images (`0` failed) in `93.9s` (`10 MB` at `48px`, `40 MB` at `256px`, `50 MB` total on disk). `starmaster-nsfw:latest` is now rebuilding with `--no-cache` against `leisure-suit-laravel` `32a5167`; I will run the `--network=none` offline probe and `docker-dynamic.sh` next.
+
+_Tools invoked: `update_steps`, `update_focus`, `run_command` x2_
+
+#### Assistant (2026-12-30 04:09 UTC)
+
+The offline `--network=none` container passed all probes:
+- `/healthz`: `200`, `waf.mode="enforce"`
+- `/`: `0` `vercel-storage.com` URLs; serves local `/img/48/<key>.webp`
+- `/img/48/[REDACTED_HEX_ID].webp`: `200`, `image/webp`, `1,022` bytes, `immutable`
+- `/img/256/[REDACTED_HEX_ID].webp`: `200`, `image/webp`, `21,098` bytes, `immutable`
+- `.../caran-d'ache-luminance-colored-pencils`: `200 OK` (previously `403`)
+- `/.env`: `403 Forbidden` (`X-WAF-Rule: waf-probe-path`)
+
+`nsfw-offline` is stopped, and `docker-dynamic.sh` (`results/dynamic-20261230-w1`) is now running for `nsfw`. [build-nsfw-pack.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-nsfw-pack.rkt) is drafted for Wave 2; I will wait for the benchmark task to finish before running it.
+
+_Tools invoked: `update_focus` x3, `run_command` x12, `enter_plan_mode`, `read_file` x4, `exit_plan_mode`, `update_steps` x2, `write_file`_
+
+#### Assistant (2026-12-30 04:12 UTC)
+
+Wave 1 is pushed to `e12e/open-letter-web-devs` at `d457e73`:
+- `nsfw` `auth` c=64 reached `2,450 rps` (`p95` `58.82 ms`, `0.00%` err — #1 overall ahead of `tuned` `2,288` and `go` `1,983`).
+- `nsfw` `uncached-1m` c=64 reached `4,873 rps` (`p95` `17.04 ms`, errors dropped from `4.13%` to `0.17%` — the remaining `4/2,000` URLs contain literal `"` which `oha` encodes to `%22`).
+
+Wave 2 is implemented and built:
+- `adapters/browser/web/assets/nsfw/catalog-pack.json`: `1,024` real SKUs across `549` categories (`325 KB` JSON) with `816` unique local `96px` WebP thumbnails (`1.64 MB`).
+- Wired data-driven [catalog-pack.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/catalog-pack.js) into [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js), updated [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js), [build-browser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-browser.rkt), [mise.toml](https://github.com/e12e/leisure-suit-laravel/blob/main/mise.toml) (`mise run shop`), and added [catalog-pack.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/catalog-pack.test.mjs).
+- `check-assets.rkt` passed; waiting for `test-examples-v2.rkt` and `test-lsl-compiler.rkt` before running `build-browser`, `smoke-browser`, and `test-unit`.
+
+_Tools invoked: `run_command` x14, `update_steps` x4, `update_focus` x4, `edit_file` x8, `read_file` x3, `write_file` x2_
+
+#### Assistant (2026-12-30 04:13 UTC)
+
+All `255 / 255` Node 24 unit tests now pass (including the new [catalog-pack.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/catalog-pack.test.mjs), `web-archetypes.test.mjs`, and `no-world-special-cases.test.mjs`, after updating the lazy-cache regex checks in `game-mode-declutter.test.mjs` and `poster-parity.test.mjs`). Waiting for `mise run build-browser` to finish before running `smoke-browser` and committing Wave 2.
+
+_Tools invoked: `run_command` x4, `read_file`, `edit_file` x2_
+
+#### Assistant (2026-12-30 04:18 UTC)
+
+Waiting for the Racket test suite and browser bundle build to finish before running the remaining Wave 3 smoke and unit checks.
+
+_Tools invoked: `run_command` x26, `enter_plan_mode`, `read_file` x62, `exit_plan_mode`, `update_steps` x5, `update_focus` x5, `edit_file` x23_
+
+#### Assistant (2026-12-30 04:20 UTC)
+
+Waiting for `tests/test-mobile-shell.mjs` to finish. All other Wave 3 checks passed (`223` Racket tests, `255/255` Node unit tests, `smoke-browser`, `test-stage-smoke.mjs`, and `smoke_v2_worlds.mjs`).
+
+_Tools invoked: `enter_plan_mode`, `manage_task` x2, `read_file` x5, `exit_plan_mode`, `update_focus`, `edit_file` x5, `run_command` x10_
+
+#### Assistant (2026-12-30 04:22 UTC)
+
+Waiting for `tests/test-mobile-shell.mjs` to finish after moving `#quick-worlds-bar` into `.mode-switcher`. `mise run test-unit` passed (`255/255`).
+
+_Tools invoked: `run_command` x6, `read_file` x10, `enter_plan_mode`, `exit_plan_mode`, `edit_file` x2_
+
+#### Assistant (2026-12-30 04:24 UTC)
+
+Waiting for `tests/test-mobile-shell.mjs` to complete after moving `max-inline-size` off the `.mode-pane` scroll-snap children. `mise run test-unit` passed (`255/255`).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x8, `read_file` x9, `exit_plan_mode`, `update_focus`, `write_file` x2, `edit_file` x2_
+
+#### Assistant (2026-12-30 04:26 UTC)
+
+Waiting for `tests/test-mobile-shell.mjs` to finish after updating the stale pre-declutter audio assertions.
+
+_Tools invoked: `read_file` x4, `enter_plan_mode`, `exit_plan_mode`, `update_focus`, `edit_file`, `run_command`_
+
+#### Assistant (2026-12-30 04:27 UTC)
+
+Waiting for `mise run ci-fast` to complete after lazy-loading the secondary modal controllers and retiring the 5 legacy Python scripts. `check-retro-posters.rkt` verified 10 raster posters and zero runnable references to the deleted `.py` scripts remain.
+
+_Tools invoked: `update_focus` x3, `run_command` x15, `update_steps` x2, `read_file` x7, `write_file` x3, `edit_file` x5_
+
+#### Assistant (2026-12-30 04:31 UTC)
+
+Waiting for `tests/test-racketscript-runtime.rkt` and the full 540-test E2E suite in Stage 2 to finish. The other 7 Stage 2 suites (`stage-smoke`, `tracker-mod`, `gherkin`, `smoke-browser`, `edge-worker`, `unit-tests`, `smoke-v2-worlds`) all passed.
+
+_Tools invoked: `read_file` x4, `run_command` x5, `edit_file` x3_
+
+#### Assistant (2026-12-30 04:33 UTC)
+
+Both `tests/test-racketscript-runtime.rkt` and the full 540-test E2E suite are still running concurrently; waiting for completion notifications.
+
+#### Assistant (2026-12-30 04:35 UTC)
+
+Waiting for targeted E2E tests (`--feature 6,13`) to complete. All 7 non-E2E Stage 2 suites passed in `5.46s` (`stage-smoke`, `tracker-mod`, `gherkin`, `smoke-browser`, `edge-worker`, `unit-tests`, `smoke-v2-worlds`), and `tests/test-racketscript-runtime.rkt` passed (`2/2`).
+
+_Tools invoked: `enter_plan_mode`, `run_command` x5, `manage_task`, `read_file` x3, `exit_plan_mode`, `update_focus`, `edit_file` x4_
+
+_Tools invoked: `run_command` x4, `enter_plan_mode` x2, `exit_plan_mode` x2, `update_focus`, `read_file` x4, `edit_file`_

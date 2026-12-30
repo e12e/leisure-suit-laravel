@@ -19,7 +19,7 @@
   (pregexp
    (string-append "(?<![A-Za-z0-9_])/"
                   HOST-ROOT-GROUP
-                  "/[A-Za-z0-9._-]+(?:/[^\\s`\"')>\\]}>]*)?")))
+                  "/[A-Za-z0-9._-]*(?:/[^\\s`\"')>\\]}>]*)?")))
 
 (define REPO-PATH-RE
   (pregexp
@@ -32,7 +32,7 @@
   (pregexp
    (string-append "file:///"
                   HOST-ROOT-GROUP
-                  "/[A-Za-z0-9._-]+(?:/[^\\s`\"')>\\]}>]*)?")))
+                  "/[A-Za-z0-9._-]*(?:/[^\\s`\"')>\\]}>]*)?")))
 
 (define TMP-VAR-FOLDERS-RE #px"/var/folders/[A-Za-z0-9/_.-]+")
 

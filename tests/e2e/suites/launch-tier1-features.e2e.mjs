@@ -1214,7 +1214,7 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F06-04",
     feature: 6,
     tier: 1,
-    title: "Browser #world-select includes chirper alongside all 10 worlds",
+    title: "Browser #world-select includes chirper alongside all 11 worlds",
     tags: ["browser", "chirper"],
     fn: async () => {
       await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=leftys-bar" }, async (page) => {
@@ -1224,7 +1224,7 @@ export function registerTests(suite) {
             text: (o.textContent || "").trim(),
           })),
         );
-        assert.equal(opts.length, 10, `Expected 10 world options, got ${JSON.stringify(opts)}`);
+        assert.equal(opts.length, 11, `Expected 11 world options, got ${JSON.stringify(opts)}`);
         const chirperOpt = opts.find((o) => o.value === "chirper");
         assert.ok(chirperOpt, "Missing <option value='chirper'>");
         assert.equal(chirperOpt.text, "Chirper");
@@ -1232,6 +1232,8 @@ export function registerTests(suite) {
         assert.ok(workshopOpt, "Missing <option value='webapp-tutorial'>");
         const nsfwOpt = opts.find((o) => o.value === "nsfw-catalog");
         assert.ok(nsfwOpt, "Missing <option value='nsfw-catalog'>");
+        const corpWikiOpt = opts.find((o) => o.value === "corporate-wiki");
+        assert.ok(corpWikiOpt, "Missing <option value='corporate-wiki'>");
         page.assertClean("LAUNCH-T1-F06-04");
       });
     },

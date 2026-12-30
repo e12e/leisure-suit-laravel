@@ -62,16 +62,19 @@ function createCanvasMock() {
   };
 }
 
-test("Matching close-up WebP posters exist and scripts/generate_retro_posters.py protects them", () => {
+test("Matching close-up WebP posters exist and scripts/check-retro-posters.rkt protects them", () => {
   assertValidWebp(path.join(POSTERS_DIR, "flopperus-sign.webp"), 40_000);
   assertValidWebp(path.join(POSTERS_DIR, "flopperus-sign-noir.webp"), 40_000);
   assertValidWebp(path.join(POSTERS_DIR, "os2-neon-billboard.webp"), 40_000);
 
-  const pyBin = process.platform === "win32" ? "python" : "python3";
-  const output = execFileSync(pyBin, [path.join(REPO_ROOT, "scripts/generate_retro_posters.py")], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  });
+  const output = execFileSync(
+    process.execPath,
+    [path.join(REPO_ROOT, "scripts/run-racket.mjs"), "racket", path.join(REPO_ROOT, "scripts/check-retro-posters.rkt")],
+    {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+    },
+  );
   assert.ok(output.includes("verified"));
   assertValidWebp(path.join(POSTERS_DIR, "flopperus-sign.webp"), 40_000);
   assertValidWebp(path.join(POSTERS_DIR, "os2-neon-billboard.webp"), 40_000);

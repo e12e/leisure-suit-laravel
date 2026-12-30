@@ -83,7 +83,7 @@ const lsl = await import(pathToFileURL(entryPath).href);
 
 // 1. World registry checks (10 worlds, default leftys-bar)
 const worlds = lsl.listWorlds();
-assert.equal(worlds.length, 10, "Expected 10 bundled worlds");
+assert.equal(worlds.length, 11, "Expected 11 bundled worlds");
 assert.ok(worlds.some((w) => w.id === "chirper"), "Expected chirper in listWorlds()");
 const defaultScene = lsl.getScene(lsl.initWorld());
 assert.ok(defaultScene && defaultScene.room && defaultScene.room.id, "Expected default world scene");
