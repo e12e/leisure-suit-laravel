@@ -69,6 +69,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 
 ## Repository Documents
 
+- [`docs/GOALS.md`](docs/GOALS.md) — Core project goals, multi-user platform direction, and non-goals
 - [`docs/provenance/TRANSCRIPT.md`](docs/provenance/TRANSCRIPT.md) — Sanitized public build & prompt transcript with PR/commit provenance links
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — Self-hosting guide (static HTML snapshots vs. local `IndexedDB` vs. Native Racket + SQLite/Docker vs. your own Cloudflare Workers + D1 + R2 + WAF)
 - [`docs/tutorial/README.md`](docs/tutorial/README.md) — 12-chapter handbook (`00-quickstart-wiki.md` through `11-nsfw-high-performance-catalog.md`) mapping PHP Laravel (`laravel.com/docs` and the official *Chirper* Bootcamp) and the 1M-SKU `nsfw-lsl` benchmark storefront to `#lang lsl`, with a 10-minute wiki quickstart (`00-quickstart-wiki.md`), Tiny LinkedIn, RSS Reader (`08-rss-reader.md`), Chirper (`09-chirper.md`), and high-performance `nsfw-lsl` tuning (`11-nsfw-high-performance-catalog.md`). `docs/tutorial/` is the single canonical source synced into [`examples/webapp-tutorial.lsl`](examples/webapp-tutorial.lsl) (`racket scripts/sync-tutorial-wiki.rkt`), readable live in the interactive in-app tutorial wiki on [Edge](https://lsl.updraft.work/?world=webapp-tutorial&mode=browse) and [GitHub Pages](https://e12e.github.io/leisure-suit-laravel/?world=webapp-tutorial&mode=browse).
@@ -76,7 +77,7 @@ When running locally via `mise run serve` (`adapters/server/main.rkt`), the brow
 - [`AGENTS.md`](AGENTS.md) — Session handover instructions and local toolchain inventory
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — Repository history, artifact, and CI workflow hardening audit
 - [`docs/security/PRE_LAUNCH_SECURITY_REVIEW.md`](docs/security/PRE_LAUNCH_SECURITY_REVIEW.md) — Pre-launch security, abuse, and cost-exhaustion review
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0024)
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (ADRs 0001–0030)
 - [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — Apache-2.0 licensing, copyright status disclosure, and third-party dependency attributions
 
 ## Quickstart & Local Toolchain
