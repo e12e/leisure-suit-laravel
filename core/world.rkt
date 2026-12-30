@@ -17,10 +17,25 @@
  (rename-out [make-thing-inst thing-inst])
  (struct-out rule-def)
  (struct-out understand-def)
+ (struct-out transclusion-ref)
+ (struct-out stage-link-def)
+ (struct-out allow-policy-def)
  (except-out (struct-out world-spec) world-spec make-world-spec-raw)
  (rename-out [make-world-spec world-spec])
  (struct-out world-state)
  pick-display-name
+
+ ;; Xanadu reference validators & parsers
+ valid-xanadu-handle?
+ valid-xanadu-slug?
+ valid-xanadu-room-slug?
+ valid-xanadu-record-slug?
+ valid-sha256-hex?
+ valid-xanadu-mount-route?
+ parse-xanadu-stage-path
+ parse-xanadu-source-version
+ parse-xanadu-transclude-target
+ parse-xanadu-world-link-target
 
  ;; World initialization & queries
  make-initial-state
@@ -93,11 +108,14 @@
 
 (struct rule-def (id phase verb target-spec condition effect priority) #:transparent)
 (struct understand-def (pattern verb direct indirect) #:transparent)
+(struct transclusion-ref (id scope handle site-slug version sha256 room-id) #:transparent)
+(struct stage-link-def (id kind direction from-room-id mount-route handle site-slug target-room) #:transparent)
+(struct allow-policy-def (verb target-spec label roles) #:transparent)
 
 (struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags
                     subtitle default-mode default-scope theme map-title soundtrack status-kinds
                     understand-rules design companion-prompt deploy-surface template
-                    slot-overrides layout-bindings)
+                    slot-overrides layout-bindings transclusions stage-links allow-policies)
   #:transparent
   #:constructor-name make-world-spec-raw)
 
@@ -115,11 +133,189 @@
                          [deploy-surface "hybrid"]
                          [template ""]
                          [slot-overrides (hasheq)]
-                         [layout-bindings (hasheq)])
+                         [layout-bindings (hasheq)]
+                         [transclusions '()]
+                         [stage-links '()]
+                         [allow-policies '()])
   (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
                        subtitle default-mode default-scope theme map-title soundtrack status-kinds
                        understand-rules design companion-prompt deploy-surface template
-                       slot-overrides layout-bindings))
+                       slot-overrides layout-bindings transclusions stage-links allow-policies))
+
+;; ---------------------------------------------------------------------------
+;; Xanadu Reference Validators & Parsers (Pure Portable #lang racket/base)
+;; ---------------------------------------------------------------------------
+
+(define (ascii-lower-or-digit-char? ch)
+  (define c (char->integer ch))
+  (or (and (>= c 97) (<= c 122))
+      (and (>= c 48) (<= c 57))))
+
+(define (ascii-digit-char? ch)
+  (define c (char->integer ch))
+  (and (>= c 48) (<= c 57)))
+
+(define (ascii-lower-hex-char? ch)
+  (define c (char->integer ch))
+  (or (and (>= c 48) (<= c 57))
+      (and (>= c 97) (<= c 102))))
+
+(define (valid-ident-chars? s min-len max-len allow-underscore?)
+  (and (string? s)
+       (let ([len (string-length s)])
+         (and (>= len min-len)
+              (<= len max-len)
+              (ascii-lower-or-digit-char? (string-ref s 0))
+              (let loop ([i 1])
+                (cond
+                  [(>= i len) #t]
+                  [else
+                   (define ch (string-ref s i))
+                   (if (or (ascii-lower-or-digit-char? ch)
+                           (char=? ch #\-)
+                           (and allow-underscore? (char=? ch #\_)))
+                       (loop (+ i 1))
+                       #f)]))))))
+
+(define (valid-xanadu-handle? s)
+  (valid-ident-chars? s 2 32 #t))
+
+(define (valid-xanadu-slug? s)
+  (valid-ident-chars? s 2 64 #f))
+
+(define (valid-xanadu-room-slug? s)
+  (valid-ident-chars? s 1 64 #t))
+
+(define (valid-xanadu-record-slug? s)
+  (valid-ident-chars? s 1 128 #t))
+
+(define (valid-sha256-hex? s)
+  (and (string? s)
+       (= (string-length s) 64)
+       (let loop ([i 0])
+         (cond
+           [(>= i 64) #t]
+           [(ascii-lower-hex-char? (string-ref s i)) (loop (+ i 1))]
+           [else #f]))))
+
+(define (valid-xanadu-mount-route? s)
+  (and (string? s)
+       (let ([trimmed (str-trim s)])
+         (define len (string-length trimmed))
+         (and (>= len 1)
+              (<= len 128)
+              (char=? (string-ref trimmed 0) #\/)
+              (not (str-prefix? trimmed "//"))
+              (not (str-contains? trimmed ".."))
+              (let loop ([i 0])
+                (cond
+                  [(>= i len) #t]
+                  [else
+                   (define ch (string-ref trimmed i))
+                   (define code (char->integer ch))
+                   (if (or (<= code 32)
+                           (> code 126)
+                           (char=? ch #\\)
+                           (char=? ch #\%)
+                           (char=? ch #\?)
+                           (char=? ch #\#))
+                       #f
+                       (loop (+ i 1)))]))))))
+
+(define (parse-xanadu-version-token s)
+  (and (string? s)
+       (>= (string-length s) 2)
+       (char=? (string-ref s 0) #\v)
+       (let ([digits (substring s 1)])
+         (and (not (char=? (string-ref digits 0) #\0))
+              (let loop ([i 0] [acc 0])
+                (cond
+                  [(>= i (string-length digits))
+                   (and (>= acc 1) acc)]
+                  [(ascii-digit-char? (string-ref digits i))
+                   (loop (+ i 1) (+ (* acc 10) (- (char->integer (string-ref digits i)) 48)))]
+                  [else #f]))))))
+
+(define (parse-xanadu-stage-path raw)
+  (if (not (string? raw))
+      (values #f #f #f)
+      (let ([trimmed (str-trim raw)])
+        (if (or (string=? trimmed "") (not (char=? (string-ref trimmed 0) #\@)))
+            (values #f #f #f)
+            (let ([parts (str-split-char (substring trimmed 1) #\/)])
+              (if (= (length parts) 3)
+                  (let ([h (car parts)]
+                        [slug (cadr parts)]
+                        [room (caddr parts)])
+                    (if (and (valid-xanadu-handle? h)
+                             (valid-xanadu-slug? slug)
+                             (valid-xanadu-room-slug? room))
+                        (values h slug room)
+                        (values #f #f #f)))
+                  (values #f #f #f)))))))
+
+(define (parse-xanadu-source-version raw)
+  (if (not (string? raw))
+      (values #f #f #f)
+      (let ([trimmed (str-trim raw)])
+        (if (or (string=? trimmed "") (not (char=? (string-ref trimmed 0) #\@)))
+            (values #f #f #f)
+            (let* ([body (substring trimmed 1)]
+                   [at-pos (bounded-find-char body #\@ 0)])
+              (if (not at-pos)
+                  (values #f #f #f)
+                  (let* ([path-part (substring body 0 at-pos)]
+                         [ver-part (substring body (+ at-pos 1))]
+                         [ver (parse-xanadu-version-token ver-part)]
+                         [parts (str-split-char path-part #\/)])
+                    (if (and ver
+                             (= (length parts) 2)
+                             (valid-xanadu-handle? (car parts))
+                             (valid-xanadu-slug? (cadr parts)))
+                        (values (car parts) (cadr parts) ver)
+                        (values #f #f #f)))))))))
+
+(define (parse-xanadu-transclude-target raw)
+  (if (not (string? raw))
+      (values #f #f #f #f #f)
+      (let* ([trimmed (str-trim raw)]
+             [hash-pos (bounded-find-char trimmed #\# 0)]
+             [main-part (if hash-pos (substring trimmed 0 hash-pos) trimmed)]
+             [frag-part (if hash-pos (substring trimmed (+ hash-pos 1)) #f)]
+             [sha256-val
+              (cond
+                [(not frag-part) #f]
+                [(str-prefix? frag-part "sha256=")
+                 (let ([hex (substring frag-part 7)])
+                   (if (valid-sha256-hex? hex) hex 'invalid))]
+                [else 'invalid])])
+        (if (or (eq? sha256-val 'invalid)
+                (string=? main-part "")
+                (not (char=? (string-ref main-part 0) #\@)))
+            (values #f #f #f #f #f)
+            (let* ([body (substring main-part 1)]
+                   [at-pos (bounded-find-char body #\@ 0)])
+              (if (not at-pos)
+                  (values #f #f #f #f #f)
+                  (let* ([path-part (substring body 0 at-pos)]
+                         [ver-part (substring body (+ at-pos 1))]
+                         [ver (parse-xanadu-version-token ver-part)]
+                         [parts (str-split-char path-part #\/)])
+                    (if (and ver
+                             (= (length parts) 4)
+                             (valid-xanadu-handle? (list-ref parts 0))
+                             (valid-xanadu-slug? (list-ref parts 1))
+                             (string=? (list-ref parts 2) "p")
+                             (valid-xanadu-record-slug? (list-ref parts 3)))
+                        (values (list-ref parts 0)
+                                (list-ref parts 1)
+                                (list-ref parts 3)
+                                ver
+                                sha256-val)
+                        (values #f #f #f #f #f)))))))))
+
+(define (parse-xanadu-world-link-target raw)
+  (parse-xanadu-stage-path raw))
 
 (struct world-state (spec current-room things relations flags next-id log) #:transparent)
 

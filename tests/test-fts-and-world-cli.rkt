@@ -104,7 +104,7 @@
       (define ddl
         (query-value conn "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'lsl_search_fts'"))
       (check-true (string-contains? (string-downcase ddl) "fts5"))
-      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 9)
+      (check-equal? (query-value conn "SELECT COUNT(*) FROM lsl_search_fts") 10)
 
       ;; Direct FTS5 query returns title from props['title] ("Hello Racket World")
       (define hello-hits (search-world-db conn blog-spec "Hello Racket"))

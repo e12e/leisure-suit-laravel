@@ -55,13 +55,16 @@ export function computeWorldVerbs(scene, blueprint) {
 
 export function groupRoomHotspots(things, maxDirect = 6) {
   const list = Array.isArray(things) ? things : [];
+  const isStdlibTerminal = (t) => t?.id === "terminal" && t?.isContent !== true;
   const contentItems = list.filter((t) => t?.isContent === true);
-  if (list.length <= maxDirect || contentItems.length === 0) {
+  const effectiveNonTerminalCount = list.filter((t) => !isStdlibTerminal(t)).length;
+  if (effectiveNonTerminalCount <= maxDirect || contentItems.length === 0) {
     return { direct: list, shelf: null };
   }
 
   const fixtures = list.filter((t) => t?.isContent !== true);
-  const contentSlots = Math.max(1, maxDirect - fixtures.length);
+  const nonTerminalFixtures = fixtures.filter((t) => !isStdlibTerminal(t));
+  const contentSlots = Math.max(1, maxDirect - nonTerminalFixtures.length);
   const keptContent = contentItems.slice(0, contentSlots);
   const overflow = contentItems.slice(contentSlots);
 

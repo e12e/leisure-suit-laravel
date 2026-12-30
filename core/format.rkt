@@ -9,6 +9,8 @@
 
 (provide
  (struct-out lsl-format-result)
+ (struct-out xanadu-transclude)
+ (struct-out stage-link)
  format-lsl-source
  format-thing-prose
  interpolate-template
@@ -21,6 +23,8 @@
  safe-decode-uri-component
  safe-record-path-segment
  extract-wikilinks
+ extract-xanadu-links
+ parse-xanadu-wikilink
  compute-backlinks
  markdown->html)
 
@@ -394,17 +398,66 @@
 (define (find-substr-from s needle start)
   (bounded-find-substr s needle start))
 
-(define (resolve-wikilink-label inner)
-  (define trimmed (str-trim inner))
-  (if (string=? trimmed "")
+(struct xanadu-transclude (handle site-slug record-slug version sha256) #:transparent)
+(struct stage-link (handle site-slug room-slug label) #:transparent)
+
+(define (parse-xanadu-wikilink raw)
+  (if (not (string? raw))
       #f
-      (let ([bar (find-char-from trimmed #\| 0)])
-        (if bar
-            (let ([target (str-trim (substring trimmed 0 bar))]
-                  [label (str-trim (substring trimmed (+ bar 1)))])
-              (and (not (string=? target ""))
-                   (if (string=? label "") target label)))
-            trimmed))))
+      (let* ([trimmed0 (str-trim raw)]
+             [inner (if (and (>= (string-length trimmed0) 4)
+                             (str-prefix? trimmed0 "[[")
+                             (string=? (substring trimmed0 (- (string-length trimmed0) 2)) "]]"))
+                        (str-trim (substring trimmed0 2 (- (string-length trimmed0) 2)))
+                        trimmed0)])
+        (cond
+          [(or (string=? inner "")
+               (bounded-find-char inner #\[ 0)
+               (bounded-find-char inner #\] 0)
+               (bounded-find-char inner #\newline 0))
+           #f]
+          [(str-prefix? inner "transclude:")
+           (let ([spec-str (str-trim (substring inner 11))])
+             (if (bounded-find-char spec-str #\| 0)
+                 #f
+                 (let-values ([(h s r ver sha) (parse-xanadu-transclude-target spec-str)])
+                   (and h s r ver (xanadu-transclude h s r ver sha)))))]
+          [(str-prefix? inner "world:")
+           (let* ([bar (bounded-find-char inner #\| 0)]
+                  [target-raw (if bar (str-trim (substring inner 0 bar)) inner)]
+                  [raw-lbl (if bar (str-trim (substring inner (+ bar 1))) "")]
+                  [path-str (str-trim (substring target-raw 6))])
+             (let-values ([(h s room) (parse-xanadu-world-link-target path-str)])
+               (and h s room
+                    (let ([fallback-lbl (string-append "@" h "/" s "/" room)])
+                      (stage-link h s room (if (string=? raw-lbl "") fallback-lbl raw-lbl))))))]
+          [else #f]))))
+
+(define (resolve-wikilink-label inner)
+  (define xnode (parse-xanadu-wikilink inner))
+  (cond
+    [(xanadu-transclude? xnode)
+     (string-append "@"
+                    (xanadu-transclude-handle xnode)
+                    "/"
+                    (xanadu-transclude-site-slug xnode)
+                    "/p/"
+                    (xanadu-transclude-record-slug xnode)
+                    "@v"
+                    (number->string (xanadu-transclude-version xnode)))]
+    [(stage-link? xnode)
+     (stage-link-label xnode)]
+    [else
+     (define trimmed (str-trim inner))
+     (if (string=? trimmed "")
+         #f
+         (let ([bar (find-char-from trimmed #\| 0)])
+           (if bar
+               (let ([target (str-trim (substring trimmed 0 bar))]
+                     [label (str-trim (substring trimmed (+ bar 1)))])
+                 (and (not (string=? target ""))
+                      (if (string=? label "") target label)))
+               trimmed)))]))
 
 (define (inline-special-char? c)
   (or (char=? c #\`)
@@ -1392,7 +1445,11 @@
                      (md-flex-ref props 'slug #f)
                      (and (hash? item) (md-flex-ref item 'title #f))
                      (md-flex-ref props 'title #f)
-                     (md-rec-name item)))
+                     (md-rec-name item)
+                     (and (hash? item) (md-flex-ref item 'xanadu-source #f))
+                     (and (hash? item) (md-flex-ref item 'xanaduSource #f))
+                     (md-flex-ref props 'xanadu-source #f)
+                     (md-flex-ref props 'xanaduSource #f)))
              (safe-for-each
               (lambda (c)
                 (define nk (normalize-lookup-key c))
@@ -1454,6 +1511,50 @@
                           (define target (if bar (str-trim (substring raw-inner 0 bar)) raw-inner))
                           (unless (string=? target "")
                             (set! acc (cons target acc))))
+                        (set! i (+ close-pos 2))
+                        (inner (+ k 1))])])])))))
+        (safe-reverse acc))))
+
+(define (extract-xanadu-links md)
+  (if (not (string? md))
+      '()
+      (let* ([s (normalize-newlines md)]
+             [len (string-length s)]
+             [find-fence (make-cached-substr-finder s "```" len)]
+             [find-open (make-cached-substr-finder s "[[" len)]
+             [find-close (make-cached-substr-finder s "]]" len)]
+             [i 0]
+             [acc '()])
+        (run-iterative
+         (lambda () (< i len))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 32) (< i len))
+               (define open-pos (find-open i))
+               (cond
+                 [(not open-pos)
+                  (set! i len)]
+                 [else
+                  (define fence-pos (find-fence i))
+                  (define fence-end (and fence-pos (< fence-pos open-pos) (find-fence (+ fence-pos 3))))
+                  (cond
+                    [fence-end
+                     (set! i (+ fence-end 3))
+                     (inner (+ k 1))]
+                    [else
+                     (define close-pos (find-close (+ open-pos 2)))
+                     (cond
+                       [(not close-pos)
+                        (set! i len)]
+                       [(or (bounded-find-char s #\[ (+ open-pos 2) close-pos)
+                            (bounded-find-char s #\] (+ open-pos 2) close-pos))
+                        (set! i (+ open-pos 1))
+                        (inner (+ k 1))]
+                       [else
+                        (define raw-inner (str-trim (substring s (+ open-pos 2) close-pos)))
+                        (define parsed (parse-xanadu-wikilink raw-inner))
+                        (when parsed
+                          (set! acc (cons parsed acc)))
                         (set! i (+ close-pos 2))
                         (inner (+ k 1))])])])))))
         (safe-reverse acc))))
@@ -1673,7 +1774,7 @@
                   (set! chunks (cons "`" chunks))
                   (set! i (+ i 1))])
                (inner (+ k 1))]
-              ;; Wikilink: [[target]] or [[target|label]]
+              ;; Wikilink or Xanadu directive: [[transclude:...]], [[world:...]], [[target|label]], [[target]]
               [(and (< (+ i 1) len)
                     (char=? ch #\[)
                     (char=? (string-ref s (+ i 1)) #\[))
@@ -1685,28 +1786,128 @@
                           (not (bounded-find-char s #\newline (+ i 2) close)))
                  (define trimmed (str-trim (substring s (+ i 2) close)))
                  (unless (string=? trimmed "")
-                   (define bar (bounded-find-char trimmed #\| 0))
-                   (define target (if bar (str-trim (substring trimmed 0 bar)) trimmed))
-                   (define label
-                     (if bar
-                         (let ([raw-lbl (str-trim (substring trimmed (+ bar 1)))])
-                           (if (string=? raw-lbl "") target raw-lbl))
-                         target))
-                   (unless (string=? target "")
-                     (set! matched? #t)
-                     (define resolved (hash-ref lookup (normalize-lookup-key target) #f))
-                     (define out-html
-                       (if resolved
-                           (string-append "<a href=\"#wiki/"
-                                          (escape-html-md (encode-wiki-slug resolved))
-                                          "\">"
-                                          (escape-html-md label)
-                                          "</a>")
-                           (string-append "<span class=\"wikilink-missing\">"
-                                          (escape-html-md label)
-                                          "</span>")))
-                     (set! chunks (cons out-html chunks))
-                     (set! i (+ close 2)))))
+                   (define xnode (parse-xanadu-wikilink trimmed))
+                   (cond
+                     [(xanadu-transclude? xnode)
+                      (set! matched? #t)
+                      (define h (xanadu-transclude-handle xnode))
+                      (define slug (xanadu-transclude-site-slug xnode))
+                      (define rec-slug (xanadu-transclude-record-slug xnode))
+                      (define ver (xanadu-transclude-version xnode))
+                      (define sha (or (xanadu-transclude-sha256 xnode) ""))
+                      (define base-src (string-append "@" h "/" slug "/p/" rec-slug))
+                      (define ver-tag (string-append "v" (number->string ver)))
+                      (define origin (string-append base-src "@" ver-tag))
+                      (define origin-href (string-append "/u/@" h "/" slug "/p/" rec-slug))
+                      (define resolved
+                        (or (hash-ref lookup (normalize-lookup-key origin) #f)
+                            (hash-ref lookup (normalize-lookup-key base-src) #f)))
+                      (define res-status
+                        (and resolved
+                             (let ([st (or (md-flex-ref (md-rec-props resolved) 'status #f)
+                                           (and (hash? resolved) (md-flex-ref resolved 'status #f)))])
+                               (and (string? st) (str-downcase (str-trim st))))))
+                      (define res-sha
+                        (and resolved
+                             (let ([sh (or (md-flex-ref (md-rec-props resolved) 'sha256 #f)
+                                           (and (hash? resolved) (md-flex-ref resolved 'sha256 #f)))])
+                               (and (string? sh) (str-downcase (str-trim sh))))))
+                      (define latest-ver
+                        (and resolved
+                             (let ([lv (or (md-flex-ref (md-rec-props resolved) 'latest-version #f)
+                                           (md-flex-ref (md-rec-props resolved) 'latestVersion #f)
+                                           (and (hash? resolved) (md-flex-ref resolved 'latest-version #f))
+                                           (and (hash? resolved) (md-flex-ref resolved 'latestVersion #f)))])
+                               (and (integer? lv) lv))))
+                      (define hash-mismatch?
+                        (or (equal? res-status "hash-mismatch")
+                            (and (not (string=? sha ""))
+                                 res-sha
+                                 (not (string=? res-sha ""))
+                                 (not (string=? sha res-sha)))))
+                      (define unavailable?
+                        (or (equal? res-status "unavailable")
+                            (equal? res-status "quarantined")
+                            (equal? res-status "unpublished")))
+                      (define update-btn-html
+                        (if (and latest-ver (> latest-ver ver) (not unavailable?) (not hash-mismatch?))
+                            (let ([next-v (string-append "v" (number->string latest-ver))])
+                              (string-append " <button type=\"button\" class=\"xanadu-update-btn\" data-xanadu-update=\""
+                                             (escape-html-md next-v)
+                                             "\">Update to "
+                                             (escape-html-md next-v)
+                                             "</button>"))
+                            ""))
+                      (define body-text
+                        (cond
+                          [hash-mismatch?
+                           "[Transclusion blocked: SHA-256 checksum mismatch]"]
+                          [unavailable?
+                           (string-append "[Transclusion unavailable: " base-src " quarantined or unpublished]")]
+                          [resolved
+                           (let ([b (md-rec-body resolved)])
+                             (if (string=? b "")
+                                 (string-append "[Transclusion: " origin "]")
+                                 b))]
+                          [else
+                           (string-append "[Transclusion: " origin "]")]))
+                      (define fig-class
+                        (cond
+                          [hash-mismatch? "xanadu-transclusion xanadu-tombstone xanadu-hash-mismatch"]
+                          [unavailable? "xanadu-transclusion xanadu-tombstone"]
+                          [else "xanadu-transclusion"]))
+                      (define out-html
+                        (string-append "<figure class=\"" fig-class "\""
+                                       " data-xanadu-source=\"" (escape-html-md base-src) "\""
+                                       " data-xanadu-version=\"" (escape-html-md ver-tag) "\""
+                                       " data-xanadu-sha256=\"" (escape-html-md sha) "\">"
+                                       "<figcaption class=\"xanadu-attribution\">"
+                                       "<a class=\"xanadu-origin-badge\" href=\"" (escape-html-md origin-href) "\""
+                                       " data-xanadu-origin=\"" (escape-html-md origin) "\">"
+                                       (escape-html-md origin)
+                                       "</a>"
+                                       update-btn-html
+                                       "</figcaption>"
+                                       "<div class=\"xanadu-transclusion-body\">"
+                                       (escape-html-md body-text)
+                                       "</div>"
+                                       "</figure>"))
+                      (set! chunks (cons out-html chunks))
+                      (set! i (+ close 2))]
+                     [(stage-link? xnode)
+                      (set! matched? #t)
+                      (define out-html
+                        (string-append "<button type=\"button\" class=\"stage-portal-link\""
+                                       " data-stage-handle=\"" (escape-html-md (stage-link-handle xnode)) "\""
+                                       " data-stage-slug=\"" (escape-html-md (stage-link-site-slug xnode)) "\""
+                                       " data-stage-room=\"" (escape-html-md (stage-link-room-slug xnode)) "\">"
+                                       (escape-html-md (stage-link-label xnode))
+                                       "</button>"))
+                      (set! chunks (cons out-html chunks))
+                      (set! i (+ close 2))]
+                     [else
+                      (define bar (bounded-find-char trimmed #\| 0))
+                      (define target (if bar (str-trim (substring trimmed 0 bar)) trimmed))
+                      (define label
+                        (if bar
+                            (let ([raw-lbl (str-trim (substring trimmed (+ bar 1)))])
+                              (if (string=? raw-lbl "") target raw-lbl))
+                            target))
+                      (unless (string=? target "")
+                        (set! matched? #t)
+                        (define resolved (hash-ref lookup (normalize-lookup-key target) #f))
+                        (define out-html
+                          (if resolved
+                              (string-append "<a href=\"#wiki/"
+                                             (escape-html-md (encode-wiki-slug resolved))
+                                             "\">"
+                                             (escape-html-md label)
+                                             "</a>")
+                              (string-append "<span class=\"wikilink-missing\">"
+                                             (escape-html-md label)
+                                             "</span>")))
+                        (set! chunks (cons out-html chunks))
+                        (set! i (+ close 2)))])))
                (unless matched?
                  (set! chunks (cons "[" chunks))
                  (set! i (+ i 1)))

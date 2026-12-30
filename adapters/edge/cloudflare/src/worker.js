@@ -58,13 +58,29 @@ import {
 import { handleGenerateDraft, handleGenerateImage } from "./edge/ai.js";
 import { handleAiChatTurn } from "./edge/chat-turn.js";
 import {
+  handleCreateVoiceoverPack,
   handleDeleteSiteVoiceover,
   handleGetSiteAsset,
   handleGetSiteVoiceover,
+  handleListPublicVoiceoverPacks,
+  handleListSiteVoiceoverPacks,
   handleListSiteVoiceovers,
   handleUploadSiteAsset,
   handleUploadSiteVoiceover,
 } from "./edge/assets.js";
+import { handleForkSite, handleGetPublicStage, handleTranscludeRecord } from "./edge/forks.js";
+import {
+  handleAdminQuarantine,
+  handleAdminSetTrustTier,
+  handleCreateModerationReport,
+} from "./edge/moderation.js";
+import {
+  handleCreatePatch,
+  handleExportPatch,
+  handleListPatches,
+  handleMergePatch,
+  handleRollbackPatch,
+} from "./edge/patches.js";
 import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
 import { handleRssFetch, handleSiteRssSync, syncScheduledRssSites } from "./edge/rss.js";
 import { handleDeleteOwnedSite, handleDeleteSiteAsset } from "./edge/site-delete.js";
@@ -99,6 +115,7 @@ import {
   handleCreateSite,
   handleGetPublicSiteJson,
   handleGetSite,
+  handleListPublicSites,
   handleListSites,
   handlePublicSiteComment,
   handlePublicSiteFeed,
@@ -260,6 +277,20 @@ async function routeEdgeRequest(request, env, ctx = null) {
     if (pathname === "/api/admin/users" && method === "GET") {
       return handleAdminListUsers(request, env);
     }
+    const adminUserTrustMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/trust-tier$/);
+    if (adminUserTrustMatch && method === "POST") {
+      const decodedId = safeDecodeURIComponent(adminUserTrustMatch[1]);
+      if (decodedId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleAdminSetTrustTier(request, env, decodedId);
+    }
+    if (pathname === "/api/admin/quarantine" && method === "POST") {
+      return handleAdminQuarantine(request, env);
+    }
+    if (pathname === "/api/reports" && method === "POST") {
+      return handleCreateModerationReport(request, env);
+    }
     const adminUserRoleMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
     if (adminUserRoleMatch && (method === "PATCH" || method === "PUT")) {
       const decodedId = safeDecodeURIComponent(adminUserRoleMatch[1]);
@@ -326,6 +357,10 @@ async function routeEdgeRequest(request, env, ctx = null) {
       return handleCreateSite(request, env);
     }
 
+    if (pathname === "/api/sites/public" && method === "GET") {
+      return handleListPublicSites(request, env);
+    }
+
     const publicSiteWikiEditMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)\/wiki-edit$/);
     if (publicSiteWikiEditMatch && method === "POST") {
       return handlePublicWikiEdit(request, env, publicSiteWikiEditMatch[1], publicSiteWikiEditMatch[2]);
@@ -336,9 +371,78 @@ async function routeEdgeRequest(request, env, ctx = null) {
       return handlePublicSiteComment(request, env, publicSiteCommentMatch[1], publicSiteCommentMatch[2]);
     }
 
+    const publicSiteTranscludeMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)\/transclude\/([^/]+)$/);
+    if (publicSiteTranscludeMatch && method === "GET") {
+      return handleTranscludeRecord(
+        request,
+        env,
+        publicSiteTranscludeMatch[1],
+        publicSiteTranscludeMatch[2],
+        publicSiteTranscludeMatch[3],
+      );
+    }
+
+    const publicSiteStageMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)\/stage$/);
+    if (publicSiteStageMatch && method === "GET") {
+      return handleGetPublicStage(request, env, publicSiteStageMatch[1], publicSiteStageMatch[2]);
+    }
+
+    const publicSiteVoPacksMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)\/voiceover-packs$/);
+    if (publicSiteVoPacksMatch && method === "GET") {
+      return handleListPublicVoiceoverPacks(request, env, publicSiteVoPacksMatch[1], publicSiteVoPacksMatch[2]);
+    }
+
     const publicSiteApiMatch = pathname.match(/^\/api\/sites\/public\/([^/]+)\/([^/]+)$/);
     if (publicSiteApiMatch && method === "GET") {
       return handleGetPublicSiteJson(request, env, publicSiteApiMatch[1], publicSiteApiMatch[2]);
+    }
+
+    const siteForkMatch = pathname.match(/^\/api\/sites\/([^/]+)\/fork$/);
+    if (siteForkMatch && method === "POST") {
+      return handleForkSite(request, env, siteForkMatch[1]);
+    }
+
+    const siteVoPacksMatch = pathname.match(/^\/api\/sites\/([^/]+)\/voiceover-packs$/);
+    if (siteVoPacksMatch && method === "GET") {
+      return handleListSiteVoiceoverPacks(request, env, siteVoPacksMatch[1]);
+    }
+    if (siteVoPacksMatch && method === "POST") {
+      return handleCreateVoiceoverPack(request, env, siteVoPacksMatch[1]);
+    }
+
+    const sitePatchesMatch = pathname.match(/^\/api\/sites\/([^/]+)\/patches$/);
+    if (sitePatchesMatch && method === "GET") {
+      return handleListPatches(request, env, sitePatchesMatch[1]);
+    }
+    if (sitePatchesMatch && method === "POST") {
+      return handleCreatePatch(request, env, sitePatchesMatch[1]);
+    }
+
+    const sitePatchExportMatch = pathname.match(/^\/api\/sites\/([^/]+)\/patches\/([^/]+)\/export$/);
+    if (sitePatchExportMatch && method === "GET") {
+      const decPatchId = safeDecodeURIComponent(sitePatchExportMatch[2]);
+      if (decPatchId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleExportPatch(request, env, sitePatchExportMatch[1], decPatchId);
+    }
+
+    const sitePatchMergeMatch = pathname.match(/^\/api\/sites\/([^/]+)\/patches\/([^/]+)\/merge$/);
+    if (sitePatchMergeMatch && method === "POST") {
+      const decPatchId = safeDecodeURIComponent(sitePatchMergeMatch[2]);
+      if (decPatchId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleMergePatch(request, env, sitePatchMergeMatch[1], decPatchId);
+    }
+
+    const sitePatchRollbackMatch = pathname.match(/^\/api\/sites\/([^/]+)\/patches\/([^/]+)\/rollback$/);
+    if (sitePatchRollbackMatch && method === "POST") {
+      const decPatchId = safeDecodeURIComponent(sitePatchRollbackMatch[2]);
+      if (decPatchId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      return handleRollbackPatch(request, env, sitePatchRollbackMatch[1], decPatchId);
     }
 
     const siteActionMatch = pathname.match(/^\/api\/sites\/([^/]+)\/action$/);

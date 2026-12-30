@@ -417,11 +417,26 @@
   (check-true (action-result-ok? r-dup))
   (check-true (string-contains? (car (action-result-messages r-dup)) "SELF-HOST.ZIP"))
 
+  ;; Workbench Desk / Studio Terminal in Larrys Office opens spec, publish, media, self-host
+  (define wb-desk (world-get-thing s-office 'workbench-desk))
+  (check-not-false wb-desk)
+  (check-equal? (thing-inst-room-id wb-desk) 'larrys-office)
+  (check-false (thing-inst-portable? wb-desk))
+
+  (define r-wb-spec (run-cmd s-office "use Studio Terminal"))
+  (check-true (action-result-ok? r-wb-spec))
+  (check-true (has-open-screen-diff? r-wb-spec "spec"))
+
+  (for ([tab (in-list '("spec" "publish" "media" "self-host"))])
+    (define r-tab (run-cmd s-office (string-append "open " tab)))
+    (check-true (action-result-ok? r-tab) (format "open ~a failed" tab))
+    (check-true (has-open-screen-diff? r-tab tab) (format "missing open-screen ~a diff" tab)))
+
   (define r-down (run-cmd s-office "down"))
   (check-true (action-result-ok? r-down))
   (check-equal? (world-state-current-room (action-result-state r-down)) 'back-alley)
 
-  ;; Legacy save migration restores all 6 Larrys Office fixtures
+  ;; Legacy save migration restores all Larrys Office fixtures (including Workbench Desk)
   (define pruned-things
     (for/fold ([acc (world-state-things s0)])
               ([tid (in-list '(floppies-r-us-sign
@@ -429,7 +444,8 @@
                                cloudflare-vault-safe
                                admin-telemetry-console
                                voiceover-tape-deck
-                               floppy-duplicator-tower))])
+                               floppy-duplicator-tower
+                               workbench-desk))])
       (hash-remove acc tid)))
   (define legacy-state
     (struct-copy world-state s0 [things pruned-things]))
@@ -439,7 +455,8 @@
                         cloudflare-vault-safe
                         admin-telemetry-console
                         voiceover-tape-deck
-                        floppy-duplicator-tower))])
+                        floppy-duplicator-tower
+                        workbench-desk))])
     (define inst (world-get-thing reconciled tid))
     (check-not-false inst (format "Missing reconciled fixture ~a" tid))
     (check-equal? (thing-inst-room-id inst) 'larrys-office)))

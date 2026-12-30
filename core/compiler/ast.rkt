@@ -5,6 +5,7 @@
 
 (require "../world.rkt"
          "../design.rkt"
+         "../stdlib.rkt"
          "lexer.rkt")
 
 (provide
@@ -72,6 +73,8 @@
  parse-layout-stmt!
  parse-slot-stmt!
  parse-include-stmt!
+ parse-link-exit-stmt!
+ parse-transclude-stmt!
  parse-prop-spec!
  parse-trait-item!
  parse-a-decl!
@@ -107,78 +110,6 @@
 
 (define registered-builtin-layouts
   '("landing" "sidebar-toc" "sidebar" "directory-grid" "corporate-page" "handbook" ""))
-
-(define stdlib-include-fragments
-  (append
-   (list
-    (cons "wiki"
-          (string-append
-           "A WikiPage is a kind of content.\n"
-           "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
-           "Carry out creating a WikiPage: create a WikiPage and say \"Added a new WikiPage to the archive.\".\n"
-           "Carry out updating a WikiPage: record revision and say \"Saved new revision of [title of target].\".\n"
-           "Carry out deleting a WikiPage: delete target and say \"Removed WikiPage from the archive.\".\n"))
-    (cons "corporate-site"
-          (string-append
-           "A Page is a kind of content.\n"
-           "A Page has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
-           "Carry out creating a Page: create a Page and say \"Added a new Page.\".\n"
-           "Carry out updating a Page: record revision and say \"Saved new revision of [title of target].\".\n"
-           "Carry out deleting a Page: delete target and say \"Removed Page.\".\n"
-           "A Service is a kind of content.\n"
-           "A Service has a text called title and a unique slug called slug and a text called summary and a text called price-note and a boolean called published.\n"
-           "Carry out creating a Service: create a Service and say \"Added a new Service.\".\n"
-           "Carry out updating a Service: record revision and say \"Saved new revision of [title of target].\".\n"
-           "Carry out deleting a Service: delete target and say \"Removed Service.\".\n"))
-    (cons "blog"
-          (string-append
-           "A Post is a kind of content.\n"
-           "A Post has a text called title and a unique slug called slug and a markdown called body and a date called published-on and a boolean called published.\n"
-           "Carry out creating a Post: create a Post and say \"Published a new Post.\".\n"
-           "Carry out updating a Post: record revision and say \"Saved new revision of [title of target].\".\n"
-           "Carry out deleting a Post: delete target and say \"Removed Post.\".\n"))
-    (cons "directory"
-          (string-append
-           "A Contact is a kind of person.\n"
-           "A Contact has a text called name and a text called headline and a text called company and a text called website and a text called email.\n"
-           "A WebPage is a kind of thing.\n"
-           "A WebPage has a text called title and a text called url and a text called summary.\n"
-           "Connection relates various Contacts to various Contacts.\n"
-           "Carry out creating a Contact: create a Contact and say \"Added Contact to the directory.\".\n"
-           "Carry out creating a WebPage: create a WebPage and say \"Indexed WebPage bookmark.\".\n"
-           "Carry out deleting a Contact: delete target and say \"Removed Contact from the directory.\".\n"
-           "Carry out deleting a WebPage: delete target and say \"Removed WebPage bookmark.\".\n"))
-    (cons "adventure"
-          (string-append
-           "Default mode is \"adventure\".\n"
-           "A KeyItem is a kind of thing.\n"
-           "A KeyItem has a text called purpose.\n"
-           "A Clue is a kind of thing.\n"
-           "A Clue has a text called summary.\n"
-           "Instead of using a KeyItem: set authenticated to true and say \"You use [name of target]. Access is now unlocked.\".\n"))
-    (cons "auth"
-          (string-append
-           "The player starts not authenticated.\n"
-           "To sign in: set authenticated to true and say \"Session authenticated.\".\n"
-           "To sign out: set authenticated to false and say \"Signed out.\".\n"))
-    (cons "passkey-auth"
-          (string-append
-           "The player starts not authenticated.\n"
-           "To sign in: set authenticated to true and say \"Session authenticated.\".\n"
-           "To sign out: set authenticated to false and say \"Signed out.\".\n"))
-    (cons "crud"
-          (string-append
-           "To snapshot (item): record revision and say \"Saved revision of [name of item].\".\n"
-           "To mark published (item): set item's published to true and record revision and say \"Published [name of item].\".\n"
-           "To mark unpublished (item): set item's published to false and record revision and say \"Unpublished [name of item].\".\n"
-           "To mark archived (item): set item's archived to true and record revision and say \"Archived [name of item].\".\n"))
-    (cons "publishing"
-          (string-append
-           "A Post is a kind of content.\n"
-           "A Post has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
-           "A WikiPage is a kind of content.\n"
-           "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n")))
-   design-include-fragments))
 
 (define (tokenize-lsl-source src)
   (tokenize-lsl-source/includes src stdlib-include-fragments))
@@ -614,26 +545,147 @@
                      (ps-expect! ps 'DOT "Expected '.' after Slot statement.")
                      (list 'slot-stmt st-tok sname (tok-val ctok))))))))
 
+(define (parse-include-stage-stmt! ps st-tok)
+  (ps-consume! ps) ; stage
+  (define target-tok (ps-expect! ps 'STRING "Expected quoted stage path \"@handle/slug/room\" after 'Include stage'."))
+  (and target-tok
+       (let-values ([(handle site-slug target-room) (parse-xanadu-stage-path (tok-val target-tok))])
+         (and (or (and handle site-slug target-room)
+                  (ps-fail-at ps target-tok "Invalid stage path (expected \"@handle/slug/room\")."))
+              (ps-expect! ps 'AT "Expected 'at' after stage path in Include stage.")
+              (let ([route-tok (ps-expect! ps 'STRING "Expected quoted mount route \"/route\" after 'at'.")])
+                (and route-tok
+                     (let ([route-str (str-trim (tok-val route-tok))])
+                       (and (or (valid-xanadu-mount-route? route-str)
+                                (ps-fail-at ps route-tok "Invalid stage mount route (expected safe \"/route\")."))
+                            (let ([dir-tok (ps-peek ps)])
+                              (and (or (token-exit-dir? dir-tok)
+                                       (ps-fail-at ps dir-tok "Expected exit direction after mount route in Include stage."))
+                                   (begin
+                                     (ps-consume! ps)
+                                     (let ([dir-sym (normalize-id (prop-name-str dir-tok))])
+                                       (and (ps-expect! ps 'OF "Expected 'of' after exit direction in Include stage.")
+                                            (let ([room-words (ps-parse-ref-name! ps)])
+                                              (and room-words
+                                                   (ps-expect! ps 'DOT "Expected '.' after Include stage statement.")
+                                                   (list 'include-stage-stmt st-tok handle site-slug target-room route-str dir-sym room-words))))))))))))))))
+
 (define (parse-include-stmt! ps parse-tokens-fn)
   (define st-tok (ps-consume! ps))
-  (define str-tok (ps-expect! ps 'STRING "Expected quoted library name after 'Include'."))
-  (define add-err! (ps-add-err! ps))
-  (and str-tok
-       (ps-expect! ps 'DOT "Expected '.' after Include statement.")
-       (let* ([inc-name (tok-val str-tok)]
-              [entry (assoc inc-name stdlib-include-fragments)])
-         (if (not entry)
-             (ps-fail-at ps str-tok
-                         (string-append "Unknown Include library \""
-                                        inc-name
-                                        "\" (expected \"wiki\", \"corporate-site\", \"blog\", \"directory\", \"adventure\", \"auth\", \"passkey-auth\", \"crud\", \"publishing\", or \"design/<preset>\")."))
-             (if (member inc-name (ps-seen-includes ps))
-                 (list 'include-stmt st-tok inc-name '())
-                 (let* ([_mark (ps-set-seen-includes! ps (cons inc-name (ps-seen-includes ps)))]
-                        [frag-tokens (lex-lsl (cdr entry) add-err!)]
-                        [frag-ast (and frag-tokens (parse-tokens-fn frag-tokens add-err!))])
-                   (and frag-ast
-                        (list 'include-stmt st-tok inc-name frag-ast))))))))
+  (cond
+    [(ps-peek-word-ci? ps 0 "stage")
+     (parse-include-stage-stmt! ps st-tok)]
+    [else
+     (define str-tok (ps-expect! ps 'STRING "Expected quoted library name after 'Include'."))
+     (define add-err! (ps-add-err! ps))
+     (and str-tok
+          (ps-expect! ps 'DOT "Expected '.' after Include statement.")
+          (let* ([inc-name (tok-val str-tok)]
+                 [frag-src (lookup-stdlib-fragment inc-name)])
+            (if (not frag-src)
+                (ps-fail-at ps str-tok
+                            (string-append "Unknown Include library \""
+                                           inc-name
+                                           "\" (expected \"wiki\", \"corporate-site\", \"blog\", \"directory\", \"adventure\", \"auth\", \"passkey-auth\", \"crud\", \"publishing\", \"terminal\", or \"design/<preset>\")."))
+                (if (member inc-name (ps-seen-includes ps))
+                    (list 'include-stmt st-tok inc-name '())
+                    (let* ([_mark (ps-set-seen-includes! ps (cons inc-name (ps-seen-includes ps)))]
+                           [frag-tokens (lex-lsl frag-src add-err!)]
+                           [frag-ast (and frag-tokens (parse-tokens-fn frag-tokens add-err!))])
+                      (and frag-ast
+                           (list 'include-stmt st-tok inc-name frag-ast)))))))]))
+
+(define (parse-link-exit-stmt! ps)
+  (define st-tok (ps-consume! ps)) ; Link
+  (ps-consume! ps)                 ; exit
+  (define dir-tok (ps-peek ps))
+  (and (or (token-exit-dir? dir-tok)
+           (ps-fail-at ps dir-tok "Expected exit direction after 'Link exit'."))
+       (begin
+         (ps-consume! ps)
+         (let* ([dir-sym (normalize-id (prop-name-str dir-tok))]
+                [pre-room (if (ps-peek-is? ps 'OF)
+                              (begin (ps-consume! ps) (ps-parse-ref-name! ps))
+                              'none)])
+           (and pre-room
+                (ps-expect! ps 'TO "Expected 'to' in Link exit statement.")
+                (let ([target-tok (ps-expect! ps 'STRING "Expected quoted stage path \"@handle/slug/room\" after 'to'.")])
+                  (and target-tok
+                       (let-values ([(handle site-slug target-room) (parse-xanadu-stage-path (tok-val target-tok))])
+                         (and (or (and handle site-slug target-room)
+                                  (ps-fail-at ps target-tok "Invalid stage path (expected \"@handle/slug/room\")."))
+                              (let ([post-room (if (and (eq? pre-room 'none) (ps-peek-is? ps 'OF))
+                                                   (begin (ps-consume! ps) (ps-parse-ref-name! ps))
+                                                   'none)])
+                                (and post-room
+                                     (ps-expect! ps 'DOT "Expected '.' after Link exit statement.")
+                                     (let ([room-words
+                                            (cond
+                                              [(not (eq? pre-room 'none)) pre-room]
+                                              [(not (eq? post-room 'none)) post-room]
+                                              [else #f])])
+                                       (list 'link-exit-stmt st-tok dir-sym handle site-slug target-room room-words)))))))))))))
+
+(define (parse-transclude-scope! ps)
+  (define t (ps-peek ps))
+  (cond
+    [(not t)
+     (ps-fail-at ps #f "Expected transclusion scope (<kinds|room> or quoted name) after 'Transclude'.")]
+    [(eq? (tok-type t) 'STRING)
+     (ps-consume! ps)
+     (define trimmed (str-trim (tok-val t)))
+     (if (string=? trimmed "")
+         (ps-fail-at ps t "Transclusion scope cannot be empty.")
+         (let ([low (str-downcase trimmed)])
+           (if (or (string=? low "kinds") (string=? low "room"))
+               low
+               trimmed)))]
+    [(eq? (tok-type t) 'ROOM)
+     (ps-consume! ps)
+     "room"]
+    [(ps-peek-word-ci? ps 0 "kinds")
+     (ps-consume! ps)
+     "kinds"]
+    [else
+     (let ([ws (ps-parse-name! ps)])
+       (and ws (words->display ws)))]))
+
+(define (parse-transclude-stmt! ps)
+  (define st-tok (ps-consume! ps)) ; Transclude
+  (define scope-str (parse-transclude-scope! ps))
+  (and scope-str
+       (ps-expect! ps 'FROM "Expected 'from' after transclusion scope.")
+       (let ([src-tok (ps-expect! ps 'STRING "Expected quoted source \"@handle/slug@vN\" after 'from'.")])
+         (and src-tok
+              (let-values ([(handle site-slug ver) (parse-xanadu-source-version (tok-val src-tok))])
+                (and (or (and handle site-slug ver)
+                         (ps-fail-at ps src-tok "Invalid transclusion source (expected \"@handle/slug@vN\" with vN >= 1)."))
+                     (let ([sha256-val
+                            (if (ps-peek-word-ci? ps 0 "sha256")
+                                (begin
+                                  (ps-consume! ps)
+                                  (let ([htok (ps-expect! ps 'STRING "Expected quoted 64-char lowercase hex sha256 digest.")])
+                                    (and htok
+                                         (let ([hstr (str-trim (tok-val htok))])
+                                           (if (valid-sha256-hex? hstr)
+                                               hstr
+                                               (ps-fail-at ps htok "Invalid sha256 digest (expected 64 lowercase hex characters)."))))))
+                                'none)])
+                       (and sha256-val
+                            (let ([room-words
+                                   (if (ps-peek-is? ps 'IN)
+                                       (begin (ps-consume! ps) (ps-parse-ref-name! ps))
+                                       'none)])
+                              (and room-words
+                                   (ps-expect! ps 'DOT "Expected '.' after Transclude statement.")
+                                   (list 'transclude-stmt
+                                         st-tok
+                                         scope-str
+                                         handle
+                                         site-slug
+                                         ver
+                                         (if (eq? sha256-val 'none) #f sha256-val)
+                                         (if (eq? room-words 'none) #f room-words))))))))))))
 
 (define (parse-prop-spec! ps)
   (and (ps-consume-indef! ps)

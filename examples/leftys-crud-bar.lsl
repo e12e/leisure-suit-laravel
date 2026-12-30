@@ -29,8 +29,8 @@ The description of Leftys Bar is "A dim mahogany bar lit by amber neon. Lefty po
 The backdrop of Leftys Bar is "bar.svg".
 The soundtrack of Leftys Bar is "concorde-first-class".
 The visual prompt of Leftys Bar is "Dim mahogany 1980s lounge bar lit by warm amber neon and brass rails, pixel art adventure scene.".
-The exit north of Leftys Bar is at 68, 6 size 14 by 12.
-The exit east of Leftys Bar is at 86, 38 size 12 by 36.
+The exit north of Leftys Bar is at 70, 1 size 14 by 12.
+The exit east of Leftys Bar is at 86, 50 size 12 by 24.
 
 The Back Alley is a room at "/alley".
 The Back Alley is east of Leftys Bar.
@@ -67,7 +67,7 @@ The description of The Dumpster is "A rusted steel dumpster smelling faintly of 
 The hotspot of The Dumpster is at 16, 48 size 26 by 34.
 
 The Bar Map is a map in The Back Alley.
-The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /office (Larry's Office — former Floppies\"R\"us attic, up across the alley), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Web App Workshop](lsl://world/webapp-tutorial/blog), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), [Client Homepage](lsl://world/client-homepage/studio), and [NextStar For Workgroups](lsl://world/nsfw-catalog/catalog).".
+The description of The Bar Map is "A hand-inked floorplan of Lefty's Narnia portal hub: /alley (The Back Alley, east), /office (Larry's Office — former Floppies\"R\"us attic, up across the alley), /bar (Leftys Bar, center hub), and /vip (The VIP Lounge, north upstairs behind the velvet rope). Web portals: [Oregon Trail](lsl://world/oregon-trail/independence), [Where is Larry — Paris](lsl://world/where-is-larry/paris), [Where is Larry — Prague](lsl://world/where-is-larry/prague), [Where is Larry — Oslo](lsl://world/where-is-larry/oslo), [Blog & Wiki](lsl://world/blog-wiki/site), [Web App Workshop](lsl://world/webapp-tutorial/blog), [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby), [Chirper](lsl://world/chirper/chirps), [RSS Reader](lsl://world/rss-reader/inbox), [Client Homepage](lsl://world/client-homepage/studio), [NextStar For Workgroups](lsl://world/nsfw-catalog/catalog), and [Corporate Wiki](lsl://world/corporate-wiki/).".
 The hotspot of The Bar Map is at 78, 38 size 12 by 16.
 
 OS2 Warp Ad is a scenery in The Back Alley with poster "./assets/posters/os2-warp-ad.webp".
@@ -99,7 +99,7 @@ The hotspot of Larry is at 20, 44 size 12 by 30.
 
 Lotus Seller is a person in Leftys Bar.
 The description of Lotus Seller is "A trench-coated peddler hawking boxed Lotus 1-2-3 Release 5 and Lotus Notes licenses for OS/2 and Windows for Workgroups.".
-The hotspot of Lotus Seller is at 4, 42 size 12 by 30.
+The hotspot of Lotus Seller is at 4, 53 size 12 by 21.
 
 Lotus License is a thing.
 The description of Lotus License is "A boxed Lotus SmartSuite & Notes Release 4.5 multi-seat license (Serial: LOTUS-123R5-OS2-WFW) with 3.5-inch install floppies.".
@@ -109,15 +109,23 @@ The description of Hot Soup is "A steaming ceramic bowl of garlic-and-herb soup 
 
 Lotus Notes Ad is a scenery in Leftys Bar with poster "./assets/posters/lotus-notes-ad.webp".
 The description of Lotus Notes Ad is "A framed AI-generated Lotus Notes Release 4 tribute poster (not an original print): 'Client-Server Groupware for OS/2 Warp & Windows for Workgroups' (asset: ./assets/posters/lotus-notes-ad.webp).".
-The hotspot of Lotus Notes Ad is at 72, 30 size 10 by 12.
+The hotspot of Lotus Notes Ad is at 71, 28 size 10 by 12.
 
 Bar Terminal is a scenery in Leftys Bar.
 The description of Bar Terminal is "A beige 1995 desktop workstation running OS/2 Warp Connect and a green-phosphor bar POS TTY.".
 The hotspot of Bar Terminal is at 44, 80 size 10 by 12.
 
+Bar Menu is a scenery in Leftys Bar.
+The description of Bar Menu is "Chalkboard Flights — Web & Editorial: Editorial Espresso ($5 -> Blog & Wiki), Workshop Matcha ($6 -> Web App Workshop), Chirp Fizz ($8 -> Chirper), Syndication Stout ($10 -> RSS Reader), Client Cold Brew ($12 in VIP -> Client Homepage). Business & Enterprise: Rolodex Spritzer ($9 -> Tiny LinkedIn), Workgroup Coffee ($11 in VIP -> NextStar For Workgroups), Handbook Earl Grey ($8 in VIP -> Corporate Wiki). Adventure & Simulation: Frontier Whiskey ($7 -> Oregon Trail), Parisian Champagne ($17 -> Paris), Bohemian Absinthe ($15 -> Prague), Nordic Schnapps ($14 -> Oslo), Reserve Bourbon ($18 in VIP). Guest Taps: check the Guest Taps board for community-published worlds, and drink Lighter Fluid in any world to return.".
+The hotspot of Bar Menu is at 4, 28 size 10 by 12.
+
+Guest Taps is a scenery in Leftys Bar.
+The description of Guest Taps is "A chalkboard tap rail reserved for community-published worlds and forks (fetched from /api/sites/public when connected to Edge; offline mode serves the 11 house world pours across the three flights).".
+The hotspot of Guest Taps is at 86, 26 size 10 by 12.
+
 Elite Status Radio is a scenery in Leftys Bar.
 The description of Elite Status Radio is "A 1984 chrome shortwave radio on the bar shelf, its amber dial tuned to a late-night British computing programme broadcasting the Acornsoft Order of Elite winner bulletin.".
-The hotspot of Elite Status Radio is at 4, 6 size 10 by 12.
+The hotspot of Elite Status Radio is at 0, 1 size 10 by 12.
 
 House Ale is a Drink in Leftys Bar with name "House Ale" and price 6.
 The description of House Ale is "A crisp amber pint drawn from the brass tap.".
@@ -129,35 +137,39 @@ The hotspot of Velvet Martini is at 68, 55 size 8 by 12.
 
 Frontier Whiskey is a Drink in Leftys Bar with name "Frontier Whiskey" and price 7.
 The description of Frontier Whiskey is "Smoky rye poured for 1848 wagon trail departures. Portal: [Oregon Trail](lsl://world/oregon-trail/independence).".
-The hotspot of Frontier Whiskey is at 20, 6 size 10 by 12.
+The hotspot of Frontier Whiskey is at 14, 1 size 10 by 12.
 
 Parisian Champagne is a Drink in Leftys Bar with name "Parisian Champagne" and price 17.
 The description of Parisian Champagne is "Sparkling vintage Champagne bound for the Left Bank. Portal: [Paris Cafe](lsl://world/where-is-larry/paris).".
-The hotspot of Parisian Champagne is at 36, 6 size 10 by 12.
+The hotspot of Parisian Champagne is at 28, 1 size 10 by 12.
 
 Bohemian Absinthe is a Drink in Leftys Bar with name "Bohemian Absinthe" and price 15.
 The description of Bohemian Absinthe is "Emerald wormwood Absinthe distilled for Old Town Prague. Portal: [Prague Old Town](lsl://world/where-is-larry/prague).".
-The hotspot of Bohemian Absinthe is at 52, 6 size 10 by 12.
+The hotspot of Bohemian Absinthe is at 42, 1 size 10 by 12.
 
 Nordic Schnapps is a Drink in Leftys Bar with name "Nordic Schnapps" and price 14.
 The description of Nordic Schnapps is "Chilled aquavit Schnapps served beside Oslofjord timetables. Portal: [Oslo Fjord Lounge](lsl://world/where-is-larry/oslo).".
-The hotspot of Nordic Schnapps is at 85, 6 size 10 by 12.
+The hotspot of Nordic Schnapps is at 56, 1 size 10 by 12.
+
+Workshop Matcha is a Drink in Leftys Bar with name "Workshop Matcha" and price 6.
+The description of Workshop Matcha is "Ceremonial green matcha poured beside the live 12-chapter workshop handbook. Portal: [Web App Workshop](lsl://world/webapp-tutorial/blog).".
+The hotspot of Workshop Matcha is at 86, 1 size 10 by 12.
 
 Editorial Espresso is a Drink in Leftys Bar with name "Editorial Espresso" and price 5.
 The description of Editorial Espresso is "Double-shot ink-black espresso for late-night galley proofs. Portal: [Blog & Wiki](lsl://world/blog-wiki/site).".
-The hotspot of Editorial Espresso is at 2, 78 size 9 by 12.
+The hotspot of Editorial Espresso is at 2, 86 size 9 by 12.
 
 Rolodex Spritzer is a Drink in Leftys Bar with name "Rolodex Spritzer" and price 9.
 The description of Rolodex Spritzer is "Effervescent atrium tonic served with embossed business cards. Portal: [Tiny LinkedIn](lsl://world/tiny-linkedin/lobby).".
-The hotspot of Rolodex Spritzer is at 16, 78 size 9 by 12.
+The hotspot of Rolodex Spritzer is at 16, 86 size 9 by 12.
 
 Chirp Fizz is a Drink in Leftys Bar with name "Chirp Fizz" and price 8.
 The description of Chirp Fizz is "Cyan soda fizzing like an active microblog timeline. Portal: [Chirper](lsl://world/chirper/chirps).".
-The hotspot of Chirp Fizz is at 30, 78 size 9 by 12.
+The hotspot of Chirp Fizz is at 30, 86 size 9 by 12.
 
 Syndication Stout is a Drink in Leftys Bar with name "Syndication Stout" and price 10.
 The description of Syndication Stout is "Dark barrel stout brewed for RSS feed curators. Portal: [RSS Reader](lsl://world/rss-reader/inbox).".
-The hotspot of Syndication Stout is at 87, 78 size 9 by 12.
+The hotspot of Syndication Stout is at 87, 86 size 9 by 12.
 
 The Velvet Ledger is a thing in The VIP Lounge.
 The description of The Velvet Ledger is "An embossed leather ledger recording every high-roller order.".
@@ -170,6 +182,14 @@ The hotspot of Reserve Bourbon is at 32, 50 size 10 by 14.
 Client Cold Brew is a Drink in The VIP Lounge with name "Client Cold Brew" and price 12.
 The description of Client Cold Brew is "Velvet-smooth nitro cold brew served beside Northwind Studio client briefs. Portal: [Client Homepage](lsl://world/client-homepage/studio).".
 The hotspot of Client Cold Brew is at 16, 24 size 10 by 12.
+
+Workgroup Coffee is a Drink in The VIP Lounge with name "Workgroup Coffee" and price 11.
+The description of Workgroup Coffee is "Heavy-roast shop-floor coffee brewed beside 1,024 industrial supply SKUs. Portal: [NextStar For Workgroups](lsl://world/nsfw-catalog/catalog).".
+The hotspot of Workgroup Coffee is at 12, 52 size 10 by 12.
+
+Handbook Earl Grey is a Drink in The VIP Lounge with name "Handbook Earl Grey" and price 8.
+The description of Handbook Earl Grey is "Bergamot-scented Earl Grey poured for architecture decisions and on-call runbooks. Portal: [Corporate Wiki](lsl://world/corporate-wiki/).".
+The hotspot of Handbook Earl Grey is at 76, 52 size 10 by 12.
 
 OS2 Neon Billboard is a scenery in The VIP Lounge with poster "./assets/posters/os2-neon-billboard.webp".
 The description of OS2 Neon Billboard is "A buzzing cobalt-blue neon sign above the mezzanine advertising IBM OS/2 Warp Connect and Lotus SmartSuite for networked workgroups (AI-generated tribute art, asset: ./assets/posters/os2-neon-billboard.webp).".
@@ -199,6 +219,10 @@ Floppy Duplicator Tower is a scenery in Larrys Office.
 The description of Floppy Duplicator Tower is "A disused seven-bay 3.5-inch floppy diskette duplicator tower beside shrink-wrap rolls and teal mailer crates from Floppies\"R\"us's wholesale software distribution era.".
 The hotspot of Floppy Duplicator Tower is at 80, 12 size 15 by 22.
 
+Workbench Desk is a scenery in Larrys Office.
+The description of Workbench Desk is "Larry's creative authoring workstation wired to the 5-tab Diegetic Terminal and Card Spec editor (use Workbench Desk for Card Spec, or ask it about publish, media, or self-host).".
+The hotspot of Workbench Desk is at 37, 12 size 14 by 22.
+
 # Player Initial State
 The player starts in The Back Alley.
 The player starts not authenticated.
@@ -213,7 +237,15 @@ Understand "Espresso" as Editorial Espresso.
 Understand "Spritzer" as Rolodex Spritzer.
 Understand "Fizz" as Chirp Fizz.
 Understand "Stout" as Syndication Stout.
+Understand "Matcha" as Workshop Matcha.
 Understand "Cold Brew" as Client Cold Brew.
+Understand "Coffee" as Workgroup Coffee.
+Understand "Earl Grey" as Handbook Earl Grey.
+Understand "Tea" as Handbook Earl Grey.
+Understand "menu" as Bar Menu.
+Understand "drinks menu" as Bar Menu.
+Understand "taps" as Guest Taps.
+Understand "community taps" as Guest Taps.
 Understand "OS/2 Warp Ad" as OS2 Warp Ad.
 Understand "OS/2 Ad" as OS2 Warp Ad.
 Understand "Warp Ad" as OS2 Warp Ad.
@@ -284,6 +316,12 @@ Understand "duplicator" as Floppy Duplicator Tower.
 Understand "floppy duplicator" as Floppy Duplicator Tower.
 Understand "floppies" as Floppy Duplicator Tower.
 Understand "diskettes" as Floppy Duplicator Tower.
+Understand "Studio Terminal" as Workbench Desk.
+Understand "workbench" as Workbench Desk.
+Understand "open spec" as talking to Workbench Desk about spec.
+Understand "open publish" as talking to Workbench Desk about publish.
+Understand "open media" as talking to Workbench Desk about media.
+Understand "open self-host" as talking to Workbench Desk about self-host.
 
 # Rulebooks (Before / Check / Instead / Carry out / Report)
 Before ordering a Drink when the player is not authenticated: refuse 401 with "Show some ID.".
@@ -291,7 +329,7 @@ Before deleting a Drink when the player is not authenticated: refuse 401 with "S
 Check entering The VIP Lounge when the player is not authenticated: refuse 401 with "VIPs only. Flash your ID card first.".
 Instead of using The ID Card when the player is not authenticated: set authenticated to true and say "You flash your laminated ID card. Lefty nods from behind the bar and the VIP rope drops.".
 Instead of using The ID Card when the player is authenticated: say "Your laminated ID card is already active. Lefty nods from behind the bar and the VIP rope stays open.".
-Instead of using The Bar Map: say "Portal floorplan: /alley (Back Alley), /office (Larry's Office — former Floppies\"R\"us attic, up across the alley), /bar (Leftys Bar), /vip (VIP Lounge), plus Narnia drinks for Oregon Trail, Larry (Paris, Prague, Oslo), Blog & Wiki, Tiny LinkedIn, Chirper, RSS Reader, and Client Homepage (via Client Cold Brew in the VIP Lounge).".
+Instead of using The Bar Map: say "Portal floorplan: /alley (Back Alley), /office (Larry's Office — former Floppies\"R\"us attic, up across the alley), /bar (Leftys Bar), /vip (VIP Lounge), plus Narnia drinks for Oregon Trail, Larry (Paris, Prague, Oslo), Blog & Wiki, Web App Workshop, Tiny LinkedIn, Chirper, RSS Reader, Client Homepage, NextStar For Workgroups, and Corporate Wiki.".
 Instead of using Floppies R Us Sign: say "Floppies\"R\"us — We will distribute it for you wholesale. Printed in flaking gold leaf beneath a stack of blank 3.5-inch HD mailer sleeves.".
 Report examining Floppies R Us Sign: say "An attic relic reading: 'Floppies\"R\"us — We will distribute it for you wholesale.' Check the Self Host Desk and Cloudflare Vault Safe below for Larry's modern static and edge distribution tools.".
 Instead of using Self Host Desk: open screen "publish" with mode "cloudflare-pages" and say "Opening the Self-Host & Publish workbench (Cloudflare Pages, GitHub Pages, Neocities, and static ZIP export).".
@@ -299,6 +337,12 @@ Instead of using Cloudflare Vault Safe: open screen "vault" with mode "cloudflar
 Instead of using Admin Telemetry Console: open screen "admin" and say "Opening the Account & Admin Telemetry Console (passkeys, API tokens, and observability logs).".
 Instead of using Voiceover Tape Deck: open screen "media" and say "Opening the in-app Human Voiceover Recorder.".
 Instead of using Floppy Duplicator Tower: say "The seven-bay 3.5-inch duplicator whirs briefly on an empty spindle labeled SELF-HOST.ZIP before falling quiet; Cloudflare Pages is faster anyway.".
+Instead of using Workbench Desk: open screen "spec" and say "Opening the Card Spec & Creative Authoring terminal.".
+Instead of talking to Workbench Desk about spec: open screen "spec" and say "Opening the Card Spec editor.".
+Instead of talking to Workbench Desk about publish: open screen "publish" and say "Opening the Publish workbench.".
+Instead of talking to Workbench Desk about media: open screen "media" and say "Opening the Media & Voiceover recorder.".
+Instead of talking to Workbench Desk about self-host: open screen "self-host" and say "Opening the Self-Host deployment workbench.".
+Report examining Workbench Desk: say "Workbench Desk (Studio Terminal) opens Card Spec, Publish, Media, and Self-Host authoring screens in Game mode.".
 Instead of using OS2 Warp Ad: say "You peel back a corner of the OS/2 Warp 3 poster; behind it is a faded IBM red-book coupon promising seamless DOS and Windows 3.1 compatibility.".
 Report examining OS2 Warp Ad: say "A glossy 1994 OS/2 Warp 3 sticker beneath the poster boasts: 'Information Superhighway Ready — includes WebExplorer!'.".
 Instead of using Thinking Machines Ad: say "AI-generated Connection Machine CM-1 tribute poster (./assets/posters/thinking-machines-1.webp) — archival Thinking Machines brochure: https://www.computerhistory.org/brochures/doc-437295724ba41/.".
@@ -307,6 +351,8 @@ Instead of using Lotus Notes Ad: say "You admire the framed AI-generated Lotus N
 Report examining Lotus Notes Ad: say "Lotus Notes Release 4 tribute poster (AI-generated tribute art, not an original print).".
 Instead of using Bar Terminal: open screen "form" and say "You tap the Model M keyboard on the Bar Terminal. Green phosphor flickers across an OS/2 Warp Connect bar POS TTY: [TAB READY — CASH ON HAND TRACKED LIVE].".
 Report examining Bar Terminal: say "An IBM-compatible desktop terminal running OS/2 Warp Connect and a green-phosphor bar POS console.".
+Instead of using Bar Menu: say "Chalkboard Flights — Web & Editorial (Editorial Espresso, Workshop Matcha, Chirp Fizz, Syndication Stout, Client Cold Brew in VIP), Business & Enterprise (Rolodex Spritzer, Workgroup Coffee in VIP, Handbook Earl Grey in VIP), Adventure & Simulation (Frontier Whiskey, Parisian Champagne, Bohemian Absinthe, Nordic Schnapps, Reserve Bourbon in VIP), plus Guest Taps.".
+Instead of using Guest Taps: say "Guest Taps lists community-published worlds from /api/sites/public when online. In offline mode, explore the 11 house portals across the three flights or climb up across The Back Alley to Larry's Office to author and fork worlds.".
 Instead of using OS2 Neon Billboard: say "You flick the brass toggle on the OS/2 Neon Billboard; it hums to life, flashing 'OS/2 Warp Connect + Lotus SmartSuite: Peer-to-Peer Without Tears!'.".
 Report examining OS2 Neon Billboard: say "Cobalt neon tubes spell out OS/2 Warp Connect and Lotus SmartSuite over an embossed Token-Ring emblem.".
 Instead of ordering Hot Soup when the player is not in Leftys Bar: refuse 404 with "Order Hot Soup from Lefty inside Leftys Bar.".
@@ -337,8 +383,10 @@ Instead of using Lotus License: say "License LOTUS-123R5-OS2-WFW validated! Lotu
 Instead of using Elite Status Radio: say "Through warm medium-wave static and the faint warble of a BBC Micro cassette loader, a clipped 1984 British radio presenter breaks in: Acornsoft Order of Elite Winner Bulletin! Hal Bertram's BBC Micro Model B cryptographic competition code has been verified in Cambridge — the first commander in Britain to log 6,400 kills and reach Elite status on Saturday, 3 November 1984 at 11:39 GMT. He receives the enameled Order of Elite badge, £100 in Acornsoft software, and a seat at the May 1985 Westminster 6502 Second Processor finals. Right on, Commander!".
 Instead of talking to Elite Status Radio: say "The chrome radio chimes with Cobra Mk III docking tones as the 1984 British announcer reads the roll of honour: Attention Lave sector — Commander Hal Bertram has been inducted into the Acornsoft Order of Elite on the BBC Micro, outranking every Mostly Harmless trader from Cambridge to Westminster. Post your official sepia verification card before March 1985!".
 Report examining Elite Status Radio: say "The amber tuning dial locks onto a crackly 1984 UK BBC Micro frequency as a British radio announcer reads the Acornsoft Order of Elite bulletin: Right on, Commander! Congratulations to Hal Bertram, verified on 3 November 1984 as Britain's first Elite commander — ahead of the May 1985 London championship on 6502 Second Processors.".
-Instead of talking to Lefty when the player is not authenticated: say "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours.".
-Instead of talking to Lefty when the player is authenticated: say "Lefty grins. You are on the list. Order a Drink or void one off your tab.".
+Instead of talking to Lefty about drinks: say "Lefty taps the chalkboard flights — Web & Editorial: Editorial Espresso ($5), Workshop Matcha ($6), Chirp Fizz ($8), Syndication Stout ($10), and Client Cold Brew ($12 in VIP); Business & Enterprise: Rolodex Spritzer ($9), Workgroup Coffee ($11 in VIP), and Handbook Earl Grey ($8 in VIP); Adventure & Simulation: Frontier Whiskey ($7), Parisian Champagne ($17), Bohemian Absinthe ($15), Nordic Schnapps ($14), and Reserve Bourbon ($18 in VIP); plus Guest Taps for community worlds. Lighter Fluid returns you here from any world.".
+Instead of talking to Lefty about a Drink: say "Lefty taps the chalkboard flights — Web & Editorial: Editorial Espresso ($5), Workshop Matcha ($6), Chirp Fizz ($8), Syndication Stout ($10), and Client Cold Brew ($12 in VIP); Business & Enterprise: Rolodex Spritzer ($9), Workgroup Coffee ($11 in VIP), and Handbook Earl Grey ($8 in VIP); Adventure & Simulation: Frontier Whiskey ($7), Parisian Champagne ($17), Bohemian Absinthe ($15), Nordic Schnapps ($14), and Reserve Bourbon ($18 in VIP); plus Guest Taps for community worlds. Lighter Fluid returns you here from any world.".
+Instead of talking to Lefty when the player is not authenticated: say "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours — or climb the fire escape up across the alley to Larry's Office for creative authoring.".
+Instead of talking to Lefty when the player is authenticated: say "Lefty grins. You are on the list. Order a Drink or void one off your tab. Ask about drinks or examine the Bar Menu for the three flights (Web & Editorial, Business & Enterprise, Adventure & Simulation) plus Guest Taps; Lighter Fluid brings you back from any world, and up across the alley opens Larry's Office.".
 Instead of using Lefty when the player is carrying Hot Soup: say "Lefty nods toward the steaming bowl in your hands: Better take that Hot Soup out to the alley before it cools.".
 Instead of using Lefty when the player is not carrying PowerBuilder License and player's cash is less than 5: refuse 422 with "Lefty shakes his head: Hot Soup costs $5 a bowl, and your pockets look light.".
 Instead of using Lefty when the player is not carrying PowerBuilder License: decrease cash by 5 and clamp cash between 0 and 9999 and move Hot Soup to player and say "Lefty ladles out a steaming bowl of Hot Soup (-$5 cash) for the veteran out back.".
@@ -351,6 +399,9 @@ Instead of using Editorial Espresso: teleport to world "blog-wiki" at "/site" an
 Instead of using Rolodex Spritzer: teleport to world "tiny-linkedin" at "/lobby" and say "You sip the Rolodex Spritzer and step into the neon Tiny LinkedIn atrium.".
 Instead of using Chirp Fizz: teleport to world "chirper" at "/chirps" and say "You drink the Chirp Fizz and pop straight into the live Chirper timeline.".
 Instead of using Syndication Stout: teleport to world "rss-reader" at "/inbox" and say "You finish the Syndication Stout and arrive at the LSL Wire Reader inbox desk.".
+Instead of using Workshop Matcha: teleport to world "webapp-tutorial" at "/blog" and say "You whisk the Workshop Matcha and arrive at the LSL Web App Workshop.".
 Instead of using Client Cold Brew: teleport to world "client-homepage" at "/studio" and say "You sip the Client Cold Brew and step into the clean Northwind Studio client homepage.".
+Instead of using Workgroup Coffee: teleport to world "nsfw-catalog" at "/catalog" and say "You sip the Workgroup Coffee and step onto the NextStar For Workgroups 3.11 catalog floor.".
+Instead of using Handbook Earl Grey: teleport to world "corporate-wiki" at "/" and say "You sip the Handbook Earl Grey and open the Northwind Engineering Handbook.".
 Carry out ordering a Drink: create a Drink on Tab and say "Lefty slides a fresh pour across the bar and chalks it onto the Tab.".
 Report examining a Drink: say "The bar ledger confirms this drink belongs to the active schema.".

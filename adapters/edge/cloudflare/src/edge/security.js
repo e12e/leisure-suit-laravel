@@ -738,3 +738,91 @@ export function exportEdgeWafPolicy(env, format = "json") {
   }
   return res;
 }
+
+export function compileCandidateWafPolicy(candidate = {}, { mode = "enforce" } = {}) {
+  const title = String(candidate?.blueprint?.title || candidate?.title || "LSL Candidate").trim() || "LSL Candidate";
+  const routes = Array.isArray(candidate?.blueprint?.routes) ? candidate.blueprint.routes : [];
+  const allowedScripts = WAF_DEFAULT_SCRIPTS;
+
+  const compileWafFn = Object.prototype.hasOwnProperty.call(wafCore, "compileWafPolicy")
+    ? wafCore["compileWafPolicy"]
+    : null;
+  if (typeof compileWafFn === "function") {
+    try {
+      const compiledPolicy = compileWafFn(candidate, { mode, allowedScripts });
+      return {
+        ok: true,
+        usedCoreCompiler: true,
+        policy: compiledPolicy,
+        errors: [],
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        usedCoreCompiler: true,
+        policy: null,
+        errors: [err?.message || "core/waf.rkt compileWafPolicy rejected candidate."],
+      };
+    }
+  }
+
+  const basePolicy = wafCore.compileDefaultEdgeWafPolicy(mode, allowedScripts, title);
+  const errors = [];
+  const compiledRoutes = [...(Array.isArray(basePolicy.routes) ? basePolicy.routes : [])];
+
+  const titleCheck = wafCore.checkWafUnicodeText(title, { allowedScripts, allowBodyWhitespace: false });
+  if (titleCheck && titleCheck.ok === false) {
+    errors.push(`Title failed WAF Unicode check (${titleCheck.ruleId}): ${titleCheck.reason}`);
+  }
+
+  for (const rm of routes) {
+    const rawRoute = String(rm?.route || (rm?.id ? `/${rm.id}` : "")).trim();
+    if (!rawRoute) continue;
+    const normalized = rawRoute.startsWith("/") ? rawRoute : `/${rawRoute}`;
+    if (
+      normalized.includes("..") ||
+      normalized.includes("\\") ||
+      normalized.includes("%") ||
+      /\s/.test(normalized)
+    ) {
+      errors.push(`Unsafe route pattern '${normalized}' rejected by WAF route policy.`);
+      continue;
+    }
+    const evalDecision = wafCore.evaluateWafRequest(
+      basePolicy,
+      {
+        method: "GET",
+        rawPath: normalized,
+        headers: [],
+        contentType: "",
+        bodyBytes: 0,
+        bodyText: "",
+        bodyKeys: [],
+        jsonDepth: 0,
+      },
+      { enforceRoutes: false },
+    );
+    if (evalDecision && evalDecision.allow === false) {
+      errors.push(`Route '${normalized}' blocked by WAF rule '${evalDecision.ruleId}': ${evalDecision.reason}`);
+      continue;
+    }
+    compiledRoutes.push({
+      pattern: normalized,
+      methods: ["GET", "HEAD", "OPTIONS"],
+      queryKeys: ["format", "wiki", "site", "room"],
+      formKeys: [],
+      maxBodyBytes: 0,
+    });
+  }
+
+  return {
+    ok: errors.length === 0,
+    usedCoreCompiler: false,
+    policy: {
+      ...basePolicy,
+      worldTitle: title,
+      routes: compiledRoutes,
+    },
+    errors,
+  };
+}

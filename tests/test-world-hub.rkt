@@ -17,7 +17,11 @@
          (prefix-in oregon: "../examples/oregon-trail.lsl")
          (prefix-in larry: "../examples/where-in-the-world-is-larry.lsl")
          (prefix-in chirper: "../examples/chirper.lsl")
-         (prefix-in rss: "../examples/rss-reader.lsl"))
+         (prefix-in rss: "../examples/rss-reader.lsl")
+         (prefix-in corp: "../examples/corporate-wiki.lsl")
+         (prefix-in client: "../examples/client-homepage.lsl")
+         (prefix-in workshop: "../examples/webapp-tutorial.lsl")
+         (prefix-in nsfw: "../examples/nsfw-catalog.lsl"))
 
 (define-runtime-path bar-lsl-path "../examples/leftys-crud-bar.lsl")
 (define-runtime-path blog-lsl-path "../examples/blog-wiki.lsl")
@@ -133,7 +137,10 @@
       ("editorial-espresso" "blog-wiki" "/site")
       ("rolodex-spritzer" "tiny-linkedin" "/lobby")
       ("chirp-fizz" "chirper" "/chirps")
-      ("syndication-stout" "rss-reader" "/inbox")))
+      ("syndication-stout" "rss-reader" "/inbox")
+      ("workshop-matcha" "webapp-tutorial" "/blog")
+      ("workgroup-coffee" "nsfw-catalog" "/catalog")
+      ("handbook-earl-grey" "corporate-wiki" "/")))
 
   (for ([spec-row (in-list expected-teleports)])
     (define tid-str (car spec-row))
@@ -243,11 +250,52 @@
                                 "lsl://world/where-is-larry/prague"
                                 "lsl://world/where-is-larry/oslo"
                                 "lsl://world/blog-wiki/site"
+                                "lsl://world/webapp-tutorial/blog"
                                 "lsl://world/tiny-linkedin/lobby"
                                 "lsl://world/chirper/chirps"
-                                "lsl://world/rss-reader/inbox"))])
+                                "lsl://world/rss-reader/inbox"
+                                "lsl://world/client-homepage/studio"
+                                "lsl://world/nsfw-catalog/catalog"
+                                "lsl://world/corporate-wiki/"))])
     (check-true (string-contains? bar-map-desc link-target)
-                (format "Bar Map missing Web link ~a" link-target))))
+                (format "Bar Map missing Web link ~a" link-target)))
+
+  ;; 3-flight Bar Menu, Lefty ask-about-drinks, and Guest Taps in /bar
+  (define r-ask-drinks (run-cmd s-bar "ask Lefty about drinks"))
+  (check-true (action-result-ok? r-ask-drinks))
+  (define ask-msg (string-join (action-result-messages r-ask-drinks) " "))
+  (for ([needle (in-list '("Web & Editorial" "Business & Enterprise" "Adventure & Simulation"
+                           "Guest Taps" "Workshop Matcha" "Workgroup Coffee" "Handbook Earl Grey"))])
+    (check-true (string-contains? ask-msg needle)
+                (format "ask Lefty about drinks missing ~a" needle)))
+
+  (define r-bar-menu (run-cmd s-bar "examine Bar Menu"))
+  (check-true (action-result-ok? r-bar-menu))
+  (define menu-msg (string-join (action-result-messages r-bar-menu) " "))
+  (for ([needle (in-list '("Web & Editorial" "Business & Enterprise" "Adventure & Simulation"
+                           "Guest Taps" "Workshop Matcha" "Workgroup Coffee" "Handbook Earl Grey"))])
+    (check-true (string-contains? menu-msg needle)
+                (format "examine Bar Menu missing ~a" needle)))
+
+  (define r-guest-taps (run-cmd s-bar "use Guest Taps"))
+  (check-true (action-result-ok? r-guest-taps))
+  (check-true (string-contains? (string-join (action-result-messages r-guest-taps) " ")
+                                "/api/sites/public"))
+
+  ;; All 6 project worlds include Terminal in their starting room via Include "terminal".
+  (for ([pair (in-list (list (cons "blog-wiki" (blog:make-world-state))
+                             (cons "corporate-wiki" (corp:make-world-state))
+                             (cons "tiny-linkedin" (linkedin:make-world-state))
+                             (cons "nsfw-catalog" (nsfw:make-world-state))
+                             (cons "client-homepage" (client:make-world-state))
+                             (cons "webapp-tutorial" (workshop:make-world-state))))])
+    (define wid (car pair))
+    (define st (cdr pair))
+    (define term (world-get-thing st 'terminal))
+    (check-not-false term (format "Missing Terminal from Include \"terminal\". in ~a" wid))
+    (check-equal? (thing-inst-room-id term) (world-state-current-room st)
+                  (format "Terminal should start in initial room of ~a" wid))
+    (check-false (thing-inst-portable? term))))
 
 (test-case "Lighter Fluid and lsl://world/leftys-bar Web links across all 6 sibling worlds"
   (define sibling-specs

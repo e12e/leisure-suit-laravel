@@ -2,10 +2,12 @@
  * R2 SITE_ASSETS Magic-Byte Validation, Persistence, and Public Asset Serving.
  */
 
-import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
+import { assertSameOrigin, ensureTrackBSchema, ensureTrackCSchema, getSessionUser } from "./auth.js";
+import { resolveSiteOrCanonicalTarget, VALID_VISIBILITIES } from "./sites.js";
 import {
   checkEdgeRateLimit,
   jsonResponse,
+  readJsonBody,
   safeDecodeURIComponent,
   validateHandle,
   validateSlug,
@@ -13,6 +15,7 @@ import {
 
 export const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 export const MAX_VOICEOVER_BYTES = 5 * 1024 * 1024;
+export const MAX_VOICEOVER_PACK_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_MAX_GLOBAL_ASSET_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB hard cutoff (< 10 GB R2 free tier)
 export const DEFAULT_MAX_USER_ASSET_BYTES = 25 * 1024 * 1024; // 25 MB per user
 export const DEFAULT_MAX_SITE_ASSET_BYTES = 15 * 1024 * 1024; // 15 MB per site
@@ -307,6 +310,54 @@ async function computeSha256Hex(bytes) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export async function deleteR2KeysIfUnreferenced(env, objectKeys = []) {
+  const uniqueKeys = Array.from(new Set((Array.isArray(objectKeys) ? objectKeys : []).filter(Boolean)));
+  if (uniqueKeys.length === 0) return 0;
+  let deletedCount = 0;
+  for (const key of uniqueKeys) {
+    let refCount = 0;
+    try {
+      const row = await env.DB.prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM site_media WHERE object_key = ?) +
+           (SELECT COUNT(*) FROM site_assets WHERE r2_key = ?) +
+           (SELECT COUNT(*) FROM site_voiceovers WHERE r2_key = ?) AS cnt`,
+      )
+        .bind(key, key, key)
+        .first();
+      refCount = Number(row?.cnt || 0);
+    } catch {
+      const aRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM site_assets WHERE r2_key = ?").bind(key).first().catch(() => ({ cnt: 0 }));
+      const vRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM site_voiceovers WHERE r2_key = ?").bind(key).first().catch(() => ({ cnt: 0 }));
+      refCount = Number(aRow?.cnt || 0) + Number(vRow?.cnt || 0);
+    }
+    if (refCount === 0) {
+      if (env?.SITE_ASSETS && typeof env.SITE_ASSETS.delete === "function") {
+        await env.SITE_ASSETS.delete(key).catch(() => {});
+      }
+      deletedCount += 1;
+    }
+  }
+  return deletedCount;
+}
+
+async function recordSiteMediaRow(env, { ownerUserId, siteSlug, objectKey, contentType, sizeBytes, sha256 }) {
+  try {
+    await ensureTrackBSchema(env.DB);
+    const siteRow = await env.DB.prepare("SELECT id FROM sites WHERE owner_user_id = ? AND slug = ?")
+      .bind(ownerUserId, siteSlug)
+      .first();
+    if (!siteRow?.id) return;
+    await env.DB.prepare(
+      "INSERT INTO site_media (id, site_id, object_key, content_type, size_bytes, sha256) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+      .bind(crypto.randomUUID(), siteRow.id, objectKey, contentType, Number(sizeBytes || 0), sha256)
+      .run();
+  } catch {
+    // Non-fatal if site_media insert is skipped
+  }
+}
+
 async function checkR2StorageQuota(env, userId, siteSlug, incomingBytes) {
   const maxGlobalBytes = positiveQuota(env?.MAX_R2_GLOBAL_BYTES, DEFAULT_MAX_GLOBAL_ASSET_BYTES);
   const maxUserBytes = positiveQuota(env?.MAX_R2_USER_BYTES, DEFAULT_MAX_USER_ASSET_BYTES);
@@ -560,6 +611,14 @@ export async function storeVerifiedSiteAsset(
         String(model || ""),
       )
       .run();
+    await recordSiteMediaRow(env, {
+      ownerUserId: user.id,
+      siteSlug,
+      objectKey: r2Key,
+      contentType: fmt.mimeType,
+      sizeBytes: bytes.byteLength,
+      sha256,
+    });
   } catch (err) {
     if (typeof env.SITE_ASSETS.delete === "function") {
       await env.SITE_ASSETS.delete(r2Key).catch(() => {});
@@ -700,6 +759,14 @@ export async function storeVerifiedSiteVoiceover(
         r2Key,
       )
       .run();
+    await recordSiteMediaRow(env, {
+      ownerUserId: user.id,
+      siteSlug,
+      objectKey: r2Key,
+      contentType: fmt.mimeType,
+      sizeBytes: bytes.byteLength,
+      sha256,
+    });
   } catch (err) {
     if (typeof env.SITE_ASSETS.delete === "function") {
       await env.SITE_ASSETS.delete(r2Key).catch(() => {});
@@ -814,14 +881,18 @@ export async function handleDeleteSiteVoiceover(request, env, rawSlug, rawVoiceo
   if (!row) {
     return jsonResponse({ ok: false, status: 404, error: "Voiceover not found." }, 404);
   }
-  if (typeof env.SITE_ASSETS?.delete === "function") {
-    await env.SITE_ASSETS.delete(row.r2_key).catch(() => {});
-  }
   await env.DB.prepare(
     "DELETE FROM site_voiceovers WHERE id = ? AND owner_user_id = ? AND site_slug = ?",
   )
     .bind(voiceoverId, ctx.user.id, ctx.slug)
     .run();
+  await env.DB.prepare(
+    "DELETE FROM site_media WHERE site_id = ? AND object_key = ?",
+  )
+    .bind(ctx.siteRow.id, row.r2_key)
+    .run()
+    .catch(() => {});
+  await deleteR2KeysIfUnreferenced(env, [row.r2_key]);
   return jsonResponse({ ok: true, status: 200, deletedVoiceoverId: voiceoverId }, 200);
 }
 
@@ -937,4 +1008,479 @@ export async function handleGetSiteVoiceover(request, env, rawHandle, rawSlug, r
     allowedMimes: ALLOWED_AUDIO_MIMES,
     notFoundMessage: "Voiceover not found.",
   });
+}
+
+function decodeBase64Audio(rawInput) {
+  if (typeof rawInput !== "string" || !rawInput.trim()) return null;
+  let b64 = rawInput.trim();
+  const commaIdx = b64.indexOf(",");
+  if (b64.startsWith("data:") && commaIdx !== -1) {
+    b64 = b64.slice(commaIdx + 1).trim();
+  }
+  b64 = b64.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function formatVoiceoverPackRow(row) {
+  let manifest = { clips: [] };
+  try {
+    manifest = JSON.parse(row.manifest_json || "{}");
+  } catch {
+    manifest = { clips: [] };
+  }
+  return {
+    id: row.id,
+    siteId: row.site_id,
+    authorUserId: row.author_user_id,
+    authorHandle: row.author_handle || undefined,
+    title: row.title,
+    locale: row.locale || "en-GB",
+    visibility: row.visibility || "public",
+    manifest,
+    totalBytes: Number(row.total_bytes || 0),
+    quarantined: Boolean(row.quarantined_at),
+    quarantinedAt: row.quarantined_at || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function handleListPublicVoiceoverPacks(_request, env, rawHandle, rawSlug) {
+  const decHandle = safeDecodeURIComponent(rawHandle);
+  const decSlug = safeDecodeURIComponent(rawSlug);
+  if (decHandle === null || decSlug === null) {
+    return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding." }, 400);
+  }
+  const handle = validateHandle(decHandle);
+  const slug = validateSlug(decSlug);
+  if (!handle || !slug) {
+    return jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404);
+  }
+  await ensureTrackCSchema(env.DB);
+  await ensureTrackBSchema(env.DB);
+
+  const siteRow = await env.DB.prepare(
+    "SELECT s.id, s.published, s.visibility, s.quarantined_at, s.quarantine_reason FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE u.handle = ? AND s.slug = ?",
+  )
+    .bind(handle, slug)
+    .first();
+  if (!siteRow) {
+    return jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404);
+  }
+  if (siteRow.quarantined_at) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 451,
+        error: "Quarantined",
+        quarantined: true,
+        quarantine_reason: siteRow.quarantine_reason || "Quarantined by moderation.",
+      },
+      451,
+    );
+  }
+  if (!siteRow.published || siteRow.visibility === "private") {
+    return jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404);
+  }
+
+  const rows = await env.DB.prepare(
+    `SELECT p.*, u.handle AS author_handle
+     FROM voiceover_packs p
+     JOIN users u ON u.id = p.author_user_id
+     WHERE p.site_id = ? AND p.quarantined_at IS NULL AND p.visibility != 'private'
+     ORDER BY p.created_at DESC`,
+  )
+    .bind(siteRow.id)
+    .all();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    packs: (rows?.results || []).map(formatVoiceoverPackRow),
+  });
+}
+
+export async function handleListSiteVoiceoverPacks(request, env, rawSiteId) {
+  await ensureTrackCSchema(env.DB);
+  await ensureTrackBSchema(env.DB);
+  const user = await getSessionUser(request, env);
+  const resolved = await resolveSiteOrCanonicalTarget(env, rawSiteId, user);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  if (resolved.kind !== "site") {
+    return jsonResponse({ ok: true, status: 200, packs: [] });
+  }
+  const siteRow = resolved.site;
+  const isOwnerOrAdmin =
+    Boolean(user) &&
+    (siteRow.owner_user_id === user.id || user.role === "admin" || user.role === "super_admin");
+  if (!isOwnerOrAdmin) {
+    if (siteRow.quarantined_at) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 451,
+          error: "Quarantined",
+          quarantined: true,
+          quarantine_reason: siteRow.quarantine_reason || "Quarantined by moderation.",
+        },
+        451,
+      );
+    }
+    if (!siteRow.published || siteRow.visibility === "private") {
+      return jsonResponse({ ok: false, status: 403, error: "Forbidden." }, 403);
+    }
+  }
+
+  const rows = await env.DB.prepare(
+    isOwnerOrAdmin
+      ? `SELECT p.*, u.handle AS author_handle
+         FROM voiceover_packs p
+         JOIN users u ON u.id = p.author_user_id
+         WHERE p.site_id = ?
+         ORDER BY p.created_at DESC`
+      : `SELECT p.*, u.handle AS author_handle
+         FROM voiceover_packs p
+         JOIN users u ON u.id = p.author_user_id
+         WHERE p.site_id = ? AND p.quarantined_at IS NULL AND p.visibility != 'private'
+         ORDER BY p.created_at DESC`,
+  )
+    .bind(siteRow.id)
+    .all();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    packs: (rows?.results || []).map(formatVoiceoverPackRow),
+  });
+}
+
+export async function handleCreateVoiceoverPack(request, env, rawSiteId) {
+  await ensureTrackCSchema(env.DB);
+  await ensureTrackBSchema(env.DB);
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+  const originErr = assertSameOrigin(request, env);
+  if (originErr) return originErr;
+  const rate = await checkEdgeRateLimit(env, "RL_SITE", `vopack:${user.id}`, 30, 60_000);
+  if (!rate.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Voiceover pack upload rate limit exceeded." },
+      429,
+      { "Retry-After": String(rate.retryAfterSeconds || 60) },
+    );
+  }
+
+  const resolved = await resolveSiteOrCanonicalTarget(env, rawSiteId, user);
+  if (resolved.errorResponse) return resolved.errorResponse;
+  if (resolved.kind !== "site") {
+    return jsonResponse({ ok: false, status: 404, error: "Site not found." }, 404);
+  }
+  const siteRow = resolved.site;
+  if (siteRow.quarantined_at) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 451,
+        error: "Quarantined",
+        quarantined: true,
+        quarantine_reason: siteRow.quarantine_reason || "Quarantined by moderation.",
+      },
+      451,
+    );
+  }
+
+  const isOwner = siteRow.owner_user_id === user.id;
+  const isAdmin = user.role === "admin" || user.role === "super_admin";
+  const trustTier = Number(user.trust_tier ?? 1);
+  if (!isOwner && !isAdmin) {
+    if (!siteRow.published || siteRow.visibility === "private" || trustTier < 2) {
+      return jsonResponse(
+        { ok: false, status: 403, error: "Forbidden: owner or Tier 2 contributor required." },
+        403,
+      );
+    }
+  }
+
+  const body = await readJsonBody(request, { maxBytes: 24 * 1024 * 1024 });
+  if (!body) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
+  }
+
+  const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : "";
+  if (!title) {
+    return jsonResponse({ ok: false, status: 400, error: "Voiceover pack title is required." }, 400);
+  }
+  const locale = typeof body.locale === "string" && body.locale.trim() ? body.locale.trim().slice(0, 24) : "en-GB";
+  let visibility = "public";
+  if (body.visibility !== undefined) {
+    const rawVis = typeof body.visibility === "string" ? body.visibility.trim().toLowerCase() : "";
+    if (!VALID_VISIBILITIES.has(rawVis)) {
+      return jsonResponse({ ok: false, status: 400, error: "visibility must be private, unlisted, or public." }, 400);
+    }
+    visibility = rawVis;
+  }
+
+  const rawClips = Array.isArray(body.clips)
+    ? body.clips
+    : Array.isArray(body.tracks)
+      ? body.tracks
+      : Array.isArray(body.items)
+        ? body.items
+        : Array.isArray(body.manifest?.clips)
+          ? body.manifest.clips
+          : Array.isArray(body.manifest?.tracks)
+            ? body.manifest.tracks
+            : null;
+  if (!rawClips || rawClips.length === 0 || rawClips.length > 100) {
+    return jsonResponse(
+      { ok: false, status: 400, error: "Provide between 1 and 100 clips in the voiceover pack." },
+      400,
+    );
+  }
+
+  const packId = crypto.randomUUID();
+  const preparedClips = [];
+  let totalBytes = 0;
+
+  // Phase 1: Validate all clips (magic bytes, sha256, per-clip & 16 MB pack limits) before any R2/D1 writes.
+  for (let idx = 0; idx < rawClips.length; idx += 1) {
+    const clip = rawClips[idx];
+    if (!clip || typeof clip !== "object") {
+      return jsonResponse({ ok: false, status: 400, error: `Invalid clip entry at index ${idx}.` }, 400);
+    }
+    const label = String(clip.targetLabel || clip.target_label || clip.label || clip.key || `clip-${idx + 1}`).trim().slice(0, 160);
+    const clipHash = String(clip.clipHash || clip.clip_hash || "").trim().slice(0, 128);
+    const textHash = String(clip.textHash || clip.text_hash || "").trim().slice(0, 128);
+    const inlineB64 = clip.dataB64 ?? clip.audioBase64 ?? clip.audio_base64 ?? clip.base64 ?? clip.data;
+
+    if (typeof inlineB64 === "string" && inlineB64.trim()) {
+      const bytes = decodeBase64Audio(inlineB64);
+      if (!bytes || bytes.byteLength === 0) {
+        return jsonResponse({ ok: false, status: 422, code: "INVALID_AUDIO_BYTES", error: "Invalid base64 audio payload." }, 422);
+      }
+      if (bytes.byteLength > MAX_VOICEOVER_BYTES || totalBytes + bytes.byteLength > MAX_VOICEOVER_PACK_BYTES) {
+        return jsonResponse(
+          {
+            ok: false,
+            status: 413,
+            code: "VOICEOVER_PACK_TOO_LARGE",
+            error: bytes.byteLength > MAX_VOICEOVER_BYTES
+              ? "Audio clip exceeds 5 MB per-clip limit."
+              : "Voiceover pack exceeds 16 MB limit.",
+          },
+          413,
+        );
+      }
+      const fmt = detectAudioFormat(bytes);
+      if (!fmt) {
+        return jsonResponse(
+          { ok: false, status: 422, code: "INVALID_AUDIO_BYTES", error: "Audio clip failed Ogg/MP3/WAV/WebM/MP4 magic-byte check." },
+          422,
+        );
+      }
+      const sha256 = await computeSha256Hex(bytes);
+      if (clip.sha256 && String(clip.sha256).trim().toLowerCase() !== sha256) {
+        return jsonResponse({ ok: false, status: 422, code: "SHA256_MISMATCH", error: `Clip sha256 mismatch at index ${idx}.` }, 422);
+      }
+      const clipId = crypto.randomUUID();
+      const objectKey = `sites/${siteRow.owner_user_id}/${siteRow.slug}/voiceovers/${clipId}.${fmt.ext}`;
+      totalBytes += bytes.byteLength;
+      preparedClips.push({
+        kind: "inline",
+        clipId,
+        objectKey,
+        bytes,
+        fmt,
+        sha256,
+        label,
+        clipHash,
+        textHash,
+        manifestEntry: {
+          id: clipId,
+          targetLabel: label,
+          clipHash,
+          textHash,
+          mimeType: fmt.mimeType,
+          byteSize: bytes.byteLength,
+          sha256,
+          objectKey,
+          url: `/u/${encodeURIComponent(siteRow.owner_handle)}/${encodeURIComponent(siteRow.slug)}/voiceovers/${clipId}`,
+        },
+      });
+    } else {
+      const refVoId = String(clip.voiceoverId || clip.voiceover_id || clip.id || "").trim();
+      const refMediaId = String(clip.mediaId || clip.media_id || "").trim();
+      const refObjectKey = String(clip.objectKey || clip.object_key || clip.r2Key || clip.r2_key || "").trim();
+
+      let mediaMatch = null;
+      if (refVoId) {
+        const voRow = await env.DB.prepare(
+          "SELECT id, mime_type, byte_size, sha256, r2_key, clip_hash, text_hash, target_label FROM site_voiceovers WHERE id = ? AND owner_user_id = ? AND site_slug = ?",
+        )
+          .bind(refVoId, siteRow.owner_user_id, siteRow.slug)
+          .first();
+        if (voRow) {
+          mediaMatch = {
+            id: voRow.id,
+            mimeType: voRow.mime_type,
+            byteSize: Number(voRow.byte_size || 0),
+            sha256: voRow.sha256,
+            objectKey: voRow.r2_key,
+            clipHash: voRow.clip_hash || clipHash,
+            textHash: voRow.text_hash || textHash,
+            targetLabel: voRow.target_label || label,
+            url: `/u/${encodeURIComponent(siteRow.owner_handle)}/${encodeURIComponent(siteRow.slug)}/voiceovers/${voRow.id}`,
+          };
+        }
+      }
+      if (!mediaMatch && (refMediaId || refObjectKey)) {
+        const smRow = refMediaId
+          ? await env.DB.prepare("SELECT id, object_key, content_type, size_bytes, sha256 FROM site_media WHERE id = ? AND site_id = ?")
+              .bind(refMediaId, siteRow.id)
+              .first()
+          : await env.DB.prepare("SELECT id, object_key, content_type, size_bytes, sha256 FROM site_media WHERE object_key = ? AND site_id = ?")
+              .bind(refObjectKey, siteRow.id)
+              .first();
+        if (smRow) {
+          if (!ALLOWED_AUDIO_MIMES.has(smRow.content_type)) {
+            return jsonResponse({ ok: false, status: 422, code: "INVALID_AUDIO_BYTES", error: "Referenced media is not an allowed audio MIME type." }, 422);
+          }
+          mediaMatch = {
+            id: smRow.id,
+            mimeType: smRow.content_type,
+            byteSize: Number(smRow.size_bytes || 0),
+            sha256: smRow.sha256,
+            objectKey: smRow.object_key,
+            clipHash,
+            textHash,
+            targetLabel: label,
+          };
+        }
+      }
+      if (!mediaMatch) {
+        return jsonResponse({ ok: false, status: 422, code: "MISSING_AUDIO_CLIP", error: `Referenced audio clip at index ${idx} not found on site.` }, 422);
+      }
+      if (clip.sha256 && String(clip.sha256).trim().toLowerCase() !== mediaMatch.sha256) {
+        return jsonResponse({ ok: false, status: 422, code: "SHA256_MISMATCH", error: `Clip sha256 mismatch at index ${idx}.` }, 422);
+      }
+      if (totalBytes + mediaMatch.byteSize > MAX_VOICEOVER_PACK_BYTES) {
+        return jsonResponse(
+          { ok: false, status: 413, code: "VOICEOVER_PACK_TOO_LARGE", error: "Voiceover pack exceeds 16 MB limit." },
+          413,
+        );
+      }
+      totalBytes += mediaMatch.byteSize;
+      preparedClips.push({ kind: "ref", manifestEntry: mediaMatch });
+    }
+  }
+
+  // Phase 2: Atomic persistence (R2 uploads + transactional D1 batch with rollback on error).
+  const uploadedKeys = [];
+  const resolvedClips = preparedClips.map((c) => c.manifestEntry);
+  const manifestJson = JSON.stringify({ clips: resolvedClips });
+
+  try {
+    if (env?.SITE_ASSETS && typeof env.SITE_ASSETS.put === "function") {
+      for (const item of preparedClips) {
+        if (item.kind !== "inline") continue;
+        await env.SITE_ASSETS.put(item.objectKey, item.bytes, {
+          httpMetadata: { contentType: item.fmt.mimeType, cacheControl: "public, max-age=31536000, immutable" },
+          customMetadata: {
+            voiceoverId: item.clipId,
+            packId,
+            ownerUserId: siteRow.owner_user_id,
+            siteSlug: siteRow.slug,
+            sha256: item.sha256,
+          },
+        });
+        uploadedKeys.push(item.objectKey);
+      }
+    }
+
+    const dbStmts = [];
+    for (const item of preparedClips) {
+      if (item.kind !== "inline") continue;
+      dbStmts.push(
+        env.DB.prepare(
+          `INSERT INTO site_voiceovers (
+            id, owner_user_id, site_slug, clip_hash, text_hash, target_label, mime_type, byte_size, sha256, r2_key
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          item.clipId,
+          siteRow.owner_user_id,
+          siteRow.slug,
+          item.clipHash,
+          item.textHash,
+          item.label,
+          item.fmt.mimeType,
+          item.bytes.byteLength,
+          item.sha256,
+          item.objectKey,
+        ),
+      );
+      dbStmts.push(
+        env.DB.prepare(
+          "INSERT INTO site_media (id, site_id, object_key, content_type, size_bytes, sha256) VALUES (?, ?, ?, ?, ?, ?)",
+        ).bind(
+          crypto.randomUUID(),
+          siteRow.id,
+          item.objectKey,
+          item.fmt.mimeType,
+          item.bytes.byteLength,
+          item.sha256,
+        ),
+      );
+    }
+    dbStmts.push(
+      env.DB.prepare(
+        `INSERT INTO voiceover_packs (
+          id, site_id, author_user_id, title, locale, visibility, manifest_json, total_bytes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(packId, siteRow.id, user.id, title, locale, visibility, manifestJson, totalBytes),
+    );
+
+    if (typeof env.DB.batch === "function") {
+      await env.DB.batch(dbStmts);
+    } else {
+      for (const stmt of dbStmts) {
+        await stmt.run();
+      }
+    }
+  } catch (err) {
+    if (uploadedKeys.length > 0 && env?.SITE_ASSETS && typeof env.SITE_ASSETS.delete === "function") {
+      for (const k of uploadedKeys) {
+        await env.SITE_ASSETS.delete(k).catch(() => {});
+      }
+    }
+    throw err;
+  }
+
+  const createdRow = await env.DB.prepare(
+    `SELECT p.*, u.handle AS author_handle
+     FROM voiceover_packs p
+     JOIN users u ON u.id = p.author_user_id
+     WHERE p.id = ?`,
+  )
+    .bind(packId)
+    .first();
+
+  return jsonResponse(
+    {
+      ok: true,
+      status: 201,
+      pack: formatVoiceoverPackRow(createdRow),
+    },
+    201,
+  );
 }

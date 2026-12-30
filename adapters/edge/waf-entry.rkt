@@ -7,6 +7,7 @@
 
 (require racketscript/interop
          "../../core/strings.rkt"
+         "../../core/world.rkt"
          "../../core/waf.rkt")
 
 (provide
@@ -21,6 +22,7 @@
  redactWafHeaders
  redactWafQuery
  compileDefaultEdgeWafPolicy
+ compileWafPolicy
  extractWafShape
  evaluateWafRequest
  mergeWafLearnedShapes
@@ -323,6 +325,235 @@
                     (js-text->rkt world-title)
                     "LSL Edge"))
   (rkt->js (waf-policy->data (default-edge-waf-policy m sc title))))
+
+(define (waf-str-has-ws? s)
+  (define len (string-length s))
+  (define i 0)
+  (define hit? #f)
+  (run-iterative
+   (lambda () (and (not hit?) (< i len)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (not hit?) (< i len))
+         (when (<= (char->integer (string-ref s i)) 32)
+           (set! hit? #t))
+         (set! i (+ i 1))
+         (inner (+ k 1))))))
+  hit?)
+
+(define (waf-throw-err! msg)
+  (error 'compileWafPolicy msg))
+
+(define (waf-hash-str h k [fallback ""])
+  (define v (and (hash? h) (hash-ref h k #f)))
+  (cond
+    [(string? v) (str-trim v)]
+    [(symbol? v) (str-trim (symbol->string v))]
+    [else fallback]))
+
+(define (waf-hash-any-str h keys [fallback ""])
+  (if (not (pair? keys))
+      fallback
+      (let ([v (waf-hash-str h (car keys) "")])
+        (if (not (string=? v ""))
+            v
+            (waf-hash-any-str h (cdr keys) fallback)))))
+
+(define (waf-valid-route-pattern? pat base-pol)
+  (cond
+    [(or (str-contains? pat "..")
+         (str-contains? pat "\\")
+         (str-contains? pat "%")
+         (waf-str-has-ws? pat))
+     (string-append "Unsafe route pattern '" pat "' rejected by WAF route policy.")]
+    [else
+     (define req (make-waf-request #:method "GET" #:raw-path pat))
+     (define dec (waf-evaluate-request base-pol req #:enforce-routes? #f))
+     (if (waf-decision-allow? dec)
+         #f
+         (string-append "Route '" pat "' blocked by WAF rule '"
+                        (waf-decision-rule-id dec) "': " (waf-decision-reason dec)))]))
+
+(define (compileWafPolicy spec-or-data [opts #f])
+  (define r (if (and spec-or-data (not ($/null? spec-or-data)) ($/defined? spec-or-data))
+                (js->rkt spec-or-data)
+                (hash)))
+  (define bp
+    (let ([b (and (hash? r) (hash-ref r "blueprint" #f))])
+      (if (hash? b) b r)))
+  (define opts-r
+    (if (and opts (not ($/null? opts)) ($/defined? opts))
+        (js->rkt opts)
+        (hash)))
+  (define raw-mode (waf-hash-str opts-r "mode" waf-default-mode))
+  (define mode (if (string=? raw-mode "") waf-default-mode (waf-normalize-mode raw-mode)))
+  (define scripts
+    (let ([sv (and (hash? opts-r) (hash-ref opts-r "allowedScripts" #f))])
+      (if (list? sv)
+          (let ([clean (safe-filter (lambda (s) (and (string? s) (not (string=? (str-trim s) "")))) sv)])
+            (if (pair? clean) clean waf-default-scripts))
+          waf-default-scripts)))
+  (define raw-title
+    (let ([bt (waf-hash-str bp "title" "")]
+          [rt (waf-hash-str r "title" "")])
+      (cond
+        [(not (string=? bt "")) bt]
+        [(not (string=? rt "")) rt]
+        [else "LSL Candidate"])))
+  (define-values (title-ok? title-rule title-reason _obs)
+    (waf-check-unicode-text raw-title scripts #:allow-body-ws? #f #:decode-json-escapes? #f))
+  (unless title-ok?
+    (waf-throw-err!
+     (string-append "Title failed WAF Unicode check (" (or title-rule "WAF") "): " (or title-reason "invalid"))))
+  (define base-pol (default-edge-waf-policy mode scripts raw-title))
+
+  (define raw-routes (if (hash? bp) (hash-ref bp "routes" '()) '()))
+  (define rooms '())
+  (when (list? raw-routes)
+    (define idx 0)
+    (safe-for-each
+     (lambda (rm)
+       (set! idx (+ idx 1))
+       (when (hash? rm)
+         (define rid-str (waf-hash-str rm "id" ""))
+         (define rname (waf-hash-str rm "name" (if (string=? rid-str "") "room" rid-str)))
+         (define raw-route
+           (let ([rt (waf-hash-str rm "route" "")])
+             (cond
+               [(not (string=? rt "")) rt]
+               [(not (string=? rid-str "")) (string-append "/" rid-str)]
+               [else ""])))
+         (unless (string=? raw-route "")
+           (define norm-route (if (str-prefix? raw-route "/") raw-route (string-append "/" raw-route)))
+           (define err (waf-valid-route-pattern? norm-route base-pol))
+           (when err (waf-throw-err! err))
+           (define rid-sym
+             (string->symbol (if (string=? rid-str "")
+                                 (string-append "room-" (number->string idx))
+                                 rid-str)))
+           (set! rooms (cons (room-def rid-sym rname norm-route "" #f '() (hasheq)) rooms)))))
+     raw-routes))
+
+  (define raw-models (if (hash? bp) (hash-ref bp "models" '()) '()))
+  (define kinds '())
+  (when (list? raw-models)
+    (safe-for-each
+     (lambda (kd)
+       (when (hash? kd)
+         (define kstr (waf-hash-any-str kd '("name" "kind") ""))
+         (unless (string=? kstr "")
+           (define pstr (waf-hash-str kd "parent" "thing"))
+           (define raw-props (hash-ref kd "properties" '()))
+           (define pdefs '())
+           (when (list? raw-props)
+             (safe-for-each
+              (lambda (pd)
+                (when (hash? pd)
+                  (define pname (waf-hash-str pd "name" ""))
+                  (unless (string=? pname "")
+                    (define ptype (waf-hash-str pd "type" "text"))
+                    (define pdef (hash-ref pd "default" #f))
+                    (set! pdefs (cons (prop-def (string->symbol pname) (string->symbol ptype) pdef) pdefs)))))
+              raw-props))
+           (set! kinds (cons (kind-def (string->symbol kstr) (string->symbol pstr) (safe-reverse pdefs)) kinds)))))
+     raw-models))
+
+  (define raw-trans (if (hash? bp) (hash-ref bp "transclusions" '()) '()))
+  (define trans-refs '())
+  (when (list? raw-trans)
+    (define idx 0)
+    (safe-for-each
+     (lambda (tr)
+       (set! idx (+ idx 1))
+       (when (hash? tr)
+         (define tid (waf-hash-str tr "id" (string-append "transclusion-" (number->string idx))))
+         (define scope (waf-hash-str tr "scope" "kinds"))
+         (define h (waf-hash-str tr "handle" ""))
+         (define slug (waf-hash-any-str tr '("siteSlug" "site-slug" "site_slug" "slug") ""))
+         (define ver (hash-ref tr "version" #f))
+         (define sha (waf-hash-str tr "sha256" ""))
+         (define rstr (waf-hash-any-str tr '("roomId" "room-id" "room_id") ""))
+         (unless (valid-xanadu-handle? h)
+           (waf-throw-err! (string-append "Invalid Xanadu transclusion handle '" h "'.")))
+         (unless (valid-xanadu-slug? slug)
+           (waf-throw-err! (string-append "Invalid Xanadu transclusion site slug '" slug "'.")))
+         (unless (and (integer? ver) (>= ver 1))
+           (waf-throw-err! "Xanadu transclusion version must be a positive integer."))
+         (unless (or (string=? sha "") (valid-sha256-hex? sha))
+           (waf-throw-err! "Xanadu transclusion sha256 must be 64 lowercase hex characters."))
+         (set! trans-refs
+               (cons (transclusion-ref (string->symbol tid)
+                                       (string->symbol scope)
+                                       h
+                                       slug
+                                       ver
+                                       (if (string=? sha "") #f sha)
+                                       (if (string=? rstr "") #f (string->symbol rstr)))
+                     trans-refs))))
+     raw-trans))
+
+  (define raw-sls (if (hash? bp) (hash-ref bp "stageLinks" '()) '()))
+  (define stage-links '())
+  (when (list? raw-sls)
+    (define idx 0)
+    (safe-for-each
+     (lambda (sl)
+       (set! idx (+ idx 1))
+       (when (hash? sl)
+         (define sid (waf-hash-str sl "id" (string-append "stage-link-" (number->string idx))))
+         (define skind (waf-hash-str sl "kind" "link-exit"))
+         (define dir (waf-hash-str sl "direction" "north"))
+         (define from-r (waf-hash-any-str sl '("fromRoomId" "from-room-id" "from_room_id") ""))
+         (define mr (waf-hash-any-str sl '("mountRoute" "mount-route" "mount_route") ""))
+         (define h (waf-hash-str sl "handle" ""))
+         (define slug (waf-hash-any-str sl '("siteSlug" "site-slug" "site_slug" "slug") ""))
+         (define troom (waf-hash-any-str sl '("targetRoom" "target-room" "target_room" "room") ""))
+         (unless (valid-xanadu-handle? h)
+           (waf-throw-err! (string-append "Invalid Xanadu stage-link handle '" h "'.")))
+         (unless (valid-xanadu-slug? slug)
+           (waf-throw-err! (string-append "Invalid Xanadu stage-link site slug '" slug "'.")))
+         (unless (valid-xanadu-room-slug? troom)
+           (waf-throw-err! (string-append "Invalid Xanadu stage-link target room '" troom "'.")))
+         (unless (string=? mr "")
+           (unless (valid-xanadu-mount-route? mr)
+             (waf-throw-err! (string-append "Unsafe Xanadu mount route '" mr "' rejected by WAF.")))
+           (define norm-mr (if (str-prefix? mr "/") mr (string-append "/" mr)))
+           (define mr-err (waf-valid-route-pattern? norm-mr base-pol))
+           (when mr-err (waf-throw-err! mr-err)))
+         (set! stage-links
+               (cons (stage-link-def (string->symbol sid)
+                                     (string->symbol skind)
+                                     (string->symbol dir)
+                                     (if (string=? from-r "") #f (string->symbol from-r))
+                                     (if (string=? mr "") #f mr)
+                                     h
+                                     slug
+                                     troom)
+                     stage-links))))
+     raw-sls))
+
+  (define init-room
+    (if (pair? rooms) (room-def-id (car (safe-reverse rooms))) #f))
+  (define spec
+    (world-spec raw-title
+                ""
+                (safe-reverse kinds)
+                '()
+                (safe-reverse rooms)
+                '()
+                '()
+                init-room
+                (hasheq)
+                "" "adventure" "room" "sci" "" "" '() '() "" "" "hybrid" "" (hasheq) (hasheq)
+                (safe-reverse trans-refs)
+                (safe-reverse stage-links)))
+  (define compiled
+    (compile-waf-policy spec
+                        #:mode mode
+                        #:allowed-scripts scripts
+                        #:include-static? #t
+                        #:include-edge-routes? #t))
+  (rkt->js (waf-policy->data compiled)))
 
 (define (extractWafShape policy-data req-data)
   (define pol (js->waf-policy policy-data))

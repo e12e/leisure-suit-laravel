@@ -5,6 +5,7 @@ Subtitle is "Architecture decisions, platform standards, and operational runbook
 Deploy as web only with design "corporate-wiki".
 Template is "wiki-handbook".
 Include "wiki".
+Include "terminal".
 
 Home is a section at "/" using landing layout.
 Architecture is a section at "/architecture" using sidebar-toc layout.

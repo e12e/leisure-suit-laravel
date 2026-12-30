@@ -62,12 +62,25 @@
     min-inline-size: 0;
   }
 
-  /* 4-Tab Keyboard-Accessible Monitor Navigation */
+  /* 5-Tab Keyboard-Accessible Monitor Navigation */
+  .computer-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+  }
+
   .computer-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0.35rem;
     min-inline-size: 0;
+  }
+
+  @media (max-width: 640px) {
+    .computer-tabs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .computer-tab-btn {
@@ -858,5 +871,167 @@
   .wizard-live-preview-frame[data-viewport="mobile"] {
     inline-size: min(390px, 100%);
     margin-inline: auto;
+  }
+
+  /* M4 Card Spec, Template Drawer, Patch Inbox & CRT CLI Shell */
+  .computer-template-drawer {
+    border: 1px solid var(--border-subtle, #343740);
+    border-radius: 6px;
+    padding: 0.5rem 0.65rem;
+    background: var(--bg-surface, #202226);
+  }
+
+  .computer-template-drawer > summary {
+    cursor: pointer;
+    font-weight: 600;
+    min-block-size: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .computer-template-body {
+    display: grid;
+    gap: 0.5rem;
+    margin-block-start: 0.5rem;
+  }
+
+  .computer-spec-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+
+  .computer-code-textarea {
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: 0.6rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong, #525766);
+    background: var(--bg-base, #111317);
+    color: var(--text-primary, #f3f4f6);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.85rem;
+    line-height: 1.45;
+    resize: vertical;
+  }
+
+  .computer-spec-diagnostics {
+    padding: 0.55rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle, #343740);
+    background: var(--bg-elevated, #22242a);
+    font-size: 0.85rem;
+  }
+
+  .computer-spec-diagnostics.is-error {
+    border-color: var(--accent-coral, #f87171);
+    color: var(--accent-coral, #f87171);
+  }
+
+  .computer-spec-diagnostics.is-ok {
+    border-color: var(--accent-teal, #2dd4bf);
+    color: var(--accent-teal, #2dd4bf);
+  }
+
+  .computer-spec-inspector,
+  .computer-patch-inbox {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle, #343740);
+    background: var(--bg-surface, #202226);
+  }
+
+  .computer-spec-inspector h3,
+  .computer-patch-inbox h3 {
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  .computer-inspector-list {
+    margin: 0;
+    padding-inline-start: 1.2rem;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.8rem;
+  }
+
+  .computer-patch-card {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.6rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle, #343740);
+    background: var(--bg-elevated, #22242a);
+  }
+
+  .computer-patch-card h4 {
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  .computer-patch-diff {
+    margin: 0;
+    padding: 0.55rem;
+    border-radius: 4px;
+    background: var(--bg-base, #111317);
+    border: 1px solid var(--border-subtle, #343740);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.78rem;
+    overflow-x: auto;
+    white-space: pre;
+    max-block-size: 16rem;
+  }
+
+  .computer-status-ok {
+    color: var(--accent-teal, #2dd4bf);
+    margin: 0;
+  }
+
+  .computer-status-err {
+    color: var(--accent-coral, #f87171);
+    margin: 0;
+  }
+
+  .computer-cli-shell {
+    display: grid;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    border-radius: 6px;
+    border: 1px solid #355e3b;
+    background: #0b110d;
+    color: #9bf0a8;
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+
+  .computer-cli-log {
+    max-block-size: 18rem;
+    overflow-y: auto;
+    display: grid;
+    gap: 0.3rem;
+  }
+
+  .computer-cli-line {
+    margin: 0;
+    font-size: 0.82rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .computer-cli-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    align-items: center;
+  }
+
+  .computer-cli-prompt {
+    font-size: 0.82rem;
+    color: #6ee7b7;
+  }
+
+  .computer-cli-input {
+    flex: 1 1 14rem;
+    min-block-size: 44px;
   }
 }

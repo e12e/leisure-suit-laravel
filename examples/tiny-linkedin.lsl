@@ -10,6 +10,8 @@ Map title is "Yellow Pages".
 Soundtrack is "pina-colada-cove".
 Status shows Contact and Experience.
 
+Include "terminal".
+
 # Domain Models & Properties
 A Contact is a kind of person.
 A Contact has a required text called name and a text called headline and a text called company and a text called website and a text called email and a text called photo.

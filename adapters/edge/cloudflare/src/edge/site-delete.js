@@ -5,7 +5,8 @@
  * R2 asset cleanup, and normalized D1 row deletion.
  */
 
-import { assertSameOrigin, getSessionUser } from "./auth.js";
+import { assertSameOrigin, ensureTrackBSchema, ensureTrackCSchema, getSessionUser } from "./auth.js";
+import { deleteR2KeysIfUnreferenced } from "./assets.js";
 import {
   SLUG_RE,
   checkEdgeRateLimit,
@@ -104,15 +105,6 @@ async function authenticateDeleteRequest(request, env) {
   return { user };
 }
 
-async function deleteR2KeysSafely(env, r2Keys) {
-  if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.delete !== "function" || r2Keys.length === 0) {
-    return;
-  }
-  await Promise.allSettled(
-    r2Keys.map((r2Key) => Promise.resolve(env.SITE_ASSETS.delete(r2Key))),
-  );
-}
-
 /**
  * DELETE /api/sites/:slug
  * Deletes an owned site (or any site for super_admin), its normalized D1 rows, and its R2 assets.
@@ -155,18 +147,32 @@ export async function handleDeleteOwnedSite(request, env, rawSlug) {
     .bind(siteRow.owner_user_id, siteRow.slug)
     .all()
     .catch(() => ({ results: [] }));
-  const r2Keys = [
-    ...(assetsRes?.results || []).map((row) => row?.r2_key).filter(Boolean),
-    ...(voiceoversRes?.results || []).map((row) => row?.r2_key).filter(Boolean),
-  ];
+  const mediaRes = await env.DB.prepare(
+    "SELECT object_key FROM site_media WHERE site_id = ?",
+  )
+    .bind(siteRow.id)
+    .all()
+    .catch(() => ({ results: [] }));
+  const r2Keys = Array.from(
+    new Set([
+      ...(assetsRes?.results || []).map((row) => row?.r2_key).filter(Boolean),
+      ...(voiceoversRes?.results || []).map((row) => row?.r2_key).filter(Boolean),
+      ...(mediaRes?.results || []).map((row) => row?.object_key).filter(Boolean),
+    ]),
+  );
 
-  await deleteR2KeysSafely(env, r2Keys);
+  await ensureTrackCSchema(env.DB);
+  await ensureTrackBSchema(env.DB);
 
   const childDeletes = [
     ["DELETE FROM site_specs WHERE site_id = ?", [siteRow.id]],
     ["DELETE FROM site_records WHERE site_id = ?", [siteRow.id]],
     ["DELETE FROM site_relations WHERE site_id = ?", [siteRow.id]],
     ["DELETE FROM site_revisions WHERE site_id = ?", [siteRow.id]],
+    ["DELETE FROM site_snapshots WHERE site_id = ?", [siteRow.id]],
+    ["DELETE FROM site_media WHERE site_id = ?", [siteRow.id]],
+    ["DELETE FROM voiceover_packs WHERE site_id = ?", [siteRow.id]],
+    ["DELETE FROM site_patches WHERE target_site_id = ?", [siteRow.id]],
     [
       "DELETE FROM site_assets WHERE owner_user_id = ? AND site_slug = ?",
       [siteRow.owner_user_id, siteRow.slug],
@@ -215,12 +221,14 @@ export async function handleDeleteOwnedSite(request, env, rawSlug) {
     await env.DB.prepare("DELETE FROM sites WHERE id = ?").bind(siteRow.id).run();
   }
 
+  const deletedAssetsCount = await deleteR2KeysIfUnreferenced(env, r2Keys);
+
   return jsonResponse(
     {
       ok: true,
       status: 200,
       deletedSlug: siteRow.slug,
-      deletedAssetsCount: r2Keys.length,
+      deletedAssetsCount,
     },
     200,
   );
@@ -269,15 +277,21 @@ export async function handleDeleteSiteAsset(request, env, rawSlug, rawAssetId) {
     return jsonResponse({ ok: false, status: 404, error: "Asset not found." }, 404);
   }
 
-  if (assetRow.r2_key) {
-    await deleteR2KeysSafely(env, [assetRow.r2_key]);
-  }
-
   await env.DB.prepare(
     "DELETE FROM site_assets WHERE id = ? AND owner_user_id = ? AND site_slug = ?",
   )
     .bind(assetRow.id, siteRow.owner_user_id, siteRow.slug)
     .run();
+  await env.DB.prepare(
+    "DELETE FROM site_media WHERE site_id = ? AND object_key = ?",
+  )
+    .bind(siteRow.id, assetRow.r2_key)
+    .run()
+    .catch(() => {});
+
+  if (assetRow.r2_key) {
+    await deleteR2KeysIfUnreferenced(env, [assetRow.r2_key]);
+  }
 
   return jsonResponse(
     {

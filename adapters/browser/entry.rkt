@@ -526,6 +526,62 @@
           [priority (rule-def-priority r)])))
    (world-spec-rules spec))
 
+  (define (sym-or-str->js v)
+    (cond
+      [(symbol? v) (js-string (symbol->string v))]
+      [(and (string? v) (not (string=? v ""))) (js-string v)]
+      [else $/null]))
+
+  (define transclusions-arr ($/array))
+  (safe-for-each
+   (lambda (tr)
+     (define rid (transclusion-ref-room-id tr))
+     (define sha (transclusion-ref-sha256 tr))
+     ($$ transclusions-arr.push
+         ($/obj
+          [id (sym-or-str->js (transclusion-ref-id tr))]
+          [scope (sym-or-str->js (transclusion-ref-scope tr))]
+          [handle (js-string (transclusion-ref-handle tr))]
+          [siteSlug (js-string (transclusion-ref-site-slug tr))]
+          [version (transclusion-ref-version tr)]
+          [sha256 (if (and (string? sha) (not (string=? sha ""))) (js-string sha) $/null)]
+          [roomId (sym-or-str->js rid)])))
+   (world-spec-transclusions spec))
+
+  (define stage-links-arr ($/array))
+  (safe-for-each
+   (lambda (sl)
+     (define dir (stage-link-def-direction sl))
+     (define from-r (stage-link-def-from-room-id sl))
+     (define mr (stage-link-def-mount-route sl))
+     ($$ stage-links-arr.push
+         ($/obj
+          [id (sym-or-str->js (stage-link-def-id sl))]
+          [kind (sym-or-str->js (stage-link-def-kind sl))]
+          [direction (sym-or-str->js dir)]
+          [fromRoomId (sym-or-str->js from-r)]
+          [mountRoute (if (and (string? mr) (not (string=? mr ""))) (js-string mr) $/null)]
+          [handle (js-string (stage-link-def-handle sl))]
+          [siteSlug (js-string (stage-link-def-site-slug sl))]
+          [targetRoom (js-string (stage-link-def-target-room sl))])))
+   (world-spec-stage-links spec))
+
+  (define allow-policies-arr ($/array))
+  (safe-for-each
+   (lambda (ap)
+     (define roles-arr ($/array))
+     (safe-for-each
+      (lambda (rsym)
+        ($$ roles-arr.push (sym-or-str->js rsym)))
+      (allow-policy-def-roles ap))
+     ($$ allow-policies-arr.push
+         ($/obj
+          [verb (sym-or-str->js (allow-policy-def-verb ap))]
+          [targetSpec (sexpr->js (allow-policy-def-target-spec ap))]
+          [label (js-string (allow-policy-def-label ap))]
+          [roles roles-arr])))
+   (world-spec-allow-policies spec))
+
   (define init-room (world-spec-initial-room spec))
   (define st-str (str-trim (world-spec-soundtrack spec)))
   ($/obj
@@ -550,6 +606,9 @@
    [models models-arr]
    [relations rels-arr]
    [rules rules-arr]
+   [allowPolicies allow-policies-arr]
+   [transclusions transclusions-arr]
+   [stageLinks stage-links-arr]
    [lslSource (js-string (or lsl-source-str ""))]))
 
 (define (compile-errors->js errs)

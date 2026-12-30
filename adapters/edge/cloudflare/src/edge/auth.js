@@ -321,6 +321,7 @@ export async function pruneAndCheckChallengeQuota(env) {
 }
 
 const ensuredTrackCDbs = new WeakSet();
+const ensuredTrackBDbs = new WeakSet();
 
 async function runDbStatements(db, statements) {
   if (typeof db.batch === "function") {
@@ -330,6 +331,167 @@ async function runDbStatements(db, statements) {
   for (const stmt of statements) {
     await stmt.run();
   }
+}
+
+export async function ensureTrackBSchema(dbOrEnv) {
+  const db = dbOrEnv?.DB && typeof dbOrEnv.DB.prepare === "function" ? dbOrEnv.DB : dbOrEnv;
+  if (!db || typeof db.prepare !== "function" || ensuredTrackBDbs.has(db)) {
+    return;
+  }
+
+  try {
+    const userColsRes = await db.prepare("PRAGMA table_info(users)").all();
+    const userColNames = new Set((userColsRes?.results || []).map((c) => c.name));
+    if (userColNames.size > 0 && !userColNames.has("trust_tier")) {
+      await db.prepare("ALTER TABLE users ADD COLUMN trust_tier INTEGER NOT NULL DEFAULT 1").run();
+    }
+  } catch {
+    // Column already present or PRAGMA unsupported
+  }
+
+  try {
+    const siteColsRes = await db.prepare("PRAGMA table_info(sites)").all();
+    const siteColNames = new Set((siteColsRes?.results || []).map((c) => c.name));
+    if (siteColNames.size > 0) {
+      if (!siteColNames.has("parent_site_id")) {
+        await db.prepare("ALTER TABLE sites ADD COLUMN parent_site_id TEXT REFERENCES sites(id) ON DELETE SET NULL").run();
+      }
+      if (!siteColNames.has("parent_version")) {
+        await db.prepare("ALTER TABLE sites ADD COLUMN parent_version INTEGER").run();
+      }
+      if (!siteColNames.has("upstream_kind")) {
+        await db.prepare("ALTER TABLE sites ADD COLUMN upstream_kind TEXT NOT NULL DEFAULT 'none'").run();
+      }
+      if (!siteColNames.has("visibility")) {
+        await db.prepare("ALTER TABLE sites ADD COLUMN visibility TEXT NOT NULL DEFAULT 'unlisted'").run();
+      }
+      if (!siteColNames.has("published_revision_id")) {
+        await db.prepare("ALTER TABLE sites ADD COLUMN published_revision_id TEXT").run();
+      }
+      if (!siteColNames.has("quarantined_at")) {
+        await db.prepare("ALTER TABLE sites ADD COLUMN quarantined_at TEXT").run();
+      }
+      if (!siteColNames.has("quarantine_reason")) {
+        await db.prepare("ALTER TABLE sites ADD COLUMN quarantine_reason TEXT").run();
+      }
+    }
+  } catch {
+    // Columns already present or PRAGMA unsupported
+  }
+
+  const trackBTables = [
+    `CREATE TABLE IF NOT EXISTS site_snapshots (
+      id TEXT PRIMARY KEY,
+      site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      lsl_source TEXT NOT NULL DEFAULT '',
+      state_json TEXT NOT NULL,
+      content_sha256 TEXT NOT NULL,
+      merged_patch_id TEXT,
+      created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (site_id, version)
+    )`,
+    `CREATE TABLE IF NOT EXISTS site_media (
+      id TEXT PRIMARY KEY,
+      site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      object_key TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      sha256 TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS voiceover_packs (
+      id TEXT PRIMARY KEY,
+      site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      author_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      locale TEXT NOT NULL DEFAULT 'en-GB',
+      visibility TEXT NOT NULL DEFAULT 'public',
+      manifest_json TEXT NOT NULL,
+      total_bytes INTEGER NOT NULL DEFAULT 0,
+      quarantined_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS site_patches (
+      id TEXT PRIMARY KEY,
+      target_site_id TEXT REFERENCES sites(id) ON DELETE CASCADE,
+      target_world_id TEXT,
+      source_site_id TEXT REFERENCES sites(id) ON DELETE SET NULL,
+      author_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      patch_kind TEXT NOT NULL CHECK (patch_kind IN ('lsl_diff', 'record_upsert', 'voiceover_pack', 'poster_override', 'template_patch')),
+      base_snapshot_id TEXT NOT NULL DEFAULT '',
+      base_version INTEGER NOT NULL DEFAULT 1,
+      source_snapshot_id TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      diff_json TEXT NOT NULL DEFAULT '{}',
+      lsl_patch_source TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'merged', 'rejected', 'rolled_back')),
+      gate_checks_json TEXT NOT NULL DEFAULT '{}',
+      merged_snapshot_id TEXT,
+      rollback_snapshot_id TEXT,
+      pr_export_json TEXT,
+      reviewed_by_user_id TEXT,
+      reviewed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      CHECK (target_site_id IS NOT NULL OR target_world_id IS NOT NULL)
+    )`,
+    `CREATE TABLE IF NOT EXISTS moderation_reports (
+      id TEXT PRIMARY KEY,
+      target_type TEXT NOT NULL CHECK (target_type IN ('site', 'patch', 'voiceover_pack', 'user')),
+      target_id TEXT NOT NULL,
+      reporter_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      reason TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewed', 'actioned', 'dismissed')),
+      resolved_by_user_id TEXT,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS moderation_audit_log (
+      id TEXT PRIMARY KEY,
+      actor_user_id TEXT NOT NULL REFERENCES users(id),
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+  ];
+
+  const trackBIndexes = [
+    "CREATE INDEX IF NOT EXISTS idx_sites_public_listing ON sites(published, visibility, quarantined_at)",
+    "CREATE INDEX IF NOT EXISTS idx_sites_parent ON sites(parent_site_id)",
+    "CREATE INDEX IF NOT EXISTS idx_site_snapshots_site ON site_snapshots(site_id, version)",
+    "CREATE INDEX IF NOT EXISTS idx_site_media_site ON site_media(site_id)",
+    "CREATE INDEX IF NOT EXISTS idx_site_media_key ON site_media(object_key)",
+    "CREATE INDEX IF NOT EXISTS idx_site_media_sha256 ON site_media(sha256)",
+    "CREATE INDEX IF NOT EXISTS idx_voiceover_packs_site ON voiceover_packs(site_id)",
+    "CREATE INDEX IF NOT EXISTS idx_site_patches_target ON site_patches(target_site_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_site_patches_world ON site_patches(target_world_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_moderation_reports_target ON moderation_reports(target_type, target_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_moderation_audit_actor ON moderation_audit_log(actor_user_id, created_at DESC)",
+  ];
+
+  try {
+    await runDbStatements(db, trackBTables.map((sql) => db.prepare(sql)));
+    await runDbStatements(db, trackBIndexes.map((sql) => db.prepare(sql)));
+  } catch {
+    for (const sql of [...trackBTables, ...trackBIndexes]) {
+      try {
+        await db.prepare(sql).run();
+      } catch {
+        // Already exists or mock DB skipped
+      }
+    }
+  }
+
+  ensuredTrackBDbs.add(db);
 }
 
 export async function ensureTrackCSchema(db) {
@@ -594,14 +756,15 @@ export async function ensureTrackCSchema(db) {
         email_salt TEXT,
         email_hash TEXT,
         email_verified_at TEXT,
+        trust_tier INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`,
       `INSERT INTO users__sa_mig (
-        id, handle, display_name, passkey_user_id, role, email_lookup, email_salt, email_hash, email_verified_at, created_at
+        id, handle, display_name, passkey_user_id, role, email_lookup, email_salt, email_hash, email_verified_at, trust_tier, created_at
       )
       SELECT id, handle, display_name, passkey_user_id,
              CASE WHEN role IN ('user', 'admin', 'super_admin') THEN role ELSE 'user' END,
-             email_lookup, email_salt, email_hash, email_verified_at, created_at
+             email_lookup, email_salt, email_hash, email_verified_at, 1, created_at
       FROM users`,
       "DROP TABLE users",
       "ALTER TABLE users__sa_mig RENAME TO users",
@@ -667,6 +830,7 @@ export async function ensureTrackCSchema(db) {
   }
 
   ensuredTrackCDbs.add(db);
+  await ensureTrackBSchema(db);
 }
 
 function getRpContext(request, env) {
@@ -784,13 +948,16 @@ export async function getSessionUser(request, env) {
   const tokenHash = await sha256Hex(token);
   const now = Date.now();
   const row = await env.DB.prepare(
-    "SELECT u.id, u.handle, u.display_name, u.passkey_user_id, u.role, u.email_lookup, u.email_verified_at, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
+    "SELECT u.id, u.handle, u.display_name, u.passkey_user_id, u.role, u.email_lookup, u.email_verified_at, u.trust_tier, s.id AS session_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?",
   )
     .bind(tokenHash, now)
     .first();
   if (!row) return null;
+  const trustTier = Number(row.trust_tier ?? 1);
   return {
     ...row,
+    trust_tier: trustTier,
+    trustTier,
     role: await resolveEffectiveRoleWithEmail(row.handle, row.role, env, row.email_lookup),
   };
 }
@@ -1226,7 +1393,7 @@ export async function handleRegisterVerify(request, env) {
   }
 
   const existingUser = await env.DB.prepare(
-    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at FROM users WHERE handle = ?",
+    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at, trust_tier FROM users WHERE handle = ?",
   )
     .bind(ch.handle)
     .first();
@@ -1246,6 +1413,7 @@ export async function handleRegisterVerify(request, env) {
   let displayName;
   let effectiveRole;
   let emailVerified = false;
+  let trustTier = 1;
   let recoveryCodes = null;
 
   if (!ch.user_id) {
@@ -1312,12 +1480,13 @@ export async function handleRegisterVerify(request, env) {
       emailMeta?.emailLookup || "",
     );
     emailVerified = Boolean(emailMeta);
+    trustTier = emailVerified ? 2 : 1;
     const codeBatch = await generateRecoveryCodeBatch(userId);
     recoveryCodes = codeBatch.plaintext;
     try {
       await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO users (id, handle, display_name, passkey_user_id, role, email_lookup, email_salt, email_hash, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO users (id, handle, display_name, passkey_user_id, role, email_lookup, email_salt, email_hash, email_verified_at, trust_tier) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).bind(
           userId,
           ch.handle,
@@ -1328,6 +1497,7 @@ export async function handleRegisterVerify(request, env) {
           emailMeta ? emailMeta.emailSalt : null,
           emailMeta ? emailMeta.emailHash : null,
           emailMeta ? new Date().toISOString() : null,
+          trustTier,
         ),
         env.DB.prepare(
           "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter, rp_id, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1397,6 +1567,7 @@ export async function handleRegisterVerify(request, env) {
       existingUser.email_lookup,
     );
     emailVerified = Boolean(existingUser.email_verified_at);
+    trustTier = Number(existingUser.trust_tier ?? (emailVerified ? 2 : 1));
     try {
       await env.DB.prepare(
         "INSERT INTO passkey_credentials (id, user_id, passkey_user_id, credential_public_key, credential_device_type, credential_backed_up, aaguid, transports, counter, rp_id, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1431,7 +1602,7 @@ export async function handleRegisterVerify(request, env) {
       status: 200,
       verified: true,
       rpId: rpID,
-      user: { id: userId, handle: ch.handle, displayName, role: effectiveRole, emailVerified },
+      user: { id: userId, handle: ch.handle, displayName, role: effectiveRole, emailVerified, trustTier },
       credentialId: regInfo.credential.id,
       ...(recoveryCodes ? { recoveryCodes } : {}),
     },
@@ -1519,7 +1690,7 @@ export async function handleLoginVerify(request, env) {
 
   const clientChallenge = extractChallengeFromResponse(body.response);
   const credRow = await env.DB.prepare(
-    "SELECT c.id, c.user_id, c.passkey_user_id, c.credential_public_key, c.transports, c.counter, c.rp_id, u.handle, u.display_name, u.role, u.email_lookup, u.email_verified_at FROM passkey_credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
+    "SELECT c.id, c.user_id, c.passkey_user_id, c.credential_public_key, c.transports, c.counter, c.rp_id, u.handle, u.display_name, u.role, u.email_lookup, u.email_verified_at, u.trust_tier FROM passkey_credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?",
   )
     .bind(credentialId)
     .first();
@@ -1601,6 +1772,7 @@ export async function handleLoginVerify(request, env) {
         displayName: credRow.display_name,
         role: effectiveRole,
         emailVerified: Boolean(credRow.email_verified_at),
+        trustTier: Number(credRow.trust_tier ?? 1),
       },
       credentialId: credRow.id,
     },
@@ -1665,6 +1837,7 @@ export async function handleMe(request, env) {
           displayName: user.display_name,
           role: user.role,
           emailVerified: Boolean(user.email_verified_at),
+          trustTier: Number(user.trust_tier ?? 1),
         }
       : null,
   });
@@ -2213,7 +2386,7 @@ export async function handleRecoveryVerify(request, env) {
   }
 
   const userRow = await env.DB.prepare(
-    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at FROM users WHERE handle = ?",
+    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at, trust_tier FROM users WHERE handle = ?",
   )
     .bind(handle)
     .first();
@@ -2272,6 +2445,7 @@ export async function handleRecoveryVerify(request, env) {
         displayName: userRow.display_name,
         role: effectiveRole,
         emailVerified: Boolean(userRow.email_verified_at),
+        trustTier: Number(userRow.trust_tier ?? 1),
       },
     },
     200,
@@ -2889,7 +3063,7 @@ export async function handleEmailRecoveryVerify(request, env) {
   }
 
   const userRow = await env.DB.prepare(
-    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at FROM users WHERE id = ?",
+    "SELECT id, handle, display_name, passkey_user_id, role, email_lookup, email_verified_at, trust_tier FROM users WHERE id = ?",
   )
     .bind(tokenRow.user_id)
     .first();
@@ -2901,7 +3075,7 @@ export async function handleEmailRecoveryVerify(request, env) {
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userRow.id),
     env.DB.prepare("DELETE FROM step_up_grants WHERE user_id = ?").bind(userRow.id),
     env.DB.prepare("UPDATE mcp_tokens SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL").bind(userRow.id),
-    env.DB.prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, datetime('now')) WHERE id = ?").bind(userRow.id),
+    env.DB.prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, datetime('now')), trust_tier = CASE WHEN trust_tier < 2 THEN 2 ELSE trust_tier END WHERE id = ?").bind(userRow.id),
   ]);
 
   const session = await createSession(env, userRow.id);
@@ -2911,6 +3085,7 @@ export async function handleEmailRecoveryVerify(request, env) {
     env,
     userRow.email_lookup,
   );
+  const nextTrustTier = Math.max(Number(userRow.trust_tier ?? 1), 2);
 
   return jsonResponse(
     {
@@ -2925,6 +3100,7 @@ export async function handleEmailRecoveryVerify(request, env) {
         displayName: userRow.display_name,
         role: effectiveRole,
         emailVerified: true,
+        trustTier: nextTrustTier,
       },
     },
     200,

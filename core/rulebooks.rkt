@@ -149,7 +149,9 @@
     (let loop ([ds diffs])
       (cond
         [(null? ds) #f]
-        [(equal? (hash-ref (car ds) "type" #f) "teleport") #t]
+        [(or (equal? (hash-ref (car ds) "type" #f) "teleport")
+             (equal? (hash-ref (car ds) "type" #f) "stage-portal"))
+         #t]
         [else (loop (cdr ds))])))
   (or has-teleport?
       (memq verb '(help inventory search))

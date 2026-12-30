@@ -787,11 +787,11 @@
 
 (define hl-unambiguous-headers
   '("title" "subtitle" "intro" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
-    "include" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"))
+    "include" "transclude" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"))
 
 (define hl-stmt-starters
   '("title" "subtitle" "intro" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
-    "include" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"
+    "include" "transclude" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"
     "to" "a" "an" "the"))
 
 (define hl-exit-dirs-list
@@ -841,6 +841,7 @@
     "starts" "player" "player's" "when" "carrying" "carries" "on" "from" "about"
     "via" "as" "between" "up" "down" "than" "greater" "less" "least" "most"
     "required" "unique" "if" "then" "otherwise" "else" "now" "hotspot" "exit"
+    "stage" "link" "transclude" "sha256"
     "size" "everything" "all" "anything" "inventory" "count" "target" "target's" "owned"
     "refuse" "say" "set" "create" "delete" "relate" "unrelate" "record" "revision"
     "teleport" "world" "open" "screen" "mode" "for" "increase" "decrease" "clamp" "roll" "move" "remove" "consume"))
@@ -1757,8 +1758,24 @@
                (set! force-next-count 1)
                (set! force-next-cat "control")
                (set! i (+ i 1))]
+              [(and (string=? lw "include") (string=? lw1 "stage"))
+               (push-out! "control" raw-w rline rcol)
+               (set! force-next-count 1)
+               (set! force-next-cat "control")
+               (set! stmt-kind 'include-stage)
+               (set! i (+ i 1))]
               [(and (string=? lw "include") (not (member lw1 '("is" "relates"))))
                (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(and (string=? lw "link") (string=? lw1 "exit"))
+               (push-out! "control" raw-w rline rcol)
+               (set! force-next-count 1)
+               (set! force-next-cat "control")
+               (set! stmt-kind 'link-exit)
+               (set! i (+ i 1))]
+              [(and (string=? lw "transclude") (not (member lw1 '("is" "relates"))))
+               (push-out! "control" raw-w rline rcol)
+               (set! stmt-kind 'transclude)
                (set! i (+ i 1))]
               [(and (string=? lw "understand") (not (member lw1 '("is" "relates"))))
                (push-out! "control" raw-w rline rcol)
@@ -1824,6 +1841,42 @@
                 (push-out! "control" raw-w rline rcol)
                 (push-out! "identifier" raw-w rline rcol))
             (set! i (+ i 1))
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'include-stage)
+            (define lw (str-downcase raw-w))
+            (cond
+              [(member lw '("at" "of"))
+               (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(member lw hl-exit-dirs-list)
+               (push-out! "direction" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [else
+               (set! i (classify-general-word! i))])
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'link-exit)
+            (define lw (str-downcase raw-w))
+            (cond
+              [(member lw '("to" "of"))
+               (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(member lw hl-exit-dirs-list)
+               (push-out! "direction" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [else
+               (set! i (classify-general-word! i))])
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'transclude)
+            (define lw (str-downcase raw-w))
+            (cond
+              [(member lw '("from" "sha256" "in"))
+               (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(member lw '("kinds" "room"))
+               (push-out! "type" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [else
+               (set! i (classify-general-word! i))])
             (outer (+ step 1))]
            ;; Allow clause states
            [(eq? stmt-kind 'allow-roles)

@@ -139,6 +139,7 @@ export function initQuickAudioControls(app, options = {}) {
   const popoverRecordVoiceBtn = doc.getElementById("popover-record-voice-btn");
   const popoverStopSpeechBtn = doc.getElementById("popover-stop-speech-btn");
   const popoverSettingsBtn = doc.getElementById("popover-audio-settings-btn");
+  const voiceoverPackSelect = doc.getElementById("voiceover-pack-select");
 
   const musicButtons = [stageMusicBtn, headerMusicBtn, popoverMusicBtn].filter(Boolean);
   const ttsButtons = [stageTtsBtn, headerTtsBtn, popoverTtsBtn].filter(Boolean);
@@ -159,7 +160,42 @@ export function initQuickAudioControls(app, options = {}) {
         ? Boolean(initialSpeech.isEarconsEnabled())
         : true,
     trackLabel: initialTracker?.getTrackLabel?.() || "80s Tracker",
+    voiceoverPacks: [],
+    activeVoiceoverPackId: app?.getVoiceoverPack?.()?.id || "builtin:heart-v3",
   };
+
+  function syncVoiceoverPacks(packs = [], activePackId = state.activeVoiceoverPackId) {
+    state.voiceoverPacks = Array.isArray(packs) ? packs : [];
+    state.activeVoiceoverPackId = String(activePackId || "builtin:heart-v3");
+    if (!voiceoverPackSelect) return;
+
+    const builtinOpt = doc.createElement("option");
+    builtinOpt.value = "builtin:heart-v3";
+    builtinOpt.textContent = "Built-in Heart v3 (On-Device)";
+    const optionEls = [builtinOpt];
+
+    for (const pack of state.voiceoverPacks) {
+      if (!pack || !pack.id) continue;
+      const opt = doc.createElement("option");
+      opt.value = String(pack.id);
+      const author = pack.authorHandle || pack.author_handle || "community";
+      const locale = pack.locale ? ` [${pack.locale}]` : "";
+      opt.textContent = `${pack.title || pack.id} (@${author})${locale}`;
+      optionEls.push(opt);
+    }
+
+    if (typeof voiceoverPackSelect.replaceChildren === "function") {
+      voiceoverPackSelect.replaceChildren(...optionEls);
+    } else {
+      voiceoverPackSelect.textContent = "";
+      for (const el of optionEls) {
+        voiceoverPackSelect.appendChild?.(el);
+      }
+    }
+    voiceoverPackSelect.value = optionEls.some((o) => o.value === state.activeVoiceoverPackId)
+      ? state.activeVoiceoverPackId
+      : "builtin:heart-v3";
+  }
 
   function closeAudioPopover() {
     if (!popover) return;
@@ -301,12 +337,31 @@ export function initQuickAudioControls(app, options = {}) {
     });
   }
 
+  if (voiceoverPackSelect) {
+    voiceoverPackSelect.addEventListener("change", () => {
+      const selectedId = String(voiceoverPackSelect.value || "builtin:heart-v3");
+      state.activeVoiceoverPackId = selectedId;
+      const packObj =
+        selectedId === "builtin:heart-v3"
+          ? null
+          : state.voiceoverPacks.find((p) => String(p.id) === selectedId) || null;
+      app?.setVoiceoverPack?.(packObj || { id: "builtin:heart-v3" });
+    });
+  }
+
   const onAudioStateEvent = (event) => {
     if (event?.detail && typeof event.detail === "object") {
       syncState(event.detail);
     }
   };
   windowObj?.addEventListener?.("lsl:audio-state", onAudioStateEvent);
+
+  const onVoiceoverPacksEvent = (event) => {
+    if (event?.detail && typeof event.detail === "object") {
+      syncVoiceoverPacks(event.detail.packs, event.detail.activePackId);
+    }
+  };
+  windowObj?.addEventListener?.("lsl:voiceover-packs", onVoiceoverPacksEvent);
 
   const hasAnchorPos = Boolean(windowObj?.CSS?.supports?.("position-area", "block-end"));
   const hasNativePopover = Boolean(
@@ -359,15 +414,18 @@ export function initQuickAudioControls(app, options = {}) {
   const cleanupHeaderRoving = installToolbarRovingFocus(headerToolbar, windowObj);
 
   syncDom();
+  syncVoiceoverPacks(state.voiceoverPacks, state.activeVoiceoverPackId);
   syncMode(app?.getMode?.() || "adventure");
 
   return {
     syncState,
     syncMode,
+    syncVoiceoverPacks,
     closeAudioPopover,
     getState: () => ({ ...state }),
     destroy: () => {
       windowObj?.removeEventListener?.("lsl:audio-state", onAudioStateEvent);
+      windowObj?.removeEventListener?.("lsl:voiceover-packs", onVoiceoverPacksEvent);
       cleanupStageRoving();
       cleanupHeaderRoving();
       cleanupDocClick?.();

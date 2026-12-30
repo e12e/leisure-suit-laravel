@@ -449,11 +449,11 @@
      (and (if (ps-peek-word-ci? ps 0 "screen")
               (ps-consume! ps)
               (ps-fail-at ps (ps-peek ps) "Expected 'screen' after 'open'."))
-          (let ([ttok (ps-expect! ps 'STRING "Expected quoted screen tab name (form, datasheet, modern, vintage, vault, publish, self-host, admin, media) after 'open screen'.")])
+          (let ([ttok (ps-expect! ps 'STRING "Expected quoted screen tab name (form, datasheet, spec, template, shell, modern, vintage, vault, publish, self-host, admin, media) after 'open screen'.")])
             (and ttok
                  (let ([tab (str-downcase (str-trim (tok-val ttok)))])
-                   (and (or (member tab '("form" "datasheet" "modern" "vintage" "vault" "publish" "self-host" "admin" "media"))
-                            (ps-fail-at ps ttok "open screen tab must be one of: form, datasheet, modern, vintage, vault, publish, self-host, admin, media."))
+                   (and (or (member tab '("form" "datasheet" "spec" "template" "shell" "modern" "vintage" "vault" "publish" "self-host" "admin" "media"))
+                            (ps-fail-at ps ttok "open screen tab must be one of: form, datasheet, spec, template, shell, modern, vintage, vault, publish, self-host, admin, media."))
                         (let* ([mode-str
                                 (if (and (ps-peek-is? ps 'WITH) (ps-peek-word-ci? ps 1 "mode"))
                                     (begin
@@ -1059,6 +1059,13 @@
           (not (ps-peek-is? ps 'IS 1))
           (not (ps-peek-is? ps 'RELATES 1)))
      (parse-include-stmt! ps parse-tokens)]
+    [(and (ps-peek-word-ci? ps 0 "link")
+          (ps-peek-word-ci? ps 1 "exit"))
+     (parse-link-exit-stmt! ps)]
+    [(and (ps-peek-word-ci? ps 0 "transclude")
+          (not (ps-peek-is? ps 'IS 1))
+          (not (ps-peek-is? ps 'RELATES 1)))
+     (parse-transclude-stmt! ps)]
     [(and (ps-peek-word-ci? ps 0 "Understand")
           (not (ps-peek-is? ps 'IS 1))
           (not (ps-peek-is? ps 'RELATES 1)))
@@ -1392,7 +1399,7 @@
 
 (define (lower-rules-and-policies! compile-spec rules-raw allow-stmts-raw versioned-kinds
                                    kinds-hash rooms-hash things-hash phrases-hash
-                                   resolve-kind fail-tok)
+                                   resolve-kind fail-tok [allow-policies-box #f])
   (define rs rules-raw)
   (define counter 0)
   (define acc '())
@@ -2036,6 +2043,15 @@
             '(publish unpublish archive))))
        policy-keys)
       (define all-policy-keys (reverse policy-order-rev))
+      (when (box? allow-policies-box)
+        (set-box! allow-policies-box
+                  (safe-map (lambda (pkey)
+                              (define entry (hash-ref policy-map pkey))
+                              (allow-policy-def (vector-ref entry 0)
+                                                (vector-ref entry 1)
+                                                (vector-ref entry 2)
+                                                (vector-ref entry 3)))
+                            all-policy-keys)))
       (define (policy-excluded-preds verb ts)
         (define acc-rev '())
         (for-each

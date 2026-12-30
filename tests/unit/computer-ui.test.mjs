@@ -641,3 +641,188 @@ test("Pure helpers handle fallback HTML escaping, validation, sorting, and kind 
   assert.equal(xssHtml.includes("<img"), false);
   assert.ok(xssHtml.includes("&lt;img"));
 });
+
+test("Five-tab Computer Screen preserves #computer-tab-modern, #computer-tab-spec, #computer-tab-vintage and aliases", () => {
+  const doc = makeMiniDom();
+  const dialogEl = doc.createElement("dialog");
+  const scene = makeHerbariumScene(true);
+  scene.lslSource = '#lang lsl\nTitle is "Herbarium".\nLab is a room at "/lab".';
+  const controller = createComputerScreenController({ dialogEl, doc });
+  controller.open(scene);
+
+  const tabs = dialogEl.querySelectorAll("[role=\"tab\"]");
+  assert.equal(tabs.length, 5);
+  assert.ok(dialogEl.querySelector("#computer-tab-form"));
+  assert.ok(dialogEl.querySelector("#computer-tab-datasheet"));
+  assert.ok(dialogEl.querySelector("#computer-tab-modern"));
+  assert.ok(dialogEl.querySelector("#computer-tab-spec"));
+  assert.ok(dialogEl.querySelector("#computer-tab-vintage"));
+
+  controller.switchTab("template");
+  assert.equal(controller.getState().tab, "modern");
+
+  controller.switchTab("spec");
+  assert.equal(controller.getState().tab, "spec");
+  const specEditor = dialogEl.querySelector('[data-computer-role="spec-editor"]');
+  assert.ok(specEditor);
+  assert.ok(specEditor.value.includes('Title is "Herbarium"'));
+
+  controller.switchTab("shell");
+  assert.equal(controller.getState().tab, "vintage");
+});
+
+test("CLI Shell REPL executes ls, status, cd /route, open, new, fork, return, exit and command history", async () => {
+  const doc = makeMiniDom();
+  const dialogEl = doc.createElement("dialog");
+  const scene = makeHerbariumScene(true);
+  const runCalls = [];
+  let forkCalls = 0;
+  let returnCalls = 0;
+  let closeReason = null;
+
+  const controller = createComputerScreenController({
+    dialogEl,
+    doc,
+    onRunCommand: async (cmd) => {
+      runCalls.push(cmd);
+      return { ok: true, output: `Executed ${cmd}` };
+    },
+    onForkWorld: async () => {
+      forkCalls += 1;
+      return { ok: true, message: "Forked test world." };
+    },
+    onPortalReturn: async () => {
+      returnCalls += 1;
+      return { ok: true, message: "Returned to hub." };
+    },
+    onClose: (reason) => {
+      closeReason = reason;
+    },
+  });
+
+  controller.open(scene, { tab: "shell", vintageMode: "cli-shell" });
+  assert.equal(controller.getState().tab, "vintage");
+  assert.equal(controller.getState().vintageMode, "cli-shell");
+
+  const runCli = async (commandText) => {
+    const input = dialogEl.querySelector('[data-computer-role="cli-input"]');
+    const form = dialogEl.querySelector("form");
+    assert.ok(input && form, `Missing CLI input/form for command: ${commandText}`);
+    input.value = commandText;
+    await form.dispatch("submit");
+  };
+
+  await runCli("ls");
+  await runCli("status");
+  await runCli("cd /archive");
+  assert.deepEqual(runCalls, ["go /archive"]);
+
+  await runCli("fork");
+  assert.equal(forkCalls, 1);
+
+  await runCli("return");
+  assert.equal(returnCalls, 1);
+
+  // History navigation via ArrowUp / ArrowDown
+  const histInput = dialogEl.querySelector('[data-computer-role="cli-input"]');
+  histInput.dispatch("keydown", { key: "ArrowUp" });
+  assert.equal(histInput.value, "return");
+  histInput.dispatch("keydown", { key: "ArrowUp" });
+  assert.equal(histInput.value, "fork");
+  histInput.dispatch("keydown", { key: "ArrowDown" });
+  assert.equal(histInput.value, "return");
+
+  await runCli("open gentian");
+  assert.equal(controller.getState().tab, "form");
+  assert.equal(controller.getState().recordIndex, 1);
+
+  controller.switchTab("shell");
+  await runCli("new specimen");
+  assert.equal(controller.getState().tab, "form");
+  assert.equal(controller.getState().isNewRecord, true);
+
+  controller.switchTab("shell");
+  await runCli("exit");
+  assert.equal(closeReason, "cli-exit");
+  assert.equal(controller.getState().open, false);
+});
+
+test("Escape and Step Back restore previous focus and preserve active world route & edits without mutating world state", () => {
+  const doc = makeMiniDom();
+  const triggerBtn = doc.createElement("button");
+  triggerBtn.focus();
+  assert.equal(doc.activeElement, triggerBtn);
+
+  const dialogEl = doc.createElement("dialog");
+  const scene = makeHerbariumScene(true);
+  const closedEvents = [];
+
+  const controller = createComputerScreenController({
+    dialogEl,
+    doc,
+    specSource: '#lang lsl\nTitle "Herbarium".',
+    onClose: (reason, snap) => closedEvents.push({ reason, snap }),
+  });
+
+  controller.open(scene, { previousFocusElement: triggerBtn, tab: "spec" });
+  assert.equal(controller.getState().open, true);
+  assert.equal(scene.room.route, "/conservatory");
+
+  dialogEl.dispatch("keydown", { key: "Escape" });
+  assert.equal(controller.getState().open, false);
+  assert.equal(closedEvents[0].reason, "escape");
+  assert.equal(closedEvents[0].snap.activeRoomId, "conservatory-hall");
+  assert.equal(doc.activeElement, triggerBtn);
+  assert.equal(scene.room.route, "/conservatory");
+
+  controller.open(scene, { previousFocusElement: triggerBtn, tab: "form" });
+  const stepBackBtn = dialogEl.querySelector('[data-computer-action="step-back"]');
+  assert.ok(stepBackBtn);
+  stepBackBtn.dispatch("click");
+  assert.equal(controller.getState().open, false);
+  assert.equal(closedEvents[1].reason, "step-back");
+  assert.equal(closedEvents[1].snap.activeRoomId, "conservatory-hall");
+  assert.equal(doc.activeElement, triggerBtn);
+  assert.equal(scene.room.route, "/conservatory");
+});
+
+test("Form edits sync immediately into Datasheet view and update scene records", async () => {
+  const doc = makeMiniDom();
+  const dialogEl = doc.createElement("dialog");
+  let scene = makeHerbariumScene(true);
+
+  const controller = createComputerScreenController({
+    dialogEl,
+    doc,
+    onExecuteAction: async ({ verb, direct, payload }) => {
+      if (verb === "update") {
+        scene = {
+          ...scene,
+          recordsByKind: {
+            ...scene.recordsByKind,
+            specimen: scene.recordsByKind.specimen.map((t) =>
+              t.id === direct ? { ...t, properties: { ...t.properties, ...payload } } : t,
+            ),
+          },
+        };
+        return { ok: true, status: 200, scene, messages: ["Saved."] };
+      }
+      return { ok: true, status: 200, scene };
+    },
+  });
+
+  controller.open(scene, { tab: "form" });
+  const formNotes = dialogEl.querySelector('[data-prop-name="notes"]');
+  assert.ok(formNotes, "Expected notes input in Form View");
+  formNotes.value = "coastal chalk marsh";
+  await formNotes.dispatch("input");
+
+  const saveBtn = dialogEl.querySelector('[data-computer-role="save-record"]');
+  assert.ok(saveBtn, "Expected save-record button in Form View");
+  await saveBtn.dispatch("click");
+  await new Promise((r) => setTimeout(r, 0));
+
+  controller.switchTab("datasheet");
+  const tableText = dialogEl.querySelector("table")?.textContent || "";
+  assert.ok(tableText.includes("coastal chalk marsh"), `Datasheet missing updated value: ${tableText}`);
+});
