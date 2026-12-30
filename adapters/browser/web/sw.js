@@ -4,8 +4,8 @@
  * root Edge origins and GitHub Pages subpath origins cache identically.
  */
 
-const SHELL_CACHE = "lsl-shell-v29";
-const PAGES_CACHE = "lsl-pages-v29";
+const SHELL_CACHE = "lsl-shell-v30";
+const PAGES_CACHE = "lsl-pages-v30";
 const VALID_CACHES = new Set([SHELL_CACHE, PAGES_CACHE]);
 
 const PRECACHE_MANIFEST_PATH = "./sw-precache-manifest.json";
@@ -236,8 +236,8 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.includes("/api/")) {
     return;
   }
-  // Cache heavy optional TTS weights/WASM and high-res posters lazily on first fetch.
-  if (/(?:^|\/)assets\/(?:tts|posters)\//.test(url.pathname)) {
+  // Cache heavy optional TTS weights/WASM, posters, and catalog thumbnails lazily on first fetch.
+  if (/(?:^|\/)assets\/(?:tts|posters|nsfw\/img)\//.test(url.pathname)) {
     event.respondWith(handleStaleWhileRevalidate(request));
     return;
   }

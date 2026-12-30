@@ -24,6 +24,10 @@ run = 'node scripts/run-racket.mjs raco test -j 4 tests/'
 description = "Start the native Racket HTTP + SQLite server for Leftys CRUD Bar"
 run = 'node scripts/run-racket.mjs racket adapters/server/main.rkt'
 
+[tasks.shop]
+description = "Start the native Racket server directly on the 1,024-SKU offline NextStar Shop"
+run = 'node scripts/run-racket.mjs racket adapters/server/main.rkt --world examples/nsfw-catalog.lsl'
+
 [tasks.artisan]
 description = "Run Laravel artisan-style CLI (route:list, migrate, tinker, serve)"
 run = 'node scripts/run-racket.mjs racket adapters/cli/artisan.rkt'

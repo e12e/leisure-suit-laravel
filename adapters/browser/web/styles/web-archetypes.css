@@ -545,4 +545,48 @@
       grid-template-columns: minmax(0, 1fr);
     }
   }
+
+  .catalog-pack-panel {
+    margin-block-start: 1rem;
+    padding: 0.9rem 1rem;
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .catalog-pack-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    justify-content: space-between;
+  }
+
+  .catalog-pack-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .catalog-pack-search {
+    flex: 1 1 220px;
+    min-inline-size: 0;
+  }
+
+  .catalog-pack-category {
+    flex: 0 1 240px;
+    max-inline-size: 100%;
+  }
+
+  .catalog-pack-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 0.75rem;
+  }
+
+  .catalog-pack-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+  }
 }

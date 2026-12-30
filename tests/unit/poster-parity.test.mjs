@@ -83,8 +83,8 @@ test("manifest.json and sw.js configure aligned SCI/Noir posterMounts and lazy r
   );
   const swText = fs.readFileSync(path.join(WEB_DIR, "sw.js"), "utf8");
   assert.ok(
-    swText.includes("assets\\/(?:tts|posters)\\/") && swText.includes("handleStaleWhileRevalidate"),
-    "sw.js should cache poster assets lazily on first fetch via handleStaleWhileRevalidate",
+    swText.includes("assets\\/(?:tts|posters|nsfw\\/img)\\/") && swText.includes("handleStaleWhileRevalidate"),
+    "sw.js should cache poster and catalog assets lazily on first fetch via handleStaleWhileRevalidate",
   );
 
   for (const key of ["alley", "back-alley", "bar", "leftys-bar", "vip", "vip-lounge", "flopperus-loft"]) {

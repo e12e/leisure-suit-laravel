@@ -56,6 +56,7 @@
     "app.js"
     "stage.js"
     "modes.js"
+    "modes/catalog-pack.js"
     "modes/lsl-editor.js"
     "map.js"
     "storage.js"
@@ -135,6 +136,7 @@
     "assets/bar.svg"
     "assets/vip.svg"
     "assets/flopperus.svg"
+    "assets/nsfw/catalog-pack.json"
     "assets/nsfw/tool-storage.svg"
     "assets/nsfw/hand-tools.svg"
     "assets/nsfw/test-measurement.svg"
@@ -360,7 +362,8 @@
         [(equal? (car parts) "assets")
          (cond
            [(or (string-prefix? rel "assets/tts/")
-                (string-prefix? rel "assets/posters/"))
+                (string-prefix? rel "assets/posters/")
+                (string-prefix? rel "assets/nsfw/img/"))
             ;; Cached lazily on first fetch in sw.js to keep initial SW install fast.
             (void)]
            [(and (string-suffix? rel "-plate.png")

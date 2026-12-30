@@ -80,5 +80,5 @@ test("app.js lazy-loads heavy modal modules and sw.js caches TTS/posters lazily 
   const precacheBlock = swJs.slice(swJs.indexOf("PRECACHE_REL_PATHS"), swJs.indexOf("function resolveRelativeUrl"));
   assert.equal(precacheBlock.includes("./assets/tts/weights/v3.pdn"), false);
   assert.equal(precacheBlock.includes("./assets/posters/"), false);
-  assert.ok(swJs.includes('assets\\/(?:tts|posters)\\/'));
+  assert.ok(swJs.includes('assets\\/(?:tts|posters|nsfw\\/img)\\/'));
 });

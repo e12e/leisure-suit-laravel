@@ -2,7 +2,7 @@
 
 Title is "NextStar For Workgroups 3.11".
 Subtitle is "Enterprise Industrial Supply Catalog (NSFW)".
-Intro is "Curated 12-SKU browser showcase of the NextStar For Workgroups 3.11 storefront, paired with the full 1,008,768-SKU standalone Racket CS and SQLite WAL server in e12e/open-letter-web-devs (local Docker/CLI). Browse industrial supplies, log a purchase requisition, inspect 4-store Docker telemetry, or switch between Web, Game, and Build modes.".
+Intro is "1,024-SKU offline browser storefront for NextStar For Workgroups 3.11 with real local WebP product images (paired with the 1,008,768-SKU standalone Racket CS and SQLite WAL server in e12e/open-letter-web-devs). Filter categories, search SKUs, log a purchase requisition, inspect 4-store Docker telemetry, or switch between Web, Game, and Build modes.".
 Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
@@ -21,7 +21,7 @@ A Requisition is a kind of content.
 A Requisition has a required text called po-number and a text called cost-center and a text called status and a markdown called notes and a boolean called published.
 
 A WorkgroupNotice is a kind of content.
-A WorkgroupNotice has a required text called title and a unique slug called slug and a markdown called body and a boolean called published.
+A WorkgroupNotice has a required text called title and a unique slug called slug and a text called catalog-pack and a markdown called body and a boolean called published.
 
 # Rooms & Routes
 Catalog is a room at "/catalog".
@@ -66,7 +66,7 @@ Lighter Fluid is a thing in Catalog.
 The description of Lighter Fluid is "A tarnished lighter-fluid flask emitting a direct return portal back to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar).".
 The hotspot of Lighter Fluid is at 8, 72 size 14 by 12.
 
-Catalog Overview is a WorkgroupNotice in Catalog with title "NextStar For Workgroups 3.11 Showcase" and slug "catalog-overview" and body "## Curated Browser Showcase vs. Native 1,008,768-SKU Server\n\nThis interactive storefront runs directly inside Leisure Suit Laravel using 12 curated industrial SKUs with offline SVG illustrations persisted in browser IndexedDB (or Edge D1 when published).\n\nThe full 1,008,768-SKU standalone server with SQLite WAL, Phase-1 Zope TAL/METAL templates (`0 B` client JS), and HTTP/1.1 wire caching lives in [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (`nsfw-lsl/`, run locally via Docker or Racket CLI; see `docs/NSFW_HOSTING_INVESTIGATION.md` for hosting trade-offs).\n\n- Review [[benchmark-telemetry|1-vCPU Docker Benchmark Telemetry]]\n- Read [[zero-js-architecture|Five Production Tuning Patterns]]\n- Check [[requisition-policy|Workgroup Requisition Policy]] or return to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar)." and published true.
+Catalog Overview is a WorkgroupNotice in Catalog with title "NextStar For Workgroups 3.11 Showcase" and slug "catalog-overview" and catalog-pack "./assets/nsfw/catalog-pack.json" and body "## Offline 1,024-SKU Catalog vs. Native 1,008,768-SKU Server\n\nThis storefront ships 1,024 real NextStar SKUs with deduplicated local 96px WebP product images via `./assets/nsfw/catalog-pack.json` (plus 12 editable `#lang lsl` CRUD records in browser IndexedDB or Edge D1).\n\nThe full 1,008,768-SKU standalone server with SQLite WAL, Phase-1 compiled Zope TAL/METAL templates (`0 B` client JS), opt-in `:param~` WAF rules, and all 2,587 mirrored local/CDN WebP images (`50 MB`) lives in [`e12e/open-letter-web-devs`](https://github.com/e12e/open-letter-web-devs) (`nsfw-lsl/`, run locally via Docker or Racket CLI).\n\n- Review [[benchmark-telemetry|1-vCPU Docker Benchmark Telemetry]]\n- Read [[zero-js-architecture|Five Production Tuning Patterns]]\n- Check [[requisition-policy|Workgroup Requisition Policy]] or return to [Lefty's CRUD Bar](lsl://world/leftys-bar/bar)." and published true.
 The description of Catalog Overview is "Overview contrasting this 12-SKU browser storefront with the standalone 1,008,768-SKU nsfw-lsl binary.".
 The hotspot of Catalog Overview is at 12, 24 size 14 by 14.
 
@@ -126,7 +126,7 @@ Requisition Policy is a WorkgroupNotice in Requisitions with title "Workgroup Re
 The description of Requisition Policy is "Server-side validation and SQLite WAL commit policy for purchase requisitions.".
 The hotspot of Requisition Policy is at 56, 34 size 18 by 18.
 
-Benchmark Telemetry is a WorkgroupNotice in Telemetry with title "1-vCPU Docker Benchmark Telemetry" and slug "benchmark-telemetry" and body "## 4-Store Apples-to-Apples Docker Comparison (1,008,768 SKUs)\n\nMeasured back-to-back on the same Colima ARM64 Linux host (`--cpuset-cpus=0 --memory=6g` store container, `oha v1.17.0` on `--cpuset-cpus=1`, `SECONDS_PER=10`, identical `data.zip` import and 5 upstream routes):\n\n| Store | Image Size | c=16 rps | c=64 rps | c=512 rps | c=64 p95 | Peak RSS | Max Err |\n|---|---:|---:|---:|---:|---:|---:|---:|\n| NSFW-LSL Parity (Racket CS) | 67.1 MB | 70,518 | 72,319 | 73,189 | 1.00 ms | 255 MB | 0.00% |\n| data-faster-go (Go 1.25 + templ) | 118.5 MB | 66,502 | 66,075 | 63,441 | 1.78 ms | 65 MB | 0.00% |\n| datastar-js (Bun + Hono) | 227.9 MB | 11,221 | 19,182 | 11,914 | 6.06 ms | 353 MB | 0.01% |\n| Remix 3 (Node 24) | 1,062.4 MB | 503 | 391 | 301 | 279.33 ms | 1,431 MB | 0.47% |\n\nNote: `nix/` and `flake.nix` in the fork remain upstream's untouched 3-store flake; the 4-store apples-to-apples harness is `docker/Dockerfile.*` + `bench/docker-ramp.sh`." and published true.
+Benchmark Telemetry is a WorkgroupNotice in Telemetry with title "1-vCPU Docker Benchmark Telemetry" and slug "benchmark-telemetry" and body "## 4-Store Apples-to-Apples Docker Comparison (1,008,768 SKUs, 2026-12-30)\n\nMeasured back-to-back on the same Colima ARM64 Linux host (`--cpuset-cpus=0 --memory=6g` store container, `oha` on `--cpuset-cpus=1`, `SECONDS_PER=10`, identical `data.zip` import and local `/img/{48,256}` WebP mirror):\n\n| Store | Image Size | Static c=64 | Static c=512 | Auth c=64 | Uncached-1M c=64 | Peak RSS (Auth) |\n|---|---:|---:|---:|---:|---:|---:|\n| NSFW-LSL (`d457e73`, `br`) | 67.5 MB | 89,459 rps | 90,093 rps | 2,450 rps | 4,873 rps* | 261 MB |\n| `datastar-js` (Bun + Hono) | 258.4 MB | 136,481 rps | 39,035 rps | 2,288 rps | 2,661 rps | 136 MB |\n| `data-faster-go` (Go 1.25 + templ) | 113.3 MB | 68,936 rps | 65,635 rps | 1,983 rps | 1,787 rps | 33 MB |\n| `Remix 3` (Node 24, `PAGE_CACHE=0`) | 157.3 MB | 409 rps | 170 rps | 536 rps | 744 rps | 400 MB |\n\n*Caddy 2.11 TLS (`0.00%` err, `c=64`): `nsfw` `h1` `15,555 rps` (`p95` `7.63 ms`), `h2` `10,660 rps` (`p95` `12.74 ms`). Dynamic `uncached-1m` `nsfw` error rate dropped from `4.13%` to `0.17%` (`4/2,000` URLs containing literal quotes encoded to `%22` by `oha`); `auth` and static runs are `0.00%` errors." and published true.
 The description of Benchmark Telemetry is "1-vCPU ARM64 Docker parity numbers and harness methodology across all four stores.".
 The hotspot of Benchmark Telemetry is at 38, 34 size 22 by 20.
 

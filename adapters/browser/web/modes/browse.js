@@ -14,6 +14,10 @@ import {
   resolveFeedSchemaKinds,
   syncFeedIntoApp,
 } from "../rss-client.js";
+import {
+  buildCatalogPackSection,
+  findCatalogPackUrl,
+} from "./catalog-pack.js";
 import { getMapThemeForWorld } from "../map.js";
 import {
   computeBacklinks,
@@ -2416,6 +2420,10 @@ export function renderBrowseView(ctx) {
     browsePanels.push(feedPanel);
   }
   browsePanels.push(searchPanel, recordsContainer);
+  const catalogPackUrl = findCatalogPackUrl(allThings);
+  if (catalogPackUrl) {
+    browsePanels.push(buildCatalogPackSection(doc, catalogPackUrl, { app, onAnnounce }));
+  }
   browseContentEl.replaceChildren(...browsePanels);
 
   if (browseState.pendingFocusTarget === "index") {
