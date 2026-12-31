@@ -1027,6 +1027,20 @@
           (not (ps-peek-is? ps 'AN 2))
           (not (ps-peek-is? ps 'CARDINAL 2)))
      (parse-string-stmt! ps 'soundtrack-stmt "Soundtrack")]
+    [(and (ps-peek-word-ci? ps 0 "splash")
+          (ps-peek-is? ps 'IS 1)
+          (not (ps-peek-is? ps 'A 2))
+          (not (ps-peek-is? ps 'AN 2))
+          (not (ps-peek-is? ps 'CARDINAL 2))
+          (not (and (token-exit-dir? (ps-peek ps 2)) (ps-peek-is? ps 'OF 3))))
+     (parse-splash-stmt! ps)]
+    [(and (ps-peek-word-ci? ps 0 "splash")
+          (ps-peek-word-ci? ps 1 "mode")
+          (ps-peek-is? ps 'IS 2)
+          (not (ps-peek-is? ps 'A 3))
+          (not (ps-peek-is? ps 'AN 3))
+          (not (ps-peek-is? ps 'CARDINAL 3)))
+     (parse-splash-mode-stmt! ps)]
     [(and (ps-peek-word-ci? ps 0 "design")
           (ps-peek-is? ps 'IS 1)
           (not (ps-peek-is? ps 'A 2))
@@ -1110,6 +1124,11 @@
     [(and (memq (tok-type t0) '(THE_CAP THE))
           (ps-peek-word-ci? ps 1 "visual")
           (ps-peek-word-ci? ps 2 "prompt")
+          (ps-peek-is? ps 'OF 3))
+     (parse-prop-assign! ps)]
+    [(and (memq (tok-type t0) '(THE_CAP THE))
+          (ps-peek-word-ci? ps 1 "splash")
+          (ps-peek-word-ci? ps 2 "mode")
           (ps-peek-is? ps 'OF 3))
      (parse-prop-assign! ps)]
     [(and (memq (tok-type t0) '(THE_CAP THE))

@@ -786,11 +786,11 @@
   (safe-reverse acc))
 
 (define hl-unambiguous-headers
-  '("title" "subtitle" "intro" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
+  '("title" "subtitle" "intro" "splash" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
     "include" "transclude" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"))
 
 (define hl-stmt-starters
-  '("title" "subtitle" "intro" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
+  '("title" "subtitle" "intro" "splash" "default" "deploy" "template" "layout" "slot" "theme" "design" "companion" "map" "soundtrack" "status"
     "include" "transclude" "understand" "every" "allow" "before" "after" "check" "instead" "carry" "report"
     "to" "a" "an" "the"))
 
@@ -954,7 +954,7 @@
    '("thing" "content" "person" "scenery" "map"))
   (safe-for-each
    (lambda (ps) (set! prop-syms (hash-set prop-syms ps #t)))
-   '(description backdrop soundtrack route motif portable visual-prompt name title))
+   '(description backdrop soundtrack route motif portable visual-prompt splash splash-mode name title))
 
   (define (collect-into! cur-vec cur-stmts)
     (define (rt-at idx) (vector-ref cur-vec idx))
@@ -1159,6 +1159,8 @@
                (cond
                  [(and (= of-pos 3) (string=? lw1 "visual") (string=? lw2 "prompt"))
                   (add-prop! "visual-prompt")]
+                 [(and (= of-pos 3) (string=? lw1 "splash") (string=? lw2 "mode"))
+                  (add-prop! "splash-mode")]
                  [(= of-pos 2)
                   (add-prop! (word-at r1))])
                (define targ-ws (strip-the-words (slice-words idxs (+ of-pos 1) is-pos)))
@@ -1435,6 +1437,8 @@
   (define saw-allow-go? #f)
   (define allow-expect-verb? #f)
   (define allow-after-comma? #f)
+  (define splash-after-is? #f)
+  (define splash-expect-mode? #f)
   (define force-next-count 0)
   (define force-next-cat "control")
 
@@ -1456,6 +1460,8 @@
     (set! saw-allow-go? #f)
     (set! allow-expect-verb? #f)
     (set! allow-after-comma? #f)
+    (set! splash-after-is? #f)
+    (set! splash-expect-mode? #f)
     (set! force-next-count 0))
 
   (define (is-active-param? w)
@@ -1531,8 +1537,12 @@
             (set! saw-rule-target-word? #t))
           (push-out! "direction" raw-w (rtok-line rt) (rtok-col rt))
           (+ idx 1)]
-         ;; 2-word visual prompt in property position
+         ;; 2-word visual prompt / splash mode in property position
          [(and (string=? lw "visual") (string=? lw1 "prompt")
+               (or (is-prop-ctx? idx) (string=? lw2 "of")))
+          (emit-span-cat! idx n1 "subject")
+          (+ n1 1)]
+         [(and (string=? lw "splash") (string=? lw1 "mode")
                (or (is-prop-ctx? idx) (string=? lw2 "of")))
           (emit-span-cat! idx n1 "subject")
           (+ n1 1)]
@@ -1725,6 +1735,25 @@
                     (string=? lw1 "is"))
                (push-out! "control" raw-w rline rcol)
                (set! i (+ i 1))]
+              [(and (string=? lw "splash")
+                    (string=? lw1 "is")
+                    (not (member lw2 '("a" "an")))
+                    (not (and (member lw2 hl-exit-dirs-list)
+                              (string=? (lw-at (next-nw n2)) "of"))))
+               (push-out! "control" raw-w rline rcol)
+               (set! stmt-kind 'splash-stmt)
+               (set! i (+ i 1))]
+              [(and (string=? lw "splash")
+                    (string=? lw1 "mode")
+                    (string=? lw2 "is")
+                    (let ([n3 (next-nw n2)])
+                      (and (not (member (lw-at n3) '("a" "an")))
+                           (not (member (lw-at n3) '("north" "south" "east" "west"))))))
+               (push-out! "control" raw-w rline rcol)
+               (set! force-next-count 1)
+               (set! force-next-cat "control")
+               (set! stmt-kind 'splash-mode-stmt)
+               (set! i (+ i 1))]
               [(and (string=? lw "layout") (eq? (kind-at n1) 'STRING))
                (push-out! "control" raw-w rline rcol)
                (set! stmt-kind 'layout-stmt)
@@ -1823,7 +1852,12 @@
                   (set! force-next-cat "control")]
                  [(string=? lw1 "hotspot")
                   (set! force-next-count 1)
-                  (set! force-next-cat "control")])
+                  (set! force-next-cat "control")]
+                 [(and (string=? lw1 "splash") (string=? lw2 "of"))
+                  (set! stmt-kind 'the-splash-target)]
+                 [(and (string=? lw1 "splash") (string=? lw2 "mode")
+                       (string=? (lw-at (next-nw n2)) "of"))
+                  (set! stmt-kind 'the-splash-mode)])
                (set! i (+ i 1))]
               [else
                (set! i (classify-general-word! i))])
@@ -1834,6 +1868,66 @@
                 (push-out! "control" raw-w rline rcol)
                 (push-out! "identifier" raw-w rline rcol))
             (set! i (+ i 1))
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'splash-stmt)
+            (define lw (str-downcase raw-w))
+            (cond
+              [(string=? lw "is")
+               (push-out! "control" raw-w rline rcol)]
+              [(string=? lw "showing")
+               (set! splash-expect-mode? #t)
+               (push-out! "control" raw-w rline rcol)]
+              [(and splash-expect-mode? (member lw '("once" "always" "guest")))
+               (set! splash-expect-mode? #f)
+               (push-out! "type" raw-w rline rcol)]
+              [else
+               (set! i (- (classify-general-word! i) 1))])
+            (set! i (+ i 1))
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'splash-mode-stmt)
+            (define lw (str-downcase raw-w))
+            (cond
+              [(string=? lw "is")
+               (set! splash-expect-mode? #t)
+               (push-out! "control" raw-w rline rcol)]
+              [(and splash-expect-mode? (member lw '("once" "always" "guest")))
+               (set! splash-expect-mode? #f)
+               (push-out! "type" raw-w rline rcol)]
+              [else
+               (set! i (- (classify-general-word! i) 1))])
+            (set! i (+ i 1))
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'the-splash-target)
+            (define lw (str-downcase raw-w))
+            (cond
+              [(and (not splash-after-is?) (string=? lw "is"))
+               (set! splash-after-is? #t)
+               (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(and splash-after-is? (string=? lw "showing"))
+               (set! splash-expect-mode? #t)
+               (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(and splash-expect-mode? (member lw '("once" "always" "guest")))
+               (set! splash-expect-mode? #f)
+               (push-out! "type" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [else
+               (set! i (classify-general-word! i))])
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'the-splash-mode)
+            (define lw (str-downcase raw-w))
+            (cond
+              [(and (not splash-expect-mode?) (string=? lw "is"))
+               (set! splash-expect-mode? #t)
+               (push-out! "control" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [(and splash-expect-mode? (member lw '("once" "always" "guest")))
+               (set! splash-expect-mode? #f)
+               (push-out! "type" raw-w rline rcol)
+               (set! i (+ i 1))]
+              [else
+               (set! i (classify-general-word! i))])
             (outer (+ step 1))]
            [(eq? stmt-kind 'slot-stmt)
             (define lw (str-downcase raw-w))

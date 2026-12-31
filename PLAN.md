@@ -16,7 +16,7 @@
 - [`README.md`](README.md) — System overview, benchmark summary, live demo targets, showcase worlds, and quickstart commands.
 - [`docs/GOALS.md`](docs/GOALS.md) — Core goals, multi-user sandbox direction, and non-goals.
 - [`docs/GAME_DESIGN.md`](docs/GAME_DESIGN.md) — Setting, opening loop, room topology, and drinks tour grounded in `examples/leftys-crud-bar.lsl`.
-- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (`0001`–`0031`).
+- [`docs/adr/README.md`](docs/adr/README.md) — Architecture Decision Records (`0001`–`0032`).
 - [`docs/tutorial/README.md`](docs/tutorial/README.md) — 12-chapter `#lang lsl` handbook synced with `examples/webapp-tutorial.lsl`.
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — Static export, native Racket + SQLite/Docker, and Cloudflare Workers + D1 self-hosting guide.
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) and [`docs/security/PRE_LAUNCH_SECURITY_REVIEW.md`](docs/security/PRE_LAUNCH_SECURITY_REVIEW.md) — Security audit and pre-launch review.

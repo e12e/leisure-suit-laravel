@@ -508,9 +508,9 @@ export function registerTests(suite) {
         assert.equal(await page.isInert("#wizard-view", "#wizard-view"), true);
 
         const cards = await page.eval(() =>
-          Array.from(document.querySelectorAll("#browse-content .record-card")).map((c) => ({
-            title: (c.querySelector(".record-card-title")?.textContent || "").trim(),
-            body: (c.querySelector(".record-body")?.textContent || "").trim(),
+          Array.from(document.querySelectorAll("#browse-content .record-card, #browse-content .blog-lead-card")).map((c) => ({
+            title: (c.querySelector(".record-card-title, .blog-lead-title")?.textContent || "").trim(),
+            body: (c.querySelector(".record-body, .blog-lead-excerpt")?.textContent || "").trim(),
             full: (c.textContent || "").trim(),
           })),
         );
@@ -521,24 +521,30 @@ export function registerTests(suite) {
         }
 
         const filtered = await page.eval(() => {
-          const btns = Array.from(document.querySelectorAll("#browse-content button")).filter(
-            (b) => !b.closest(".record-card") && !b.inert && !b.closest("[inert]"),
-          );
+          const btns = Array.from(
+            document.querySelectorAll("#browse-content button, #browse-sitemap-sidebar button"),
+          ).filter((b) => !b.closest(".record-card, .blog-lead-card") && !b.inert && !b.closest("[inert]"));
           const wikiPill = btns.find((b) => /wiki archive/i.test(b.textContent || "") || b.dataset?.kind === "wikipage");
           if (!wikiPill) return false;
           wikiPill.click();
           return true;
         });
-        assert.ok(filtered, "Track B UI missing: category/kind filter pill in Browse");
+        assert.ok(filtered, "Track B UI missing: Wiki Archive navigation filter in Browse");
         const resetAll = await page.eval(() => {
-          const allBtn = Array.from(document.querySelectorAll("#browse-content button")).find(
-            (b) => !b.closest(".record-card") && !b.inert && !b.closest("[inert]") && /^all\b/i.test((b.textContent || "").trim()),
+          const allBtn = Array.from(
+            document.querySelectorAll("#browse-content button, #browse-sitemap-sidebar button"),
+          ).find(
+            (b) =>
+              !b.closest(".record-card, .blog-lead-card") &&
+              !b.inert &&
+              !b.closest("[inert]") &&
+              /^(all|dispatches|all dispatches)\b/i.test((b.textContent || "").trim()),
           );
           if (!allBtn) return false;
           allBtn.click();
           return true;
         });
-        assert.ok(resetAll, "Track B UI missing: All filter pill in Browse");
+        assert.ok(resetAll, "Track B UI missing: All/Dispatches filter reset in Browse");
 
         await openBrowseArticle(page, "Hello Racket World");
         const readerInfo = await page.eval(() => ({
@@ -567,7 +573,7 @@ export function registerTests(suite) {
         );
         await page.goBack();
         await page.waitFor(
-          () => document.querySelectorAll("#browse-content .record-card").length >= 2,
+          () => document.querySelectorAll("#browse-content .record-card, #browse-content .blog-lead-card").length >= 2,
           { timeoutMs: 2500, label: "popstate back to Browse directory" },
         );
 

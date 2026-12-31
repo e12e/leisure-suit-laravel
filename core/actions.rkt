@@ -475,6 +475,18 @@
          (inner (+ k 1))))))
   (safe-reverse acc))
 
+(define (splash->scene-hash sp)
+  (if (hash? sp)
+      (let ([t (hash-ref sp 'target (hash-ref sp "target" #f))]
+            [m (hash-ref sp 'mode (hash-ref sp "mode" "once"))])
+        (if (and (string? t) (not (string=? (str-trim t) "")))
+            (hash "target" (str-trim t)
+                  "mode" (if (and (string? m) (not (string=? (str-trim m) "")))
+                             (str-downcase (str-trim m))
+                             "once"))
+            #f))
+      #f))
+
 (define (build-scene-data state)
   (define spec (world-state-spec state))
   (define cur-room-id (world-state-current-room state))
@@ -492,7 +504,8 @@
               "visualPrompt" (or (room-def-visual-prompt rdef) #f)
               "exitHotspots" (hotspots->scene-hash (room-def-exit-hotspots rdef))
               "layout" (or (room-def-layout rdef) "")
-              "isSection" (if (room-def-section? rdef) #t #f))
+              "isSection" (if (room-def-section? rdef) #t #f)
+              "splash" (splash->scene-hash (room-def-splash rdef)))
         (hash "id" (symbol->string cur-room-id)
               "name" (symbol->string cur-room-id)
               "route" ""
@@ -504,7 +517,8 @@
               "visualPrompt" #f
               "exitHotspots" (hash)
               "layout" ""
-              "isSection" #f)))
+              "isSection" #f
+              "splash" #f)))
   (define room-things (sort-things-by-id (world-room-things state cur-room-id)))
   (define inv-things (sort-things-by-id (world-inventory state)))
   (define all-things (sort-things-by-id (world-things-list state)))
@@ -536,6 +550,7 @@
         "companionPrompt" (world-spec-companion-prompt spec)
         "mapTheme" (build-map-theme-data spec)
         "soundtrack" (world-spec-soundtrack spec)
+        "splash" (splash->scene-hash (world-spec-splash spec))
         "ledgerSummary" (build-ledger-summary state)
         "createKinds" (build-create-kinds spec)
         "room" room-hash

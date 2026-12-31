@@ -42,18 +42,224 @@ function readConfiguredCdnBase(doc, pack) {
   return raw.replace(/\/+$/, "");
 }
 
-function resolveImageUrls(pack, imageKey, doc) {
+function resolveSafeImageBase(rawBase) {
+  const fallback = "./assets/nsfw/img/";
+  const candidate = String(rawBase || "").trim();
+  if (
+    !candidate ||
+    !candidate.startsWith("./") ||
+    candidate.includes("..") ||
+    candidate.includes("\\") ||
+    /[\s?#]/.test(candidate) ||
+    /^(?:javascript|data|vbscript|file|https?):/i.test(candidate) ||
+    candidate.includes("://")
+  ) {
+    return fallback;
+  }
+  return candidate.endsWith("/") ? candidate : `${candidate}/`;
+}
+
+export function resolveCatalogImageUrls(pack, imageKey, doc) {
   const safeKey = String(imageKey || "").trim();
   if (!safeKey || safeKey.includes("..") || safeKey.includes("/") || safeKey.includes("\\")) {
     return { primary: "", fallback: "" };
   }
-  const base = String(pack?.imageBase || "./assets/nsfw/img/").trim();
-  const localUrl = `${base.endsWith("/") ? base : `${base}/`}${encodeURIComponent(safeKey)}`;
+  const base = resolveSafeImageBase(pack?.imageBase);
+  const localUrl = `${base}${encodeURIComponent(safeKey)}`;
   const cdnBase = readConfiguredCdnBase(doc, pack);
   if (cdnBase) {
     return { primary: `${cdnBase}/256/${encodeURIComponent(safeKey)}`, fallback: localUrl };
   }
   return { primary: localUrl, fallback: "" };
+}
+
+function parsePriceCents(item) {
+  if (typeof item === "number" && Number.isFinite(item)) {
+    return Math.max(0, Math.round(item));
+  }
+  if (item && typeof item === "object") {
+    if (typeof item.cents === "number" && Number.isFinite(item.cents)) {
+      return Math.max(0, Math.round(item.cents));
+    }
+    if (typeof item.price === "number" && Number.isFinite(item.price)) {
+      return Math.max(0, Math.round(item.price * 100));
+    }
+    const raw = String(item.price || "").trim();
+    if (raw) {
+      const n = Number.parseFloat(raw.replace(/[^0-9.-]/g, ""));
+      if (Number.isFinite(n)) return Math.max(0, Math.round(n * 100));
+    }
+    return 0;
+  }
+  const raw = String(item || "").trim();
+  const n = Number.parseFloat(raw.replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(n) ? Math.max(0, Math.round(n * 100)) : 0;
+}
+
+export function getCatalogCategories(pack) {
+  const items = Array.isArray(pack?.items) ? pack.items : [];
+  const counts = new Map();
+  for (const item of items) {
+    const cat = String(item?.category || "").trim();
+    if (!cat) continue;
+    counts.set(cat, (counts.get(cat) || 0) + 1);
+  }
+  if (counts.size === 0 && Array.isArray(pack?.categories)) {
+    for (const rawCat of pack.categories) {
+      const cat = String(rawCat || "").trim();
+      if (cat && !counts.has(cat)) {
+        counts.set(cat, 0);
+      }
+    }
+  }
+  return Array.from(counts.entries())
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+    .map(([name, count]) => ({ name, count }));
+}
+
+export function filterCatalogItems(pack, options = {}) {
+  const items = Array.isArray(pack?.items) ? pack.items : [];
+  const { query = "", category = "", sort = "featured" } = options || {};
+  const q = String(query || "").trim().toLowerCase();
+  const cat = String(category || "").trim().toLowerCase();
+
+  const filtered = items.filter((it) => {
+    if (!it || typeof it !== "object") return false;
+    if (cat && String(it.category || "").trim().toLowerCase() !== cat) {
+      return false;
+    }
+    if (!q) return true;
+    return (
+      String(it.title || "").toLowerCase().includes(q) ||
+      String(it.category || "").toLowerCase().includes(q) ||
+      String(it.subcategory || "").toLowerCase().includes(q) ||
+      String(it.slug || "").toLowerCase().includes(q) ||
+      String(it.summary || "").toLowerCase().includes(q)
+    );
+  });
+
+  const sortMode = String(sort || "featured").trim().toLowerCase();
+  if (sortMode === "price-asc") {
+    return [...filtered].sort((a, b) => {
+      const diff = parsePriceCents(a) - parsePriceCents(b);
+      if (diff !== 0) return diff;
+      return String(a?.title || a?.slug || "").localeCompare(
+        String(b?.title || b?.slug || ""),
+        undefined,
+        { sensitivity: "base" },
+      );
+    });
+  }
+  if (sortMode === "price-desc") {
+    return [...filtered].sort((a, b) => {
+      const diff = parsePriceCents(b) - parsePriceCents(a);
+      if (diff !== 0) return diff;
+      return String(a?.title || a?.slug || "").localeCompare(
+        String(b?.title || b?.slug || ""),
+        undefined,
+        { sensitivity: "base" },
+      );
+    });
+  }
+  if (sortMode === "title-asc") {
+    return [...filtered].sort((a, b) =>
+      String(a?.title || a?.slug || "").localeCompare(
+        String(b?.title || b?.slug || ""),
+        undefined,
+        { sensitivity: "base" },
+      ),
+    );
+  }
+  return filtered;
+}
+
+export function findCatalogSkuBySlug(pack, slug) {
+  const items = Array.isArray(pack?.items) ? pack.items : [];
+  const target = String(slug || "").trim();
+  if (!target) return null;
+  const exact = items.find((it) => it && String(it.slug || "").trim() === target);
+  if (exact) return exact;
+  const lower = target.toLowerCase();
+  return items.find((it) => it && String(it.slug || "").trim().toLowerCase() === lower) || null;
+}
+
+function tokenizeCategoryLabel(text) {
+  const stop = new Set(["and", "the", "for", "with", "from", "into", "mini", "kits", "sets"]);
+  return String(text || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 4 && !stop.has(tok));
+}
+
+export function getRelatedCatalogItems(pack, skuOrSlug, limit = 6) {
+  const items = Array.isArray(pack?.items) ? pack.items : [];
+  const target =
+    typeof skuOrSlug === "string" ? findCatalogSkuBySlug(pack, skuOrSlug) : skuOrSlug;
+  if (!target || typeof target !== "object") return [];
+  const max = Math.max(0, Math.floor(Number(limit) || 0));
+  if (max === 0) return [];
+
+  const targetSlug = String(target.slug || "").trim().toLowerCase();
+  const targetCat = String(target.category || "").trim().toLowerCase();
+  const targetSub = String(target.subcategory || "").trim().toLowerCase();
+  const targetCents = parsePriceCents(target);
+
+  const others = items.filter(
+    (it) => it && String(it.slug || "").trim().toLowerCase() !== targetSlug,
+  );
+  const sameSub = [];
+  const sameCat = [];
+  const usedSlugs = new Set();
+
+  for (const it of others) {
+    const itCat = String(it.category || "").trim().toLowerCase();
+    const itSub = String(it.subcategory || "").trim().toLowerCase();
+    if (targetCat && itCat === targetCat) {
+      usedSlugs.add(String(it.slug || "").trim().toLowerCase());
+      if (targetSub && itSub === targetSub) {
+        sameSub.push(it);
+      } else {
+        sameCat.push(it);
+      }
+    }
+  }
+
+  const primaryRelated = [...sameSub, ...sameCat];
+  if (primaryRelated.length >= Math.min(max, 4)) {
+    return primaryRelated.slice(0, max);
+  }
+
+  const targetTokens = new Set([
+    ...tokenizeCategoryLabel(target.category),
+    ...tokenizeCategoryLabel(target.subcategory),
+  ]);
+  const familyMatches = [];
+  const remaining = [];
+
+  for (const it of others) {
+    const slugKey = String(it.slug || "").trim().toLowerCase();
+    if (usedSlugs.has(slugKey)) continue;
+    const tokens = [
+      ...tokenizeCategoryLabel(it.category),
+      ...tokenizeCategoryLabel(it.subcategory),
+    ];
+    const sharedCount = tokens.reduce((acc, tok) => acc + (targetTokens.has(tok) ? 1 : 0), 0);
+    if (sharedCount > 0) {
+      familyMatches.push({ item: it, score: sharedCount, priceDiff: Math.abs(parsePriceCents(it) - targetCents) });
+    } else {
+      remaining.push({ item: it, priceDiff: Math.abs(parsePriceCents(it) - targetCents) });
+    }
+  }
+
+  familyMatches.sort((a, b) => b.score - a.score || a.priceDiff - b.priceDiff);
+  remaining.sort((a, b) => a.priceDiff - b.priceDiff);
+
+  const combined = [
+    ...primaryRelated,
+    ...familyMatches.map((e) => e.item),
+    ...remaining.map((e) => e.item),
+  ];
+  return combined.slice(0, max);
 }
 
 export async function loadCatalogPack(packUrl, fetchImpl = globalThis.fetch) {
@@ -81,15 +287,18 @@ export function clearCatalogPackCache() {
   PACK_CACHE.clear();
 }
 
-async function warmPackImagesOffline(pack, doc, statusEl, btnEl, onAnnounce) {
+export async function warmCatalogPackOffline(pack, doc, statusEl, btnEl, onAnnounce) {
   if (typeof globalThis.caches?.open !== "function") {
-    statusEl.textContent = "Offline CacheStorage unavailable in this browser context.";
-    return;
+    if (statusEl) {
+      statusEl.textContent = "Offline CacheStorage unavailable in this browser context.";
+    }
+    return { ok: false, cached: 0, skipped: 0, total: pack?.items?.length || 0 };
   }
+  const items = Array.isArray(pack?.items) ? pack.items : [];
   const keys = Array.from(
-    new Set((pack.items || []).map((it) => String(it?.imageKey || "").trim()).filter(Boolean)),
+    new Set(items.map((it) => String(it?.imageKey || "").trim()).filter(Boolean)),
   );
-  btnEl.disabled = true;
+  if (btnEl) btnEl.disabled = true;
   const cache = await globalThis.caches.open("lsl-shop-pack-v1");
   let cached = 0;
   let skipped = 0;
@@ -98,7 +307,7 @@ async function warmPackImagesOffline(pack, doc, statusEl, btnEl, onAnnounce) {
     const batch = keys.slice(i, i + batchSize);
     await Promise.allSettled(
       batch.map(async (key) => {
-        const { fallback, primary } = resolveImageUrls(pack, key, doc);
+        const { fallback, primary } = resolveCatalogImageUrls(pack, key, doc);
         const target = fallback || primary;
         if (!target) return;
         const absUrl = new URL(target, globalThis.location?.href || "http://localhost/").href;
@@ -114,13 +323,18 @@ async function warmPackImagesOffline(pack, doc, statusEl, btnEl, onAnnounce) {
         }
       }),
     );
-    statusEl.textContent = `Caching offline images: ${Math.min(i + batchSize, keys.length)}/${keys.length}...`;
+    if (statusEl) {
+      statusEl.textContent = `Caching offline images: ${Math.min(i + batchSize, keys.length)}/${keys.length}...`;
+    }
   }
-  const msg = `Shop cached offline (${cached} newly saved, ${skipped} already cached, ${pack.items.length} SKUs).`;
-  statusEl.textContent = msg;
-  btnEl.disabled = false;
-  btnEl.textContent = "Shop Cached Offline";
+  const msg = `Shop cached offline (${cached} newly saved, ${skipped} already cached, ${items.length} SKUs).`;
+  if (statusEl) statusEl.textContent = msg;
+  if (btnEl) {
+    btnEl.disabled = false;
+    btnEl.textContent = "Shop Cached Offline";
+  }
   onAnnounce?.(msg);
+  return { ok: true, cached, skipped, total: items.length, message: msg };
 }
 
 export function buildCatalogPackSection(doc, packUrl, opts = {}) {
@@ -212,7 +426,7 @@ export function buildCatalogPackSection(doc, packUrl, opts = {}) {
     const cards = slice.map((item) => {
       const card = doc.createElement("article");
       card.className = "record-card is-product-card catalog-pack-card";
-      const { primary, fallback } = resolveImageUrls(loadedPack, item.imageKey, doc);
+      const { primary, fallback } = resolveCatalogImageUrls(loadedPack, item.imageKey, doc);
       if (primary) {
         const media = doc.createElement("div");
         media.className = "product-card-media";
@@ -309,7 +523,7 @@ export function buildCatalogPackSection(doc, packUrl, opts = {}) {
   });
   cacheBtn.addEventListener("click", () => {
     if (loadedPack) {
-      warmPackImagesOffline(loadedPack, doc, statusEl, cacheBtn, onAnnounce).catch(() => {
+      warmCatalogPackOffline(loadedPack, doc, statusEl, cacheBtn, onAnnounce).catch(() => {
         statusEl.textContent = "Could not finish caching offline images.";
         cacheBtn.disabled = false;
       });

@@ -1697,6 +1697,7 @@
     [(str-prefix? trimmed "/") #t]
     [(str-prefix? trimmed "#") #t]
     [(parse-world-teleport-href trimmed) #t]
+    [(string=? (str-downcase trimmed) "lsl://tutorial") #t]
     [else
      (define colon-pos (find-url-scheme-colon trimmed))
      (cond

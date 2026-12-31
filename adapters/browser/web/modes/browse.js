@@ -14,10 +14,8 @@ import {
   resolveFeedSchemaKinds,
   syncFeedIntoApp,
 } from "../rss-client.js";
-import {
-  buildCatalogPackSection,
-  findCatalogPackUrl,
-} from "./catalog-pack.js";
+import { findCatalogPackUrl } from "./catalog-pack.js";
+import { createDefaultShopState, renderShopShell } from "./shop-view.js";
 import { getMapThemeForWorld } from "../map.js";
 import {
   computeBacklinks,
@@ -40,9 +38,11 @@ import {
   isSafeMailto,
   isSafeMediaImageUrl,
   readPropInputs,
+  readSkuSlugFromLocation,
   readWikiSlugFromLocation,
   slugifyText,
   unlockAuthWithHint,
+  writeSkuLocation,
   writeWikiLocation,
 } from "./helpers.js";
 
@@ -99,6 +99,8 @@ function navigateToArticle(ctx, thing, opts = {}) {
   const { browseState } = ctx;
   const slug = String(thing?.properties?.slug || thing?.id || "");
   const worldId = ctx?.app?.getWorldId?.() || "";
+  browseState.directoryRequested = false;
+  browseState.autoOpenedLanding = false;
   browseState.lastTriggerThingId = opts.triggerThingId || thing.id;
   browseState.selectedThingId = thing.id;
   browseState.inlineEdit = Boolean(opts.editMode);
@@ -139,6 +141,8 @@ function goBackToDirectory(ctx) {
     globalThis.window.history.back();
     return;
   }
+  browseState.directoryRequested = true;
+  browseState.autoOpenedLanding = false;
   browseState.selectedThingId = "";
   browseState.inlineEdit = false;
   browseState.inlineSubmitting = false;
@@ -154,7 +158,13 @@ function goBackToDirectory(ctx) {
   renderBrowseView(ctx);
 }
 
-function resolveBrowseArchetype(scene, blueprint, visibleThings, designView) {
+export function resolveBrowseArchetype(
+  scene,
+  blueprint,
+  visibleThings,
+  designView,
+  opts = {},
+) {
   const effectiveDesign = String(
     designView || scene?.design || blueprint?.design || "",
   )
@@ -167,8 +177,15 @@ function resolveBrowseArchetype(scene, blueprint, visibleThings, designView) {
   )
     .trim()
     .toLowerCase();
+  const allThings = Array.isArray(scene?.allThings)
+    ? scene.allThings
+    : Array.isArray(visibleThings)
+      ? visibleThings
+      : [];
+  const catalogPackUrl = opts.catalogPackUrl ?? findCatalogPackUrl(allThings);
 
   if (
+    catalogPackUrl ||
     effectiveDesign === "catalog-store" ||
     effectiveDesign === "workgroups-catalog" ||
     effectiveDesign === "storefront" ||
@@ -190,6 +207,9 @@ function resolveBrowseArchetype(scene, blueprint, visibleThings, designView) {
   if (isFeedWorld(scene, blueprint)) {
     return "feed";
   }
+  if (effectiveDesign === "editorial-blog" || effectiveDesign === "blog") {
+    return "blog";
+  }
   if (
     sitePresentation === "standard-web" ||
     effectiveDesign === "swiss-business" ||
@@ -199,6 +219,37 @@ function resolveBrowseArchetype(scene, blueprint, visibleThings, designView) {
   ) {
     return "standard-web";
   }
+
+  const explicitWikiPreset =
+    effectiveDesign === "wikipedia" ||
+    effectiveDesign === "c2wiki" ||
+    effectiveDesign === "corporate-wiki" ||
+    effectiveDesign === "docs-handbook" ||
+    sitePresentation === "corporate-wiki";
+
+  if (!opts.designOverride && !explicitWikiPreset) {
+    const kindNames = new Set([
+      ...Object.keys(scene?.kinds || {}).map((k) => String(k).toLowerCase()),
+      ...allThings.map((t) => String(t?.kind || "").toLowerCase()).filter(Boolean),
+    ]);
+    const hasPostKind = kindNames.has("post");
+    const hasWikiKind = kindNames.has("wikipage");
+    if (hasPostKind && hasWikiKind) {
+      const posts = allThings.filter(
+        (t) => String(t?.kind || "").toLowerCase() === "post",
+      );
+      const wikiPages = allThings.filter(
+        (t) => String(t?.kind || "").toLowerCase() === "wikipage",
+      );
+      if (
+        posts.length >= wikiPages.length ||
+        (posts.length >= 2 && wikiPages.length <= 4)
+      ) {
+        return "blog";
+      }
+    }
+  }
+
   if (
     sitePresentation === "wiki-design" ||
     sitePresentation === "corporate-wiki" ||
@@ -218,6 +269,78 @@ function resolveBrowseArchetype(scene, blueprint, visibleThings, designView) {
     return "feed";
   }
   return "editorial";
+}
+
+export function findWikiLandingPage(visibleThings, sitemap, room) {
+  const candidates = (Array.isArray(visibleThings) ? visibleThings : []).filter(
+    (t) => t && t.isContent !== false && !isCommentRecord(t),
+  );
+  if (candidates.length === 0) {
+    return null;
+  }
+  const exactLanding = candidates.find((t) => {
+    const slug = String(t?.properties?.slug || "").trim().toLowerCase();
+    const id = String(t?.id || "").trim().toLowerCase();
+    const title = String(t?.properties?.title || t?.name || "").trim().toLowerCase();
+    return slug === "overview" || id === "overview" || title === "overview";
+  });
+  if (exactLanding) {
+    return exactLanding;
+  }
+  const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
+  const homeRoom =
+    rooms.find((r) => {
+      const route = String(r?.route || "").trim();
+      const id = String(r?.id || "").trim().toLowerCase();
+      const name = String(r?.name || "").trim().toLowerCase();
+      return route === "/" || id === "home" || name === "home";
+    }) ||
+    (room && (room.route === "/" || String(room.name || "").trim().toLowerCase() === "home")
+      ? room
+      : null);
+  if (homeRoom?.id) {
+    return candidates.find((t) => t.roomId === homeRoom.id) || null;
+  }
+  return null;
+}
+
+function estimateReadTime(text) {
+  const words = String(text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const mins = Math.max(1, Math.round(words / 200));
+  return `${mins} min read`;
+}
+
+function getPostTimestamp(thing) {
+  const props =
+    thing?.properties && typeof thing.properties === "object" ? thing.properties : {};
+  const raw =
+    props["published-on"] ||
+    props["posted-on"] ||
+    props.publishedOn ||
+    props.postedOn ||
+    props.date ||
+    props["created-at"] ||
+    "";
+  if (!raw) return null;
+  const ms = Date.parse(String(raw));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function sortPostsReverseChronological(posts) {
+  return posts
+    .map((post, index) => ({ post, index, ts: getPostTimestamp(post) }))
+    .sort((a, b) => {
+      if (a.ts !== null && b.ts !== null && b.ts !== a.ts) {
+        return b.ts - a.ts;
+      }
+      if (a.ts !== null && b.ts === null) return -1;
+      if (a.ts === null && b.ts !== null) return 1;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.post);
 }
 
 function renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx, archetype = "editorial") {
@@ -630,8 +753,475 @@ function collectArticleComments(allThings, targetThing) {
   });
 }
 
-function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThings, worldId, ctx) {
+function buildWorldLinksFooter(doc, scene, browseState, announce, ctx) {
+  const worldLinks = Array.isArray(scene?.worldLinks) ? scene.worldLinks : [];
+  if (worldLinks.length === 0) return null;
+  const footer = doc.createElement("footer");
+  footer.className = "site-world-footer";
+  footer.setAttribute("aria-label", "Connected worlds");
+  const label = doc.createElement("span");
+  label.className = "site-world-footer-label";
+  label.textContent = "Connected worlds";
+  const linksBar = doc.createElement("div");
+  linksBar.className = "site-tools-row browse-world-links";
+  for (const wl of worldLinks) {
+    if (!wl || !wl.worldId) continue;
+    const routePath =
+      wl.roomRoute && wl.roomRoute !== "/"
+        ? wl.roomRoute.startsWith("/")
+          ? wl.roomRoute
+          : `/${wl.roomRoute}`
+        : "";
+    const wlLink = doc.createElement("a");
+    wlLink.href = `lsl://world/${encodeURIComponent(wl.worldId)}${routePath}`;
+    wlLink.className = "action-btn world-teleport-link";
+    wlLink.dataset.teleportWorld = wl.worldId;
+    wlLink.dataset.teleportRoom = wl.roomRoute || "/";
+    wlLink.textContent = wl.label || `${wl.worldId}${wl.roomRoute || ""}`;
+    wlLink.addEventListener("click", async (ev) => {
+      if (isModifiedClick(ev)) return;
+      ev?.preventDefault?.();
+      const res = await ctx.app?.teleportToWorldRoute?.(wl.worldId, wl.roomRoute || "/");
+      if (res && res.ok === false) {
+        browseState.readerOk = false;
+        browseState.readerStatus = res.messages?.[0] || "Unknown teleport target.";
+        announce?.(browseState.readerStatus);
+        renderBrowseView(ctx);
+      }
+    });
+    linksBar.append(wlLink);
+  }
+  if (linksBar.children.length === 0) return null;
+  footer.append(label, linksBar);
+  return footer;
+}
+
+function buildWikiTreeGroup(doc, sectionLabel, sectionRoute, pages, activeThingId, worldId, ctx) {
+  const details = doc.createElement("details");
+  details.className = "wiki-tree-section";
+  details.open = true;
+
+  const summary = doc.createElement("summary");
+  summary.className = "wiki-tree-summary";
+  const nameSpan = doc.createElement("span");
+  nameSpan.className = "wiki-tree-section-name";
+  nameSpan.textContent = sectionLabel;
+  summary.append(nameSpan);
+  if (sectionRoute) {
+    const routeSpan = doc.createElement("span");
+    routeSpan.className = "wiki-tree-route";
+    routeSpan.textContent = sectionRoute;
+    summary.append(routeSpan);
+  }
+  details.append(summary);
+
+  const ul = doc.createElement("ul");
+  ul.className = "wiki-tree-list";
+  for (const page of pages) {
+    const props = page.properties && typeof page.properties === "object" ? page.properties : {};
+    const pageTitle = String(props.title || props.name || page.name || page.id);
+    const isActive = activeThingId && page.id === activeThingId;
+
+    const li = doc.createElement("li");
+    li.className = "wiki-tree-item";
+    li.dataset.pageTitle = pageTitle.toLowerCase();
+
+    const link = doc.createElement("a");
+    link.href = buildArticleHref(worldId, page);
+    link.className = isActive ? "wiki-tree-link is-active" : "wiki-tree-link";
+    link.dataset.wikiPageId = page.id;
+    link.textContent = pageTitle;
+    if (isActive) {
+      link.setAttribute("aria-current", "page");
+    }
+    link.addEventListener("click", (ev) => {
+      if (isModifiedClick(ev)) return;
+      ev?.preventDefault?.();
+      navigateToArticle(ctx, page, { triggerThingId: page.id });
+      ctx.announce?.(`Opened ${pageTitle}.`);
+    });
+    li.append(link);
+    ul.append(li);
+  }
+  details.append(ul);
+  return details;
+}
+
+function renderWikiNavigationSidebar(doc, targetEl, opts) {
+  const { sitemap, visibleThings, selectedThing, scene, worldId, browseState, ctx, mapController } = opts;
+  if (!targetEl) return;
+
+  if (browseState.showRouteMap && mapController) {
+    const theme = getMapThemeForWorld(worldId, scene);
+    mapController.renderSidebar(sitemap, theme, targetEl);
+    const backTreeBtn = doc.createElement("button");
+    backTreeBtn.type = "button";
+    backTreeBtn.id = "wiki-back-to-tree-btn";
+    backTreeBtn.className = "action-btn wiki-sidebar-toggle-btn";
+    backTreeBtn.textContent = "← Page Tree";
+    backTreeBtn.addEventListener("click", () => {
+      browseState.showRouteMap = false;
+      renderBrowseView(ctx);
+    });
+    targetEl.prepend?.(backTreeBtn) ?? targetEl.append(backTreeBtn);
+    return;
+  }
+
+  const wrap = doc.createElement("div");
+  wrap.className = "wiki-nav-tree";
+
+  const header = doc.createElement("div");
+  header.className = "section-bar wiki-nav-header";
+  const h3 = doc.createElement("h3");
+  h3.textContent = "Pages";
+  const allBtn = doc.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "action-btn wiki-all-pages-btn";
+  allBtn.textContent = "Directory";
+  allBtn.addEventListener("click", () => {
+    browseState.directoryRequested = true;
+    browseState.autoOpenedLanding = false;
+    browseState.selectedThingId = "";
+    browseState.roomFilter = "";
+    browseState.scope = "all";
+    renderBrowseView(ctx);
+  });
+  header.append(h3, allBtn);
+  wrap.append(header);
+
+  const filterInput = doc.createElement("input");
+  filterInput.type = "search";
+  filterInput.id = "wiki-tree-filter-input";
+  filterInput.className = "wiki-tree-filter";
+  filterInput.placeholder = "Filter pages...";
+  filterInput.setAttribute("aria-label", "Filter wiki pages");
+  filterInput.value = browseState.wikiTreeFilter || "";
+  wrap.append(filterInput);
+
+  const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
+  const contentPages = visibleThings.filter(
+    (t) => t && t.isContent !== false && !isCommentRecord(t),
+  );
+  const grouped = new Map();
+  for (const r of rooms) {
+    grouped.set(r.id, []);
+  }
+  const unassigned = [];
+  for (const page of contentPages) {
+    if (page.roomId && grouped.has(page.roomId)) {
+      grouped.get(page.roomId).push(page);
+    } else {
+      unassigned.push(page);
+    }
+  }
+
+  const treeSectionsWrap = doc.createElement("nav");
+  treeSectionsWrap.className = "wiki-tree-nav";
+  treeSectionsWrap.setAttribute("aria-label", "Handbook sections and pages");
+
+  const sectionDetails = [];
+  for (const r of rooms) {
+    const pages = grouped.get(r.id) || [];
+    if (pages.length === 0) continue;
+    const sec = buildWikiTreeGroup(
+      doc,
+      r.name || r.id,
+      r.route || "",
+      pages,
+      selectedThing?.id || "",
+      worldId,
+      ctx,
+    );
+    sectionDetails.push(sec);
+    treeSectionsWrap.append(sec);
+  }
+  if (unassigned.length > 0) {
+    const sec = buildWikiTreeGroup(
+      doc,
+      "Pages",
+      "",
+      unassigned,
+      selectedThing?.id || "",
+      worldId,
+      ctx,
+    );
+    sectionDetails.push(sec);
+    treeSectionsWrap.append(sec);
+  }
+
+  const applyTreeFilter = (rawQ) => {
+    const q = String(rawQ || "").trim().toLowerCase();
+    for (const sec of sectionDetails) {
+      const items = sec.querySelectorAll(".wiki-tree-item");
+      let visibleCount = 0;
+      for (const li of items) {
+        const match = !q || String(li.dataset.pageTitle || "").includes(q);
+        li.hidden = !match;
+        if (match) visibleCount += 1;
+      }
+      sec.hidden = visibleCount === 0;
+      if (q && visibleCount > 0) {
+        sec.open = true;
+      }
+    }
+  };
+
+  if (filterInput.value) {
+    applyTreeFilter(filterInput.value);
+  }
+
+  filterInput.addEventListener("input", () => {
+    browseState.wikiTreeFilter = filterInput.value;
+    applyTreeFilter(filterInput.value);
+  });
+
+  wrap.append(treeSectionsWrap);
+  targetEl.replaceChildren(wrap);
+}
+
+function renderBlogWikiSidebar(doc, targetEl, opts) {
+  const { sitemap, visibleThings, scene, worldId, browseState, ctx, mapController } = opts;
+  if (!targetEl) return;
+
+  if (browseState.showRouteMap && mapController) {
+    const theme = getMapThemeForWorld(worldId, scene);
+    mapController.renderSidebar(sitemap, theme, targetEl);
+    const backBtn = doc.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "action-btn wiki-sidebar-toggle-btn";
+    backBtn.textContent = "← Reference Wiki";
+    backBtn.addEventListener("click", () => {
+      browseState.showRouteMap = false;
+      renderBrowseView(ctx);
+    });
+    targetEl.prepend?.(backBtn) ?? targetEl.append(backBtn);
+    return;
+  }
+
+  const wrap = doc.createElement("div");
+  wrap.className = "blog-wiki-sidebar";
+
+  const header = doc.createElement("div");
+  header.className = "section-bar";
+  const h3 = doc.createElement("h3");
+  h3.textContent = "Reference Wiki";
+  header.append(h3);
+  wrap.append(header);
+
+  const wikiPages = visibleThings.filter(
+    (t) =>
+      t &&
+      !isCommentRecord(t) &&
+      String(t.kind || "").toLowerCase() === "wikipage",
+  );
+
+  if (wikiPages.length === 0) {
+    const emptyP = doc.createElement("p");
+    emptyP.className = "hint-text";
+    emptyP.textContent = "No reference wiki pages published yet.";
+    wrap.append(emptyP);
+  } else {
+    const list = doc.createElement("ul");
+    list.className = "blog-wiki-list";
+    for (const page of wikiPages) {
+      const props = page.properties && typeof page.properties === "object" ? page.properties : {};
+      const title = String(props.title || page.name || page.id);
+      const isActive = browseState.selectedThingId === page.id;
+      const li = doc.createElement("li");
+      li.className = "blog-wiki-item";
+      const link = doc.createElement("a");
+      link.href = buildArticleHref(worldId, page);
+      link.className = isActive ? "blog-wiki-link is-active" : "blog-wiki-link";
+      link.dataset.readThingId = page.id;
+      link.textContent = title;
+      if (isActive) link.setAttribute("aria-current", "page");
+      link.addEventListener("click", (ev) => {
+        if (isModifiedClick(ev)) return;
+        ev?.preventDefault?.();
+        navigateToArticle(ctx, page, { triggerThingId: page.id });
+        ctx.announce?.(`Opened ${title}.`);
+      });
+      if (page.description || props.summary) {
+        const summary = doc.createElement("p");
+        summary.className = "blog-wiki-summary";
+        summary.textContent = getExcerpt(ctx.app, page.description || props.summary, 90);
+        li.append(link, summary);
+      } else {
+        li.append(link);
+      }
+      list.append(li);
+    }
+    wrap.append(list);
+  }
+
+  const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
+  const wikiRoom = rooms.find(
+    (r) =>
+      String(r?.route || "").toLowerCase().includes("wiki") ||
+      String(r?.name || "").toLowerCase().includes("wiki"),
+  );
+  const routeNav = doc.createElement("div");
+  routeNav.className = "blog-sidebar-routes";
+
+  const dispatchesBtn = doc.createElement("button");
+  dispatchesBtn.type = "button";
+  dispatchesBtn.className = "action-btn";
+  dispatchesBtn.textContent = "All Dispatches";
+  dispatchesBtn.addEventListener("click", () => {
+    browseState.blogTab = "dispatches";
+    browseState.roomFilter = "";
+    browseState.scope = "all";
+    browseState.selectedThingId = "";
+    renderBrowseView(ctx);
+  });
+  routeNav.append(dispatchesBtn);
+
+  if (wikiRoom) {
+    const wikiRouteBtn = doc.createElement("button");
+    wikiRouteBtn.type = "button";
+    wikiRouteBtn.className = "action-btn";
+    wikiRouteBtn.dataset.roomId = wikiRoom.id;
+    wikiRouteBtn.textContent = `${wikiRoom.name || "Wiki Archive"} (${wikiRoom.route || "/wiki"})`;
+    wikiRouteBtn.addEventListener("click", () => {
+      browseState.blogTab = "wiki";
+      browseState.roomFilter = wikiRoom.id;
+      browseState.scope = "all";
+      browseState.selectedThingId = "";
+      renderBrowseView(ctx);
+    });
+    routeNav.append(wikiRouteBtn);
+  }
+  wrap.append(routeNav);
+  targetEl.replaceChildren(wrap);
+}
+
+function renderBlogArticleCard(doc, thing, roomMap, worldId, ctx, { featured = false } = {}) {
+  const card = doc.createElement("article");
+  card.className = featured
+    ? "record-card blog-lead-card"
+    : "record-card blog-dispatch-card";
+  card.dataset.kind = thing.kind || "post";
+  card.dataset.entityId = thing.id || "";
+
+  const props =
+    thing.properties && typeof thing.properties === "object" ? thing.properties : {};
+  const titleText = String(props.title || props.name || thing.name || thing.id);
+  const rawBody = String(props.body || props.summary || thing.description || "");
+  const readTime = estimateReadTime(rawBody);
+  const roomInfo = roomMap.get(thing.roomId);
+  const sectionLabel = roomInfo?.name || roomInfo?.route || "";
+
+  const metaTop = doc.createElement("div");
+  metaTop.className = "blog-card-meta";
+  if (featured) {
+    const eyebrow = doc.createElement("span");
+    eyebrow.className = "blog-lead-eyebrow";
+    eyebrow.textContent = "Featured Dispatch";
+    metaTop.append(eyebrow);
+  }
+  if (sectionLabel) {
+    const secSpan = doc.createElement("span");
+    secSpan.className = "blog-card-section";
+    secSpan.textContent = sectionLabel;
+    metaTop.append(secSpan);
+  }
+  const timeSpan = doc.createElement("span");
+  timeSpan.className = "blog-read-time";
+  timeSpan.textContent = readTime;
+  metaTop.append(timeSpan);
+  const dateVal = props["published-on"] || props["posted-on"] || props.date;
+  if (dateVal) {
+    const dateSpan = doc.createElement("span");
+    dateSpan.className = "blog-card-date";
+    dateSpan.textContent = String(dateVal);
+    metaTop.append(dateSpan);
+  }
+  card.append(metaTop);
+
+  const titleEl = doc.createElement(featured ? "h3" : "h4");
+  titleEl.className = "record-card-title";
+  const titleLink = doc.createElement("a");
+  titleLink.href = buildArticleHref(worldId, thing);
+  titleLink.className = "record-card-title-link";
+  titleLink.dataset.readThingId = thing.id;
+  titleLink.textContent = titleText;
+  titleLink.addEventListener("click", (ev) => {
+    if (isModifiedClick(ev)) return;
+    ev?.preventDefault?.();
+    navigateToArticle(ctx, thing, { triggerThingId: thing.id });
+    ctx.announce?.(`Opened ${titleText}.`);
+  });
+  titleEl.append(titleLink);
+  card.append(titleEl);
+
+  const excerpt = getExcerpt(ctx.app, rawBody, featured ? 220 : 160);
+  if (excerpt) {
+    const bodyP = doc.createElement("p");
+    bodyP.className = "record-body";
+    bodyP.textContent = excerpt;
+    card.append(bodyP);
+  }
+
+  const footer = doc.createElement("div");
+  footer.className = "record-card-footer";
+  const locSpan = doc.createElement("span");
+  locSpan.className = "record-provenance";
+  locSpan.textContent = sectionLabel || String(thing.kind || "Post");
+
+  const actions = doc.createElement("div");
+  actions.className = "record-actions";
+  const readBtn = doc.createElement("button");
+  readBtn.type = "button";
+  readBtn.className = featured ? "action-btn primary-btn" : "action-btn";
+  readBtn.dataset.readThingId = thing.id;
+  readBtn.textContent = "Read dispatch →";
+  readBtn.addEventListener("click", () => {
+    navigateToArticle(ctx, thing, { triggerThingId: thing.id });
+    ctx.announce?.(`Opened ${titleText}.`);
+  });
+  actions.append(readBtn);
+  footer.append(locSpan, actions);
+  card.append(footer);
+  return card;
+}
+
+function buildTocListElement(doc, toc, panel) {
+  const ul = doc.createElement("ul");
+  ul.className = "toc-list";
+  for (const entry of toc) {
+    const li = doc.createElement("li");
+    li.className = `toc-level-${entry.level}`;
+    const a = doc.createElement("a");
+    a.href = `#${entry.anchor}`;
+    a.textContent = entry.text;
+    a.addEventListener("click", (ev) => {
+      ev?.preventDefault?.();
+      let targetHeading = null;
+      if (typeof doc.getElementById === "function") {
+        const byId = doc.getElementById(entry.anchor);
+        if (byId && (!panel.contains || panel.contains(byId))) {
+          targetHeading = byId;
+        }
+      }
+      if (!targetHeading && typeof panel.querySelector === "function") {
+        const escaped =
+          typeof globalThis.CSS?.escape === "function"
+            ? globalThis.CSS.escape(entry.anchor)
+            : entry.anchor;
+        targetHeading = panel.querySelector(`#${escaped}`);
+      }
+      targetHeading?.scrollIntoView?.({ block: "start" });
+      targetHeading?.focus?.({ preventScroll: true });
+    });
+    li.append(a);
+    ul.append(li);
+  }
+  return ul;
+}
+
+function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThings, worldId, ctx, readerOpts = {}) {
   const { app, browseState, announce } = ctx;
+  const wikiMode = Boolean(readerOpts.wikiMode);
   const props =
     thing.properties && typeof thing.properties === "object" ? thing.properties : {};
   const titleText = String(
@@ -642,13 +1232,64 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
   const revisions = Array.isArray(scene?.revisions?.[thing.id])
     ? scene.revisions[thing.id]
     : [];
+  const rInfo = roomMap.get(thing.roomId);
 
   doc.title = `${titleText} — ${scene?.title || "Wiki"} | Leisure Suit Laravel`;
 
   const panel = doc.createElement("article");
   panel.id = "browse-article-reader";
-  panel.className = "panel article-reader";
+  panel.className = wikiMode ? "panel article-reader wiki-article-reader" : "panel article-reader";
   panel.setAttribute("aria-labelledby", "article-reader-title");
+
+  if (wikiMode) {
+    const crumbs = doc.createElement("nav");
+    crumbs.className = "wiki-breadcrumbs";
+    crumbs.setAttribute("aria-label", "Breadcrumb");
+
+    const siteBtn = doc.createElement("button");
+    siteBtn.type = "button";
+    siteBtn.className = "wiki-crumb-link";
+    siteBtn.textContent = scene?.title || "Wiki";
+    siteBtn.addEventListener("click", () => {
+      browseState.directoryRequested = true;
+      browseState.autoOpenedLanding = false;
+      browseState.selectedThingId = "";
+      browseState.roomFilter = "";
+      renderBrowseView(ctx);
+    });
+    crumbs.append(siteBtn);
+
+    if (rInfo?.name) {
+      const sep1 = doc.createElement("span");
+      sep1.className = "wiki-crumb-sep";
+      sep1.setAttribute("aria-hidden", "true");
+      sep1.textContent = "/";
+      const secBtn = doc.createElement("button");
+      secBtn.type = "button";
+      secBtn.className = "wiki-crumb-link";
+      secBtn.textContent = rInfo.name;
+      secBtn.addEventListener("click", () => {
+        browseState.directoryRequested = true;
+        browseState.autoOpenedLanding = false;
+        browseState.selectedThingId = "";
+        browseState.roomFilter = thing.roomId || "";
+        browseState.scope = "all";
+        renderBrowseView(ctx);
+      });
+      crumbs.append(sep1, secBtn);
+    }
+
+    const sep2 = doc.createElement("span");
+    sep2.className = "wiki-crumb-sep";
+    sep2.setAttribute("aria-hidden", "true");
+    sep2.textContent = "/";
+    const curSpan = doc.createElement("span");
+    curSpan.className = "wiki-crumb-current";
+    curSpan.setAttribute("aria-current", "page");
+    curSpan.textContent = titleText;
+    crumbs.append(sep2, curSpan);
+    panel.append(crumbs);
+  }
 
   const topBar = doc.createElement("div");
   topBar.className = "section-bar";
@@ -658,8 +1299,20 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
   backBtn.id = "article-back-btn";
   backBtn.className = "action-btn";
   const stackLen = Array.isArray(browseState.articleStack) ? browseState.articleStack.length : 0;
-  backBtn.textContent = stackLen > 1 || browseState.historyDepth > 1 ? "Back" : "Back to Directory";
+  backBtn.textContent =
+    stackLen > 1 || browseState.historyDepth > 1
+      ? "Back"
+      : wikiMode
+        ? "All Pages"
+        : "Back to Directory";
   backBtn.addEventListener("click", () => {
+    browseState.directoryRequested = true;
+    if (browseState.autoOpenedLanding && stackLen === 0) {
+      browseState.autoOpenedLanding = false;
+      browseState.selectedThingId = "";
+      renderBrowseView(ctx);
+      return;
+    }
     goBackToDirectory(ctx);
   });
 
@@ -670,7 +1323,11 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
   inlineEditBtn.type = "button";
   inlineEditBtn.id = "article-inline-edit-btn";
   inlineEditBtn.className = "action-btn";
-  inlineEditBtn.textContent = browseState.inlineEdit ? "Cancel Edit" : "Edit Inline";
+  inlineEditBtn.textContent = browseState.inlineEdit
+    ? "Cancel Edit"
+    : wikiMode
+      ? "Edit"
+      : "Edit Inline";
   inlineEditBtn.addEventListener("click", () => {
     browseState.inlineEdit = !browseState.inlineEdit;
     browseState.readerStatus = "";
@@ -680,6 +1337,35 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
     }
     renderBrowseView(ctx);
   });
+
+  if (wikiMode) {
+    const historyBtn = doc.createElement("button");
+    historyBtn.type = "button";
+    historyBtn.id = "article-history-btn";
+    historyBtn.className = "action-btn";
+    historyBtn.textContent = "History";
+    historyBtn.addEventListener("click", () => {
+      const revDrawer = panel.querySelector("#article-revisions-drawer");
+      if (revDrawer) {
+        revDrawer.open = true;
+        revDrawer.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+
+    const newPageBtn = doc.createElement("button");
+    newPageBtn.type = "button";
+    newPageBtn.id = "article-new-page-btn";
+    newPageBtn.className = "action-btn";
+    newPageBtn.textContent = "+ New Page";
+    newPageBtn.addEventListener("click", () => {
+      openComposeOrFallback(ctx, {
+        kind: thing.kind || "wikipage",
+        roomId: thing.roomId || undefined,
+        onCreated: () => renderBrowseView(ctx),
+      });
+    });
+    actionGroup.append(inlineEditBtn, historyBtn, newPageBtn);
+  }
 
   const moreMenu = doc.createElement("details");
   moreMenu.className = "article-more-menu";
@@ -706,9 +1392,6 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
     ctx.openThingInWizard(thing.id);
   });
 
-  moreList.append(advBtn, wizBtn);
-  moreMenu.append(moreSummary, moreList);
-
   const recVoiceBtn = doc.createElement("button");
   recVoiceBtn.type = "button";
   recVoiceBtn.id = "article-record-voiceover-btn";
@@ -723,7 +1406,15 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
     });
   });
 
-  actionGroup.append(recVoiceBtn, inlineEditBtn, moreMenu);
+  if (wikiMode) {
+    moreList.append(advBtn, wizBtn, recVoiceBtn);
+    moreMenu.append(moreSummary, moreList);
+    actionGroup.append(moreMenu);
+  } else {
+    moreList.append(advBtn, wizBtn);
+    moreMenu.append(moreSummary, moreList);
+    actionGroup.append(recVoiceBtn, inlineEditBtn, moreMenu);
+  }
   topBar.append(backBtn, actionGroup);
   panel.append(topBar);
 
@@ -753,7 +1444,6 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
 
   const metaLine = doc.createElement("p");
   metaLine.className = "record-meta-line";
-  const rInfo = roomMap.get(thing.roomId);
   metaLine.textContent = [
     thing.kind,
     props.slug ? `/${props.slug}` : "",
@@ -908,7 +1598,11 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
     panel.append(editForm);
   } else {
     const toc = getToc(app, bodyText);
-    if (toc.length > 0) {
+    if (readerOpts.tocOut) {
+      readerOpts.tocOut.toc = toc;
+      readerOpts.tocOut.panel = panel;
+    }
+    if (toc.length > 0 && !wikiMode) {
       const tocDetails = doc.createElement("details");
       tocDetails.className = "article-subsection article-toc article-drawer";
       const tocSummary = doc.createElement("summary");
@@ -917,37 +1611,7 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
 
       const nav = doc.createElement("nav");
       nav.setAttribute("aria-label", "On this page");
-      const ul = doc.createElement("ul");
-      ul.className = "toc-list";
-      for (const entry of toc) {
-        const li = doc.createElement("li");
-        li.className = `toc-level-${entry.level}`;
-        const a = doc.createElement("a");
-        a.href = `#${entry.anchor}`;
-        a.textContent = entry.text;
-        a.addEventListener("click", (ev) => {
-          ev?.preventDefault?.();
-          let targetHeading = null;
-          if (typeof doc.getElementById === "function") {
-            const byId = doc.getElementById(entry.anchor);
-            if (byId && (!panel.contains || panel.contains(byId))) {
-              targetHeading = byId;
-            }
-          }
-          if (!targetHeading && typeof panel.querySelector === "function") {
-            const escaped =
-              typeof globalThis.CSS?.escape === "function"
-                ? globalThis.CSS.escape(entry.anchor)
-                : entry.anchor;
-            targetHeading = panel.querySelector(`#${escaped}`);
-          }
-          targetHeading?.scrollIntoView?.({ block: "start" });
-          targetHeading?.focus?.({ preventScroll: true });
-        });
-        li.append(a);
-        ul.append(li);
-      }
-      nav.append(ul);
+      nav.append(buildTocListElement(doc, toc, panel));
       tocDetails.append(nav);
       panel.append(tocDetails);
     }
@@ -1012,6 +1676,19 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
         announce?.(`Creating missing page "${targetName}".`);
       },
     });
+    prose.addEventListener("click", (ev) => {
+      const anchor = ev.target?.closest?.("a[href]");
+      if (!anchor) return;
+      const href = String(anchor.getAttribute("href") || "").trim();
+      const lower = href.toLowerCase();
+      if (lower === "lsl://tutorial" || lower.includes("mode=tutorial")) {
+        ev.preventDefault();
+        app?.openTutorial?.();
+      } else if (lower.includes("mode=wizard")) {
+        ev.preventDefault();
+        (ctx.setMode || app?.setMode)?.("wizard");
+      }
+    });
     panel.append(prose);
     void app?.hydrateXanaduTransclusions?.(prose);
   }
@@ -1051,6 +1728,7 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
 
   // Collapsible Revision History drawer
   const revSec = doc.createElement("details");
+  revSec.id = "article-revisions-drawer";
   revSec.className = "article-subsection article-drawer";
   const revSummary = doc.createElement("summary");
   revSummary.textContent = `Revision History (${revisions.length})`;
@@ -1290,11 +1968,16 @@ export function renderBrowseView(ctx) {
       : String(scene?.design || blueprint?.design || "").trim();
   browseState.designView = initialDesignView;
   browseView.dataset.designView = initialDesignView || "default";
+  const catalogPackUrl = findCatalogPackUrl(allThings);
   const archetype = resolveBrowseArchetype(
     scene,
     blueprint,
     visibleThings,
     initialDesignView,
+    {
+      designOverride: Boolean(browseState.designOverride),
+      catalogPackUrl,
+    },
   );
   browseView.dataset.archetype = archetype;
   if (typeof browseState.categoryFilter !== "string") {
@@ -1339,11 +2022,38 @@ export function renderBrowseView(ctx) {
     }
   }
 
+  if (catalogPackUrl) {
+    if (!browseState.shopState) {
+      browseState.shopState = createDefaultShopState();
+    }
+    const urlSku = readSkuSlugFromLocation();
+    if (urlSku && browseState.shopState.selectedSkuSlug !== urlSku) {
+      browseState.shopState.selectedSkuSlug = urlSku;
+      browseState.shopState.tab = "shop";
+    }
+  }
+
+  // True Wiki auto-open landing page (Overview / first Home page) when no query/filter/directory request is active
+  if (
+    archetype === "wiki" &&
+    !browseState.selectedThingId &&
+    !browseState.directoryRequested &&
+    !searchState.active &&
+    !(browseState.filterQuery || "").trim() &&
+    !browseState.roomFilter
+  ) {
+    const landingPage = findWikiLandingPage(visibleThings, sitemap, room);
+    if (landingPage) {
+      browseState.selectedThingId = landingPage.id;
+      browseState.autoOpenedLanding = true;
+    }
+  }
+
   const selectedThing = browseState.selectedThingId
     ? visibleThings.find((t) => t.id === browseState.selectedThingId)
     : null;
 
-  if (selectedThing) {
+  if (selectedThing && archetype !== "wiki") {
     const readerPanel = renderArticleReaderPanel(
       doc,
       selectedThing,
@@ -1362,9 +2072,21 @@ export function renderBrowseView(ctx) {
         readerPanel.querySelector("#article-reader-title");
       focusTarget?.focus?.({ preventScroll: true });
     }
-    if (mapController && browseSidebarEl) {
-      const theme = getMapThemeForWorld(worldId, scene);
-      mapController.renderSidebar(sitemap, theme, browseSidebarEl);
+    if (browseSidebarEl) {
+      if (archetype === "blog") {
+        renderBlogWikiSidebar(doc, browseSidebarEl, {
+          sitemap,
+          visibleThings,
+          scene,
+          worldId,
+          browseState,
+          ctx,
+          mapController,
+        });
+      } else if (mapController) {
+        const theme = getMapThemeForWorld(worldId, scene);
+        mapController.renderSidebar(sitemap, theme, browseSidebarEl);
+      }
     }
     return;
   }
@@ -1381,9 +2103,12 @@ export function renderBrowseView(ctx) {
     (roomThings.some((t) => t.id === authItem.id) ||
       (Array.isArray(scene.inventory) && scene.inventory.some((t) => t.id === authItem.id)));
 
-  // 1. Site-Native Navigation Header & Collapsible Site Tools
+  // 1. Site-Native Navigation Header & Collapsible Tools
   const headerPanel = doc.createElement("header");
-  headerPanel.className = "site-nav-header browse-header";
+  headerPanel.className =
+    archetype === "blog"
+      ? "site-nav-header browse-header blog-masthead"
+      : "site-nav-header browse-header";
   headerPanel.setAttribute("aria-labelledby", "browse-heading");
 
   const titleBar = doc.createElement("div");
@@ -1395,26 +2120,52 @@ export function renderBrowseView(ctx) {
   h2.className = "site-brand-title";
   h2.tabIndex = -1;
   h2.textContent =
-    browseState.scope === "all" && !browseState.roomFilter
+    archetype === "wiki" || archetype === "blog" || (browseState.scope === "all" && !browseState.roomFilter)
       ? scene.title || room.name || "Web Directory"
       : room.name || scene.title || "Web";
   h2.addEventListener("click", () => {
     browseState.scope = "all";
     browseState.roomFilter = "";
     browseState.categoryFilter = "";
+    browseState.blogTab = "dispatches";
+    browseState.directoryRequested = false;
+    browseState.autoOpenedLanding = false;
     browseState.selectedThingId = "";
     renderBrowseView(ctx);
   });
   brandBlock.append(h2);
+  if (archetype === "blog" && scene.subtitle) {
+    const tagline = doc.createElement("p");
+    tagline.className = "blog-masthead-tagline";
+    tagline.textContent = scene.subtitle;
+    brandBlock.append(tagline);
+  }
 
   const headerRight = doc.createElement("div");
   headerRight.className = "site-header-actions";
 
-  if (primaryCreateKind) {
+  const hasTutorialEntry =
+    isContentWorld &&
+    visibleThings.some((t) =>
+      /\?mode=tutorial|lsl:\/\/tutorial/i.test(String(t?.properties?.body || "")),
+    );
+  if (hasTutorialEntry && typeof app?.openTutorial === "function") {
+    const tutorialBtn = doc.createElement("button");
+    tutorialBtn.type = "button";
+    tutorialBtn.id = "browse-start-tutorial-btn";
+    tutorialBtn.className = "action-btn primary-btn";
+    tutorialBtn.textContent = "Start Interactive Tutorial";
+    tutorialBtn.addEventListener("click", () => {
+      app.openTutorial();
+    });
+    headerRight.append(tutorialBtn);
+  }
+
+  if (primaryCreateKind && !catalogPackUrl) {
     const newBtn = doc.createElement("button");
     newBtn.type = "button";
     newBtn.id = "browse-new-record-btn";
-    newBtn.className = "action-btn primary-btn";
+    newBtn.className = hasTutorialEntry ? "action-btn" : "action-btn primary-btn";
     newBtn.textContent = `+ New ${primaryKindLabel}`;
     newBtn.addEventListener("click", () => {
       openComposeOrFallback(ctx, {
@@ -1429,8 +2180,8 @@ export function renderBrowseView(ctx) {
   toolsMenu.className = "site-tools-menu";
   toolsMenu.id = "browse-tools-menu";
   const toolsSummary = doc.createElement("summary");
-  toolsSummary.textContent = "Site Tools";
-  toolsSummary.setAttribute("aria-label", "Site display, game mode, and account tools");
+  toolsSummary.textContent = "Tools";
+  toolsSummary.setAttribute("aria-label", "Site display, route map, game mode, and account tools");
 
   const toolsPanel = doc.createElement("div");
   toolsPanel.className = "site-tools-panel";
@@ -1480,6 +2231,45 @@ export function renderBrowseView(ctx) {
   });
   toolsActionRow.append(switchAdvBtn, computerBtn, forkBtn);
 
+  const showSplashBtn = doc.createElement("button");
+  showSplashBtn.type = "button";
+  showSplashBtn.id = "browse-show-splash-btn";
+  showSplashBtn.className = "action-btn";
+  showSplashBtn.textContent = "Show Splash / Intro";
+  showSplashBtn.addEventListener("click", () => {
+    toolsMenu.open = false;
+    app?.showSplash?.({ force: true });
+  });
+
+  const resetSplashBtn = doc.createElement("button");
+  resetSplashBtn.type = "button";
+  resetSplashBtn.id = "browse-reset-splash-btn";
+  resetSplashBtn.className = "action-btn";
+  resetSplashBtn.textContent = "Reset Intro / Splash Screens";
+  resetSplashBtn.addEventListener("click", () => {
+    toolsMenu.open = false;
+    app?.resetSplashScreens?.();
+    announce?.("Intro and splash screens reset to unseen.");
+  });
+  toolsActionRow.append(showSplashBtn, resetSplashBtn);
+
+  if (archetype === "wiki" || archetype === "blog") {
+    const routeMapBtn = doc.createElement("button");
+    routeMapBtn.type = "button";
+    routeMapBtn.id = "browse-route-map-toggle-btn";
+    routeMapBtn.className = "action-btn";
+    routeMapBtn.setAttribute("aria-pressed", String(Boolean(browseState.showRouteMap)));
+    routeMapBtn.textContent = browseState.showRouteMap ? "Hide Route Map" : "Route Map";
+    routeMapBtn.addEventListener("click", () => {
+      browseState.showRouteMap = !browseState.showRouteMap;
+      if (typeof ctx.onToggleRouteMap === "function") {
+        ctx.onToggleRouteMap(browseState.showRouteMap);
+      }
+      renderBrowseView(ctx);
+    });
+    toolsActionRow.append(routeMapBtn);
+  }
+
   const designSelect = doc.createElement("select");
   designSelect.id = "browse-design-select";
   designSelect.setAttribute("aria-label", "Web design preset");
@@ -1489,6 +2279,7 @@ export function renderBrowseView(ctx) {
     ["wikipedia", "Wikipedia"],
     ["dokuwiki", "DokuWiki"],
     ["c2wiki", "C2Wiki"],
+    ["editorial-blog", "Editorial Blog"],
     ["vintage-web-1996", "Vintage Web 1996"],
     ["vintage-crt", "Vintage CRT"],
     ["swiss-business", "Swiss Business"],
@@ -1504,6 +2295,7 @@ export function renderBrowseView(ctx) {
   }
   designSelect.addEventListener("change", () => {
     browseState.designView = designSelect.value;
+    browseState.designOverride = Boolean(designSelect.value);
     browseView.dataset.designView = designSelect.value || "default";
     announce?.(`Design view set to ${designSelect.value || "Auto"}.`);
     renderBrowseView(ctx);
@@ -1542,57 +2334,99 @@ export function renderBrowseView(ctx) {
 
   const heroBand = doc.createElement("section");
   heroBand.className = "site-hero-band";
-  const descP = doc.createElement("p");
-  descP.className = "site-hero-subtitle browse-description";
-  descP.textContent =
-    browseState.scope === "all"
-      ? scene.subtitle || scene.intro || room.description || ""
-      : room.description || scene.intro || "";
-  if (descP.textContent) {
-    heroBand.append(descP);
-  }
-  if (!isContentWorld) {
-    const lensCallout = doc.createElement("p");
-    lensCallout.className = "browse-lens-callout";
-    lensCallout.textContent =
-      "Web View — Every room, character, and item in this world is also a live route and editable record (switch back to Game anytime).";
-    heroBand.append(lensCallout);
+  if (archetype !== "blog" && !(archetype === "wiki" && selectedThing)) {
+    const descP = doc.createElement("p");
+    descP.className = "site-hero-subtitle browse-description";
+    descP.textContent =
+      browseState.scope === "all"
+        ? scene.subtitle || scene.intro || room.description || ""
+        : room.description || scene.intro || "";
+    if (descP.textContent) {
+      heroBand.append(descP);
+    }
+    if (!isContentWorld) {
+      const lensCallout = doc.createElement("p");
+      lensCallout.className = "browse-lens-callout";
+      lensCallout.textContent =
+        "Web View — Every room, character, and item in this world is also a live route and editable record (switch back to Game anytime).";
+      heroBand.append(lensCallout);
+    }
   }
 
-  const worldLinks = Array.isArray(scene.worldLinks) ? scene.worldLinks : [];
-  if (worldLinks.length > 0) {
-    const linksBar = doc.createElement("div");
-    linksBar.className = "site-tools-row browse-world-links";
-    for (const wl of worldLinks) {
-      if (!wl || !wl.worldId) continue;
-      const routePath =
-        wl.roomRoute && wl.roomRoute !== "/"
-          ? wl.roomRoute.startsWith("/")
-            ? wl.roomRoute
-            : `/${wl.roomRoute}`
-          : "";
-      const wlLink = doc.createElement("a");
-      wlLink.href = `lsl://world/${encodeURIComponent(wl.worldId)}${routePath}`;
-      wlLink.className = "action-btn world-teleport-link";
-      wlLink.dataset.teleportWorld = wl.worldId;
-      wlLink.dataset.teleportRoom = wl.roomRoute || "/";
-      wlLink.textContent = wl.label || `${wl.worldId}${wl.roomRoute || ""}`;
-      wlLink.addEventListener("click", async (ev) => {
-        if (isModifiedClick(ev)) return;
-        ev?.preventDefault?.();
-        const res = await app?.teleportToWorldRoute?.(wl.worldId, wl.roomRoute || "/");
-        if (res && res.ok === false) {
-          browseState.readerOk = false;
-          browseState.readerStatus = res.messages?.[0] || "Unknown teleport target.";
-          announce?.(browseState.readerStatus);
-          renderBrowseView(ctx);
-        }
+  const worldLinksFooter = buildWorldLinksFooter(doc, scene, browseState, announce, ctx);
+
+  if (catalogPackUrl) {
+    if (typeof ctx.renderCatalogStorefront === "function") {
+      const handled = ctx.renderCatalogStorefront({
+        doc,
+        browseView,
+        browseContentEl,
+        browseSidebarEl,
+        scene,
+        blueprint,
+        sitemap,
+        worldId,
+        catalogPackUrl,
+        ctx,
       });
-      linksBar.append(wlLink);
+      if (handled !== false) {
+        return;
+      }
     }
-    if (linksBar.children.length > 0) {
-      heroBand.append(linksBar);
+    const cachedPack = browseState.shopPackUrl === catalogPackUrl ? browseState.shopPack : null;
+    browseState.shopPackUrl = catalogPackUrl;
+    const shopShell = renderShopShell(doc, {
+      worldId,
+      pack: cachedPack,
+      packUrl: catalogPackUrl,
+      packError: browseState.shopPackError || "",
+      scene,
+      blueprint,
+      allThings: visibleThings,
+      app,
+      shopState: browseState.shopState,
+      onStateChange: (nextState, loadedPack) => {
+        if (loadedPack) {
+          browseState.shopPack = loadedPack;
+          browseState.shopPackError = "";
+        }
+        browseState.shopState = nextState;
+        renderBrowseView(ctx);
+      },
+      onNavigateSku: (slug) => {
+        writeSkuLocation(slug, {
+          push: true,
+          worldId,
+          stateObj: { mode: "browse", worldId, skuSlug: slug },
+        });
+        renderBrowseView(ctx);
+      },
+      onNavigateBackToCatalog: () => {
+        writeSkuLocation("", {
+          push: true,
+          worldId,
+          stateObj: { mode: "browse", worldId, skuSlug: "" },
+        });
+        renderBrowseView(ctx);
+      },
+      onOpenArticle: (thing) => {
+        if (thing) {
+          navigateToArticle(ctx, thing);
+        }
+      },
+      onAnnounce: announce,
+    });
+    headerPanel.append(titleBar);
+    const shopPanels = [headerPanel, shopShell];
+    if (worldLinksFooter) {
+      shopPanels.push(worldLinksFooter);
     }
+    browseContentEl.replaceChildren(...shopPanels);
+    if (browseSidebarEl && mapController) {
+      const theme = getMapThemeForWorld(worldId, scene);
+      mapController.renderSidebar(sitemap, theme, browseSidebarEl);
+    }
+    return;
   }
 
   const portalStack = app?.getPortalReturnStack?.() || [];
@@ -1732,16 +2566,69 @@ export function renderBrowseView(ctx) {
   const pillButtons = [];
   const updatePillAria = () => {
     for (const p of pillButtons) {
-      const isActive =
-        p.dataset.pillType === "room"
-          ? browseState.roomFilter === p.dataset.roomId
-          : !browseState.roomFilter && browseState.scope === p.dataset.scope;
+      let isActive = false;
+      if (p.dataset.pillType === "blog-tab") {
+        isActive =
+          !browseState.roomFilter &&
+          (browseState.blogTab || "dispatches") === p.dataset.blogTab;
+      } else if (p.dataset.pillType === "room") {
+        isActive = browseState.roomFilter === p.dataset.roomId;
+      } else {
+        isActive = !browseState.roomFilter && browseState.scope === p.dataset.scope;
+      }
       p.setAttribute("aria-pressed", String(Boolean(isActive)));
     }
   };
 
   const renderRecordsRegion = () => {
     const regionNodes = [];
+
+    if (
+      archetype === "wiki" &&
+      selectedThing &&
+      !searchState.active &&
+      !(browseState.filterQuery || "").trim()
+    ) {
+      const tocOut = { toc: [], panel: null };
+      const readerPanel = renderArticleReaderPanel(
+        doc,
+        selectedThing,
+        scene,
+        blueprint,
+        roomMap,
+        visibleThings,
+        worldId,
+        ctx,
+        { wikiMode: true, tocOut },
+      );
+      const wikiGrid = doc.createElement("div");
+      wikiGrid.className = "wiki-reader-grid";
+      const articleCol = doc.createElement("div");
+      articleCol.className = "wiki-article-col";
+      articleCol.append(readerPanel);
+      wikiGrid.append(articleCol);
+
+      if (!browseState.inlineEdit && tocOut.toc.length > 0) {
+        const tocRail = doc.createElement("aside");
+        tocRail.className = "wiki-toc-rail";
+        tocRail.setAttribute("aria-label", "On this page");
+        const tocBox = doc.createElement("div");
+        tocBox.className = "wiki-toc-sticky";
+        const tocTitle = doc.createElement("h3");
+        tocTitle.className = "wiki-toc-heading";
+        tocTitle.textContent = "On This Page";
+        const tocNav = doc.createElement("nav");
+        tocNav.setAttribute("aria-label", "On this page");
+        tocNav.append(buildTocListElement(doc, tocOut.toc, readerPanel));
+        tocBox.append(tocTitle, tocNav);
+        tocRail.append(tocBox);
+        wikiGrid.append(tocRail);
+      }
+
+      regionNodes.push(wikiGrid);
+      recordsContainer.replaceChildren(...regionNodes);
+      return;
+    }
 
     if (searchState.active) {
       const resultsPanel = doc.createElement("section");
@@ -1948,6 +2835,107 @@ export function renderBrowseView(ctx) {
               matchesLiveQuery(t, browseState.filterQuery, searchState.kind, roomMap),
             );
 
+      if (archetype === "blog") {
+        const activeBlogTab = browseState.blogTab || "dispatches";
+        const roomFiltered = browseState.roomFilter
+          ? listToShow.filter((t) => t.roomId === browseState.roomFilter)
+          : listToShow;
+
+        if (activeBlogTab === "wiki" || browseState.roomFilter) {
+          const wikiList = activeBlogTab === "wiki" && !browseState.roomFilter
+            ? roomFiltered.filter((t) => String(t?.kind || "").toLowerCase() === "wikipage")
+            : roomFiltered;
+          const rInfo = browseState.roomFilter ? roomMap.get(browseState.roomFilter) : null;
+          const sectionWrap = doc.createElement("section");
+          sectionWrap.className = "panel browse-records blog-section-panel";
+          const recBar = doc.createElement("div");
+          recBar.className = "section-bar";
+          const recH3 = doc.createElement("h3");
+          recH3.id = "browse-records-heading";
+          recH3.textContent = rInfo?.name || "Reference Wiki";
+          const recCount = doc.createElement("span");
+          recCount.className = "route-pill";
+          recCount.textContent = `${wikiList.length} ${wikiList.length === 1 ? "item" : "items"}`;
+          const backToStreamBtn = doc.createElement("button");
+          backToStreamBtn.type = "button";
+          backToStreamBtn.className = "action-btn";
+          backToStreamBtn.textContent = "← Back to Dispatches";
+          backToStreamBtn.addEventListener("click", () => {
+            browseState.blogTab = "dispatches";
+            browseState.roomFilter = "";
+            browseState.scope = "all";
+            updatePillAria();
+            renderRecordsRegion();
+          });
+          recBar.append(recH3, recCount, backToStreamBtn);
+          sectionWrap.append(recBar);
+
+          if (wikiList.length === 0) {
+            const emptyP = doc.createElement("p");
+            emptyP.className = "empty-note";
+            emptyP.textContent = "No published entries in this section.";
+            sectionWrap.append(emptyP);
+          } else {
+            const grid = doc.createElement("div");
+            grid.className = "records-grid blog-dispatches-list";
+            for (const entry of wikiList) {
+              grid.append(renderBlogArticleCard(doc, entry, roomMap, worldId, ctx, { featured: false }));
+            }
+            sectionWrap.append(grid);
+          }
+          regionNodes.push(sectionWrap);
+        } else {
+          const postsOnly = listToShow.filter(
+            (t) => String(t?.kind || "").toLowerCase() === "post",
+          );
+          const streamPosts = sortPostsReverseChronological(
+            postsOnly.length > 0 ? postsOnly : listToShow,
+          );
+          if (streamPosts.length === 0) {
+            const emptyPanel = doc.createElement("section");
+            emptyPanel.className = "panel browse-records";
+            const emptyP = doc.createElement("p");
+            emptyP.className = "empty-note";
+            emptyP.textContent = (browseState.filterQuery || "").trim()
+              ? `No matching dispatches found for "${browseState.filterQuery.trim()}".`
+              : "No dispatches published yet.";
+            emptyPanel.append(emptyP);
+            regionNodes.push(emptyPanel);
+          } else {
+            const [leadPost, ...otherPosts] = streamPosts;
+            if (leadPost) {
+              regionNodes.push(
+                renderBlogArticleCard(doc, leadPost, roomMap, worldId, ctx, { featured: true }),
+              );
+            }
+            if (otherPosts.length > 0) {
+              const streamSec = doc.createElement("section");
+              streamSec.className = "blog-dispatches-stream";
+              streamSec.setAttribute("aria-labelledby", "browse-records-heading");
+              const streamBar = doc.createElement("div");
+              streamBar.className = "section-bar";
+              const streamH3 = doc.createElement("h3");
+              streamH3.id = "browse-records-heading";
+              streamH3.textContent = "Recent Dispatches";
+              streamBar.append(streamH3);
+              streamSec.append(streamBar);
+
+              const streamList = doc.createElement("div");
+              streamList.className = "records-grid blog-dispatches-list";
+              for (const post of otherPosts) {
+                streamList.append(
+                  renderBlogArticleCard(doc, post, roomMap, worldId, ctx, { featured: false }),
+                );
+              }
+              streamSec.append(streamList);
+              regionNodes.push(streamSec);
+            }
+          }
+        }
+        recordsContainer.replaceChildren(...regionNodes);
+        return;
+      }
+
       const recordsPanel = doc.createElement("section");
       recordsPanel.className = "panel browse-records";
       recordsPanel.setAttribute("aria-labelledby", "browse-records-heading");
@@ -2045,61 +3033,200 @@ export function renderBrowseView(ctx) {
     searchState.unlockHint = null;
   };
 
-  const allScopeBtn = doc.createElement("button");
-  allScopeBtn.type = "button";
-  allScopeBtn.className = "action-btn";
-  allScopeBtn.dataset.pillType = "scope";
-  allScopeBtn.dataset.scope = "all";
-  allScopeBtn.textContent = `All (${contentAllCount})`;
-  allScopeBtn.addEventListener("click", () => {
-    browseState.scope = "all";
-    browseState.roomFilter = "";
-    browseState.selectedThingId = "";
-    clearBrowseSearchState();
-    updatePillAria();
-    renderRecordsRegion();
-  });
-  pillButtons.push(allScopeBtn);
-  scopeBar.append(allScopeBtn);
-
-  const roomScopeBtn = doc.createElement("button");
-  roomScopeBtn.type = "button";
-  roomScopeBtn.className = "action-btn";
-  roomScopeBtn.dataset.pillType = "scope";
-  roomScopeBtn.dataset.scope = "room";
-  roomScopeBtn.textContent = `Current route (${contentRoomCount})`;
-  roomScopeBtn.addEventListener("click", () => {
-    browseState.scope = "room";
-    browseState.roomFilter = "";
-    browseState.selectedThingId = "";
-    clearBrowseSearchState();
-    updatePillAria();
-    renderRecordsRegion();
-  });
-  pillButtons.push(roomScopeBtn);
-  scopeBar.append(roomScopeBtn);
-
   const rooms = Array.isArray(sitemap?.rooms) ? sitemap.rooms : [];
-  for (const r of rooms) {
-    const count = visibleThings.filter(
-      (t) => t.roomId === r.id && (!hasContentKinds || t.isContent !== false),
-    ).length;
-    const rPill = doc.createElement("button");
-    rPill.type = "button";
-    rPill.className = "action-btn";
-    rPill.dataset.pillType = "room";
-    rPill.dataset.roomId = r.id;
-    rPill.textContent = `${r.name || r.id} (${count})`;
-    rPill.addEventListener("click", () => {
+  if (archetype === "blog") {
+    const dispatchesBtn = doc.createElement("button");
+    dispatchesBtn.type = "button";
+    dispatchesBtn.className = "action-btn";
+    dispatchesBtn.dataset.pillType = "blog-tab";
+    dispatchesBtn.dataset.blogTab = "dispatches";
+    dispatchesBtn.textContent = "Dispatches";
+    dispatchesBtn.addEventListener("click", () => {
+      browseState.blogTab = "dispatches";
       browseState.scope = "all";
-      browseState.roomFilter = r.id;
+      browseState.roomFilter = "";
       browseState.selectedThingId = "";
       clearBrowseSearchState();
       updatePillAria();
       renderRecordsRegion();
     });
-    pillButtons.push(rPill);
-    scopeBar.append(rPill);
+    pillButtons.push(dispatchesBtn);
+    scopeBar.append(dispatchesBtn);
+
+    const wikiTabBtn = doc.createElement("button");
+    wikiTabBtn.type = "button";
+    wikiTabBtn.className = "action-btn";
+    wikiTabBtn.dataset.pillType = "blog-tab";
+    wikiTabBtn.dataset.blogTab = "wiki";
+    wikiTabBtn.textContent = "Reference Wiki";
+    wikiTabBtn.addEventListener("click", () => {
+      browseState.blogTab = "wiki";
+      browseState.scope = "all";
+      browseState.roomFilter = "";
+      browseState.selectedThingId = "";
+      clearBrowseSearchState();
+      updatePillAria();
+      renderRecordsRegion();
+    });
+    pillButtons.push(wikiTabBtn);
+    scopeBar.append(wikiTabBtn);
+
+    if (authenticated) {
+      for (const r of rooms) {
+        const hasDrafts = visibleThings.some(
+          (t) => t.roomId === r.id && t.properties?.published === false,
+        );
+        if (!hasDrafts) continue;
+        const dPill = doc.createElement("button");
+        dPill.type = "button";
+        dPill.className = "action-btn";
+        dPill.dataset.pillType = "room";
+        dPill.dataset.roomId = r.id;
+        dPill.textContent = r.name || r.id;
+        dPill.addEventListener("click", () => {
+          browseState.blogTab = "dispatches";
+          browseState.scope = "all";
+          browseState.roomFilter = r.id;
+          browseState.selectedThingId = "";
+          clearBrowseSearchState();
+          updatePillAria();
+          renderRecordsRegion();
+        });
+        pillButtons.push(dPill);
+        scopeBar.append(dPill);
+      }
+    }
+  } else if (archetype === "wiki") {
+    const allPagesBtn = doc.createElement("button");
+    allPagesBtn.type = "button";
+    allPagesBtn.className = "action-btn";
+    allPagesBtn.dataset.pillType = "scope";
+    allPagesBtn.dataset.scope = "all";
+    allPagesBtn.textContent = "All Pages";
+    allPagesBtn.addEventListener("click", () => {
+      browseState.directoryRequested = true;
+      browseState.autoOpenedLanding = false;
+      browseState.scope = "all";
+      browseState.roomFilter = "";
+      browseState.selectedThingId = "";
+      clearBrowseSearchState();
+      renderBrowseView(ctx);
+    });
+    pillButtons.push(allPagesBtn);
+    scopeBar.append(allPagesBtn);
+
+    for (const r of rooms) {
+      const rPill = doc.createElement("button");
+      rPill.type = "button";
+      rPill.className = "action-btn";
+      rPill.dataset.pillType = "room";
+      rPill.dataset.roomId = r.id;
+      rPill.textContent = r.name || r.id;
+      rPill.addEventListener("click", () => {
+        browseState.directoryRequested = true;
+        browseState.autoOpenedLanding = false;
+        browseState.scope = "all";
+        browseState.roomFilter = r.id;
+        browseState.selectedThingId = "";
+        clearBrowseSearchState();
+        renderBrowseView(ctx);
+      });
+      pillButtons.push(rPill);
+      scopeBar.append(rPill);
+    }
+  } else if (archetype === "feed") {
+    if (rooms.length > 1) {
+      const allFeedBtn = doc.createElement("button");
+      allFeedBtn.type = "button";
+      allFeedBtn.className = "action-btn";
+      allFeedBtn.dataset.pillType = "scope";
+      allFeedBtn.dataset.scope = "all";
+      allFeedBtn.textContent = "All";
+      allFeedBtn.addEventListener("click", () => {
+        browseState.scope = "all";
+        browseState.roomFilter = "";
+        browseState.selectedThingId = "";
+        clearBrowseSearchState();
+        updatePillAria();
+        renderRecordsRegion();
+      });
+      pillButtons.push(allFeedBtn);
+      scopeBar.append(allFeedBtn);
+    }
+    for (const r of rooms) {
+      const rPill = doc.createElement("button");
+      rPill.type = "button";
+      rPill.className = "action-btn";
+      rPill.dataset.pillType = "room";
+      rPill.dataset.roomId = r.id;
+      rPill.textContent = r.name || r.id;
+      rPill.addEventListener("click", () => {
+        browseState.scope = "all";
+        browseState.roomFilter = r.id;
+        browseState.selectedThingId = "";
+        clearBrowseSearchState();
+        updatePillAria();
+        renderRecordsRegion();
+      });
+      pillButtons.push(rPill);
+      scopeBar.append(rPill);
+    }
+  } else {
+    const allScopeBtn = doc.createElement("button");
+    allScopeBtn.type = "button";
+    allScopeBtn.className = "action-btn";
+    allScopeBtn.dataset.pillType = "scope";
+    allScopeBtn.dataset.scope = "all";
+    allScopeBtn.textContent = `All (${contentAllCount})`;
+    allScopeBtn.addEventListener("click", () => {
+      browseState.scope = "all";
+      browseState.roomFilter = "";
+      browseState.selectedThingId = "";
+      clearBrowseSearchState();
+      updatePillAria();
+      renderRecordsRegion();
+    });
+    pillButtons.push(allScopeBtn);
+    scopeBar.append(allScopeBtn);
+
+    const roomScopeBtn = doc.createElement("button");
+    roomScopeBtn.type = "button";
+    roomScopeBtn.className = "action-btn";
+    roomScopeBtn.dataset.pillType = "scope";
+    roomScopeBtn.dataset.scope = "room";
+    roomScopeBtn.textContent = `Current route (${contentRoomCount})`;
+    roomScopeBtn.addEventListener("click", () => {
+      browseState.scope = "room";
+      browseState.roomFilter = "";
+      browseState.selectedThingId = "";
+      clearBrowseSearchState();
+      updatePillAria();
+      renderRecordsRegion();
+    });
+    pillButtons.push(roomScopeBtn);
+    scopeBar.append(roomScopeBtn);
+
+    for (const r of rooms) {
+      const count = visibleThings.filter(
+        (t) => t.roomId === r.id && (!hasContentKinds || t.isContent !== false),
+      ).length;
+      const rPill = doc.createElement("button");
+      rPill.type = "button";
+      rPill.className = "action-btn";
+      rPill.dataset.pillType = "room";
+      rPill.dataset.roomId = r.id;
+      rPill.textContent = `${r.name || r.id} (${count})`;
+      rPill.addEventListener("click", () => {
+        browseState.scope = "all";
+        browseState.roomFilter = r.id;
+        browseState.selectedThingId = "";
+        clearBrowseSearchState();
+        updatePillAria();
+        renderRecordsRegion();
+      });
+      pillButtons.push(rPill);
+      scopeBar.append(rPill);
+    }
   }
   updatePillAria();
 
@@ -2222,8 +3349,6 @@ export function renderBrowseView(ctx) {
     await runServerSearch(q, k);
   });
 
-  headerPanel.append(titleBar, scopeBar);
-
   searchPanel.append(searchForm);
   const distinctCategories = Array.from(
     new Set(
@@ -2266,6 +3391,7 @@ export function renderBrowseView(ctx) {
     syncCatAria();
     searchPanel.append(catStrip);
   }
+  headerPanel.append(titleBar, scopeBar, searchPanel);
   renderRecordsRegion();
 
   const browsePanels = heroBand.children.length > 0 ? [headerPanel, heroBand] : [headerPanel];
@@ -2505,14 +3631,19 @@ export function renderBrowseView(ctx) {
     feedPanel.append(feedForm, feedToolsRow, rssStatusEl);
     browsePanels.push(feedPanel);
   }
-  browsePanels.push(searchPanel, recordsContainer);
-  const catalogPackUrl = findCatalogPackUrl(allThings);
-  if (catalogPackUrl) {
-    browsePanels.push(buildCatalogPackSection(doc, catalogPackUrl, { app, onAnnounce: announce }));
+  browsePanels.push(recordsContainer);
+  if (worldLinksFooter) {
+    browsePanels.push(worldLinksFooter);
   }
   browseContentEl.replaceChildren(...browsePanels);
 
-  if (browseState.pendingFocusTarget === "index") {
+  if (browseState.pendingFocusTarget === "article") {
+    browseState.pendingFocusTarget = "";
+    const focusTarget =
+      browseContentEl.querySelector("#article-back-btn") ||
+      browseContentEl.querySelector("#article-reader-title");
+    focusTarget?.focus?.({ preventScroll: true });
+  } else if (browseState.pendingFocusTarget === "index") {
     browseState.pendingFocusTarget = "";
     let returnEl = null;
     if (browseState.lastTriggerThingId) {
@@ -2536,8 +3667,31 @@ export function renderBrowseView(ctx) {
     (returnEl || h2)?.focus?.({ preventScroll: true });
   }
 
-  if (mapController && browseSidebarEl) {
-    const theme = getMapThemeForWorld(worldId, scene);
-    mapController.renderSidebar(sitemap, theme, browseSidebarEl);
+  if (browseSidebarEl) {
+    if (archetype === "wiki") {
+      renderWikiNavigationSidebar(doc, browseSidebarEl, {
+        sitemap,
+        visibleThings,
+        selectedThing,
+        scene,
+        worldId,
+        browseState,
+        ctx,
+        mapController,
+      });
+    } else if (archetype === "blog") {
+      renderBlogWikiSidebar(doc, browseSidebarEl, {
+        sitemap,
+        visibleThings,
+        scene,
+        worldId,
+        browseState,
+        ctx,
+        mapController,
+      });
+    } else if (mapController) {
+      const theme = getMapThemeForWorld(worldId, scene);
+      mapController.renderSidebar(sitemap, theme, browseSidebarEl);
+    }
   }
 }

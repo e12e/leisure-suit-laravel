@@ -186,8 +186,12 @@ export function registerTests(suite) {
           });
 
           await page.waitFor(
-            () => Boolean(document.querySelector("#poster-dialog[open]")),
-            { label: "#poster-dialog open" },
+            () => {
+              const dialog = document.querySelector("#poster-dialog[open]");
+              const img = document.querySelector("#poster-dialog-image");
+              return Boolean(dialog && img && img.complete);
+            },
+            { label: "#poster-dialog open and poster image loaded" },
           );
           const posterInfo = await page.eval(() => {
             const img = document.querySelector("#poster-dialog-image");

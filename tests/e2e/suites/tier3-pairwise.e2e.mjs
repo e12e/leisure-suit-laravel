@@ -987,7 +987,7 @@ export function registerTests(suite) {
         assert.equal(browseInfo.browseInert, false);
         assert.equal(browseInfo.advInert, true, "Adventure view must be inert when blog-wiki starts in Wiki");
         assert.equal(browseInfo.wikiSelected, "true", "Track B UI missing: Wiki bottom tab aria-selected='true'");
-        assert.ok(browseInfo.cards >= 3, `Expected defaultScope 'all' cards >= 3, got ${browseInfo.cards}`);
+        assert.ok(browseInfo.cards >= 2, `Expected defaultScope 'all' dispatch cards >= 2, got ${browseInfo.cards}`);
         assert.ok(browseInfo.pills >= 1, "Track B UI missing: category/kind filter pills in Browse");
         page.assertClean("T3-PW-15 blog-wiki");
       });
@@ -1200,8 +1200,9 @@ export function registerTests(suite) {
         );
         const tocOk = await page.eval(() => {
           const reader = document.querySelector("#browse-article-reader");
-          const hasHeadingToc = /on this page/i.test(reader?.textContent || "");
-          const anchors = Array.from(reader?.querySelectorAll("a[href^='#']") || []).map((a) =>
+          const tocContainer = document.querySelector(".wiki-toc-rail, #browse-article-reader .article-toc") || reader;
+          const hasHeadingToc = /on this page/i.test(tocContainer?.textContent || "") || /on this page/i.test(reader?.textContent || "");
+          const anchors = Array.from(tocContainer?.querySelectorAll("a[href^='#']") || []).map((a) =>
             (a.getAttribute("href") || "").slice(1),
           );
           return hasHeadingToc && anchors.some((id) => Boolean(reader?.querySelector(`h2[id='${id}'], h3[id='${id}']`)));
@@ -1340,10 +1341,10 @@ export function registerTests(suite) {
         assert.equal(await page.exists("#world-picker-note"), false, "Track B UI missing: #world-picker-note still present");
 
         const pillClicked = await page.eval(() => {
-          const btns = Array.from(document.querySelectorAll("#browse-content button")).filter(
-            (b) => !b.closest(".record-card") && !b.inert && !b.closest("[inert]"),
-          );
-          const wikiPill = btns.find((b) => /wiki archive/i.test(b.textContent || "") || b.dataset?.kind === "wikipage");
+          const btns = Array.from(
+            document.querySelectorAll("#browse-content button, #browse-sitemap-sidebar button"),
+          ).filter((b) => !b.closest(".record-card") && !b.inert && !b.closest("[inert]"));
+          const wikiPill = btns.find((b) => /reference wiki|wiki archive/i.test(b.textContent || "") || b.dataset?.kind === "wikipage");
           if (!wikiPill) return false;
           wikiPill.click();
           return true;

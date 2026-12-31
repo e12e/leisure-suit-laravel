@@ -2077,7 +2077,7 @@ export function registerTests(suite) {
     fn: async () => {
       await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=browse" }, async (page) => {
         assert.equal((await page.text("#browse-switch-adventure-btn")).trim(), "Open in Game");
-        await page.clickByMatch("#browse-content .record-card button", /Read Article/i);
+        await page.clickByMatch("#browse-content .record-card button", /read/i);
         await page.waitFor(() => Boolean(document.querySelector("#browse-article-reader")));
         const moreText = await page.text("#browse-article-reader .article-more-menu");
         assert.ok(moreText.includes("Open in Game"), `Expected 'Open in Game' in article menu, got: ${moreText}`);
@@ -2675,7 +2675,7 @@ export function registerTests(suite) {
     tags: ["playtest", "web", "tiny-linkedin"],
     fn: async () => {
       await browser.withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=browse" }, async (page) => {
-        await page.clickByMatch("#browse-content .record-card button", /Read Article/i);
+        await page.clickByMatch("#browse-content .record-card button", /read/i);
         await page.waitFor(() => Boolean(document.querySelector("#browse-article-reader")));
         await page.click("#article-inline-edit-btn");
         await page.waitFor(() => Boolean(document.querySelector("#browse-article-reader form, #browse-article-reader button")));

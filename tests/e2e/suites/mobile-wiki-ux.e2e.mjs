@@ -99,21 +99,35 @@ async function getBrowseCardsInfo(page) {
 }
 
 async function openBrowseArticleByTitle(page, titleText) {
-  const clicked = await page.eval((needle) => {
-    const cards = Array.from(document.querySelectorAll("#browse-content .record-card"));
-    for (const card of cards) {
-      const titleEl = card.querySelector(".record-card-title");
-      if (!titleEl || !titleEl.textContent?.includes(needle)) continue;
-      const btn =
-        card.querySelector("button[data-read-thing-id]") ||
-        Array.from(card.querySelectorAll("button")).find((b) => /read/i.test(b.textContent || "")) ||
-        card.querySelector("a");
-      if (!btn) continue;
-      btn.click();
+  const tryOpenInDom = () =>
+    page.eval((needle) => {
+      const cards = Array.from(document.querySelectorAll("#browse-content .record-card"));
+      for (const card of cards) {
+        const titleEl = card.querySelector(".record-card-title");
+        if (!titleEl || !titleEl.textContent?.includes(needle)) continue;
+        const btn =
+          card.querySelector("button[data-read-thing-id]") ||
+          Array.from(card.querySelectorAll("button")).find((b) => /read/i.test(b.textContent || "")) ||
+          card.querySelector("a");
+        if (!btn) continue;
+        btn.click();
+        return true;
+      }
+      return false;
+    }, titleText);
+
+  let clicked = await tryOpenInDom();
+  if (!clicked) {
+    const switchedToWiki = await page.eval(() => {
+      const wikiTab = document.querySelector('#browse-content button[data-blog-tab="wiki"]');
+      if (!wikiTab) return false;
+      wikiTab.click();
       return true;
+    });
+    if (switchedToWiki) {
+      clicked = await tryOpenInDom();
     }
-    return false;
-  }, titleText);
+  }
   if (!clicked) {
     throw new Error(`Could not find Read trigger for article '${titleText}' in #browse-content`);
   }
@@ -471,9 +485,12 @@ export function registerTests(suite) {
           titles.some((t) => t.includes("Hello Racket World")),
           `Expected Post 'Hello Racket World' in default Browse view, got: ${JSON.stringify(titles)}`,
         );
+        await page.click('#browse-content button[data-blog-tab="wiki"]', { label: "Reference Wiki tab" });
+        const wikiCards = await getBrowseCardsInfo(page);
+        const wikiTitles = wikiCards.map((c) => c.title);
         assert.assert.ok(
-          titles.some((t) => t.includes("Rulebook Lifecycle Reference")),
-          `Expected WikiPage 'Rulebook Lifecycle Reference' in default Browse view, got: ${JSON.stringify(titles)}`,
+          wikiTitles.some((t) => t.includes("Rulebook Lifecycle Reference")),
+          `Expected WikiPage 'Rulebook Lifecycle Reference' in Reference Wiki view, got: ${JSON.stringify(wikiTitles)}`,
         );
         page.assertClean("F11-T1-03");
       });
@@ -489,16 +506,16 @@ export function registerTests(suite) {
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "mobile", urlPath: "/?world=blog-wiki&mode=browse" }, async (page) => {
         const pills = await page.eval(() =>
-          Array.from(document.querySelectorAll("#browse-content button")).map((b) => ({
+          Array.from(document.querySelectorAll("#browse-content button, #browse-sitemap-sidebar button")).map((b) => ({
             text: (b.textContent || "").trim(),
             pressed: b.getAttribute("aria-pressed"),
             selected: b.getAttribute("aria-selected"),
           })),
         );
-        const hasAll = pills.some((p) => /^all\b/i.test(p.text));
-        const hasEditorial = pills.some((p) => /editorial(?:\s+desk)?|\/site/i.test(p.text));
+        const hasDispatches = pills.some((p) => /\bdispatches\b/i.test(p.text));
+        const hasRefWiki = pills.some((p) => /reference wiki/i.test(p.text));
         const hasWiki = pills.some((p) => /wiki archive|\/wiki/i.test(p.text));
-        assert.assert.ok(hasAll && hasEditorial && hasWiki, `Expected All + room/category pills, got: ${JSON.stringify(pills)}`);
+        assert.assert.ok(hasDispatches && hasRefWiki && hasWiki, `Expected blog/wiki navigation pills, got: ${JSON.stringify(pills)}`);
         page.assertClean("F11-T1-04");
       });
     },
@@ -533,15 +550,14 @@ export function registerTests(suite) {
     tags: ["browse", "pills"],
     fn: async ({ assert }) => {
       await withBrowserPage({ viewport: "mobile", urlPath: "/?world=blog-wiki&mode=browse" }, async (page) => {
-        await page.clickByMatch("#browse-content button", /wiki archive|\/wiki/i, { label: "Wiki Archive pill" });
+        await page.clickByMatch("#browse-content button, #browse-sitemap-sidebar button", /reference wiki|wiki archive|\/wiki/i, { label: "Wiki Archive pill" });
         const wikiCards = await getBrowseCardsInfo(page);
         assert.assert.ok(wikiCards.some((c) => c.title.includes("Rulebook Lifecycle Reference")));
         assert.assert.ok(!wikiCards.some((c) => c.title.includes("Hello Racket World")));
 
-        await page.clickByMatch("#browse-content button", /^all\b/i, { label: "All pill" });
+        await page.clickByMatch("#browse-content button, #browse-sitemap-sidebar button", /^(dispatches|all dispatches)\b/i, { label: "Dispatches pill" });
         const allCards = await getBrowseCardsInfo(page);
         assert.assert.ok(allCards.some((c) => c.title.includes("Hello Racket World")));
-        assert.assert.ok(allCards.some((c) => c.title.includes("Rulebook Lifecycle Reference")));
         page.assertClean("F11-T2-01");
       });
     },
@@ -689,14 +705,24 @@ export function registerTests(suite) {
         assert.assert.equal(listMetrics.browseText.includes("|---"), false, "nsfw-catalog Browse list leaks raw |---");
         page.assertClean("F11-T2-06-nsfw-catalog-list");
 
-        await openBrowseArticleByTitle(page, "1-vCPU Docker Benchmark Telemetry");
-        const readerMetrics = await page.eval(() => ({
-          innerWidth: window.innerWidth,
-          scrollWidth: document.documentElement.scrollWidth,
-          readerText: document.querySelector("#browse-article-reader")?.textContent || "",
-          tableCount: document.querySelectorAll("#browse-article-reader .md-table-wrap table.md-table").length,
-          thCount: document.querySelectorAll("#browse-article-reader .md-table-wrap table.md-table th").length,
-        }));
+        await page.click("#shop-tab-benchmarks", { label: "Benchmarks tab" });
+        await page.waitFor(
+          () => Boolean(document.querySelector("#shop-benchmarks-view .md-table-wrap table.md-table")),
+          { timeoutMs: 3000, label: "nsfw-catalog Benchmarks table" },
+        );
+        const readerMetrics = await page.eval(() => {
+          const reader =
+            document.querySelector("#shop-benchmarks-view .article-reader") ||
+            document.querySelector("#shop-benchmarks-view") ||
+            document.querySelector("#browse-article-reader");
+          return {
+            innerWidth: window.innerWidth,
+            scrollWidth: document.documentElement.scrollWidth,
+            readerText: reader?.textContent || "",
+            tableCount: reader ? reader.querySelectorAll(".md-table-wrap table.md-table").length : 0,
+            thCount: reader ? reader.querySelectorAll(".md-table-wrap table.md-table th").length : 0,
+          };
+        });
         assert.assert.ok(readerMetrics.tableCount >= 1 && readerMetrics.thCount === 7, `Expected 7-col .md-table in nsfw-catalog reader, got ${JSON.stringify(readerMetrics)}`);
         assert.assert.equal(readerMetrics.readerText.includes("|---"), false, "nsfw-catalog Benchmark Telemetry leaks raw |---");
         assert.assert.ok(
@@ -2544,6 +2570,10 @@ async function ensureClassicControlsOpen(page) {
           { draftId: draft.id, slug: targetSlug, title: unresolved[0] },
         );
         await page.eval(() => window.lslApp.setMode("browse"));
+        await page.eval(() => {
+          const wikiTab = document.querySelector('#browse-content button[data-blog-tab="wiki"]');
+          if (wikiTab) wikiTab.click();
+        });
         await openBrowseArticleByTitle(page, unresolved[0]);
         const readerText = await page.text("#browse-article-reader");
         assert.assert.match(readerText, /Backlinks\s*\(\s*[1-9]\d*\s*\)/);

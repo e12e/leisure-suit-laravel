@@ -572,12 +572,29 @@ function createCdpPage(cdp, { baseUrl, browserContextId, targetId, sessionId, in
     });
   }
 
+  let splashDisableScriptId = null;
+
   async function goto(urlPath = "/", opts = {}) {
     const targetUrl = /^https?:\/\//i.test(urlPath)
       ? urlPath
       : new URL(urlPath, baseUrl).href;
     const waitForApp = opts.waitForApp ?? true;
     const timeoutMs = opts.timeoutMs ?? 12000;
+    const explicitSplash = /[?#&]splash=/i.test(String(urlPath));
+
+    if (opts.allowSplash === true || explicitSplash) {
+      if (splashDisableScriptId) {
+        await send("Page.removeScriptToEvaluateOnNewDocument", {
+          identifier: splashDisableScriptId,
+        }).catch(() => {});
+        splashDisableScriptId = null;
+      }
+    } else if (!splashDisableScriptId) {
+      const added = await send("Page.addScriptToEvaluateOnNewDocument", {
+        source: "globalThis.__LSL_DISABLE_SPLASH__ = true;",
+      }).catch(() => null);
+      splashDisableScriptId = added?.identifier || null;
+    }
 
     await send("Page.navigate", { url: targetUrl });
     await waitFor(

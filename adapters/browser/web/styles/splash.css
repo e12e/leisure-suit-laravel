@@ -1,0 +1,206 @@
+/* Declarative World & Room Splash Modal (ADR 0032) */
+
+dialog.splash-dialog {
+  width: min(760px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(88dvh, 840px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+dialog.splash-dialog::backdrop {
+  background: rgba(10, 12, 18, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.splash-modal-surface {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88dvh, 840px);
+  min-width: 0;
+}
+
+.splash-modal-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.splash-modal-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.splash-scope-badge {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.splash-modal-title {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.splash-modal-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.splash-header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.splash-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px 20px;
+  line-height: 1.6;
+  min-width: 0;
+}
+
+.splash-modal-body .markdown-prose {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.splash-modal-body .markdown-prose h2,
+.splash-modal-body .markdown-prose h3 {
+  margin-top: 1em;
+  margin-bottom: 0.45em;
+}
+
+.splash-modal-body .markdown-prose h2:first-child,
+.splash-modal-body .markdown-prose p:first-child {
+  margin-top: 0;
+}
+
+.splash-modal-body .markdown-prose p,
+.splash-modal-body .markdown-prose ul,
+.splash-modal-body .markdown-prose ol {
+  margin-bottom: 0.85em;
+}
+
+.splash-modal-body .markdown-prose ul,
+.splash-modal-body .markdown-prose ol {
+  padding-left: 1.35rem;
+  list-style: disc;
+}
+
+.splash-modal-body .markdown-prose ol {
+  list-style: decimal;
+}
+
+.splash-modal-body .markdown-prose a {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.splash-route-description,
+.splash-fallback-description {
+  margin: 0 0 14px;
+  font-size: 0.98rem;
+}
+
+.splash-route-items {
+  display: grid;
+  gap: 12px;
+}
+
+.splash-route-item-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+}
+
+.splash-route-item-title {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.splash-item-open-btn {
+  margin-top: 8px;
+}
+
+.splash-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.splash-mode-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.splash-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 600px) {
+  dialog.splash-dialog {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: 90dvh;
+  }
+
+  .splash-modal-header,
+  .splash-modal-body,
+  .splash-modal-footer {
+    padding: 12px 14px;
+  }
+
+  .splash-footer-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.splash-dialog,
+  dialog.splash-dialog::backdrop {
+    transition: none;
+    animation: none;
+  }
+}

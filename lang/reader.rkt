@@ -47,7 +47,8 @@
                 ,(value->ctor-datum (room-def-visual-prompt v))
                 ,(value->ctor-datum (room-def-exit-hotspots v))
                 ,(value->ctor-datum (room-def-layout v))
-                ,(value->ctor-datum (room-def-section? v)))]
+                ,(value->ctor-datum (room-def-section? v))
+                ,(value->ctor-datum (room-def-splash v)))]
     [(thing-inst? v)
      `(thing-inst ,(value->ctor-datum (thing-inst-id v))
                   ,(value->ctor-datum (thing-inst-kind v))
@@ -119,7 +120,8 @@
                        ,(value->ctor-datum (world-spec-layout-bindings v))
                        ,(value->ctor-datum (world-spec-transclusions v))
                        ,(value->ctor-datum (world-spec-stage-links v))
-                       ,(value->ctor-datum (world-spec-allow-policies v)))]
+                       ,(value->ctor-datum (world-spec-allow-policies v))
+                       ,(value->ctor-datum (world-spec-splash v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)

@@ -172,6 +172,31 @@ export function openUtilityDialogWithTabs(options = {}) {
   return requestedTab;
 }
 
+export function wireUtilitySplashControls(options = {}) {
+  const {
+    showBtn = null,
+    resetBtn = null,
+    utilityDialogEl = null,
+    onShowSplash = null,
+    onResetSplash = null,
+  } = options;
+
+  if (showBtn && typeof showBtn.addEventListener === "function") {
+    showBtn.addEventListener("click", () => {
+      if (utilityDialogEl?.open && typeof utilityDialogEl.close === "function") {
+        utilityDialogEl.close();
+      }
+      onShowSplash?.();
+    });
+  }
+
+  if (resetBtn && typeof resetBtn.addEventListener === "function") {
+    resetBtn.addEventListener("click", () => {
+      onResetSplash?.();
+    });
+  }
+}
+
 function extractExitDirections(scene, vocabulary) {
   const dirs = [];
   const seen = new Set();

@@ -1,0 +1,772 @@
+@layer components {
+  /* ========================================================================
+   * Offline Catalog Storefront, SKU Detail, and Cart Drawer (styles/shop.css)
+   * ======================================================================== */
+
+  .shop-shell {
+    display: grid;
+    gap: 0.9rem;
+    padding: 0.75rem 1rem 2rem;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  /* Top Storefront Navigation Bar */
+  .shop-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding-block-end: 0.65rem;
+    border-block-end: 1px solid var(--site-border, var(--border-subtle));
+    min-inline-size: 0;
+  }
+
+  .shop-nav-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .shop-nav-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shop-nav-tab {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-block-size: 38px;
+    padding: 0.35rem 0.75rem;
+    border: 0;
+    border-block-end: 2px solid transparent;
+    border-radius: 6px 6px 0 0;
+    background: transparent;
+    color: var(--site-muted, var(--text-muted));
+    font-size: 0.88rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .shop-nav-tab:hover {
+    color: var(--site-ink, var(--text-primary));
+    background: var(--site-surface, var(--bg-elevated));
+  }
+
+  .shop-nav-tab[aria-pressed="true"] {
+    color: var(--site-accent, var(--accent-primary));
+    border-block-end-color: var(--site-accent, var(--accent-primary));
+    background: transparent;
+  }
+
+  .shop-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.25rem;
+    padding-inline: 0.35rem;
+    border-radius: 999px;
+    background: var(--site-surface, var(--bg-elevated));
+    border: 1px solid var(--site-border, var(--border-subtle));
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shop-topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    min-inline-size: 0;
+  }
+
+  .shop-cart-btn {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .shop-offline-status {
+    font-size: 0.84rem;
+    margin-block-start: -0.35rem;
+  }
+
+  .shop-body {
+    display: grid;
+    gap: 0.85rem;
+    min-inline-size: 0;
+  }
+
+  /* Unified Search & Sort Toolbar */
+  .shop-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    min-inline-size: 0;
+  }
+
+  .shop-search-group {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 1 1 260px;
+    min-inline-size: 0;
+  }
+
+  .shop-search-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: 40px;
+    padding: 0.4rem 0.75rem;
+    border-radius: 6px;
+    border: 1px solid var(--site-border, var(--border-subtle));
+    background: var(--site-paper, var(--bg-panel));
+    color: var(--site-ink, var(--text-primary));
+    font-size: 0.92rem;
+  }
+
+  .shop-sort-group {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+    min-inline-size: 0;
+  }
+
+  .shop-sort-group label {
+    font-size: 0.84rem;
+    color: var(--site-muted, var(--text-muted));
+  }
+
+  .shop-sort-select {
+    min-block-size: 40px;
+    padding: 0.35rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--site-border, var(--border-subtle));
+    background: var(--site-paper, var(--bg-panel));
+    color: var(--site-ink, var(--text-primary));
+    font-size: 0.86rem;
+    max-inline-size: 100%;
+  }
+
+  .shop-result-count {
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+    margin-inline-start: auto;
+  }
+
+  /* Mobile Horizontal Category Pills (hidden on desktop) */
+  .shop-category-pills {
+    display: none;
+    align-items: center;
+    gap: 0.4rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-block: 0.2rem;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .shop-category-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shop-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  /* Desktop 2-Column Sidebar + Grid */
+  .shop-layout {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 1.1rem;
+    align-items: start;
+    min-inline-size: 0;
+  }
+
+  .shop-category-sidebar {
+    position: sticky;
+    inset-block-start: 0.75rem;
+    border: 1px solid var(--site-border, var(--border-subtle));
+    border-radius: 8px;
+    background: var(--site-paper, var(--bg-panel));
+    padding: 0.75rem;
+    display: grid;
+    gap: 0.55rem;
+    min-inline-size: 0;
+  }
+
+  .shop-sidebar-heading {
+    font-size: 0.84rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--site-muted, var(--text-muted));
+  }
+
+  .shop-sidebar-list {
+    display: grid;
+    gap: 0.2rem;
+    max-block-size: 68dvh;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    padding-inline-end: 0.2rem;
+  }
+
+  .shop-sidebar-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    inline-size: 100%;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--site-ink, var(--text-primary));
+    font-size: 0.83rem;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .shop-sidebar-btn:hover {
+    background: var(--site-surface, var(--bg-elevated));
+  }
+
+  .shop-sidebar-btn[aria-pressed="true"] {
+    background: var(--site-accent, var(--accent-primary));
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .shop-cat-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-inline-size: 0;
+  }
+
+  .shop-cat-count {
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.82;
+  }
+
+  .shop-catalog-main {
+    display: grid;
+    gap: 1rem;
+    min-inline-size: 0;
+  }
+
+  .shop-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+    gap: 0.85rem;
+    min-inline-size: 0;
+  }
+
+  .shop-product-card {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    border-radius: 8px;
+    border: 1px solid var(--site-border, var(--border-subtle));
+    background: var(--site-paper, var(--bg-panel));
+    overflow: hidden;
+  }
+
+  .shop-product-card:hover {
+    border-color: var(--site-accent, var(--accent-primary));
+  }
+
+  .shop-card-media {
+    aspect-ratio: 4 / 3;
+    inline-size: 100%;
+    background: var(--site-surface, var(--bg-inset));
+    border-block-end: 1px solid var(--site-border, var(--border-subtle));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .shop-card-media img {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  .shop-card-body {
+    padding: 0.75rem 0.8rem 0.55rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .shop-card-footer {
+    padding: 0.55rem 0.8rem 0.75rem;
+    border-block-start: 1px solid var(--site-border, var(--border-subtle));
+    display: flex;
+    align-items: center;
+    justify-content: stretch;
+  }
+
+  .shop-card-cart-slot {
+    inline-size: 100%;
+  }
+
+  .shop-add-btn {
+    inline-size: 100%;
+    min-block-size: 36px;
+  }
+
+  .shop-qty-stepper {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    inline-size: 100%;
+    border: 1px solid var(--site-border, var(--border-subtle));
+    border-radius: 6px;
+    padding: 0.15rem;
+    background: var(--site-surface, var(--bg-elevated));
+  }
+
+  .shop-qty-btn {
+    min-inline-size: 32px;
+    min-block-size: 32px;
+    padding: 0.15rem 0.5rem;
+    font-weight: 700;
+  }
+
+  .shop-qty-value {
+    min-inline-size: 1.75rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    font-size: 0.9rem;
+  }
+
+  .shop-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+  }
+
+  /* Product Detail View */
+  .shop-detail-view {
+    display: grid;
+    gap: 1.15rem;
+    min-inline-size: 0;
+  }
+
+  .shop-detail-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    min-inline-size: 0;
+  }
+
+  .shop-breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.84rem;
+    color: var(--site-muted, var(--text-muted));
+    min-inline-size: 0;
+  }
+
+  .shop-crumb-btn {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--site-accent, var(--accent-primary));
+    cursor: pointer;
+    font-size: 0.84rem;
+    text-decoration: underline;
+  }
+
+  .shop-detail-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    gap: 1.5rem;
+    padding: 1.1rem;
+    border: 1px solid var(--site-border, var(--border-subtle));
+    border-radius: 10px;
+    background: var(--site-paper, var(--bg-panel));
+    min-inline-size: 0;
+  }
+
+  .shop-detail-media {
+    aspect-ratio: 1 / 1;
+    inline-size: 100%;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--site-surface, var(--bg-inset));
+    border: 1px solid var(--site-border, var(--border-subtle));
+  }
+
+  .shop-detail-media img {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  .shop-detail-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-inline-size: 0;
+  }
+
+  .shop-detail-title {
+    font-family: var(--site-heading-font, var(--font-ui));
+    font-size: clamp(1.25rem, 2.5vw, 1.7rem);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .shop-detail-price {
+    font-family: var(--font-mono);
+    font-size: 1.4rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shop-detail-sku {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    color: var(--site-muted, var(--text-muted));
+    overflow-wrap: anywhere;
+  }
+
+  .shop-detail-summary {
+    line-height: 1.6;
+    max-inline-size: 62ch;
+  }
+
+  .shop-detail-purchase {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    margin-block-start: 0.4rem;
+  }
+
+  .shop-detail-purchase .shop-qty-stepper {
+    inline-size: auto;
+  }
+
+  .shop-detail-purchase input[type="number"] {
+    inline-size: 3.2rem;
+    text-align: center;
+    border: 0;
+    background: transparent;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+
+  .shop-related-section {
+    display: grid;
+    gap: 0.75rem;
+    min-inline-size: 0;
+  }
+
+  /* Orders, Benchmarks, Architecture Views */
+  .shop-orders-view,
+  .shop-docs-view {
+    display: grid;
+    gap: 1rem;
+    min-inline-size: 0;
+  }
+
+  .shop-order-banner {
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    border: 1px solid var(--accent-emerald, #047857);
+    background: var(--callout-bg);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .shop-orders-panel,
+  .shop-notice-article {
+    padding: 1rem;
+    display: grid;
+    gap: 0.75rem;
+    min-inline-size: 0;
+  }
+
+  .shop-order-list {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .shop-order-card {
+    padding: 0.85rem;
+    border: 1px solid var(--site-border, var(--border-subtle));
+    border-radius: 8px;
+    background: var(--site-surface, var(--bg-elevated));
+    display: grid;
+    gap: 0.45rem;
+    min-inline-size: 0;
+  }
+
+  .shop-order-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .shop-order-items {
+    display: grid;
+    gap: 0.25rem;
+    padding-inline-start: 1.1rem;
+    list-style: disc;
+    font-size: 0.88rem;
+  }
+
+  /* Native Modal Cart Drawer / <dialog> */
+  .shop-cart-dialog {
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--bg-panel);
+    color: var(--text-primary);
+    inline-size: min(540px, calc(100% - 1.5rem));
+    max-block-size: min(88dvh, 760px);
+    margin: auto;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+  }
+
+  .shop-cart-dialog[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .shop-cart-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  .shop-cart-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.55);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .shop-cart-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem;
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .shop-cart-header h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .shop-cart-body {
+    overflow-y: auto;
+    padding: 0.9rem 1rem;
+    display: grid;
+    gap: 0.9rem;
+    overscroll-behavior: contain;
+  }
+
+  .shop-cart-empty {
+    display: grid;
+    gap: 0.75rem;
+    justify-items: start;
+  }
+
+  .shop-cart-list {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .shop-cart-line {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 0.65rem;
+    padding-block-end: 0.75rem;
+    border-block-end: 1px solid var(--border-subtle);
+    align-items: center;
+  }
+
+  .shop-cart-thumb {
+    inline-size: 56px;
+    block-size: 56px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .shop-cart-thumb img {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  .shop-cart-line-info {
+    display: grid;
+    gap: 0.2rem;
+    min-inline-size: 0;
+  }
+
+  .shop-cart-line-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .shop-cart-line-title:hover {
+    text-decoration: underline;
+  }
+
+  .shop-cart-line-meta {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .shop-cart-line-controls {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .shop-cart-line-total {
+    margin-inline-start: auto;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shop-checkout-fields {
+    display: grid;
+    gap: 0.6rem;
+  }
+
+  .shop-checkout-field {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+
+  .shop-checkout-field input {
+    min-block-size: 38px;
+    padding: 0.35rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-size: 0.9rem;
+  }
+
+  .shop-cart-footer {
+    padding: 0.85rem 1rem;
+    border-block-start: 1px solid var(--border-subtle);
+    display: grid;
+    gap: 0.7rem;
+    background: var(--bg-elevated);
+  }
+
+  .shop-cart-subtotal {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shop-cart-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
+  /* Responsive Mobile (<= 768px, verified at 390x844 zero horizontal overflow) */
+  @media (max-width: 768px) {
+    .shop-shell {
+      padding: 0.55rem 0.65rem 1.5rem;
+      gap: 0.65rem;
+    }
+
+    .shop-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .shop-category-sidebar {
+      display: none;
+    }
+
+    .shop-category-pills {
+      display: flex;
+    }
+
+    .shop-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.6rem;
+    }
+
+    .shop-card-body {
+      padding: 0.55rem 0.6rem 0.45rem;
+    }
+
+    .shop-card-footer {
+      padding: 0.45rem 0.6rem 0.55rem;
+    }
+
+    .shop-result-count {
+      margin-inline-start: 0;
+      inline-size: 100%;
+    }
+
+    .shop-detail-layout {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 0.75rem;
+      gap: 1rem;
+    }
+  }
+
+  @media (max-width: 359px) {
+    .shop-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
