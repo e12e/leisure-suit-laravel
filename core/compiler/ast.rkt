@@ -67,6 +67,8 @@
  parse-intro-stmt!
  parse-string-stmt!
  parse-two-word-string-stmt!
+ parse-splash-stmt!
+ parse-splash-mode-stmt!
  parse-design-stmt!
  parse-template-stmt!
  parse-status-shows!
@@ -460,6 +462,46 @@
               (ps-expect! ps 'DOT (string-append "Expected '.' after " label " statement."))
               (list stmt-tag st-tok (tok-val s))))))
 
+(define (parse-splash-mode-value! ps [msg "Expected splash mode (once, always, or guest) after 'showing'."])
+  (define mtok (ps-peek ps))
+  (cond
+    [(and mtok (memq (tok-type mtok) '(STRING WORD)))
+     (ps-consume! ps)
+     (str-downcase (str-trim (if (eq? (tok-type mtok) 'STRING)
+                                 (tok-val mtok)
+                                 (tok-val->str mtok))))]
+    [else
+     (ps-fail-at ps mtok msg)]))
+
+(define (parse-splash-stmt! ps)
+  (define st-tok (ps-consume! ps)) ; Splash
+  (and (ps-expect! ps 'IS "Expected 'is' after 'Splash'.")
+       (let ([s (ps-expect! ps 'STRING "Expected quoted splash target string after 'Splash is'.")])
+         (and s
+              (let ([mode-val
+                     (if (ps-peek-word-ci? ps 0 "showing")
+                         (begin
+                           (ps-consume! ps)
+                           (parse-splash-mode-value! ps))
+                         'none)])
+                (and mode-val
+                     (ps-expect! ps 'DOT "Expected '.' after Splash statement.")
+                     (list 'splash-stmt
+                           st-tok
+                           (tok-val s)
+                           (if (eq? mode-val 'none) #f mode-val))))))))
+
+(define (parse-splash-mode-stmt! ps)
+  (define st-tok (ps-consume! ps)) ; Splash
+  (ps-consume! ps)                 ; mode
+  (and (ps-expect! ps 'IS "Expected 'is' after 'Splash mode'.")
+       (let ([mode-val (parse-splash-mode-value!
+                        ps
+                        "Expected quoted splash mode (\"once\", \"always\", or \"guest\") after 'Splash mode is'.")])
+         (and mode-val
+              (ps-expect! ps 'DOT "Expected '.' after Splash mode statement.")
+              (list 'splash-mode-stmt st-tok mode-val)))))
+
 (define (parse-design-stmt! ps)
   (let ([parsed (parse-string-stmt! ps 'design-stmt "Design")])
     (and parsed
@@ -791,15 +833,40 @@
                                    (ps-expect! ps 'DOT "Expected '.' after relation declaration.")
                                    (list 'relation-decl st-tok rwords c1 k1 c2 k2)))))))))))
 
+(define (parse-splash-unquoted-ref-name! ps)
+  (when (or (ps-peek-is? ps 'THE_CAP) (ps-peek-is? ps 'THE))
+    (ps-consume! ps))
+  (define t0 (ps-peek ps))
+  (cond
+    [(not (ps-token-wordlike? ps t0))
+     (ps-fail-at ps t0 "Expected splash target string or entity name.")]
+    [else
+     (let loop ([acc '()])
+       (define t (ps-peek ps))
+       (if (and (ps-token-wordlike? ps t)
+                (not (and (pair? acc)
+                          (eq? (tok-type t) 'WORD)
+                          (string=? (str-downcase (tok-val t)) "showing")
+                          (let ([nxt (ps-peek ps 1)])
+                            (and nxt (memq (tok-type nxt) '(WORD STRING DOT)))))))
+           (loop (cons (tok-val (ps-consume! ps)) acc))
+           (reverse acc)))]))
+
 (define (parse-prop-assign! ps)
   (define st-tok (ps-consume! ps)) ; THE_CAP
   (define pname
-    (if (and (ps-peek-word-ci? ps 0 "visual") (ps-peek-word-ci? ps 1 "prompt"))
-        (begin
-          (ps-consume! ps)
-          (ps-consume! ps)
-          "visual-prompt")
-        (prop-name-str (ps-consume! ps))))
+    (cond
+      [(and (ps-peek-word-ci? ps 0 "visual") (ps-peek-word-ci? ps 1 "prompt"))
+       (ps-consume! ps)
+       (ps-consume! ps)
+       "visual-prompt"]
+      [(and (ps-peek-word-ci? ps 0 "splash") (ps-peek-word-ci? ps 1 "mode"))
+       (ps-consume! ps)
+       (ps-consume! ps)
+       "splash-mode"]
+      [else
+       (prop-name-str (ps-consume! ps))]))
+  (define pname-low (str-downcase pname))
   (and (ps-expect! ps 'OF "Expected 'of' in property assignment.")
        (let ([twords
               (cond
@@ -808,10 +875,53 @@
                 [else (ps-parse-ref-name! ps)])])
          (and twords
               (ps-expect! ps 'IS "Expected 'is' before property value.")
-              (let-values ([(val ok?) (ps-parse-literal! ps)])
-                (and ok?
-                     (ps-expect! ps 'DOT "Expected '.' after property assignment.")
-                     (list 'prop-assign-stmt st-tok pname twords val)))))))
+              (cond
+                [(string=? pname-low "splash")
+                 (define target-val
+                   (cond
+                     [(ps-peek-is? ps 'STRING)
+                      (tok-val (ps-consume! ps))]
+                     [(or (ps-peek-is? ps 'NUMBER) (ps-peek-is? ps 'BOOL))
+                      (let-values ([(v ok?) (ps-parse-literal! ps)])
+                        (if ok? v 'err))]
+                     [else
+                      (define rwords (parse-splash-unquoted-ref-name! ps))
+                      (if rwords (symbol->string (words->id rwords)) 'err)]))
+                 (and (not (eq? target-val 'err))
+                      (let ([mode-val
+                             (if (ps-peek-word-ci? ps 0 "showing")
+                                 (begin
+                                   (ps-consume! ps)
+                                   (parse-splash-mode-value! ps))
+                                 'none)])
+                        (and mode-val
+                             (ps-expect! ps 'DOT "Expected '.' after property assignment.")
+                             (list 'prop-assign-stmt
+                                   st-tok
+                                   pname
+                                   twords
+                                   (if (eq? mode-val 'none)
+                                       target-val
+                                       (cons target-val mode-val))))))]
+                [(string=? pname-low "splash-mode")
+                 (define mtok (ps-peek ps))
+                 (define mode-val
+                   (if (and mtok (memq (tok-type mtok) '(STRING WORD)))
+                       (begin
+                         (ps-consume! ps)
+                         (str-downcase (str-trim (if (eq? (tok-type mtok) 'STRING)
+                                                     (tok-val mtok)
+                                                     (tok-val->str mtok)))))
+                       (let-values ([(v ok?) (ps-parse-literal! ps)])
+                         (if ok? v 'err))))
+                 (and (not (eq? mode-val 'err))
+                      (ps-expect! ps 'DOT "Expected '.' after property assignment.")
+                      (list 'prop-assign-stmt st-tok pname twords mode-val))]
+                [else
+                 (let-values ([(val ok?) (ps-parse-literal! ps)])
+                   (and ok?
+                        (ps-expect! ps 'DOT "Expected '.' after property assignment.")
+                        (list 'prop-assign-stmt st-tok pname twords val)))])))))
 
 (define (parse-exit-hotspot-stmt! ps)
   (define st-tok (ps-consume! ps)) ; THE_CAP

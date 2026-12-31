@@ -885,9 +885,10 @@ export function registerTests(suite) {
         });
         await page.waitFor(
           () => {
-            const pressed = Array.from(document.querySelectorAll("#browse-content button[aria-pressed='true']")).some(
-              (b) => /current route|\/wiki|wiki archive/i.test(b.textContent || ""),
-            );
+            const pressed =
+              Array.from(document.querySelectorAll("#browse-content button[aria-pressed='true']")).some(
+                (b) => /current route|reference wiki|\/wiki|wiki archive/i.test(b.textContent || ""),
+              ) || /Wiki Archive/i.test(document.querySelector("#browse-records-heading")?.textContent || "");
             const txt = document.querySelector("#browse-records-container")?.textContent || "";
             return pressed && txt.includes("Rulebook Lifecycle Reference") && !txt.includes("Hello Racket World");
           },
@@ -895,7 +896,7 @@ export function registerTests(suite) {
         );
 
         // Switch back to All, open article, click Edit Inline -> immediate 1-tap Unlock
-        await page.clickByMatch("#browse-content button", /^all\b/i, { label: "All filter pill" });
+        await page.clickByMatch("#browse-content button, #browse-sitemap-sidebar button", /^(all|dispatches|all dispatches)\b/i, { label: "Dispatches filter pill" });
         await page.waitFor(
           () => (document.querySelector("#browse-content")?.textContent || "").includes("Hello Racket World"),
           { timeoutMs: 2500 },

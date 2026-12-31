@@ -60,6 +60,11 @@
 (define OMITTED-GAME-JS-FILES
   '("modes/wizard.js"
     "modes/lsl-editor.js"
+    "modes/shop-cart.js"
+    "modes/shop-view.js"
+    "tutorial-runner.js"
+    "styles/shop.css"
+    "styles/tutorial.css"
     "auth/publish.js"
     "static-bundle.js"
     "admin-observability.js"
@@ -635,6 +640,11 @@
   (define h5 (remove-html-element-by-id h4 "button" "stage-open-browse-btn"))
   (define h6 (remove-html-element-by-id h5 "button" "open-computer-btn"))
   (define h7 (remove-html-element-by-id h6 "button" "open-companion-btn"))
+  (define h8 (remove-html-element-by-id h7 "dialog" "tutorial-dialog"))
+  (define h9
+    (regexp-replace* #px"<link\\s+rel=\"stylesheet\"\\s+href=\"\\./styles/(?:shop|tutorial)\\.css\"\\s*>\\s*"
+                     h8
+                     ""))
   (define config-json
     (jsexpr->string
      (hasheq 'surface "game"
@@ -645,7 +655,7 @@
     (format "<script type=\"application/json\" id=\"lsl-standalone-config\">~a</script>"
             config-json))
   (regexp-replace #rx"<script type=\"module\" src=\"\\./app\\.js\"></script>"
-                  h7
+                  h9
                   (string-append config-tag "\n  <script type=\"module\" src=\"./app.js\"></script>")))
 
 (define (write-filtered-sw-precache! out-dir)
@@ -802,6 +812,16 @@
     (when (file-exists? p)
       (delete-file p)))
   (write-standalone-vault-stub! out-dir)
+  (define game-style-path (build-path out-dir "style.css"))
+  (when (file-exists? game-style-path)
+    (define raw-style (file->string game-style-path))
+    (define cleaned-style
+      (regexp-replace* #px"@import\\s+url\\(\"\\./styles/(?:shop|tutorial)\\.css\"\\);\\s*"
+                       raw-style
+                       ""))
+    (call-with-output-file game-style-path
+      (lambda (out) (display cleaned-style out))
+      #:exists 'truncate/replace))
 
   ;; 3. Rewrite index.html with data-surface="game", embedded config, stripped wiki/build DOM
   (define raw-index (file->string (build-path web-dir "index.html")))

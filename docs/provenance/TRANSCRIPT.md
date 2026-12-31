@@ -60,6 +60,7 @@ Sanitized engineering transcript for [`e12e/leisure-suit-laravel`](https://githu
 | [#48](https://github.com/e12e/leisure-suit-laravel/pull/48) | 2026-12-28 04:36 UTC | [`73b3568e32`](https://github.com/e12e/leisure-suit-laravel/commit/73b3568e32157b327b89df0f8d65f51ab4ba46ab8b89635c8292eb905af7190a) | refactor(waf): compile core/waf.rkt to ES6 for Cloudflare Workers parity |
 | [#49](https://github.com/e12e/leisure-suit-laravel/pull/49) | 2026-12-28 04:37 UTC | [`384702b6f8`](https://github.com/e12e/leisure-suit-laravel/commit/384702b6f81aff19596e27793535fab154cf5b46ed47418683db5ccbf3d53c46) | refactor(core): split lsl-compiler.rkt into lexer, ast, rules, emit modules |
 | [#50](https://github.com/e12e/leisure-suit-laravel/pull/50) | 2026-12-30 21:14 UTC | [`827f1799cf`](https://github.com/e12e/leisure-suit-laravel/commit/827f1799cf8fb435fb757087ef89c6a0042c0ea95331aa006b5d3a9e807c0527) | feat(milestone-a): Tracks 0-4 — green CI, GFM tables, 1979 fax brand, 3-track MOD score, standalone builds |
+| [#51](https://github.com/e12e/leisure-suit-laravel/pull/51) | 2026-12-31 00:39 UTC | [`ec4d76737a`](https://github.com/e12e/leisure-suit-laravel/commit/ec4d76737a18cf1ca281e13c01b9e9ffedcfae8609066dfb7077826e8a7b1113) | feat(milestone-b): Tracks 5-6 — 11 bar drinks, 5-tab terminal, Xanadu transclusion, sandboxes, and secure merges |
 
 ## Conversation Transcript
 
@@ -12704,6 +12705,193 @@ Milestone B (Tracks 5–6) is now assigned to [Milestone B Delivery Team](conver
 _Tools invoked: `run_command` x11, `exit_plan_mode`, `update_focus` x8, `invoke_subagent`, `write_file`_
 
 #### Assistant (2026-12-30 21:15 UTC)
+
+Update from the Teamwork subagent:
+
+> Your Teamwork run has started—execution is now under way. You can ask for a status update at any time.
+
+#### Assistant (2026-12-30 23:04 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/11OUy90sbtXw-8vzK2OjxRac2fTGhHo5o/view
+`opus`, `48000 Hz`, mono, `89.4 s`, `777,082 B`
+
+### Milestone A (`main` `827f179`) — Deployed
+- **CI:** `success` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52841342596
+- **Deploy Cloudflare Edge Worker:** `success` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52841342560
+- **Deploy GitHub Pages Demo:** `success` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52841342622
+
+### Milestone B (Tracks 5–6) — [PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51) Ready
+- **PR:** https://github.com/e12e/leisure-suit-laravel/pull/51
+- **Branch / Commit:** `feat/milestone-b-tracks-5-6` (`4c441f2`), `OPEN`, `MERGEABLE`, `git status --short` empty.
+- **Remote GitHub Actions CI (all passed):** `hygiene-and-assets`, `racket-build-and-test`, `node-tests-and-smoke` (run `52857309196`).
+- **Track 5:**
+  - [leftys-crud-bar.lsl](https://github.com/e12e/leisure-suit-laravel/blob/main/examples/leftys-crud-bar.lsl): added `Workshop Matcha`, `Workgroup Coffee`, and `Handbook Earl Grey` across 3 flights plus `Guest Taps`, updated `The Bar Map`, and wired `Workbench Desk` / `Studio Terminal` in `Larrys Office`.
+  - [stdlib.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/stdlib.rkt) and `core/compiler/{ast,rules,emit}.rkt`: enabled `Include "terminal".` across the 6 project worlds and extended `open screen` with `"spec"`, `"template"`, and `"shell"`.
+  - [computer-ui.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/computer-ui.js) and `styles/computer.css`: 5-tab CRT/bezel Terminal (`Form View`, `Datasheet`, `Live Web / Template`, `Card Spec`, `CRT Shell`) with `Esc` / `Step Back` state restoration.
+- **Track 6:**
+  - Compiler & Markdown parity (`core/format.rkt`, `adapters/browser/web/modes/markdown.js`): `Include stage`, `Link exit`, `Transclude ... @vN`, provenance badge, `Update to v(N+1)` notice, quarantine tombstones, zero remote JS execution, and bounded Portal Return Stack.
+  - Edge / D1 (`adapters/edge/cloudflare/`): `users.trust_tier` (Tier 1 private/unlisted vs Tier 2 public), fork lineage and quarantine, `site_snapshots`, CoW `site_media` dynamic refcounting, `voiceover_packs`, `site_patches` with 5-part merge gate, 1-click D1 rollback, canonical Git PR export payload, `/api/reports`, and `/api/admin/quarantine`.
+  - Browser UI & ADRs: `Fork This World`, `Voiceover Pack` selector, `Patch Inbox & Diff Preview`, [0030-user-sandboxes-forks-and-secure-merges.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0030-user-sandboxes-forks-and-secure-merges.md) marked `Accepted`, new [0031-xanadu-transclusion-and-stage-linking.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0031-xanadu-transclusion-and-stage-linking.md), and refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+- **Local Verification (`GATE_RESULT.md`):** 12/12 commands passed, including `mise run test` (`234/234`), `mise run test-edge`, `tests/e2e/runner.mjs --json` (`548/548`), `check-assets.rkt`, `sync-tutorial-wiki.rkt --check`, `check-hygiene.rkt --all-history`, `cf build`, and `mise run ci-fast`.
+
+Note: [PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51) includes D1 schema changes (`users.trust_tier`, fork lineage/quarantine columns, `site_snapshots`, `site_media`, `voiceover_packs`, `site_patches`, `moderation_reports`). Confirm if you want me to merge [PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51) to `main` and apply the D1 schema migration on Edge.
+
+_Tools invoked: `update_focus` x5, `run_command` x6, `write_file`_
+
+### Turn 210 — User (2026-12-31 00:37 UTC)
+
+Merge and deploy. Anything else pending?
+
+#### Assistant (2026-12-31 00:39 UTC)
+
+[PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51) CI passed (`d5e55cb`). Proceeding to checkout `main`, squash-merge [PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51), delete the remote/local branch, pull, and check status.
+
+_Tools invoked: `update_focus` x6, `read_file` x7, `run_command` x19, `exit_plan_mode`, `edit_file` x2, `schedule`_
+
+#### Assistant (2026-12-31 00:40 UTC)
+
+[PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51) is squash-merged to `main` (`ec4d767`) with the idempotent additive D1 column migration fix in [apply-d1-schema.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/apply-d1-schema.rkt), and `feat/milestone-b-tracks-5-6` is deleted locally and remotely.
+
+Watching the three triggered workflows on `main` (`Deploy Cloudflare Edge Worker`, `Deploy GitHub Pages Demo`, and `CI`). I will send the signed mailbox handoff and final audio report once they complete.
+
+_Tools invoked: `run_command` x7, `manage_task` x2, `update_focus`_
+
+#### Assistant (2026-12-31 00:42 UTC)
+
+`Deploy GitHub Pages Demo` succeeded on `main` (`ec4d767`). Still waiting on `Deploy Cloudflare Edge Worker` and `CI`.
+
+#### Assistant (2026-12-31 00:43 UTC)
+
+`Deploy Cloudflare Edge Worker` (including `Apply D1 schema migrations` and `Deploy Cloudflare Worker`) succeeded on `main` (`ec4d767`). Waiting on `CI` (`52872262753`).
+
+#### Assistant (2026-12-31 00:47 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/15B1dU8hBzeEFx6IDfa9YtXle8Yowy8jd/view
+`opus`, `48000 Hz`, mono, `68.9 s`, `597,256 B`
+
+### Merge & Live Deploy (`main` `ec4d767`)
+- [PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51) is squash-merged to `main` as `ec4d767` and `feat/milestone-b-tracks-5-6` is deleted locally and remotely. The working tree is clean (`git status --short` empty).
+- Included an ordering fix in [apply-d1-schema.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/apply-d1-schema.rkt) so live D1 runs table creation -> idempotent additive `ALTER TABLE ... ADD COLUMN` migrations (skipping `duplicate column name`) -> index creation.
+- **Deploy Cloudflare Edge Worker (incl. live D1 schema migration):** `success` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52872262762
+- **Deploy GitHub Pages Demo:** `success` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52872262741
+- **CI:** `success` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52872262753
+- Signed handoff sent to `aleph-mailbox`: `1798678004894_emily_Emily_LSL_Maintainer_78a22f.json` (`pushed=True`).
+
+### Anything Else Pending?
+1. **Roadmap status:** Nothing pending. All 7 tracks across Milestones A ([PR #50](https://github.com/e12e/leisure-suit-laravel/pull/50), `827f179`) and B ([PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51), `ec4d767`) are complete, merged, and deployed.
+2. **Explicitly deferred (out of scope):**
+   - Paid VPS / dedicated hardware (`nsfw-lsl` Wave 5).
+   - Advent of Code mini-worlds.
+   - Native React / standalone native TTS rewrite.
+3. **Optional housekeeping (non-blocking):**
+   - Prune ~25 old merged local branches (`feat/*`, `integrate-pr*`, `docs/*`) and the 2 remote `origin/stack/tts-*` branches.
+   - Make `e12e/open-letter-web-devs` public when ready.
+   - Spot-check the live production UX on `https://lsl.updraft.work/` (passkey signup, Tier 1 -> Tier 2 trust tiers, new `.mod` score, 5-tab terminal, and all 11 bar drinks).
+
+_Tools invoked: `update_focus` x4, `run_command` x5, `write_file` x2_
+
+### Turn 211 — User (2026-12-31 06:17 UTC)
+
+Any Todo or plans not implemented?
+
+#### Assistant (2026-12-31 06:18 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1n42u0NofoumwOGoi9BqGTcQa6BrUKr8t/view
+`opus`, `48000 Hz`, mono, `67.5 s`, `584,270 B`
+
+### Audit Result
+- **Source code (`core`, `lang`, `adapters`, `scripts`, `examples`):** 0 `TODO`, `FIXME`, `XXX`, or `HACK` markers.
+- **GitHub:** 0 open issues, 0 open pull requests.
+- **ADRs ([README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md)):** 31/31 (`0001`–`0031`) marked `Accepted`.
+- **Master roadmap (Milestones A & B, Tracks 0–6):** 0 unimplemented tracks.
+
+### Minor Stale Doc Wording Found
+- [GAME_DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GAME_DESIGN.md): still marks `Workshop Matcha`, `Workgroup Coffee`, `Handbook Earl Grey`, and Section 8 gaps as planned/proposed even though they shipped in [PR #51](https://github.com/e12e/leisure-suit-laravel/pull/51).
+- [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md): still lists Milestone A as active and ADRs `0001`–`0030` instead of `0001`–`0031`.
+- [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md): still lists ADRs `0001`–`0030` instead of `0001`–`0031`.
+
+### Explicitly Deferred / Optional
+- **Deferred out of scope:** paid VPS benchmark wave (`nsfw-lsl` Wave 5), Advent of Code mini-worlds, and native React / standalone native TTS rewrite.
+- **Optional:** add `Include "terminal".` to `examples/chirper.lsl` and `examples/rss-reader.lsl` to match the other six project worlds.
+
+Let me know if you want those three stale docs updated (and whether to add `Include "terminal".` to `chirper.lsl` and `rss-reader.lsl`).
+
+_Tools invoked: `update_focus` x5, `read_file` x4, `run_command` x7, `exit_plan_mode`, `write_file`_
+
+### Turn 212 — User (2026-12-31 06:29 UTC)
+
+Update stale docs.
+
+Still looks like there's plenty of basic stuff missing.
+
+Is there a beta deploy or only prod? Prod only is fine- just seems some requested features are missing?
+
+Where is the NextStar app that looks and behaves like a webshop with listings, images, working shopping cart? Wasn't that planned? With over a thousand products - to serve as a demo and benchmark? Didn't we plan that? Even implement that?
+
+The worlds that try to be web apps like the wiki and blog - doesn't look right in web view?
+
+The default world is fun - but misses a splash screen or intro - visitors are dumped into alley without explanation.
+
+There should be an interactive tutorial.
+
+Evaluate, examine and formulate a detailed plan for improvements.
+
+#### Assistant (2026-12-31 06:32 UTC)
+
+The three stale docs (`GAME_DESIGN.md`, `PLAN.md`, `README.md`) are updated and pushed to `main` (`b9e0c6e`), and [milestone-c-product-ux-plan-2026-12-31.md](<local-artifact>) is written. Waiting 65 seconds to retry the private Google Drive audio upload after a 403 rate limit response.
+
+_Tools invoked: `update_focus` x6, `run_command` x12, `read_file` x18, `exit_plan_mode`, `edit_file` x3, `write_file` x2, `schedule`_
+
+#### Assistant (2026-12-31 06:34 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1fxQ8SX1iLhvBtVTAC7JPaY0c8iUqudMn/view
+`opus`, `48000 Hz`, mono, `85.4 s`, `730,743 B`
+
+The three stale docs ([GAME_DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GAME_DESIGN.md), [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md), and [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md)) are updated and pushed to `main` (`b9e0c6e`).
+
+There is no separate beta environment — only production deploys auto-triggered from `main` (`https://lsl.updraft.work/` and the GitHub Pages mirror `https://e12e.github.io/leisure-suit-laravel/`). The gaps you noticed come from real UX and layout defects verified in code rather than a missing deploy.
+
+Full evaluation and 4-track improvement plan: [milestone-c-product-ux-plan-2026-12-31.md](<local-artifact>)
+
+Open decisions before starting Milestone C:
+
+1. **NextStar Shop Inventory Consolidation (Track C1):** Confirm retiring the 12 mismatched industrial-tool SVG placeholder items from the storefront aisle so NextStar displays one unified 1,024-SKU real WebP webshop with a persistent cart and product detail pages (while keeping `Benchmarks`, `Architecture`, and `Orders` in storefront header tabs).
+2. **Splash Screen Behavior (Track C3):** Confirm showing the welcome splash on first root visit (`/`) with automatic skip on deep links (`?world=...`, `?site=...`, standalone `--target web|game`) and a `Welcome Screen` button in the menu to reopen anytime.
+3. **Execution Mode:** Confirm whether to launch Milestone C (Tracks C1–C4 in parallel) directly with `/teamwork` now or run `/grill-me` on Milestone C first.
+
+_Tools invoked: `update_focus`, `run_command`_
+
+### Turn 213 — User (2026-12-31 12:53 UTC)
+
+Confirm go with just new images for NextStar. NextStar should also have splash screen detailing that it is a sample webshop and also a dark star etc benchmark.
+
+Splash screen should be a general feature of lsl - designate a page/location as starting point/splash - and have that show up. Typically that would be /about page. Also when entering location/room for the first time - if there's a splash designated.
+
+Show on first visit - pr world and pr location.
+
+Allow users to reset to unseen. Allow author to define splash as show once or show always, or show guest (not logged in).
+
+Start working in parallel with /teamwork
+
+#### Assistant (2026-12-31 12:55 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/14XfHBtbV5kDt32_WnNTyQopqEwuGi8QV/view
+`opus`, `48000 Hz`, mono, `56.5 s`, `488,298 B`
+
+Finalized plan: [milestone-c-product-ux-plan-2026-12-31.md](<local-artifact>)
+
+Milestone C (Tracks C1–C4) is now assigned to [Milestone C Delivery Team](conversation://[REDACTED_UUID]) with `[skip-interview]` to execute disjoint tracks in parallel on `feat/milestone-c-product-ux` and open a verified pull request:
+
+- **Track C1:** Unified 1,024-SKU NextStar real WebP webshop (retiring the 12 industrial-tool SVG placeholders), persistent shopping cart, product detail views with related items, and NextStar sample-shop / benchmark splash.
+- **Track C2:** Website-native Wiki (`Overview` auto-open, hierarchical page tree, 3-column desktop reading layout) and Blog (featured lead post, editorial stream, reference wiki sidebar) views.
+- **Track C3 (ADR 0032):** General declarative `#lang lsl` world-level and per-room/location splash screens supporting `once`, `always`, and `guest` modes, per-world and per-location seen tracking, author controls, user Reset to Unseen / Show Splash controls, and `/alley` onboarding.
+- **Track C4:** Interactive 6-lesson `#lang lsl` browser tutorial runner with live compilation, split preview, and automatic verification alongside the 12-chapter reference handbook.
+
+Updates will be relayed here as they arrive.
+
+_Tools invoked: `exit_plan_mode`, `update_focus` x4, `edit_file`, `invoke_subagent`, `write_file`, `run_command` x3_
+
+#### Assistant (2026-12-31 12:55 UTC)
 
 Update from the Teamwork subagent:
 

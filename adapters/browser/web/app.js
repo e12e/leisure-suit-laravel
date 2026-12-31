@@ -21,6 +21,7 @@ import {
   createUtilityTabsController,
   openUtilityDialogWithTabs,
   renderParserSuggestionChips,
+  wireUtilitySplashControls,
 } from "./utility-ui.js";
 import {
   createStageController,
@@ -39,6 +40,12 @@ import {
   readSurfaceFromLocation,
   readStandaloneConfig,
 } from "./modes.js";
+import {
+  readSkuSlugFromLocation,
+  readTutorialModeFromLocation,
+  readWikiSlugFromLocation,
+} from "./modes/helpers.js";
+import { createSplashController, resetSplashSeen } from "./splash.js";
 import { createMapController, getMapThemeForWorld } from "./map.js";
 import {
   loadAiIntentModule,
@@ -138,6 +145,8 @@ const appState = {
   searchModal: null,
   computerModal: null,
   companionModal: null,
+  splashController: null,
+  tutorialHandle: null,
   utilityTabs: null,
   worlds: [],
   scene: null,
@@ -308,6 +317,12 @@ const dom = {
   mediaCaptureTitle: document.getElementById("media-capture-title"),
   mediaCaptureBody: document.getElementById("media-capture-body"),
   mediaCaptureCloseBtn: document.getElementById("media-capture-close-btn"),
+  splashDialog: document.getElementById("splash-dialog"),
+  tutorialDialog: document.getElementById("tutorial-dialog"),
+  tutorialDialogBody: document.getElementById("tutorial-dialog-body"),
+  openTutorialBtn: document.getElementById("open-tutorial-btn"),
+  utilityShowSplashBtn: document.getElementById("utility-show-splash-btn"),
+  utilityResetSplashBtn: document.getElementById("utility-reset-splash-btn"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
   headerSponsorLink: document.getElementById("header-sponsor-link"),
   docsSponsorLink: document.getElementById("docs-sponsor-link"),
@@ -1825,6 +1840,12 @@ function renderScene(response) {
   appState.previousRoomId = room.id || null;
   appState.forceSpawnReset = false;
 
+  const authStateForSplash = appState.authController?.getState?.();
+  appState.splashController?.syncAuthState?.({
+    authenticated: Boolean(scene?.flags?.authenticated),
+    edgeSessionUser: authStateForSplash?.authenticated ? (authStateForSplash.user || { authenticated: true }) : null,
+  });
+
   if (appState.stage && typeof appState.stage.setScene === "function") {
     let stageScene = scene;
     const rawBd = typeof room.backdrop === "string" ? room.backdrop.trim() : "";
@@ -2282,6 +2303,7 @@ async function executeCommandString(cmdText) {
   if (!trimmed || !appState.transport) {
     return null;
   }
+  const prevRoomId = appState.scene?.room?.id || "";
   if (trimmed.toLowerCase() === "return" && appState.portalReturnStack.length > 0) {
     const portalRes = await returnFromStagePortal();
     return {
@@ -2384,6 +2406,10 @@ async function executeCommandString(cmdText) {
   await refreshSitemapAndViews();
   await handleResponseSideEffects(res, { preserveMode: true });
   maybeOpenPosterFromCommand(trimmed, res);
+  const nextRoomId = res?.scene?.room?.id || appState.scene?.room?.id || "";
+  if (nextRoomId && nextRoomId !== prevRoomId) {
+    evaluateRoomSplashIfEntered(prevRoomId, nextRoomId);
+  }
 
   const isMapResult =
     res?.ok &&
@@ -2399,6 +2425,7 @@ async function executeStructuredAction(verb, direct = null, indirect = null, pay
   if (!appState.transport) {
     return null;
   }
+  const prevRoomId = appState.scene?.room?.id || "";
   const res = await appState.transport.runAction(verb, direct, indirect, payload);
   renderScene(res);
   const displayLabel =
@@ -2406,6 +2433,10 @@ async function executeStructuredAction(verb, direct = null, indirect = null, pay
   appendTranscriptEntry(displayLabel, res);
   await refreshSitemapAndViews();
   await handleResponseSideEffects(res, { preserveMode: true });
+  const nextRoomId = res?.scene?.room?.id || appState.scene?.room?.id || "";
+  if (nextRoomId && nextRoomId !== prevRoomId) {
+    evaluateRoomSplashIfEntered(prevRoomId, nextRoomId);
+  }
   return res;
 }
 
@@ -2413,10 +2444,15 @@ async function travelToRoom(roomId) {
   if (!appState.transport) {
     return null;
   }
+  const prevRoomId = appState.scene?.room?.id || "";
   const res = await appState.transport.travelTo(roomId);
   renderScene(res);
   appendTranscriptEntry(`[TRAVEL] ${roomId}`, res);
   await refreshSitemapAndViews();
+  const nextRoomId = res?.scene?.room?.id || appState.scene?.room?.id || "";
+  if (nextRoomId && nextRoomId !== prevRoomId) {
+    evaluateRoomSplashIfEntered(prevRoomId, nextRoomId);
+  }
   return res;
 }
 
@@ -2447,6 +2483,10 @@ async function selectWorld(worldId, opts = {}) {
   const targetMode = opts.preserveMode ? prevMode : defaultMode;
   await appState.modesController?.setMode?.(targetMode, { silent: true, instant: true });
   await refreshSitemapAndViews();
+  appState.splashController?.close?.("world-switch");
+  if (!opts.suppressSplash) {
+    evaluateWorldSplash({ prefer: "auto" });
+  }
   announce(`Switched to ${res.scene?.title || activeWorld}.`);
   return res;
 }
@@ -2546,6 +2586,10 @@ async function loadCustomWorld(sourceText, worldId = "custom", opts = {}) {
     await appState.modesController?.setMode?.(defaultMode, { silent: true, instant: true });
   }
   await refreshSitemapAndViews();
+  appState.splashController?.close?.("custom-compile");
+  if (!opts.suppressSplash) {
+    evaluateWorldSplash({ prefer: "auto" });
+  }
   announce(`Compiled custom world ${res.scene?.title || activeWorld}.`);
   return res;
 }
@@ -2858,6 +2902,107 @@ function openUtilityDialog(opts = {}) {
   });
 }
 
+function getSplashContextFlags() {
+  const authState = appState.authController?.getState?.();
+  const edgeSessionUser = authState?.authenticated
+    ? authState.user || { authenticated: true }
+    : null;
+  return {
+    worldId: getActiveWorldIdFallback(),
+    scene: appState.scene,
+    blueprint: appState.blueprint,
+    authenticated: Boolean(appState.scene?.flags?.authenticated || authState?.authenticated),
+    edgeSessionUser,
+    deepLinkWiki: readWikiSlugFromLocation(),
+    deepLinkSku: readSkuSlugFromLocation(),
+  };
+}
+
+function evaluateWorldSplash(opts = {}) {
+  return Boolean(
+    appState.splashController?.evaluate?.({
+      ...getSplashContextFlags(),
+      prefer: opts.prefer || "auto",
+      force: Boolean(opts.force),
+    }),
+  );
+}
+
+function evaluateRoomSplashIfEntered(prevRoomId, nextRoomId) {
+  if (!nextRoomId || nextRoomId === prevRoomId) {
+    return false;
+  }
+  return Boolean(
+    appState.splashController?.evaluate?.({
+      ...getSplashContextFlags(),
+      prefer: "room",
+    }),
+  );
+}
+
+function showSplash(opts = {}) {
+  if (opts?.force === false) {
+    return evaluateWorldSplash(opts);
+  }
+  return Boolean(appState.splashController?.openManual?.(getSplashContextFlags()));
+}
+
+function resetSplashScreens(opts = {}) {
+  const worldId = getActiveWorldIdFallback();
+  const removed = resetSplashSeen(worldId, { all: Boolean(opts?.all) });
+  announce("Intro and splash screens reset to unseen.");
+  return removed;
+}
+
+async function openTutorial(opts = {}) {
+  if (!dom.tutorialDialog || !dom.tutorialDialogBody) {
+    return null;
+  }
+  const { renderTutorialSplitPane, createTutorialRunner } = await import("./tutorial-runner.js");
+  appState.splashController?.close?.("open-tutorial");
+  const runner = createTutorialRunner();
+  if (opts?.lessonId) {
+    runner.selectLesson(opts.lessonId);
+  }
+  const handle = renderTutorialSplitPane(dom.tutorialDialogBody, {
+    doc: document,
+    runner,
+    onClose: () => {
+      if (dom.tutorialDialog?.open && typeof dom.tutorialDialog.close === "function") {
+        dom.tutorialDialog.close();
+      } else {
+        dom.tutorialDialog?.removeAttribute?.("open");
+      }
+    },
+    onOpenHandbook: async () => {
+      if (dom.tutorialDialog?.open && typeof dom.tutorialDialog.close === "function") {
+        dom.tutorialDialog.close();
+      } else {
+        dom.tutorialDialog?.removeAttribute?.("open");
+      }
+      const worlds = Array.isArray(appState.worlds) ? appState.worlds : [];
+      const tutorialWorld = worlds.find((w) => /tutorial/i.test(String(w?.id || w?.title || "")));
+      if (tutorialWorld && tutorialWorld.id !== getActiveWorldIdFallback()) {
+        await selectWorld(tutorialWorld.id, { suppressSplash: true });
+      }
+      await appState.modesController?.setMode?.("browse", { instant: true });
+    },
+  });
+  appState.tutorialHandle = handle;
+  if (typeof dom.tutorialDialog.showModal === "function") {
+    try {
+      if (!dom.tutorialDialog.open) {
+        dom.tutorialDialog.showModal();
+      }
+    } catch {
+      dom.tutorialDialog.setAttribute?.("open", "");
+    }
+  } else {
+    dom.tutorialDialog.setAttribute?.("open", "");
+  }
+  return handle;
+}
+
 function setupEventListeners() {
   dom.worldSelect?.addEventListener("change", () => {
     selectWorld(dom.worldSelect.value);
@@ -2915,6 +3060,22 @@ function setupEventListeners() {
     closeUtilityDialogIfOpen();
     void appState.voteBoard?.openDialog?.();
   });
+
+  dom.openTutorialBtn?.addEventListener("click", () => {
+    void openTutorial();
+  });
+
+  wireUtilitySplashControls({
+    showBtn: dom.utilityShowSplashBtn,
+    resetBtn: dom.utilityResetSplashBtn,
+    utilityDialogEl: dom.utilityDialog,
+    onShowSplash: () => showSplash({ force: true }),
+    onResetSplash: () => resetSplashScreens(),
+  });
+
+  if (dom.tutorialDialog) {
+    installDialogLightDismiss(dom.tutorialDialog, () => dom.tutorialDialog?.close?.());
+  }
 
   if (dom.posterDialog) {
     installDialogLightDismiss(dom.posterDialog, () => dom.posterDialog?.close?.());
@@ -3546,6 +3707,58 @@ async function initApp() {
     },
   });
 
+  appState.splashController = createSplashController({
+    dialogEl: dom.splashDialog,
+    hasSoundtrack: (scene) => Boolean(scene?.room?.soundtrack || scene?.soundtrack || appState.trackerController),
+    isAudioPlaying: () => Boolean(appState.trackerController?.getState?.()?.playing),
+    onToggleAudio: async () => {
+      await appState.trackerController?.toggle?.();
+      return Boolean(appState.trackerController?.getState?.()?.playing);
+    },
+    onWorldTeleport: async (teleportOrWorldId, roomRouteArg = "/") => {
+      const targetWorldId =
+        typeof teleportOrWorldId === "string"
+          ? teleportOrWorldId
+          : teleportOrWorldId?.worldId;
+      const roomRoute =
+        typeof teleportOrWorldId === "string"
+          ? roomRouteArg || "/"
+          : teleportOrWorldId?.roomRoute || "/";
+      if (targetWorldId) {
+        await teleportToWorldRoute(targetWorldId, roomRoute, { preserveMode: false });
+      }
+    },
+    onWikilink: async (slug) => {
+      await appState.modesController?.setMode?.("browse", { instant: true });
+      appState.modesController?.openArticle?.(slug);
+    },
+    onOpenRoute: async (route) => {
+      const rooms = Array.isArray(appState.sitemap?.rooms) ? appState.sitemap.rooms : [];
+      const cleanRoute = String(route || "").trim().toLowerCase();
+      const matchedRoom = rooms.find((r) => String(r?.route || "").trim().toLowerCase() === cleanRoute);
+      if (matchedRoom && matchedRoom.id !== appState.scene?.room?.id) {
+        await travelToRoom(matchedRoom.id);
+      }
+    },
+    onOpenArticle: async (slug) => {
+      await appState.modesController?.setMode?.("browse", { instant: true });
+      appState.modesController?.openArticle?.(slug);
+    },
+    onOpenTutorial: () => {
+      void openTutorial();
+    },
+    onSwitchMode: (mode) => {
+      void appState.modesController?.setMode?.(mode, { instant: true });
+    },
+    onAnnounce: announce,
+  });
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("lsl:audio-state", (ev) => {
+      appState.splashController?.syncAudioState?.(Boolean(ev?.detail?.playing));
+    });
+  }
+
   appState.mediaCapture = createMediaCaptureController({
     dialogEl: dom.mediaCaptureDialog,
     titleEl: dom.mediaCaptureTitle,
@@ -3984,6 +4197,12 @@ async function initApp() {
 
     await refreshSitemapAndViews();
     await appState.authController?.init?.().catch(() => null);
+
+    if (readTutorialModeFromLocation() && lockedStandaloneSurface !== "game") {
+      void openTutorial();
+    } else {
+      evaluateWorldSplash({ prefer: "auto" });
+    }
   } catch (err) {
     appendTranscriptEntry("[INIT ERROR]", {
       ok: false,
@@ -4005,6 +4224,11 @@ async function syncSessionFlags(session = {}) {
   if (res) {
     renderScene(res);
     appState.modesController?.refresh?.();
+    const isAuth = Boolean(res?.scene?.flags?.authenticated || session?.authenticated);
+    appState.splashController?.syncAuthState?.({
+      authenticated: isAuth,
+      edgeSessionUser: session?.authenticated ? (session.user || { authenticated: true }) : null,
+    });
   }
   return res;
 }
@@ -4028,6 +4252,9 @@ window.lslApp = {
     appState.modesController?.setMode?.(mode, { instant: true, ...opts }),
   getMode: () => appState.modesController?.getMode?.() || "adventure",
   openMap: openMapModal,
+  showSplash,
+  resetSplashScreens,
+  openTutorial,
   openComputerScreen: (opts = {}) =>
     appState.computerModal?.open?.(appState.scene, appState.blueprint, {
       sitemap: appState.sitemap,

@@ -30,6 +30,9 @@
   (define companion-prompt-val "")
   (define deploy-surface-val "hybrid")
   (define template-val "")
+  (define splash-target-val #f)
+  (define splash-mode-val #f)
+  (define splash-err? #f)
   (define slot-overrides-val (hash))
   (define layout-bindings-val (hash))
   (define status-kinds-raw #f)
@@ -43,6 +46,8 @@
   (define user-set-companion-prompt? #f)
   (define user-set-deploy-surface? #f)
   (define user-set-template? #f)
+  (define user-set-splash? #f)
+  (define user-set-splash-mode? #f)
   (define user-set-status-kinds? #f)
   (define seen-includes '())
   (define kinds-hash (hasheq))
@@ -162,6 +167,37 @@
               (when (or (not in-include?) (not user-set-template?))
                 (set! template-val (list-ref stmt 2))
                 (unless in-include? (set! user-set-template? #t)))]
+             [(eq? tag 'splash-stmt)
+              (define st-tok (list-ref stmt 1))
+              (define raw-target (list-ref stmt 2))
+              (define raw-mode (list-ref stmt 3))
+              (when raw-mode
+                (define norm-mode (str-downcase (str-trim raw-mode)))
+                (unless (member norm-mode '("once" "always" "guest"))
+                  (fail-tok st-tok "Splash mode must be one of: once, always, guest.")
+                  (set! splash-err? #t)))
+              (when (or (not in-include?) (not user-set-splash?))
+                (define trimmed (if (string? raw-target) (str-trim raw-target) ""))
+                (set! splash-target-val (if (string=? trimmed "") #f trimmed))
+                (when raw-mode
+                  (define norm-mode (str-downcase (str-trim raw-mode)))
+                  (when (and (member norm-mode '("once" "always" "guest"))
+                             (or (not in-include?) (not user-set-splash-mode?)))
+                    (set! splash-mode-val norm-mode)
+                    (unless in-include? (set! user-set-splash-mode? #t))))
+                (unless in-include? (set! user-set-splash? #t)))]
+             [(eq? tag 'splash-mode-stmt)
+              (define st-tok (list-ref stmt 1))
+              (define raw-mode (list-ref stmt 2))
+              (define norm-mode (if (string? raw-mode) (str-downcase (str-trim raw-mode)) ""))
+              (cond
+                [(member norm-mode '("once" "always" "guest"))
+                 (when (or (not in-include?) (not user-set-splash-mode?))
+                   (set! splash-mode-val norm-mode)
+                   (unless in-include? (set! user-set-splash-mode? #t)))]
+                [else
+                 (fail-tok st-tok "Splash mode must be one of: once, always, guest.")
+                 (set! splash-err? #t)])]
              [(eq? tag 'layout-stmt)
               (define lname (list-ref stmt 2))
               (define tname (list-ref stmt 3))
@@ -220,8 +256,8 @@
               (unless (hash-has-key? rooms-hash rid)
                 (set! room-order-rev (cons rid room-order-rev)))
               (set! current-room-ctx rid)
-              ;; #(name route desc backdrop exits-alist hotspots-alist tok soundtrack visual-prompt exit-hotspots-alist layout section?)
-              (set! rooms-hash (hash-set rooms-hash rid (vector rname rroute "" "" '() '() (list-ref stmt 1) #f #f '() rlayout rsection?)))]
+              ;; #(name route desc backdrop exits-alist hotspots-alist tok soundtrack visual-prompt exit-hotspots-alist layout section? splash-target splash-mode)
+              (set! rooms-hash (hash-set rooms-hash rid (vector rname rroute "" "" '() '() (list-ref stmt 1) #f #f '() rlayout rsection? #f #f)))]
              [(eq? tag 'room-exit-stmt)
               (define st-tok (list-ref stmt 1))
               (define w1 (words->id (list-ref stmt 2)))
@@ -323,7 +359,7 @@
                     (cons stmt transclusions-raw-rev))]
              [else (void)])
            (inner (+ k 1))))))
-    #t)
+    (not splash-err?))
 
   (walk-includes! stmts)
   (define pass1-ok? (walk-stmts! stmts #f))
@@ -335,7 +371,7 @@
     (set! rooms-hash
           (hash-set rooms-hash
                     'home
-                    (vector "Home" "/" "" "" '() '() #f #f #f '() "landing" #t))))
+                    (vector "Home" "/" "" "" '() '() #f #f #f '() "landing" #t #f #f))))
   (define kind-order (safe-reverse kind-order-rev))
   (define relations-raw (safe-reverse relations-raw-rev))
   (define room-order (safe-reverse room-order-rev))
@@ -553,6 +589,33 @@
                              (fail-tok ptok (string-append "Unknown layout \"" val "\" on room/section '" (symbol->string tid) "'."))
                              (set! ok? #f))))
                      (begin (fail-tok ptok "Room layout must be text.") (set! ok? #f)))]
+                [(eq? key-sym 'splash)
+                 (define target-raw (if (pair? val) (car val) val))
+                 (define inline-mode (and (pair? val) (cdr val)))
+                 (cond
+                   [(not (string? target-raw))
+                    (fail-tok ptok "Room splash target must be text or an entity name.")
+                    (set! ok? #f)]
+                   [(and inline-mode
+                         (or (not (string? inline-mode))
+                             (not (member (str-downcase (str-trim inline-mode)) '("once" "always" "guest")))))
+                    (fail-tok ptok "Room splash mode must be one of: once, always, guest.")
+                    (set! ok? #f)]
+                   [else
+                    (define trimmed (str-trim target-raw))
+                    (vector-set! vec 12 (if (string=? trimmed "") #f trimmed))
+                    (when inline-mode
+                      (vector-set! vec 13 (str-downcase (str-trim inline-mode))))
+                    (inner (+ k 1))])]
+                [(eq? key-sym 'splash-mode)
+                 (if (and (string? val)
+                          (member (str-downcase (str-trim val)) '("once" "always" "guest")))
+                     (begin
+                       (vector-set! vec 13 (str-downcase (str-trim val)))
+                       (inner (+ k 1)))
+                     (begin
+                       (fail-tok ptok "Room splash mode must be one of: once, always, guest.")
+                       (set! ok? #f)))]
                 [else
                  (fail-tok ptok (string-append "Unknown room property: "
                                                (symbol->string key-sym)))
@@ -574,6 +637,9 @@
                  (if (string? val)
                      (begin (vector-set! vec 7 val) (inner (+ k 1)))
                      (begin (fail-tok ptok "Thing visual prompt must be text.") (set! ok? #f)))]
+                [(and (eq? key-sym 'splash) (pair? val))
+                 (fail-tok ptok "Inline 'showing' is only supported on room splash declarations.")
+                 (set! ok? #f)]
                 [else
                  (when (and (eq? key-sym 'name) (string? val))
                    (vector-set! vec 1 val))
@@ -919,6 +985,12 @@
     (and understand-defs
          (safe-map (lambda (rid)
                      (define rvec (hash-ref rooms-hash rid))
+                     (define r-splash-target (vector-ref rvec 12))
+                     (define r-splash-mode (vector-ref rvec 13))
+                     (define r-splash
+                       (if (and (string? r-splash-target) (not (string=? r-splash-target "")))
+                           (hasheq 'target r-splash-target 'mode (or r-splash-mode "once"))
+                           #f))
                      (room-def rid
                                (vector-ref rvec 0)
                                (vector-ref rvec 1)
@@ -930,7 +1002,8 @@
                                (vector-ref rvec 8)
                                (alist->hasheq (vector-ref rvec 9))
                                (vector-ref rvec 10)
-                               (vector-ref rvec 11)))
+                               (vector-ref rvec 11)
+                               r-splash))
                    room-order)))
   (define resolved-status-kinds
     (and room-defs
@@ -970,6 +1043,10 @@
            [else
             (add-err! 1 1 "World must declare at least one room.")
             #f])))
+  (define resolved-world-splash
+    (if (and (string? splash-target-val) (not (string=? splash-target-val "")))
+        (hasheq 'target splash-target-val 'mode (or splash-mode-val "once"))
+        #f))
   (and resolved-init-room
        (world-spec title-val
                    intro-val
@@ -996,7 +1073,8 @@
                    layout-bindings-val
                    transclusion-refs
                    stage-link-defs
-                   (unbox allow-policies-box))))
+                   (unbox allow-policies-box)
+                   resolved-world-splash)))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -1219,6 +1297,7 @@
   (define lw0 (lw-at 0))
   (define lw1 (lw-at 1))
   (define lw2 (lw-at 2))
+  (define lw3 (lw-at 3))
 
   (define stmt-cat
     (cond
@@ -1226,6 +1305,15 @@
             (string=? (w-at 1) "is")
             (eq? (k-at 2) 'STRING))
        'meta-str]
+      [(and (string=? lw0 "splash")
+            (string=? lw1 "is")
+            (eq? (k-at 2) 'STRING))
+       'splash-stmt]
+      [(and (string=? lw0 "splash")
+            (string=? lw1 "mode")
+            (string=? lw2 "is")
+            (not (member lw3 '("a" "an" "north" "south" "east" "west"))))
+       'splash-mode-stmt]
       [(and (string=? lw0 "layout") (eq? (k-at 1) 'STRING) (string=? lw2 "uses"))
        'layout-stmt]
       [(and (string=? lw0 "slot") (eq? (k-at 1) 'STRING) (string=? lw2 "is"))
@@ -1312,7 +1400,8 @@
     (and (eq? stmt-cat 'the-stmt)
          (not (member (w-at 1) '("player" "hotspot")))
          (or (string=? (w-at 2) "of")
-             (and (string=? lw1 "visual") (string=? lw2 "prompt") (string=? (w-at 3) "of")))))
+             (and (string=? lw1 "visual") (string=? lw2 "prompt") (string=? (w-at 3) "of"))
+             (and (string=? lw1 "splash") (string=? lw2 "mode") (string=? (w-at 3) "of")))))
   (define in-trait-decl? #f)
   (define is-rel-decl?
     (let loop ([ts words-only])
@@ -1492,8 +1581,22 @@
                     "inventory"]
                    [(string=? lw "player's") "player's"]
                    [else txt])]
-                ;; meta-str / meta-two / include / status-shows
+                ;; meta-str / splash / meta-two / include / status-shows
                 [(eq? stmt-cat 'meta-str) txt]
+                [(eq? stmt-cat 'splash-stmt)
+                 (cond
+                   [(and (= idx 1) (string=? lw "is")) "is"]
+                   [(and (= idx 3) (string=? lw "showing")) "showing"]
+                   [(and (= idx 4) (string=? (lw-at 3) "showing")
+                         (member lw '("once" "always" "guest")))
+                    lw]
+                   [else txt])]
+                [(eq? stmt-cat 'splash-mode-stmt)
+                 (cond
+                   [(and (= idx 1) (string=? lw "mode")) "mode"]
+                   [(and (= idx 2) (string=? lw "is")) "is"]
+                   [(and (= idx 3) (member lw '("once" "always" "guest"))) lw]
+                   [else txt])]
                 [(eq? stmt-cat 'layout-stmt)
                  (cond
                    [(and (= idx 2) (string=? lw "uses")) "uses"]
@@ -1663,6 +1766,36 @@
                          (string=? lw1 "visual")
                          (string=? lw2 "prompt"))
                     "prompt"]
+                   [(and is-prop-assign?
+                         (= idx 1)
+                         (string=? lw1 "splash")
+                         (string=? lw2 "mode"))
+                    "splash"]
+                   [(and is-prop-assign?
+                         (= idx 2)
+                         (string=? lw1 "splash")
+                         (string=? lw2 "mode"))
+                    "mode"]
+                   [(and is-prop-assign?
+                         (string=? lw1 "splash")
+                         (string=? lw2 "of")
+                         (string=? lw "showing")
+                         (= (+ idx 2) (- n 1))
+                         (eq? (k-at (- n 1)) 'DOT))
+                    "showing"]
+                   [(and is-prop-assign?
+                         (string=? lw1 "splash")
+                         (string=? lw2 "of")
+                         (= idx (- n 2))
+                         (string=? (lw-at (- idx 1)) "showing")
+                         (member lw '("once" "always" "guest")))
+                    lw]
+                   [(and is-prop-assign?
+                         (string=? lw1 "splash")
+                         (string=? lw2 "mode")
+                         (= idx (- n 2))
+                         (member lw '("once" "always" "guest")))
+                    lw]
                    [else txt])]
                 ;; Dir of Room is Room2 & Relations stay verbatim after starter
                 [(or (eq? stmt-cat 'dir-exit) is-rel-decl?) txt]

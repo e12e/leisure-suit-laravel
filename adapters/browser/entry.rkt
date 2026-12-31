@@ -389,6 +389,30 @@
    cks)
   arr)
 
+(define (splash->js sp)
+  (if (hash? sp)
+      (let ([t (hash-ref sp 'target (hash-ref sp "target" #f))]
+            [m (hash-ref sp 'mode (hash-ref sp "mode" "once"))])
+        (if (and (string? t) (not (string=? (str-trim t) "")))
+            ($/obj
+             [target (js-string (str-trim t))]
+             [mode (js-string (if (and (string? m) (not (string=? (str-trim m) "")))
+                                  (str-downcase (str-trim m))
+                                  "once"))])
+            $/null))
+      $/null))
+
+(define (scene->js ws)
+  (define obj (rkt->js (build-scene-data ws)))
+  (define spec (world-state-spec ws))
+  (define cur-room-id (world-state-current-room ws))
+  (define rdef (world-room spec cur-room-id))
+  ($/:= ($ obj 'splash) (splash->js (world-spec-splash spec)))
+  (when ($ obj 'room)
+    ($/:= ($ ($ obj 'room) 'splash)
+          (splash->js (and rdef (room-def-splash rdef)))))
+  obj)
+
 (define (make-envelope ok? status messages diffs world-id ws [lsl-source #f] [extra-candidates #f] [results-list #f] [unlock-hint #f])
   (define wrapped (wrapped-state world-id ws lsl-source))
   (define base
@@ -397,7 +421,7 @@
      [status status]
      [messages (rkt->js messages)]
      [diffs (rkt->js diffs)]
-     [scene (rkt->js (build-scene-data ws))]
+     [scene (scene->js ws)]
      [vocabulary (rkt->js (valid-vocabulary ws))]
      [state wrapped]))
   (when extra-candidates
@@ -477,7 +501,8 @@
           [visualPrompt (if (and (string? rvp) (not (string=? (str-trim rvp) ""))) (js-string rvp) $/null)]
           [exitHotspots (hotspots->js (room-def-exit-hotspots r))]
           [layout (js-string (or (room-def-layout r) ""))]
-          [isSection (if (room-def-section? r) #t #f)])))
+          [isSection (if (room-def-section? r) #t #f)]
+          [splash (splash->js (room-def-splash r))])))
    (world-rooms-list spec))
 
   (define raw-kinds (world-kinds-list spec))
@@ -599,6 +624,7 @@
    [layoutBindings (rkt->js (or (world-spec-layout-bindings spec) (hash)))]
    [companionPrompt (js-string (world-spec-companion-prompt spec))]
    [soundtrack (if (string=? st-str "") $/null (js-string st-str))]
+   [splash (splash->js (world-spec-splash spec))]
    [mapTheme (rkt->js (build-map-theme-data spec))]
    [createKinds (create-kinds->js (build-create-kinds spec))]
    [initialRoom (if init-room (js-string (symbol->string init-room)) $/null)]
@@ -659,7 +685,7 @@
 
 (define (getScene state)
   (define-values (_wid ws) (unwrap-world-id+state state))
-  (rkt->js (build-scene-data ws)))
+  (scene->js ws))
 
 (define (getVocabulary state)
   (define-values (_wid ws) (unwrap-world-id+state state))

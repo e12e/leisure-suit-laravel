@@ -13,8 +13,10 @@ import {
   readModeFromLocation,
   readSurfaceFromLocation,
   readWikiSlugFromLocation,
+  readSkuSlugFromLocation,
   writeModeToLocation,
   writeWikiLocation,
+  writeSkuLocation,
   isSafeHttpUrl,
   isSafeMailto,
   slugifyText,
@@ -79,8 +81,10 @@ export {
   readModeFromLocation,
   readSurfaceFromLocation,
   readWikiSlugFromLocation,
+  readSkuSlugFromLocation,
   writeModeToLocation,
   writeWikiLocation,
+  writeSkuLocation,
   isSafeHttpUrl,
   isSafeMailto,
   renderMarkdown,
@@ -169,6 +173,10 @@ export function createModesController(options = {}) {
     rssStatus: "",
     rssOk: true,
     rssBusy: false,
+    shopState: null,
+    shopPack: null,
+    shopPackUrl: "",
+    shopPackError: "",
   };
   const searchState = {
     query: "",
@@ -779,6 +787,7 @@ export function createModesController(options = {}) {
     globalThis.window.addEventListener("popstate", async (ev) => {
       const popState = ev?.state || null;
       const slug = readWikiSlugFromLocation() || popState?.wikiSlug || "";
+      const skuSlug = readSkuSlugFromLocation() || popState?.skuSlug || "";
       const urlMode = readModeFromLocation({ allowNull: true });
       const scene = app?.getScene?.() || {};
       const targetMode = normalizeMode(popState?.mode || urlMode || scene?.defaultMode || currentMode);
@@ -791,6 +800,34 @@ export function createModesController(options = {}) {
       browseState.inlineDraftValues = {};
       browseState.inlineUnlockHint = null;
       browseState.readerStatus = "";
+      if (skuSlug) {
+        if (!browseState.shopState) {
+          browseState.shopState = {
+            tab: "shop",
+            query: "",
+            category: "",
+            sort: "featured",
+            page: 1,
+            pageSize: 24,
+            selectedSkuSlug: skuSlug,
+            detailQty: 1,
+            cartOpen: false,
+            orderCustomer: "",
+            orderNote: "",
+            orderCostCenter: "WORKGROUP-OPS",
+            lastOrderId: "",
+            statusMessage: "",
+            offlineStatus: "",
+            offlineBusy: false,
+          };
+        } else {
+          browseState.shopState.tab = "shop";
+          browseState.shopState.selectedSkuSlug = skuSlug;
+          browseState.shopState.detailQty = 1;
+        }
+      } else if (browseState.shopState && browseState.shopState.selectedSkuSlug) {
+        browseState.shopState.selectedSkuSlug = "";
+      }
       if (typeof popState?.seq === "number") {
         historySeq = popState.seq;
         if (historySeq > maxHistorySeq) {
@@ -861,6 +898,7 @@ export function createModesController(options = {}) {
 
   function resetSearchState(scene = null, blueprint = null) {
     const hadWiki = Boolean(browseState.selectedThingId || readWikiSlugFromLocation());
+    const hadSku = Boolean(browseState.shopState?.selectedSkuSlug || readSkuSlugFromLocation());
     searchState.requestSeq = (searchState.requestSeq || 0) + 1;
     searchState.query = "";
     searchState.kind = "";
@@ -888,10 +926,22 @@ export function createModesController(options = {}) {
     browseState.hasDirectoryBehind = true;
     browseState.initialWikiSeeded = true;
     browseState.pendingFocusTarget = "";
-    if (hadWiki) {
+    browseState.directoryRequested = false;
+    browseState.autoOpenedLanding = false;
+    browseState.blogTab = "dispatches";
+    browseState.showRouteMap = false;
+    browseState.wikiTreeFilter = "";
+    browseState.categoryFilter = "";
+    browseState.feedFilter = "all";
+    browseState.shopState = null;
+    browseState.shopPack = null;
+    browseState.shopPackUrl = "";
+    browseState.shopPackError = "";
+    if (hadWiki || hadSku) {
       writeModeToLocation(currentMode, {
         push: false,
         wikiSlug: "",
+        skuSlug: "",
         stateObj: {
           mode: currentMode,
           worldId: app?.getWorldId?.() || "",
@@ -899,6 +949,7 @@ export function createModesController(options = {}) {
           directorySeq: browseState.directorySeq,
           hasDirectoryBehind: true,
           articleStack: [],
+          skuSlug: "",
         },
       });
     }
@@ -986,6 +1037,7 @@ export function createModesController(options = {}) {
       browseState.inlineUnlockHint = null;
       browseState.readerStatus = "";
     },
+    getBrowseState: () => browseState,
     resetSearchState,
   };
 }

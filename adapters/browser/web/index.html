@@ -20,6 +20,9 @@
   <link rel="stylesheet" href="./styles/web-archetypes.css">
   <link rel="stylesheet" href="./styles/audio-tracker.css">
   <link rel="stylesheet" href="./styles/computer.css">
+  <link rel="stylesheet" href="./styles/shop.css">
+  <link rel="stylesheet" href="./styles/splash.css">
+  <link rel="stylesheet" href="./styles/tutorial.css">
 </head>
 <body data-mode="adventure">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -439,6 +442,12 @@
         <span class="mode-tab-label">Build</span>
       </button>
     </div>
+    <button
+      type="button"
+      id="open-tutorial-btn"
+      class="action-btn tutorial-quick-btn"
+      title="Open interactive 6-lesson #lang lsl tutorial"
+    >Tutorial</button>
     <div id="quick-worlds-bar" class="quick-worlds-bar" role="group" aria-label="Featured worlds" hidden></div>
   </nav>
 
@@ -511,6 +520,8 @@
           <button type="button" id="open-computer-btn" class="action-btn">Computer Screen</button>
           <button type="button" id="open-companion-btn" class="action-btn">AI Companion</button>
           <button type="button" id="open-votes-btn" class="action-btn">Vote / Suggest</button>
+          <button type="button" id="utility-show-splash-btn" class="action-btn">Show Splash / Intro</button>
+          <button type="button" id="utility-reset-splash-btn" class="action-btn">Reset Intro / Splash Screens</button>
         </div>
       </section>
     </div>
@@ -926,6 +937,12 @@
       <button type="button" id="media-capture-close-btn" class="action-btn dialog-close-btn" aria-label="Close media studio" autofocus>Close</button>
     </div>
     <div id="media-capture-body" class="media-capture-body"></div>
+  </dialog>
+
+  <dialog id="splash-dialog" class="splash-dialog" closedby="any" aria-labelledby="splash-dialog-title"></dialog>
+
+  <dialog id="tutorial-dialog" class="tutorial-dialog" closedby="any" aria-labelledby="tutorial-runner-title">
+    <div id="tutorial-dialog-body" class="tutorial-dialog-body"></div>
   </dialog>
 
   <script type="module" src="./app.js"></script>

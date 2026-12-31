@@ -400,6 +400,16 @@
                               (cons (string-append "href=\"" (escape-html-string rewritten) "\"")
                                     chunks))
                         (set! i (+ quote-end 1))]
+                       [(string=? low-attr "lsl://tutorial")
+                        (define rewritten
+                          (cond
+                            [static-sub? "../?mode=tutorial"]
+                            [static-home? "./?mode=tutorial"]
+                            [else "/?mode=tutorial"]))
+                        (set! chunks
+                              (cons (string-append "href=\"" (escape-html-string rewritten) "\"")
+                                    chunks))
+                        (set! i (+ quote-end 1))]
                        [(str-prefix? low-attr "lsl://world/")
                         (define raw-target (substring raw-attr 12))
                         (define unescaped (unescape-html-entities raw-target))

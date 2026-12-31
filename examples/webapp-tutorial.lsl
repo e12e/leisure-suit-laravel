@@ -58,9 +58,12 @@ Grace is a person in Workshop Desk.
 The description of Grace is "Your web architecture instructor guiding you through building a blog, wiki, comment thread, and live RSS 2.0 feed.".
 The hotspot of Grace is at 44, 34 size 16 by 30.
 
-Hello Workshop is a Post in Workshop Desk with title "Building a Blog, Wiki & RSS Feed" and slug "hello-workshop" and body "## Workshop Lesson\n\nEvery `#lang lsl` room maps to a REST route, every `Post` or `WikiPage` feeds `/feed.xml`, and `Comment` records attach by `target-slug`.\n\n- Start with the [[tutorial-index|Complete 12-Chapter LSL Tutorial Handbook]]\n- Review [[feed-architecture|RSS 2.0 Feed Architecture]]\n- Read [[comment-moderation|Comment Thread Policies]]\n- Test live syndication in [RSS Reader](lsl://world/rss-reader/inbox)." and published true.
+Hello Workshop is a Post in Workshop Desk with title "Building a Blog, Wiki & RSS Feed" and slug "hello-workshop" and body "## Workshop Lesson\n\nEvery `#lang lsl` room maps to a REST route, every `Post` or `WikiPage` feeds `/feed.xml`, and `Comment` records attach by `target-slug`.\n\n- [Start Interactive Tutorial](?mode=tutorial) (6 hands-on live-compiled lessons)\n- Start with the [[tutorial-index|Complete 12-Chapter LSL Tutorial Handbook]]\n- Review [[feed-architecture|RSS 2.0 Feed Architecture]]\n- Read [[comment-moderation|Comment Thread Policies]]\n- Test live syndication in [RSS Reader](lsl://world/rss-reader/inbox)." and published true.
 The description of Hello Workshop is "Starter workshop blog dispatch explaining routes, comments, and /feed.xml.".
 The hotspot of Hello Workshop is at 14, 22 size 14 by 14.
+
+Interactive Tutorial is a WikiPage in Workshop Desk with title "Start Interactive Tutorial" and slug "interactive-tutorial" and body "## 6-Lesson Hands-On #lang lsl Workshop\n\nWrite and compile `#lang lsl` directly in the browser with instant Web and Game previews.\n\n- [Start Interactive Tutorial](?mode=tutorial)\n- Or browse the [[tutorial-index|12-Chapter Reference Handbook]]" and published true.
+The description of Interactive Tutorial is "Launch the 6-lesson interactive #lang lsl tutorial or open the 12-chapter handbook.".
 
 Starter Comment is a Comment in Workshop Desk with author "Grace" and target-slug "hello-workshop" and body "Welcome to the thread. Switch to Web mode, open this post, and post a reply below." and published true.
 The description of Starter Comment is "A seeded sample reply on hello-workshop showing target-slug thread matching.".

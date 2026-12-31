@@ -33,3 +33,4 @@
 | [0029](0029-compiler-derived-positive-security-waf.md) | Compiler-Derived Positive-Security WAF, Training Mode, and Redacted Review | Accepted |
 | [0030](0030-user-sandboxes-forks-and-secure-merges.md) | Per-User Sandboxes, Forks, and Secure Feature Merges | Accepted |
 | [0031](0031-xanadu-transclusion-and-stage-linking.md) | Xanadu-Style Transclusion and Stage-Path Linking | Accepted |
+| [0032](0032-declarative-world-and-room-splash-screens.md) | Declarative World and Per-Room Splash Screens | Accepted |

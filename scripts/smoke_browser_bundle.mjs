@@ -626,6 +626,10 @@ currentBlueprint = await transport.getBlueprint("blog-wiki");
 modesCtrl.resetSearchState();
 await modesCtrl.setMode("browse");
 assert.ok(browseContent.textContent.includes("Hello Racket World"));
+const routeMapToggle = browseContent.querySelector("#browse-route-map-toggle-btn");
+if (routeMapToggle) {
+  await routeMapToggle.click();
+}
 const draftsBtn = browseSidebar.querySelectorAll("button").find((b) => b.dataset.roomId === "drafts-archive");
 assert.ok(draftsBtn && draftsBtn.dataset.locked === "true");
 await draftsBtn.click();

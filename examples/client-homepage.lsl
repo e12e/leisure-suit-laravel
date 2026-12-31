@@ -7,6 +7,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Design is "swiss-business".
+Splash is "/about" showing guest.
 Map title is "Site Pages".
 Soundtrack is "pina-colada-cove".
 Status shows Page and Service.

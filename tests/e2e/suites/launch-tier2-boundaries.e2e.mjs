@@ -2542,7 +2542,7 @@ Instead of using Button: loop-forever target.
 
         await page.clickByMatch("#browse-sitemap-sidebar button", /\/wiki/i);
         await sleep(100);
-        await page.clickByMatch("#browse-content button", /^All\b/i);
+        await page.clickByMatch("#browse-content button, #browse-sitemap-sidebar button", /^(all|dispatches|all dispatches)\b/i);
         await sleep(100);
         const afterToggle = await page.text("#browse-records-container");
         assert.equal(

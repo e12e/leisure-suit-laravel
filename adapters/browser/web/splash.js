@@ -1,0 +1,912 @@
+/**
+ * Declarative World & Room Splash Screen Runtime (ADR 0032).
+ *
+ * Evaluates compiled `scene.splash` / `blueprint.splash` and `scene.room.splash`
+ * completely declaratively from world IR with zero hardcoded world IDs.
+ */
+
+import { renderMarkdownDom, parseWorldTeleportHref } from "./modes/markdown.js";
+
+export const SPLASH_STORAGE_PREFIX = "lsl_splash_seen_v1:";
+export const SPLASH_MODES = Object.freeze(["once", "always", "guest"]);
+
+function getStorage(explicitStorage) {
+  if (explicitStorage) {
+    return explicitStorage;
+  }
+  try {
+    return globalThis.window?.localStorage ?? globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeSplashMode(mode) {
+  const clean = typeof mode === "string" ? mode.trim().toLowerCase() : "";
+  return SPLASH_MODES.includes(clean) ? clean : "once";
+}
+
+export function getWorldSplashStorageKey(worldId) {
+  const cleanWorld = typeof worldId === "string" ? worldId.trim() : "";
+  return `${SPLASH_STORAGE_PREFIX}${cleanWorld || "default"}:world`;
+}
+
+export function getRoomSplashStorageKey(worldId, roomId) {
+  const cleanWorld = typeof worldId === "string" ? worldId.trim() : "";
+  const cleanRoom = typeof roomId === "string" ? roomId.trim() : "";
+  return `${SPLASH_STORAGE_PREFIX}${cleanWorld || "default"}:room:${cleanRoom || "start"}`;
+}
+
+export function readSplashSeen(key, explicitStorage = null) {
+  const storage = getStorage(explicitStorage);
+  if (!storage || !key || typeof storage.getItem !== "function") {
+    return false;
+  }
+  try {
+    return storage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markSplashSeen(key, explicitStorage = null) {
+  const storage = getStorage(explicitStorage);
+  if (!storage || !key || typeof storage.setItem !== "function") {
+    return false;
+  }
+  try {
+    storage.setItem(key, "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function collectStorageKeys(storage) {
+  if (!storage) return [];
+  const keys = [];
+  if (typeof storage.length === "number" && typeof storage.key === "function") {
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i);
+      if (typeof k === "string") keys.push(k);
+    }
+  } else if (storage instanceof Map) {
+    for (const k of storage.keys()) {
+      if (typeof k === "string") keys.push(k);
+    }
+  } else if (typeof storage === "object") {
+    for (const k of Object.keys(storage)) {
+      keys.push(k);
+    }
+  }
+  return keys;
+}
+
+export function resetSplashSeen(worldId = null, options = {}) {
+  const storage = getStorage(options?.storage);
+  if (!storage || typeof storage.removeItem !== "function") {
+    return 0;
+  }
+  const cleanWorld = typeof worldId === "string" ? worldId.trim() : "";
+  const clearAll = Boolean(options?.all) || !cleanWorld;
+  const worldPrefix = `${SPLASH_STORAGE_PREFIX}${cleanWorld}:`;
+  const allKeys = collectStorageKeys(storage);
+  let removed = 0;
+  for (const key of allKeys) {
+    if (!key.startsWith(SPLASH_STORAGE_PREFIX)) {
+      continue;
+    }
+    if (clearAll || key.startsWith(worldPrefix)) {
+      try {
+        storage.removeItem(key);
+        removed += 1;
+      } catch {
+        // Ignore locked storage keys.
+      }
+    }
+  }
+  // Ensure the canonical world key is always attempted even when storage mocks omit key() enumeration.
+  if (cleanWorld) {
+    const worldKey = getWorldSplashStorageKey(cleanWorld);
+    try {
+      const hadKey = readSplashSeen(worldKey, storage);
+      storage.removeItem(worldKey);
+      if (hadKey && !allKeys.includes(worldKey)) {
+        removed += 1;
+      }
+    } catch {
+      // Ignore locked storage keys.
+    }
+  }
+  return removed;
+}
+
+export function hasSplashDisableParam(locationLike = null) {
+  const loc = locationLike || globalThis.window?.location || globalThis.location || null;
+  if (!loc) return false;
+  try {
+    if (typeof loc.search === "string" && loc.search.length > 1) {
+      const params = new URLSearchParams(loc.search);
+      if (params.get("splash") === "0") {
+        return true;
+      }
+    }
+    if (typeof loc.hash === "string" && loc.hash.length > 1) {
+      const cleanHash = loc.hash.replace(/^#/, "");
+      if (cleanHash.includes("splash=0")) {
+        const hashParams = new URLSearchParams(cleanHash);
+        if (hashParams.get("splash") === "0") {
+          return true;
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function collectAllThings(scene) {
+  const buckets = [
+    Array.isArray(scene?.allThings) ? scene.allThings : [],
+    Array.isArray(scene?.things) ? scene.things : [],
+    Array.isArray(scene?.inventory) ? scene.inventory : [],
+  ];
+  const seen = new Set();
+  const out = [];
+  for (const list of buckets) {
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const id = String(item.id || item.name || "");
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function getThingProperty(thing, propName) {
+  const props = thing?.properties && typeof thing.properties === "object" ? thing.properties : {};
+  const val = props[propName];
+  return typeof val === "string" ? val : val == null ? "" : String(val);
+}
+
+function buildSplashPageIndex(allThings) {
+  const out = [];
+  for (const thing of allThings) {
+    if (thing?.properties?.published === false) continue;
+    const slug = getThingProperty(thing, "slug").trim();
+    const title = getThingProperty(thing, "title").trim() || String(thing?.name || "").trim();
+    const name = String(thing?.name || "").trim();
+    const body = getThingProperty(thing, "body").trim();
+    if (!slug && !body && !thing?.isContent) continue;
+    out.push({
+      id: String(thing?.id || slug || name),
+      slug: slug || String(thing?.id || ""),
+      title: title || name || slug,
+      name: name || title || slug,
+      properties:
+        thing?.properties && typeof thing.properties === "object" ? thing.properties : {},
+    });
+  }
+  return out;
+}
+
+export function resolveSplashContent({ target, scene = null, blueprint = null } = {}) {
+  const cleanTarget = typeof target === "string" ? target.trim() : "";
+  const allThings = collectAllThings(scene);
+
+  if (cleanTarget.startsWith("/")) {
+    const targetLower = cleanTarget.toLowerCase();
+    const routes = Array.isArray(blueprint?.routes) ? blueprint.routes : [];
+    let matchedRoom = routes.find(
+      (r) => typeof r?.route === "string" && r.route.trim().toLowerCase() === targetLower,
+    );
+    if (
+      !matchedRoom &&
+      typeof scene?.room?.route === "string" &&
+      scene.room.route.trim().toLowerCase() === targetLower
+    ) {
+      matchedRoom = scene.room;
+    }
+    if (matchedRoom) {
+      const roomId = String(matchedRoom.id || "");
+      const roomItems = allThings.filter((item) => {
+        if (String(item?.roomId || "") !== roomId) return false;
+        const body = getThingProperty(item, "body").trim();
+        const title = getThingProperty(item, "title").trim();
+        return Boolean(item?.isContent || body || title || item?.description);
+      });
+      return {
+        kind: "route",
+        target: cleanTarget,
+        route: matchedRoom.route || cleanTarget,
+        room: matchedRoom,
+        title: matchedRoom.name || cleanTarget,
+        subtitle: matchedRoom.route || cleanTarget,
+        description: matchedRoom.description || "",
+        bodyMarkdown: "",
+        items: roomItems,
+        ctaLabel: `Open ${matchedRoom.name || cleanTarget}`,
+        allThings,
+      };
+    }
+  }
+
+  if (cleanTarget) {
+    const targetLower = cleanTarget.toLowerCase();
+    const matchedThing =
+      allThings.find((t) => getThingProperty(t, "slug").trim() === cleanTarget) ||
+      allThings.find((t) => String(t?.id || "").trim() === cleanTarget) ||
+      allThings.find((t) => getThingProperty(t, "slug").trim().toLowerCase() === targetLower) ||
+      allThings.find((t) => String(t?.id || "").trim().toLowerCase() === targetLower) ||
+      allThings.find((t) => String(t?.name || "").trim().toLowerCase() === targetLower) ||
+      allThings.find((t) => getThingProperty(t, "title").trim().toLowerCase() === targetLower) ||
+      null;
+
+    if (matchedThing) {
+      const title =
+        getThingProperty(matchedThing, "title").trim() ||
+        String(matchedThing.name || "").trim() ||
+        cleanTarget;
+      const subtitle = getThingProperty(matchedThing, "subtitle").trim();
+      const bodyMarkdown =
+        getThingProperty(matchedThing, "body").trim() ||
+        String(matchedThing.body || "").trim() ||
+        String(matchedThing.description || "").trim();
+      return {
+        kind: "entity",
+        target: cleanTarget,
+        thing: matchedThing,
+        title,
+        subtitle,
+        description: String(matchedThing.description || "").trim(),
+        bodyMarkdown,
+        items: [],
+        ctaLabel: "Continue",
+        allThings,
+      };
+    }
+  }
+
+  return {
+    kind: "fallback",
+    target: cleanTarget,
+    title: String(scene?.title || blueprint?.title || "Welcome"),
+    subtitle: String(scene?.subtitle || blueprint?.subtitle || ""),
+    description: String(scene?.intro || blueprint?.intro || ""),
+    bodyMarkdown: "",
+    items: [],
+    ctaLabel: "Continue",
+    allThings,
+  };
+}
+
+export function pickActiveSplash({ scene = null, blueprint = null, prefer = "auto" } = {}) {
+  const worldSplash =
+    scene?.splash && typeof scene.splash === "object" && scene.splash.target
+      ? scene.splash
+      : blueprint?.splash && typeof blueprint.splash === "object" && blueprint.splash.target
+        ? blueprint.splash
+        : null;
+  const roomSplash =
+    scene?.room?.splash && typeof scene.room.splash === "object" && scene.room.splash.target
+      ? scene.room.splash
+      : null;
+  const roomId = String(scene?.room?.id || "");
+
+  if (prefer === "room") {
+    return roomSplash ? { config: roomSplash, scope: "room", roomId } : null;
+  }
+  if (prefer === "world") {
+    return worldSplash ? { config: worldSplash, scope: "world", roomId: "" } : null;
+  }
+  if (prefer === "manual") {
+    if (roomSplash && !worldSplash) {
+      return { config: roomSplash, scope: "room", roomId };
+    }
+    const startRoomId = String(blueprint?.initialRoom || blueprint?.startRoom || "");
+    if (roomSplash && roomId && startRoomId && roomId !== startRoomId) {
+      return { config: roomSplash, scope: "room", roomId };
+    }
+    if (worldSplash) {
+      return { config: worldSplash, scope: "world", roomId: "" };
+    }
+    return roomSplash ? { config: roomSplash, scope: "room", roomId } : null;
+  }
+
+  // Initial/auto load precedence: world splash takes priority over room splash.
+  if (worldSplash) {
+    return { config: worldSplash, scope: "world", roomId: "" };
+  }
+  if (roomSplash) {
+    return { config: roomSplash, scope: "room", roomId };
+  }
+  return null;
+}
+
+export function shouldShowSplash({
+  worldId = "",
+  roomId = "",
+  scope = "world",
+  splashConfig = null,
+  scene = null,
+  blueprint = null,
+  storage = null,
+  authenticated = undefined,
+  edgeSessionUser = null,
+  deepLinkWiki = "",
+  deepLinkSku = "",
+  queryDisableSplash = undefined,
+  force = false,
+} = {}) {
+  const cfg = splashConfig || scene?.splash || blueprint?.splash || null;
+  if (!cfg || typeof cfg !== "object" || !String(cfg.target || "").trim()) {
+    return false;
+  }
+  if (force) {
+    return true;
+  }
+
+  const disabled =
+    queryDisableSplash === true ||
+    globalThis.__LSL_DISABLE_SPLASH__ === true ||
+    (queryDisableSplash === undefined && hasSplashDisableParam());
+  if (disabled) {
+    return false;
+  }
+
+  const mode = normalizeSplashMode(cfg.mode);
+  const hasDeepLink = Boolean(
+    (typeof deepLinkWiki === "string" && deepLinkWiki.trim()) ||
+      (typeof deepLinkSku === "string" && deepLinkSku.trim()),
+  );
+  if (hasDeepLink && mode !== "always") {
+    return false;
+  }
+
+  if (mode === "always") {
+    return true;
+  }
+
+  if (mode === "guest") {
+    const isAuth = Boolean(
+      authenticated === true ||
+        scene?.flags?.authenticated === true ||
+        Boolean(edgeSessionUser),
+    );
+    return !isAuth;
+  }
+
+  const resolvedRoomId = roomId || String(scene?.room?.id || "");
+  const storageKey =
+    scope === "room" && resolvedRoomId
+      ? getRoomSplashStorageKey(worldId, resolvedRoomId)
+      : getWorldSplashStorageKey(worldId);
+  return !readSplashSeen(storageKey, storage);
+}
+
+function defaultActionLabel(href) {
+  if (typeof href !== "string") return "";
+  return href.trim();
+}
+
+function closeDialogElement(dialogEl) {
+  if (!dialogEl) return;
+  try {
+    if (typeof dialogEl.close === "function" && dialogEl.open) {
+      dialogEl.close();
+      return;
+    }
+  } catch {
+    // Fall through to attribute cleanup.
+  }
+  dialogEl.removeAttribute?.("open");
+  dialogEl.hidden = true;
+}
+
+function openDialogElement(dialogEl) {
+  if (!dialogEl) return;
+  dialogEl.hidden = false;
+  try {
+    if (typeof dialogEl.showModal === "function") {
+      if (!dialogEl.open) {
+        dialogEl.showModal();
+      }
+      return;
+    }
+  } catch {
+    // Fall back to non-modal open attribute in headless or detached DOM mocks.
+  }
+  dialogEl.setAttribute?.("open", "");
+}
+
+export function showSplash(dialogEl, options = {}) {
+  if (!dialogEl || !dialogEl.ownerDocument) {
+    return null;
+  }
+  const doc = dialogEl.ownerDocument;
+  const {
+    worldId = "",
+    roomId = "",
+    scope = "world",
+    splashConfig = null,
+    scene = null,
+    blueprint = null,
+    storage = null,
+    hasSoundtrack = false,
+    isAudioPlaying = false,
+    onToggleAudio = null,
+    onWorldTeleport = null,
+    onWikilink = null,
+    onOpenRoute = null,
+    onOpenArticle = null,
+    onOpenTutorial = null,
+    onSwitchMode = null,
+    onDismiss = null,
+  } = options;
+
+  const target = splashConfig?.target || "";
+  const mode = normalizeSplashMode(splashConfig?.mode);
+  const resolved = resolveSplashContent({ target, scene, blueprint });
+  const storageKey =
+    scope === "room" && (roomId || resolved?.room?.id)
+      ? getRoomSplashStorageKey(worldId, roomId || resolved?.room?.id)
+      : getWorldSplashStorageKey(worldId);
+
+  let dismissed = false;
+  let onDialogClick = null;
+  let onDialogCancel = null;
+  const finishDismiss = (reason = "close") => {
+    if (dismissed) return;
+    dismissed = true;
+    if (onDialogClick) {
+      dialogEl.removeEventListener?.("click", onDialogClick);
+    }
+    if (onDialogCancel) {
+      dialogEl.removeEventListener?.("cancel", onDialogCancel);
+    }
+    const systemReplacement =
+      reason === "replaced" || reason === "world-switch" || reason === "custom-compile";
+    if (mode === "once" && worldId && !systemReplacement) {
+      markSplashSeen(storageKey, storage);
+    }
+    closeDialogElement(dialogEl);
+    onDismiss?.({ reason, scope, worldId, roomId, mode, target });
+  };
+
+  dialogEl.setAttribute("role", "dialog");
+  dialogEl.setAttribute("aria-modal", "true");
+  dialogEl.dataset.splashScope = scope;
+  dialogEl.dataset.splashMode = mode;
+  dialogEl.dataset.splashTarget = target;
+
+  const surface = doc.createElement("div");
+  surface.className = "splash-modal-surface";
+
+  const header = doc.createElement("header");
+  header.className = "splash-modal-header";
+
+  const titleGroup = doc.createElement("div");
+  titleGroup.className = "splash-modal-titles";
+
+  const badge = doc.createElement("span");
+  badge.className = "splash-scope-badge";
+  badge.textContent = scope === "room" ? "Location Guide" : "World Intro";
+
+  const titleEl = doc.createElement("h2");
+  titleEl.className = "splash-modal-title";
+  titleEl.id = "splash-dialog-title";
+  titleEl.textContent = resolved.title || scene?.title || "Welcome";
+  dialogEl.setAttribute("aria-labelledby", titleEl.id);
+
+  titleGroup.append(badge, titleEl);
+
+  if (resolved.subtitle) {
+    const subtitleEl = doc.createElement("p");
+    subtitleEl.className = "splash-modal-subtitle";
+    subtitleEl.textContent = resolved.subtitle;
+    titleGroup.append(subtitleEl);
+  }
+
+  const headerControls = doc.createElement("div");
+  headerControls.className = "splash-header-controls";
+
+  let audioBtn = null;
+  if (hasSoundtrack && typeof onToggleAudio === "function") {
+    audioBtn = doc.createElement("button");
+    audioBtn.type = "button";
+    audioBtn.id = "splash-audio-toggle-btn";
+    audioBtn.className = "action-btn splash-audio-btn";
+    const applyAudioLabel = (playing) => {
+      audioBtn.setAttribute("aria-pressed", String(Boolean(playing)));
+      audioBtn.textContent = playing ? "Music: On" : "Music: Off";
+    };
+    applyAudioLabel(Boolean(isAudioPlaying));
+    audioBtn.addEventListener("click", async () => {
+      const nextPlaying = await onToggleAudio();
+      applyAudioLabel(Boolean(nextPlaying));
+    });
+    headerControls.append(audioBtn);
+  }
+
+  const closeBtn = doc.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.id = "splash-close-btn";
+  closeBtn.className = "action-btn splash-close-btn";
+  closeBtn.setAttribute("aria-label", "Close splash screen");
+  closeBtn.textContent = "Close";
+  closeBtn.addEventListener("click", () => finishDismiss("close-button"));
+
+  headerControls.append(closeBtn);
+  header.append(titleGroup, headerControls);
+
+  const body = doc.createElement("div");
+  body.className = "splash-modal-body";
+
+  const interceptInteractiveLink = async (href) => {
+    const cleanHref = defaultActionLabel(href);
+    if (!cleanHref) return false;
+
+    const worldTeleport = parseWorldTeleportHref(cleanHref);
+    if (worldTeleport && typeof onWorldTeleport === "function") {
+      finishDismiss("world-teleport");
+      await onWorldTeleport(worldTeleport);
+      return true;
+    }
+
+    if (
+      cleanHref === "lsl://tutorial" ||
+      cleanHref.includes("mode=tutorial")
+    ) {
+      finishDismiss("tutorial");
+      onOpenTutorial?.();
+      return true;
+    }
+
+    if (cleanHref.includes("mode=wizard")) {
+      finishDismiss("wizard");
+      onSwitchMode?.("wizard");
+      return true;
+    }
+
+    if (cleanHref.includes("mode=browse")) {
+      finishDismiss("browse");
+      onSwitchMode?.("browse");
+      return true;
+    }
+
+    if (cleanHref.includes("mode=adventure")) {
+      finishDismiss("adventure");
+      onSwitchMode?.("adventure");
+      return true;
+    }
+
+    if (cleanHref.startsWith("/") && !cleanHref.startsWith("//") && typeof onOpenRoute === "function") {
+      finishDismiss("route");
+      await onOpenRoute(cleanHref);
+      return true;
+    }
+
+    return false;
+  };
+
+  if (resolved.kind === "route") {
+    if (resolved.description) {
+      const descEl = doc.createElement("p");
+      descEl.className = "splash-route-description";
+      descEl.textContent = resolved.description;
+      body.append(descEl);
+    }
+
+    if (Array.isArray(resolved.items) && resolved.items.length > 0) {
+      const list = doc.createElement("div");
+      list.className = "splash-route-items";
+      for (const item of resolved.items) {
+        const card = doc.createElement("article");
+        card.className = "splash-route-item-card";
+
+        const itemTitle = doc.createElement("h3");
+        itemTitle.className = "splash-route-item-title";
+        itemTitle.textContent =
+          getThingProperty(item, "title").trim() || String(item.name || "Entry");
+        card.append(itemTitle);
+
+        const itemMd = getThingProperty(item, "body").trim() || String(item.description || "").trim();
+        if (itemMd) {
+          const prose = renderMarkdownDom(doc, itemMd, buildSplashPageIndex(resolved.allThings), {
+            onWikilink: (resolvedTarget) => {
+              const targetSlug =
+                typeof resolvedTarget === "string"
+                  ? resolvedTarget
+                  : String(
+                      resolvedTarget?.properties?.slug ||
+                        resolvedTarget?.slug ||
+                        resolvedTarget?.id ||
+                        "",
+                    );
+              finishDismiss("wikilink");
+              if (targetSlug) onWikilink?.(targetSlug);
+            },
+            onWorldTeleport: (targetWorldId, roomRoute) => {
+              finishDismiss("world-teleport");
+              onWorldTeleport?.(targetWorldId, roomRoute);
+            },
+          });
+          card.append(prose);
+        }
+
+        const slug = getThingProperty(item, "slug").trim();
+        if (slug && typeof onOpenArticle === "function") {
+          const openBtn = doc.createElement("button");
+          openBtn.type = "button";
+          openBtn.className = "action-btn splash-item-open-btn";
+          openBtn.textContent = "Read Entry";
+          openBtn.addEventListener("click", () => {
+            finishDismiss("open-article");
+            onOpenArticle(slug, item);
+          });
+          card.append(openBtn);
+        }
+
+        list.append(card);
+      }
+      body.append(list);
+    }
+  } else if (resolved.bodyMarkdown) {
+    const pageIndex = buildSplashPageIndex(resolved.allThings);
+    const prose = renderMarkdownDom(doc, resolved.bodyMarkdown, pageIndex, {
+      onWikilink: (resolvedTarget) => {
+        const targetSlug =
+          typeof resolvedTarget === "string"
+            ? resolvedTarget
+            : String(
+                resolvedTarget?.properties?.slug ||
+                  resolvedTarget?.slug ||
+                  resolvedTarget?.id ||
+                  "",
+              );
+        finishDismiss("wikilink");
+        if (targetSlug) onWikilink?.(targetSlug);
+      },
+      onWorldTeleport: (targetWorldId, roomRoute) => {
+        finishDismiss("world-teleport");
+        onWorldTeleport?.(targetWorldId, roomRoute);
+      },
+    });
+    body.append(prose);
+  } else if (resolved.description) {
+    const descEl = doc.createElement("p");
+    descEl.className = "splash-fallback-description";
+    descEl.textContent = resolved.description;
+    body.append(descEl);
+  }
+
+  body.addEventListener("click", (ev) => {
+    const anchor = ev.target?.closest?.("a[href]");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") || "";
+    const lower = href.trim().toLowerCase();
+    const shouldIntercept =
+      lower === "lsl://tutorial" ||
+      lower.includes("mode=tutorial") ||
+      lower.includes("mode=wizard") ||
+      lower.includes("mode=browse") ||
+      lower.includes("mode=adventure") ||
+      (lower.startsWith("/") && !lower.startsWith("//"));
+    if (shouldIntercept) {
+      ev.preventDefault();
+      void interceptInteractiveLink(href);
+    }
+  });
+
+  const footer = doc.createElement("footer");
+  footer.className = "splash-modal-footer";
+
+  const modeHint = doc.createElement("span");
+  modeHint.className = "splash-mode-hint";
+  modeHint.textContent =
+    mode === "guest"
+      ? "Guest intro (auto-hides on login)"
+      : mode === "always"
+        ? "Always shown on entry"
+        : "Shown once per visit";
+
+  const footerActions = doc.createElement("div");
+  footerActions.className = "splash-footer-actions";
+
+  if (resolved.kind === "route" && resolved.route && typeof onOpenRoute === "function") {
+    const routeBtn = doc.createElement("button");
+    routeBtn.type = "button";
+    routeBtn.id = "splash-route-action-btn";
+    routeBtn.className = "action-btn";
+    routeBtn.textContent = resolved.ctaLabel || `Open ${resolved.route}`;
+    routeBtn.addEventListener("click", () => {
+      finishDismiss("route-cta");
+      void onOpenRoute(resolved.route);
+    });
+    footerActions.append(routeBtn);
+  }
+
+  const continueBtn = doc.createElement("button");
+  continueBtn.type = "button";
+  continueBtn.id = "splash-continue-btn";
+  continueBtn.className = "action-btn primary-btn";
+  continueBtn.textContent = resolved.kind === "route" ? "Dismiss" : resolved.ctaLabel || "Continue";
+  continueBtn.addEventListener("click", () => finishDismiss("continue"));
+  footerActions.append(continueBtn);
+
+  footer.append(modeHint, footerActions);
+  surface.append(header, body, footer);
+  dialogEl.replaceChildren(surface);
+
+  onDialogClick = (ev) => {
+    if (ev.target === dialogEl) {
+      finishDismiss("backdrop");
+    }
+  };
+  onDialogCancel = (ev) => {
+    ev.preventDefault?.();
+    finishDismiss("escape");
+  };
+  dialogEl.addEventListener("click", onDialogClick);
+  dialogEl.addEventListener("cancel", onDialogCancel);
+
+  openDialogElement(dialogEl);
+
+  return {
+    resolved,
+    mode,
+    scope,
+    storageKey,
+    close: (reason = "programmatic") => finishDismiss(reason),
+    syncAudioState: (playing) => {
+      if (audioBtn) {
+        audioBtn.setAttribute("aria-pressed", String(Boolean(playing)));
+        audioBtn.textContent = playing ? "Music: On" : "Music: Off";
+      }
+    },
+  };
+}
+
+export function createSplashController(options = {}) {
+  const {
+    dialogEl = null,
+    storage = null,
+    hasSoundtrack = null,
+    isAudioPlaying = null,
+    onToggleAudio = null,
+    onWorldTeleport = null,
+    onWikilink = null,
+    onOpenRoute = null,
+    onOpenArticle = null,
+    onOpenTutorial = null,
+    onSwitchMode = null,
+    onAnnounce = null,
+  } = options;
+
+  let activeHandle = null;
+  let activeMeta = null;
+
+  function isOpen() {
+    if (!dialogEl) return false;
+    return Boolean(dialogEl.open || (dialogEl.hasAttribute?.("open") && !dialogEl.hidden));
+  }
+
+  function close(reason = "programmatic") {
+    if (activeHandle) {
+      activeHandle.close(reason);
+      activeHandle = null;
+      activeMeta = null;
+    } else if (dialogEl) {
+      closeDialogElement(dialogEl);
+    }
+  }
+
+  function openSplash({ worldId, scene, blueprint, scope = "world", splashConfig = null, force = false } = {}) {
+    if (!dialogEl || !splashConfig?.target) {
+      return false;
+    }
+    if (activeHandle) {
+      activeHandle.close("replaced");
+      activeHandle = null;
+      activeMeta = null;
+    }
+    const roomId = String(scene?.room?.id || "");
+    activeMeta = { worldId, roomId, scope, config: splashConfig };
+    activeHandle = showSplash(dialogEl, {
+      worldId,
+      roomId,
+      scope,
+      splashConfig,
+      scene,
+      blueprint,
+      storage,
+      hasSoundtrack: typeof hasSoundtrack === "function" ? Boolean(hasSoundtrack(scene)) : Boolean(hasSoundtrack),
+      isAudioPlaying: typeof isAudioPlaying === "function" ? Boolean(isAudioPlaying()) : false,
+      onToggleAudio,
+      onWorldTeleport,
+      onWikilink,
+      onOpenRoute,
+      onOpenArticle,
+      onOpenTutorial,
+      onSwitchMode,
+      onDismiss: () => {
+        activeHandle = null;
+        activeMeta = null;
+      },
+    });
+    if (activeHandle && force) {
+      onAnnounce?.(`Opened splash screen: ${activeHandle.resolved?.title || splashConfig.target}`);
+    }
+    return Boolean(activeHandle);
+  }
+
+  function evaluate({
+    worldId = "",
+    scene = null,
+    blueprint = null,
+    prefer = "auto",
+    force = false,
+    authenticated = undefined,
+    edgeSessionUser = null,
+    deepLinkWiki = "",
+    deepLinkSku = "",
+    queryDisableSplash = undefined,
+  } = {}) {
+    const picked = pickActiveSplash({ scene, blueprint, prefer });
+    if (!picked) {
+      return false;
+    }
+    const ok = shouldShowSplash({
+      worldId,
+      roomId: picked.roomId,
+      scope: picked.scope,
+      splashConfig: picked.config,
+      scene,
+      blueprint,
+      storage,
+      authenticated,
+      edgeSessionUser,
+      deepLinkWiki,
+      deepLinkSku,
+      queryDisableSplash,
+      force,
+    });
+    if (!ok) {
+      return false;
+    }
+    return openSplash({
+      worldId,
+      scene,
+      blueprint,
+      scope: picked.scope,
+      splashConfig: picked.config,
+      force,
+    });
+  }
+
+  function syncAuthState({ authenticated = false, edgeSessionUser = null } = {}) {
+    if (!activeHandle || !activeMeta) return false;
+    const isAuth = Boolean(authenticated || edgeSessionUser);
+    if (isAuth && normalizeSplashMode(activeMeta.config?.mode) === "guest") {
+      close("auth-unlocked");
+      return true;
+    }
+    return false;
+  }
+
+  function syncAudioState(playing) {
+    activeHandle?.syncAudioState?.(playing);
+  }
+
+  return {
+    isOpen,
+    close,
+    evaluate,
+    openManual: (ctx = {}) => evaluate({ ...ctx, prefer: "manual", force: true }),
+    syncAuthState,
+    syncAudioState,
+  };
+}

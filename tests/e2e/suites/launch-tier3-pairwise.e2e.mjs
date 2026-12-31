@@ -995,7 +995,7 @@ export function registerTests(suite) {
       assert.equal(aliceOk.status, 200, "Owner alice must be allowed to update own Post");
 
       await withBrowserPage({ viewport: "desktop", urlPath: "/?world=blog-wiki&mode=browse" }, async (page) => {
-        await page.clickByMatch("#browse-content .record-card button", /read/i, { label: "Read first article" });
+        await page.clickByMatch("#browse-content .record-card button, #browse-content .blog-lead-card button", /read/i, { label: "Read first article" });
         await page.waitFor(() => Boolean(document.querySelector("#browse-article-reader")), {
           timeoutMs: 2500,
           label: "article reader open",

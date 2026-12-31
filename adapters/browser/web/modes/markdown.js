@@ -28,6 +28,8 @@ function isSafeHref(rawUrl) {
   if (!trimmed) return false;
   if ((trimmed.startsWith("/") && !trimmed.startsWith("//")) || trimmed.startsWith("#")) return true;
   if (parseWorldTeleportHref(trimmed)) return true;
+  const low = trimmed.toLowerCase();
+  if (low === "lsl://tutorial" || low.startsWith("lsl://tutorial?")) return true;
   try {
     const parsed = new URL(trimmed, "https://lsl.invalid");
     return (

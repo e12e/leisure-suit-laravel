@@ -21,6 +21,46 @@ import {
   slugifyText,
 } from "./helpers.js";
 
+function upsertWorldSplashInLslSource(source, target, mode) {
+  const raw = String(source || "");
+  const cleanTarget = String(target || "").trim();
+  const cleanMode = ["once", "always", "guest"].includes(String(mode || "").trim().toLowerCase())
+    ? String(mode || "").trim().toLowerCase()
+    : "once";
+  const lines = raw.split(/\r?\n/);
+  const filtered = lines.filter((line) => {
+    const trimmed = line.trim().toLowerCase();
+    return !(trimmed.startsWith("splash is ") || trimmed.startsWith("splash mode is "));
+  });
+  if (!cleanTarget) {
+    return filtered.join("\n");
+  }
+  const escapedTarget = cleanTarget.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const stmt = `Splash is "${escapedTarget}" showing ${cleanMode}.`;
+  let insertIdx = 0;
+  for (let i = 0; i < filtered.length; i += 1) {
+    const t = filtered[i].trim().toLowerCase();
+    if (
+      t.startsWith("title is ") ||
+      t.startsWith("subtitle is ") ||
+      t.startsWith("intro is ") ||
+      t.startsWith("default mode is ") ||
+      t.startsWith("theme is ") ||
+      t.startsWith("design is ") ||
+      t.startsWith("soundtrack is ")
+    ) {
+      insertIdx = i + 1;
+    } else if (t.startsWith("# ") && insertIdx > 0) {
+      break;
+    }
+  }
+  if (insertIdx === 0 && filtered[0]?.trim().toLowerCase().startsWith("#lang ")) {
+    insertIdx = 1;
+  }
+  filtered.splice(insertIdx, 0, stmt);
+  return filtered.join("\n");
+}
+
 export function renderWizardView(ctx) {
   const { wizardView, app, wizardState, setMode, onWorldSwitch, onWizardRender, announce } =
     ctx;
@@ -438,6 +478,8 @@ export function renderWizardView(ctx) {
   resetSpecBtn.addEventListener("click", () => {
     wizardState.specDraft = blueprint.lslSource || "";
     wizardState.specWorldKey = specStudioKey;
+    wizardState.splashTargetDraft = undefined;
+    wizardState.splashModeDraft = undefined;
     wizardState.compileErrors = [];
     wizardState.compileStatusOk = true;
     wizardState.compileStatusText = "Editor reset to active blueprint source.";
@@ -688,7 +730,105 @@ export function renderWizardView(ctx) {
   }
   aiDrawer.append(aiBody);
 
-  editorCol.append(motifRow, aiDrawer, specLabel, specEditor.el, studioActions, compileStatusEl, diagList);
+  const splashSettingsBox = doc.createElement("div");
+  splashSettingsBox.className = "field-group wizard-splash-settings";
+  const splashSectionTitle = doc.createElement("label");
+  splashSectionTitle.htmlFor = "wizard-splash-target";
+  splashSectionTitle.textContent = "World Splash Settings (target entity/slug or /route)";
+
+  const splashRow = doc.createElement("div");
+  splashRow.className = "source-actions wizard-splash-row";
+
+  const activeSplash = scene?.splash || blueprint?.splash || null;
+  const splashTargetInput = doc.createElement("input");
+  splashTargetInput.id = "wizard-splash-target";
+  splashTargetInput.type = "text";
+  splashTargetInput.setAttribute("list", "wizard-splash-suggestions");
+  splashTargetInput.placeholder = 'e.g. "welcome-splash" or "/about"';
+  splashTargetInput.value = wizardState.splashTargetDraft ?? activeSplash?.target ?? "";
+  splashTargetInput.addEventListener("input", () => {
+    wizardState.splashTargetDraft = splashTargetInput.value;
+  });
+
+  const splashDatalist = doc.createElement("datalist");
+  splashDatalist.id = "wizard-splash-suggestions";
+  for (const r of blueprint.routes || []) {
+    if (r?.route) {
+      const opt = doc.createElement("option");
+      opt.value = r.route;
+      splashDatalist.append(opt);
+    }
+  }
+  for (const t of allThings) {
+    const slug = t?.properties?.slug;
+    if (slug) {
+      const opt = doc.createElement("option");
+      opt.value = String(slug);
+      splashDatalist.append(opt);
+    }
+  }
+
+  const splashModeSelect = doc.createElement("select");
+  splashModeSelect.id = "wizard-splash-mode";
+  splashModeSelect.setAttribute("aria-label", "Splash display mode");
+  const curSplashMode = wizardState.splashModeDraft ?? activeSplash?.mode ?? "once";
+  for (const [mVal, mLabel] of [
+    ["once", "Mode: once (first visit)"],
+    ["always", "Mode: always (every entry)"],
+    ["guest", "Mode: guest (unauthenticated only)"],
+  ]) {
+    const opt = doc.createElement("option");
+    opt.value = mVal;
+    opt.textContent = mLabel;
+    if (mVal === curSplashMode) opt.selected = true;
+    splashModeSelect.append(opt);
+  }
+  splashModeSelect.addEventListener("change", () => {
+    wizardState.splashModeDraft = splashModeSelect.value;
+  });
+
+  const applySplashBtn = doc.createElement("button");
+  applySplashBtn.type = "button";
+  applySplashBtn.id = "wizard-apply-splash-btn";
+  applySplashBtn.className = "action-btn";
+  applySplashBtn.textContent = "Apply Splash";
+  applySplashBtn.addEventListener("click", async () => {
+    const nextTarget = splashTargetInput.value.trim();
+    const nextMode = splashModeSelect.value || "once";
+    const nextSource = upsertWorldSplashInLslSource(specEditor.getValue(), nextTarget, nextMode);
+    specEditor.setValue(nextSource);
+    wizardState.specDraft = nextSource;
+    wizardState.splashTargetDraft = nextTarget;
+    wizardState.splashModeDraft = nextMode;
+    if (!isServer && typeof app?.loadCustomWorld === "function") {
+      await compileSpec();
+    } else {
+      wizardState.compileStatusOk = true;
+      wizardState.compileStatusText = "Updated Splash declaration in source buffer.";
+      renderWizardView(ctx);
+    }
+  });
+
+  const previewSplashBtn = doc.createElement("button");
+  previewSplashBtn.type = "button";
+  previewSplashBtn.id = "wizard-preview-splash-btn";
+  previewSplashBtn.className = "action-btn";
+  previewSplashBtn.textContent = "Preview Splash";
+  previewSplashBtn.disabled = typeof app?.showSplash !== "function";
+  previewSplashBtn.addEventListener("click", () => {
+    app?.showSplash?.({ force: true });
+  });
+
+  splashRow.append(
+    splashTargetInput,
+    splashDatalist,
+    splashModeSelect,
+    applySplashBtn,
+    previewSplashBtn,
+  );
+  splashSettingsBox.append(splashSectionTitle, splashRow);
+
+  editorCol.append(motifRow, splashSettingsBox, aiDrawer, specLabel, specEditor.el, studioActions, compileStatusEl, diagList);
 
   const previewCol = doc.createElement("div");
   previewCol.className = "studio-preview-col";

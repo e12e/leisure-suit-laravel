@@ -3,6 +3,7 @@
 Title is "Lefty's CRUD Bar".
 Subtitle is "Sierra AGI/SCI + RESTful CRUD Adventure".
 Intro is "Welcome to Lefty's CRUD Bar, the Narnia-style Wood between the Worlds tavern hub. Find your ID card in the back alley, flash it to unlock the bar tab and VIP Lounge, or sip a themed portal drink to leap straight into another world.".
+Splash is "welcome-splash" showing once.
 Default mode is "adventure".
 Default scope is "room".
 Theme is "sci".
@@ -20,6 +21,9 @@ A Guest has a text called name and a boolean called vip.
 A scenery has a text called poster.
 A scenery has a text called poster-gallery.
 
+A WelcomeNote is a kind of thing.
+A WelcomeNote has a text called title and a unique slug called slug and a markdown called body.
+
 # Relations
 Tab relates one Guest to various Drinks.
 
@@ -34,7 +38,7 @@ The exit east of Leftys Bar is at 86, 50 size 12 by 24.
 
 The Back Alley is a room at "/alley".
 The Back Alley is east of Leftys Bar.
-The description of The Back Alley is "A damp brick alley behind Lefty's Bar. Rain glistens beside a dented dumpster and the glowing bar door to the west, while an iron fire escape across the alley leads up to Larry's second-floor attic office.".
+The description of The Back Alley is "A damp brick alley behind Lefty's Bar. Rain glistens beside a dented dumpster and the glowing bar door to the west, while an iron fire escape across the alley leads up to Larry's second-floor attic office. Pick up your laminated ID card by the curb, then step west into Lefty's Bar or climb up to Larry's Office.".
 The backdrop of The Back Alley is "alley.svg".
 The soundtrack of The Back Alley is "mach2-midnight".
 The visual prompt of The Back Alley is "Rain-slick brick alley behind a neon tavern at midnight with dumpster and glowing doorway, pixel art adventure scene.".
@@ -227,6 +231,8 @@ The hotspot of Workbench Desk is at 37, 12 size 14 by 22.
 The player starts in The Back Alley.
 The player starts not authenticated.
 The cash of Player is 25.
+
+Welcome Splash is a WelcomeNote with title "Leisure Suit Laravel — #lang lsl Showcase" and slug "welcome-splash" and body "## 1979 IBM Authoring Meets 1990s Sierra Adventure\n\nWrite one declarative `#lang lsl` specification and run it simultaneously as a point-and-click game, a multi-route web application, and a live schema/source studio.\n\n- **Play the Hub:** [Enter Lefty's Alley](/alley) (find your ID card, enter Lefty's Bar, or sip a portal drink)\n- **Interactive Tutorial:** [Start Interactive Tutorial](?mode=tutorial) (6 hands-on lessons compiling `#lang lsl` live in browser)\n- **Explore Live Web Apps:** [NextStar 1,024-SKU Webshop](lsl://world/nsfw-catalog/catalog) · [Northwind Engineering Wiki](lsl://world/corporate-wiki/) · [LSL Blog & Wiki](lsl://world/blog-wiki/site) · [Northwind Studio](lsl://world/client-homepage/studio)\n- **Build & Remix:** [Open Build / Fork Studio](?mode=wizard)".
 
 # Vocabulary Synonyms
 Understand "Whiskey" as Frontier Whiskey.

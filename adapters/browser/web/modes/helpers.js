@@ -121,7 +121,7 @@ export function writeModeToLocation(mode, options = {}) {
   if (!loc) {
     return false;
   }
-  const { push = false, stateObj = undefined, wikiSlug = undefined } = options;
+  const { push = false, stateObj = undefined, wikiSlug = undefined, skuSlug = undefined } = options;
   const normalized = normalizeMode(mode);
   const hashParams = safeHashParams(loc.hash);
   hashParams.set("mode", normalized);
@@ -129,6 +129,11 @@ export function writeModeToLocation(mode, options = {}) {
     hashParams.delete("wiki");
   } else if (typeof wikiSlug === "string" && wikiSlug.trim()) {
     hashParams.set("wiki", wikiSlug.trim());
+  }
+  if (normalized !== "browse" || skuSlug === "") {
+    hashParams.delete("sku");
+  } else if (typeof skuSlug === "string" && skuSlug.trim()) {
+    hashParams.set("sku", skuSlug.trim());
   }
   const nextHash = `#${hashParams.toString()}`;
 
@@ -202,8 +207,106 @@ export function writeWikiLocation(slug, options = {}) {
   const cleanSlug = typeof slug === "string" ? slug.trim() : "";
   if (cleanSlug) {
     hashParams.set("wiki", cleanSlug);
+    hashParams.delete("sku");
   } else {
     hashParams.delete("wiki");
+  }
+  const nextHash = `#${hashParams.toString()}`;
+  const base = `${loc.pathname || ""}${loc.search || ""}`;
+  const nextUrl = `${base}${nextHash}`;
+  const historyObj = globalThis.window?.history;
+  if (historyObj) {
+    try {
+      if (push && typeof historyObj.pushState === "function") {
+        historyObj.pushState(stateObj, "", nextUrl);
+        return true;
+      }
+      if (!push && typeof historyObj.replaceState === "function") {
+        historyObj.replaceState(stateObj, "", nextUrl);
+        return true;
+      }
+    } catch {
+      // Fall through to hash assignment.
+    }
+  }
+  try {
+    loc.hash = nextHash;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readTutorialModeFromLocation() {
+  const loc = getLocationObject();
+  if (!loc) {
+    return false;
+  }
+  if (typeof loc.search === "string" && loc.search.length > 1) {
+    const queryMode = new URLSearchParams(loc.search).get("mode");
+    if (typeof queryMode === "string" && queryMode.trim().toLowerCase() === "tutorial") {
+      return true;
+    }
+  }
+  if (typeof loc.hash === "string" && loc.hash.length > 1) {
+    const rawHash = loc.hash.replace(/^#/, "");
+    const hashParams = safeHashParams(rawHash);
+    const hashMode = hashParams.get("mode");
+    if (typeof hashMode === "string" && hashMode.trim().toLowerCase() === "tutorial") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function readSkuSlugFromLocation() {
+  const loc = getLocationObject();
+  if (!loc) {
+    return "";
+  }
+  if (typeof loc.hash === "string" && loc.hash.length > 1) {
+    const rawHash = loc.hash.replace(/^#/, "");
+    if (rawHash.startsWith("sku/")) {
+      const rawSlug = rawHash.slice("sku/".length);
+      try {
+        return decodeURIComponent(rawSlug).trim();
+      } catch {
+        return "";
+      }
+    }
+    const hashParams = safeHashParams(rawHash);
+    const sku = hashParams.get("sku");
+    if (sku && sku.trim()) {
+      return sku.trim();
+    }
+  }
+  if (typeof loc.search === "string" && loc.search.length > 1) {
+    const searchParams = new URLSearchParams(loc.search);
+    const sku = searchParams.get("sku");
+    if (sku && sku.trim()) {
+      return sku.trim();
+    }
+  }
+  return "";
+}
+
+export function writeSkuLocation(slug, options = {}) {
+  const loc = getLocationObject();
+  if (!loc) {
+    return false;
+  }
+  const { push = true, worldId = null, stateObj = null } = options;
+  const hashParams = safeHashParams(loc.hash);
+  if (worldId) {
+    hashParams.set("world", String(worldId));
+  }
+  hashParams.set("mode", "browse");
+  hashParams.delete("wiki");
+  const cleanSlug = typeof slug === "string" ? slug.trim() : "";
+  if (cleanSlug) {
+    hashParams.set("sku", cleanSlug);
+  } else {
+    hashParams.delete("sku");
   }
   const nextHash = `#${hashParams.toString()}`;
   const base = `${loc.pathname || ""}${loc.search || ""}`;

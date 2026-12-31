@@ -614,6 +614,51 @@ for (const tc of [
   assert.equal(admDel.status, 200);
 }
 
+// 13. C3-Core Splash compilation and null | { target, mode } JS contract
+assert.equal(compiled.blueprint.splash, null, "Unset world splash must serialize to null in getBlueprint()");
+for (const r of compiled.blueprint.routes) {
+  assert.equal(r.splash, null, `Unset room splash on ${r.id} must serialize to null`);
+}
+assert.equal(scene0.splash, null, "Unset world splash must serialize to null in getScene()");
+assert.equal(scene0.room.splash, null, "Unset room splash must serialize to null in getScene()");
+
+const splashSrc = `#lang lsl
+Title is "Splash Runtime Check".
+Splash is "welcome-note" showing guest.
+Lobby is a room at "/lobby".
+Alley is a room at "/alley".
+Alley is east of Lobby.
+Welcome Note is a thing in Lobby.
+Alley Cue is a thing in Alley.
+The splash of Alley is Alley Cue showing always.
+The player starts in Lobby.
+`;
+const splashComp = lsl.compileLsl(splashSrc);
+assert.equal(splashComp.ok, true, "Splash compileLsl failed: " + JSON.stringify(splashComp.errors));
+assert.deepEqual(splashComp.blueprint.splash, { target: "welcome-note", mode: "guest" });
+const lobbyBp = splashComp.blueprint.routes.find((r) => r.id === "lobby");
+const alleyBp = splashComp.blueprint.routes.find((r) => r.id === "alley");
+assert.equal(lobbyBp.splash, null);
+assert.deepEqual(alleyBp.splash, { target: "alley-cue", mode: "always" });
+
+const spState = lsl.initCustomWorld(splashSrc, "splash-rt");
+const spBp = lsl.getBlueprint(spState);
+assert.deepEqual(spBp.splash, { target: "welcome-note", mode: "guest" });
+assert.equal(spBp.routes.find((r) => r.id === "lobby").splash, null);
+assert.deepEqual(spBp.routes.find((r) => r.id === "alley").splash, { target: "alley-cue", mode: "always" });
+
+const spScene0 = lsl.getScene(spState);
+assert.deepEqual(spScene0.splash, { target: "welcome-note", mode: "guest" });
+assert.equal(spScene0.room.splash, null);
+
+const spMove = lsl.runCommand(spState, "east");
+assert.equal(spMove.ok, true);
+assert.deepEqual(spMove.scene.splash, { target: "welcome-note", mode: "guest" });
+assert.deepEqual(spMove.scene.room.splash, { target: "alley-cue", mode: "always" });
+const spScene1 = lsl.getScene(spMove.state);
+assert.deepEqual(spScene1.splash, { target: "welcome-note", mode: "guest" });
+assert.deepEqual(spScene1.room.splash, { target: "alley-cue", mode: "always" });
+
 console.log("RacketScript JS runtime parity suite passed.");
 EOS
   )

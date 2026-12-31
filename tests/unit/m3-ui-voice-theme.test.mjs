@@ -535,7 +535,7 @@ test("Iter2 Fix 5: browse pill click clears active search, search-modal hides gu
   assert.ok(browseContentEl.querySelector(".browse-search-results"), "Expected active search results initially");
   const roomPill = browseContentEl
     .querySelectorAll("button")
-    .find((b) => b.dataset.pillType === "scope" && b.dataset.scope === "room");
+    .find((b) => (b.dataset.pillType === "scope" && b.dataset.scope === "room") || (b.dataset.pillType === "room" && b.dataset.roomId === "lobby"));
   await roomPill.dispatch("click");
   assert.equal(searchState.active, false);
   assert.equal(searchState.query, "");
