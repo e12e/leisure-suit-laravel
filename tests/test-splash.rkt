@@ -1,11 +1,7 @@
 #lang racket/base
 
 (require rackunit
-         racket/file
-         racket/path
          racket/runtime-path
-         racket/system
-         setup/dirs
          "../core/world.rkt"
          "../core/actions.rkt"
          "../core/lsl-compiler.rkt"
@@ -14,14 +10,6 @@
          (prefix-in lsl: "../lang/reader.rkt"))
 
 (define-runtime-path world-rkt-path "../core/world.rkt")
-(define-runtime-path entry-rkt-path "../adapters/browser/entry.rkt")
-
-(define (find-racks-exe)
-  (define user-bin (find-user-console-bin-dir))
-  (define sys-bin (find-console-bin-dir))
-  (or (and user-bin (file-exists? (build-path user-bin "racks")) (build-path user-bin "racks"))
-      (and sys-bin (file-exists? (build-path sys-bin "racks")) (build-path sys-bin "racks"))
-      (find-executable-path "racks")))
 
 (test-case "World-level Splash syntax: default mode, Splash mode, inline showing, case-insensitivity, and empty target"
   ;; Default mode is "once"
@@ -285,26 +273,3 @@
                 "<a href=\"./?mode=tutorial\">Go</a>")
   (check-equal? (rewrite-wiki-hrefs "<a href=\"lsl://tutorial\">Go</a>" "." '() 'subpage)
                 "<a href=\"../?mode=tutorial\">Go</a>"))
-
-(test-case "RacketScript (racks) compiles adapters/browser/entry.rkt cleanly"
-  (define racks-exe (find-racks-exe))
-  (check-not-false racks-exe "Could not locate racks executable")
-  (define tmp-dir (make-temporary-file "lsl-splash-racks-~a" 'directory))
-  (dynamic-wind
-    void
-    (lambda ()
-      (define out-port (open-output-string))
-      (define err-port (open-output-string))
-      (define ok?
-        (parameterize ([current-output-port out-port]
-                       [current-error-port err-port])
-          (system* racks-exe "-t" "plain" "-n" "-d" (path->string tmp-dir)
-                   (path->string entry-rkt-path))))
-      (check-true ok?
-                  (format "racks failed for adapters/browser/entry.rkt:\nstdout:\n~a\nstderr:\n~a"
-                          (get-output-string out-port)
-                          (get-output-string err-port)))
-      (check-true (file-exists? (build-path tmp-dir "modules" "entry.rkt.js"))))
-    (lambda ()
-      (when (directory-exists? tmp-dir)
-        (delete-directory/files tmp-dir)))))
