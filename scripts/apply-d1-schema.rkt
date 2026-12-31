@@ -95,6 +95,34 @@
     (set! stmts-rev (cons final-stmt stmts-rev)))
   (reverse stmts-rev))
 
+(define index-stmt-rx
+  #px"(?i:^CREATE\\s+(?:UNIQUE\\s+)?INDEX\\b)")
+
+(define (index-stmt? stmt)
+  (regexp-match? index-stmt-rx stmt))
+
+(define additive-column-migrations
+  '("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';"
+    "ALTER TABLE users ADD COLUMN email_lookup TEXT;"
+    "ALTER TABLE users ADD COLUMN email_salt TEXT;"
+    "ALTER TABLE users ADD COLUMN email_hash TEXT;"
+    "ALTER TABLE users ADD COLUMN email_verified_at TEXT;"
+    "ALTER TABLE users ADD COLUMN trust_tier INTEGER NOT NULL DEFAULT 1;"
+    "ALTER TABLE auth_challenges ADD COLUMN email_meta_json TEXT;"
+    "ALTER TABLE passkey_credentials ADD COLUMN rp_id TEXT NOT NULL DEFAULT '';"
+    "ALTER TABLE passkey_credentials ADD COLUMN label TEXT NOT NULL DEFAULT '';"
+    "ALTER TABLE sites ADD COLUMN version INTEGER NOT NULL DEFAULT 1;"
+    "ALTER TABLE sites ADD COLUMN parent_site_id TEXT REFERENCES sites(id) ON DELETE SET NULL;"
+    "ALTER TABLE sites ADD COLUMN parent_version INTEGER;"
+    "ALTER TABLE sites ADD COLUMN upstream_kind TEXT NOT NULL DEFAULT 'none';"
+    "ALTER TABLE sites ADD COLUMN visibility TEXT NOT NULL DEFAULT 'unlisted';"
+    "ALTER TABLE sites ADD COLUMN published_revision_id TEXT;"
+    "ALTER TABLE sites ADD COLUMN quarantined_at TEXT;"
+    "ALTER TABLE sites ADD COLUMN quarantine_reason TEXT;"))
+
+(define (duplicate-column-error? text)
+  (regexp-match? #px"(?i:duplicate column name)" text))
+
 (define (batch-statements statements [max-chars 16000])
   (let loop ([rest statements] [chunk-rev '()] [chunk-len 0] [batches-rev '()])
     (cond
@@ -201,41 +229,91 @@
                   (length batches)
                   (string-join sample-cmd " "))
           0]
-         [else
+          [else
           (with-handlers ([exn:fail:user?
                            (lambda (e)
                              (fprintf (current-error-port) "error: ~a~n" (exn-message e))
                              1)])
             (define binary (cf-bin repo-root))
-            (define total (length batches))
-            (let loop ([rest batches] [idx 1])
-              (cond
-                [(null? rest) 0]
-                [else
-                 (define batch-sql (car rest))
-                 (define cmd-args
-                   (append (list "d1" subcommand database-id)
-                           (if local? '("--local") '())
-                           (list "--sql" batch-sql)))
-                 (define-values (code out-str err-str)
-                   (run-cf-command binary edge-dir cmd-args))
-                 (cond
-                   [(not (= code 0))
-                    (define detail
-                      (string-trim
-                       (if (not (string=? (string-trim err-str) "")) err-str out-str)))
-                    (fprintf (current-error-port)
-                             "error: batch ~a/~a failed: ~a~n"
-                             idx
-                             total
-                             detail)
-                    (if (= code 0) 1 code)]
-                   [else
-                    (printf "[~a/~a] applied D1 schema batch to ~a~n"
-                            idx
-                            total
-                            database-id)
-                    (loop (cdr rest) (+ idx 1))])])))]))]))
+            (define table-stmts (filter (lambda (s) (not (index-stmt? s))) statements))
+            (define index-stmts (filter index-stmt? statements))
+            (define table-batches (batch-statements table-stmts))
+            (define index-batches (batch-statements index-stmts))
+            (define (apply-batch-list label batch-list)
+              (define total (length batch-list))
+              (let loop ([rest batch-list] [idx 1])
+                (cond
+                  [(null? rest) 0]
+                  [else
+                   (define batch-sql (car rest))
+                   (define cmd-args
+                     (append (list "d1" subcommand database-id)
+                             (if local? '("--local") '())
+                             (list "--sql" batch-sql)))
+                   (define-values (code out-str err-str)
+                     (run-cf-command binary edge-dir cmd-args))
+                   (cond
+                     [(not (= code 0))
+                      (define detail
+                        (string-trim
+                         (if (not (string=? (string-trim err-str) "")) err-str out-str)))
+                      (fprintf (current-error-port)
+                               "error: ~a batch ~a/~a failed: ~a~n"
+                               label
+                               idx
+                               total
+                               detail)
+                      (if (= code 0) 1 code)]
+                     [else
+                      (printf "[~a ~a/~a] applied D1 schema batch to ~a~n"
+                              label
+                              idx
+                              total
+                              database-id)
+                      (loop (cdr rest) (+ idx 1))])])))
+            (define (apply-additive-migrations migrations)
+              (define total (length migrations))
+              (let loop ([rest migrations] [idx 1])
+                (cond
+                  [(null? rest) 0]
+                  [else
+                   (define stmt (car rest))
+                   (define cmd-args
+                     (append (list "d1" subcommand database-id)
+                             (if local? '("--local") '())
+                             (list "--sql" stmt)))
+                   (define-values (code out-str err-str)
+                     (run-cf-command binary edge-dir cmd-args))
+                   (define combined (string-append err-str "\n" out-str))
+                   (cond
+                     [(= code 0)
+                      (printf "[migrate ~a/~a] applied additive column migration to ~a~n"
+                              idx
+                              total
+                              database-id)
+                      (loop (cdr rest) (+ idx 1))]
+                     [(duplicate-column-error? combined)
+                      (printf "[migrate ~a/~a] column already present, skipping~n"
+                              idx
+                              total)
+                      (loop (cdr rest) (+ idx 1))]
+                     [else
+                      (define detail
+                        (string-trim
+                         (if (not (string=? (string-trim err-str) "")) err-str out-str)))
+                      (fprintf (current-error-port)
+                               "error: migrate ~a/~a failed: ~a~n"
+                               idx
+                               total
+                               detail)
+                      (if (= code 0) 1 code)])])))
+            (define table-rc (apply-batch-list "tables" table-batches))
+            (if (not (= table-rc 0))
+                table-rc
+                (let ([mig-rc (apply-additive-migrations additive-column-migrations)])
+                  (if (not (= mig-rc 0))
+                      mig-rc
+                      (apply-batch-list "indexes" index-batches)))))]))]))
 
 (module+ main
   (define code (main))
