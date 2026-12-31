@@ -3177,6 +3177,13 @@ The player starts in Desk.
         assert.equal(clickedOut, true, "Expected Web teleport hyperlink to tiny-linkedin in leftys-bar");
         await page.waitFor(() => window.lslApp.getWorldId() === "tiny-linkedin", { timeoutMs: 4000 });
         assert.equal(await page.eval(() => window.lslApp.getMode()), "browse");
+        await page.waitFor(
+          () =>
+            Array.from(document.querySelectorAll("#browse-content a")).some((a) =>
+              /lsl:\/\/world\/leftys-bar/i.test(a.getAttribute("href") || ""),
+            ),
+          { timeoutMs: 4000 },
+        );
 
         const clickedBack = await page.eval(() => {
           const link = Array.from(document.querySelectorAll("#browse-content a")).find((a) =>

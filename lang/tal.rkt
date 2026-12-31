@@ -377,7 +377,26 @@
                      syntax/parse
                      (submod "." parse-impl)))
 
-(provide define-tal-template)
+(provide define-tal-template
+         define-css-literal)
+
+(define-syntax (define-css-literal stx)
+  (syntax-parse stx
+    [(_ id:id rel-path:str)
+     (define rel (syntax-e #'rel-path))
+     (define src (syntax-source stx))
+     (define base-dir
+       (cond
+         [(path? src) (or (path-only src) (current-directory))]
+         [(string? src) (or (path-only (string->path src)) (current-directory))]
+         [else (current-directory)]))
+     (define full-path (simplify-path (build-path base-dir rel) #f))
+     (unless (file-exists? full-path)
+       (raise-syntax-error 'define-css-literal
+                           (format "CSS file not found: ~a" full-path)
+                           stx))
+     (define css-str (file->string full-path))
+     #`(define id (quote #,(datum->syntax #'id css-str)))]))
 
 (define-syntax (define-tal-template stx)
   (syntax-parse stx

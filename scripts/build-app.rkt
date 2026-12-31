@@ -13,6 +13,7 @@
          setup/dirs
          "../core/format.rkt"
          "../core/lsl-compiler.rkt"
+         "../core/shop-render.rkt"
          "../core/tal-builtins.rkt"
          "../core/tal-context.rkt"
          "../core/tal-html-parse.rkt"
@@ -55,6 +56,7 @@
     "renderTalMetalTemplate"
     "renderSiteWithTalMetal"
     "buildTalMetalContext"
+    "renderShopTalPage"
     "markdownToHtml"))
 
 (define OMITTED-GAME-JS-FILES
@@ -351,13 +353,549 @@
         (format "<script src=\"~a\" defer></script>"
                 (escape-html-text (if is-home? "./pub-search.js" "../pub-search.js")))
         ""))
-  (strip-empty-studio-scripts (inject-head-and-scripts raw-html head-extra script-extra)
-                              interactive?))
+  (define static-prefix (if is-home? "./" "../"))
+  (define with-rel-hrefs
+    (regexp-replace* #px"(href\\s*=\\s*[\"'])/(?!/)([^\"']*)([\"'])"
+                     (inject-head-and-scripts raw-html head-extra script-extra)
+                     (lambda (_all attr-eq tail q)
+                       (if (string=? tail "")
+                           (string-append attr-eq static-prefix "index.html" q)
+                           (string-append attr-eq static-prefix tail q)))))
+  (strip-empty-studio-scripts with-rel-hrefs interactive?))
+
+(define (shop-slugify-segment raw [fallback "item"])
+  (define trimmed (string-downcase (string-trim (format "~a" (or raw "")))))
+  (define no-amp (string-replace trimmed "&" "and"))
+  (define dashed (regexp-replace* #rx"[^a-z0-9]+" no-amp "-"))
+  (define clean (regexp-replace #rx"^-+|-+$" dashed ""))
+  (if (string=? clean "") fallback clean))
+
+(define (shop-sku-url-slug raw-slug [fallback "item"])
+  (define raw-str (string-trim (format "~a" (or raw-slug ""))))
+  (define no-dots (regexp-replace #rx"^\\.+" raw-str ""))
+  (define safe (regexp-replace* #rx"[^a-zA-Z0-9_-]+" no-dots "-"))
+  (if (or (string=? safe "") (string=? safe ".") (string=? safe ".."))
+      fallback
+      safe))
+
+(define (find-shop-catalog-pack-rel spec)
+  (for/or ([t (in-list (world-spec-initial-things spec))])
+    (define props (thing-inst-properties t))
+    (define raw
+      (or (hash-ref props 'catalog-pack #f)
+          (hash-ref props "catalog-pack" #f)
+          (hash-ref props 'catalogPack #f)
+          (hash-ref props "catalogPack" #f)
+          (hash-ref props 'catalog_pack #f)
+          (hash-ref props "catalog_pack" #f)))
+    (and (string? raw)
+         (let ([tr (string-trim raw)])
+           (and (string-prefix? tr "./assets/")
+                (string-suffix? tr ".json")
+                (not (string-contains? tr ".."))
+                (not (string-contains? tr "\\"))
+                tr)))))
+
+(define (shop-world-spec? spec)
+  (or (string=? (string-downcase (string-trim (or (world-spec-design spec) "")))
+                "catalog-store")
+      (and (find-shop-catalog-pack-rel spec) #t)))
+
+(define (shop-pack-image-rel raw-pack image-key)
+  (define clean-key (string-trim (format "~a" (or image-key ""))))
+  (cond
+    [(or (string=? clean-key "")
+         (string-contains? clean-key "..")
+         (string-contains? clean-key "/")
+         (string-contains? clean-key "\\"))
+     #f]
+    [else
+     (define raw-base (format "~a" (hash-ref raw-pack 'imageBase "./assets/nsfw/img/")))
+     (define clean-base
+       (let ([b (regexp-replace #rx"^\\./+" (string-trim raw-base) "")])
+         (if (or (string=? b "") (string-contains? b "..") (string-contains? b "\\"))
+             "assets/nsfw/img/"
+             (if (string-suffix? b "/") b (string-append b "/")))))
+     (string-append clean-base clean-key)]))
+
+(define (shop-relative-href prefix rel-path)
+  (string-append prefix (regexp-replace #rx"^\\./+" rel-path "")))
+
+(define (shop-static-site-ctx spec prefix total-skus cat-nav)
+  (hasheq 'brandTitle (string-append (world-spec-title spec) " (NSFW)")
+          'subtitle (world-spec-subtitle spec)
+          'deploySurface "web"
+          'productCount total-skus
+          'collectionCount (length cat-nav)
+          'cartCount 0
+          'user #f
+          'accountLabel "Operator Sign In"
+          'homeHref (shop-relative-href prefix "index.html")
+          'orderHref (shop-relative-href prefix "order.html")
+          'orderHistoryHref (shop-relative-href prefix "order-history.html")
+          'wishlistHref (shop-relative-href prefix "wishlist.html")
+          'accountHref (shop-relative-href prefix "account.html")
+          'analyticsHref (shop-relative-href prefix "analytics.html")
+          'architectureHref (shop-relative-href prefix "architecture.html")
+          'searchAction (shop-relative-href prefix "index.html")
+          'themeAction (shop-relative-href prefix "index.html")
+          'wishlistToggleAction (shop-relative-href prefix "wishlist.html")
+          'checkoutAction (shop-relative-href prefix "order.html")
+          'cartClearAction (shop-relative-href prefix "order.html")
+          'signOutAction (shop-relative-href prefix "account.html")
+          'signInAction (shop-relative-href prefix "account.html")
+          'signUpAction (shop-relative-href prefix "account.html")
+          'passkeyHref #f
+          'nav cat-nav))
+
+(define (shop-static-product-card prefix item cat-slug raw-pack)
+  (define slug (shop-sku-url-slug (hash-ref item 'slug "")))
+  (define img-rel (shop-pack-image-rel raw-pack (hash-ref item 'imageKey "")))
+  (hasheq 'name (format "~a" (hash-ref item 'title slug))
+          'slug slug
+          'price (format "~a" (hash-ref item 'price "$0.00"))
+          'description (format "~a" (hash-ref item 'summary ""))
+          'image (if img-rel (shop-relative-href prefix img-rel) #f)
+          'href (shop-relative-href prefix (format "products/~a/~a.html" cat-slug slug))
+          'addAction (shop-relative-href prefix "order.html")))
+
+(define (shop-static-bench-rows)
+  (list
+   (hasheq 'store "NSFW-LSL (d457e73, br)"
+           'arch "SSR Zero JS (#lang lsl + TAL/METAL)"
+           'clientJs "0 B"
+           'p50 "0.19 ms"
+           'rss "67.5 MB"
+           'rps "4,873 rps*")
+   (hasheq 'store "datastar-js (Bun + Hono)"
+           'arch "SSR + Datastar JS"
+           'clientJs "28 KB"
+           'p50 "0.41 ms"
+           'rss "136 MB"
+           'rps "2,661 rps")
+   (hasheq 'store "data-faster-go (Go 1.25 + templ)"
+           'arch "SSR + Datastar JS"
+           'clientJs "28 KB"
+           'p50 "0.52 ms"
+           'rss "33 MB"
+           'rps "1,787 rps")
+   (hasheq 'store "Remix 3 (Node 24, PAGE_CACHE=0)"
+           'arch "SSR + Client Hydration"
+           'clientJs "114 KB"
+           'p50 "1.34 ms"
+           'rss "400 MB"
+           'rps "744 rps")))
+
+(define (rewrite-static-shop-notice-html html prefix)
+  (define h1 (regexp-replace* #px"href=\"/shop/analytics[^\"]*\""
+                              html
+                              (format "href=\"~a\"" (shop-relative-href prefix "analytics.html"))))
+  (define h2 (regexp-replace* #px"href=\"/shop[^\"]*\""
+                              h1
+                              (format "href=\"~a\"" (shop-relative-href prefix "index.html"))))
+  (regexp-replace* #px"href=\"/(?!/)[^\"]*\""
+                   h2
+                   (format "href=\"~a\"" (shop-relative-href prefix "index.html"))))
+
+(define (shop-static-notices spec prefix)
+  (for/list ([t (in-list (world-spec-initial-things spec))]
+             #:when (and (not (eq? (hash-ref (thing-inst-properties t) 'published #t) #f))
+                         (or (eq? (thing-inst-kind t) 'workgroupnotice)
+                             (hash-has-key? (thing-inst-properties t) 'body))))
+    (define props (thing-inst-properties t))
+    (define title (thing-title t))
+    (define body (format "~a" (hash-ref props 'body "")))
+    (define raw-html (markdown->html body))
+    (hasheq 'title title
+            'bodyHtml (rewrite-static-shop-notice-html raw-html prefix))))
+
+(define (shop-static-requisition-orders spec prefix)
+  (for/list ([t (in-list (world-spec-initial-things spec))]
+             #:when (eq? (thing-inst-kind t) 'requisition))
+    (define props (thing-inst-properties t))
+    (hasheq 'poNumber (format "~a" (hash-ref props 'po-number "PO-1995-0311"))
+            'totalPrice "$0.00"
+            'costCenter (format "~a" (hash-ref props 'cost-center "WORKGROUP-OPS"))
+            'createdLabel "Seeded Sample"
+            'items (list (hasheq 'name (thing-title t)
+                                 'href (shop-relative-href prefix "index.html")
+                                 'quantity 1
+                                 'unitPrice "$0.00"
+                                 'lineTotal "$0.00")))))
+
+(define (build-target-shop-web! repo-root spec out-dir base-url interactive?)
+  (define pack-rel (or (find-shop-catalog-pack-rel spec) "./assets/nsfw/catalog-pack.json"))
+  (define clean-pack-rel (regexp-replace #rx"^\\./+" pack-rel ""))
+  (define pack-src (build-path repo-root "adapters" "browser" "web" clean-pack-rel))
+  (unless (file-exists? pack-src)
+    (error 'build-app "Shop catalog pack not found: ~a" pack-src))
+  (define raw-pack (call-with-input-file pack-src read-json))
+  (define raw-items (hash-ref raw-pack 'items '()))
+  (define total-skus (length raw-items))
+
+  ;; Copy catalog-pack.json, WebP images, and favicon.svg
+  (define assets-dir (build-path out-dir "assets"))
+  (define nsfw-assets-dir (build-path assets-dir "nsfw"))
+  (define nsfw-img-out (build-path nsfw-assets-dir "img"))
+  (make-directory* nsfw-img-out)
+  (copy-file pack-src (build-path nsfw-assets-dir "catalog-pack.json") #t)
+  (define nsfw-img-src (build-path repo-root "adapters" "browser" "web" "assets" "nsfw" "img"))
+  (when (directory-exists? nsfw-img-src)
+    (copy-tree! nsfw-img-src nsfw-img-out))
+  (define favicon-src (build-path repo-root "adapters" "browser" "web" "assets" "favicon.svg"))
+  (when (file-exists? favicon-src)
+    (copy-file favicon-src (build-path assets-dir "favicon.svg") #t))
+
+  ;; Group items by deterministic ASCII category slug
+  (define cat-groups (make-hash))
+  (define cat-names (make-hash))
+  (define item-records '())
+  (define seen-sku-paths (mutable-set))
+  (for ([it (in-list raw-items)]
+        [idx (in-naturals)])
+    (define cat-name (let ([c (string-trim (format "~a" (hash-ref it 'category "General")))])
+                       (if (string=? c "") "General" c)))
+    (define cat-slug (shop-slugify-segment cat-name "general"))
+    (define base-sku-slug (shop-sku-url-slug (hash-ref it 'slug "") (format "sku-~a" idx)))
+    (define sku-key (format "~a/~a" cat-slug base-sku-slug))
+    (define sku-slug
+      (if (set-member? seen-sku-paths sku-key)
+          (format "~a-~a" base-sku-slug idx)
+          base-sku-slug))
+    (set-add! seen-sku-paths (format "~a/~a" cat-slug sku-slug))
+    (hash-set! cat-names cat-slug cat-name)
+    (hash-set! cat-groups cat-slug (cons (list it sku-slug) (hash-ref cat-groups cat-slug '())))
+    (set! item-records (cons (list it cat-slug cat-name sku-slug) item-records)))
+  (define ordered-items (reverse item-records))
+  (define sorted-cat-slugs
+    (sort (hash-keys cat-names)
+          string<?
+          #:key (lambda (s) (string-downcase (hash-ref cat-names s)))))
+
+  (define (build-cat-nav prefix)
+    (for/list ([cslug (in-list sorted-cat-slugs)])
+      (hasheq 'href (shop-relative-href prefix (format "products/~a.html" cslug))
+              'name (hash-ref cat-names cslug)
+              'count (length (hash-ref cat-groups cslug '())))))
+
+  (define nav-root (build-cat-nav "./"))
+  (define nav-cat (build-cat-nav "../"))
+  (define nav-prod (build-cat-nav "../../"))
+
+  (define (site-for prefix)
+    (cond
+      [(string=? prefix "./") (shop-static-site-ctx spec prefix total-skus nav-root)]
+      [(string=? prefix "../") (shop-static-site-ctx spec prefix total-skus nav-cat)]
+      [else (shop-static-site-ctx spec prefix total-skus nav-prod)]))
+
+  (define (write-html! rel-path html)
+    (define out-file (build-path out-dir rel-path))
+    (make-directory* (path-only out-file))
+    (define clean-html
+      (if interactive?
+          html
+          (strip-empty-studio-scripts html #f)))
+    (call-with-output-file out-file
+      (lambda (out) (display clean-html out))
+      #:exists 'truncate/replace))
+
+  (define emitted-rel-paths '())
+  (define (emit-page! rel-path tmpl-name ctx)
+    (define html (render-shop-tal-page tmpl-name ctx #:allow-scripts? #f))
+    (write-html! rel-path html)
+    (set! emitted-rel-paths (cons rel-path emitted-rel-paths)))
+
+  ;; 1. Paginated Catalog Home (index.html + page-2.html .. page-N.html)
+  (define page-size 24)
+  (define total-pages (max 1 (inexact->exact (ceiling (/ (max 1 total-skus) page-size)))))
+  (for ([p (in-range 1 (+ total-pages 1))])
+    (define start (* (- p 1) page-size))
+    (define end (min total-skus (+ start page-size)))
+    (define slice
+      (for/list ([i (in-range start end)])
+        (define rec (list-ref ordered-items i))
+        (shop-static-product-card "./" (car rec) (cadr rec) raw-pack)))
+    (define rel-path (if (= p 1) "index.html" (format "page-~a.html" p)))
+    (define prev-href
+      (cond
+        [(<= p 1) #f]
+        [(= p 2) "./index.html"]
+        [else (format "./page-~a.html" (- p 1))]))
+    (define next-href
+      (if (< p total-pages) (format "./page-~a.html" (+ p 1)) #f))
+    (emit-page!
+     rel-path
+     "catalog.html"
+     (hasheq 'site (site-for "./")
+             'page (hasheq 'title (if (= p 1) "Catalog" (format "Catalog — Page ~a" p))
+                           'heading "Catalog"
+                           'currentPath (string-append "./" rel-path)
+                           'showSplash (= p 1)
+                           'splashBenchHref "./analytics.html"
+                           'splashDismissAction "./index.html"
+                           'splashResetAction "./index.html"
+                           'isHome (= p 1)
+                           'hasCrumbs #f
+                           'hasStaticNotice #f
+                           'hasSortLinks #f
+                           'hasSections #f
+                           'hasProducts (pair? slice)
+                           'products slice
+                           'hasPager (> total-pages 1)
+                           'prevPageHref prev-href
+                           'pageLabel (format "Page ~a of ~a" p total-pages)
+                           'nextPageHref next-href
+                           'emptyMessage (if (null? slice) "No products in catalog." #f)))))
+
+  ;; 2. Root operational pages (order, order-history, wishlist, account, analytics, architecture)
+  (emit-page!
+   "order.html"
+   "order.html"
+   (hasheq 'site (site-for "./")
+           'page (hasheq 'title "Requisition Cart"
+                         'heading "Workgroup Requisition Cart"
+                         'currentPath "./order.html"
+                         'showSplash #f
+                         'splashResetAction "./index.html"
+                         'isHistory #f
+                         'canCheckout #f
+                         'hasCart #f
+                         'cartTotalPrice "$0.00"
+                         'cart '())))
+
+  (define seeded-orders (shop-static-requisition-orders spec "./"))
+  (emit-page!
+   "order-history.html"
+   "order.html"
+   (hasheq 'site (site-for "./")
+           'page (hasheq 'title "Order Ledger"
+                         'heading "Workgroup Order Ledger"
+                         'currentPath "./order-history.html"
+                         'showSplash #f
+                         'splashResetAction "./index.html"
+                         'isHistory #t
+                         'canViewOrders #t
+                         'hasOrders (pair? seeded-orders)
+                         'orders seeded-orders
+                         'hasAuditLog #f)))
+
+  (emit-page!
+   "wishlist.html"
+   "wishlist.html"
+   (hasheq 'site (site-for "./")
+           'page (hasheq 'title "Saved Lists"
+                         'currentPath "./wishlist.html"
+                         'showSplash #f
+                         'splashResetAction "./index.html"
+                         'canWishlist #t
+                         'hasWishlist #f
+                         'wishlistItems '())))
+
+  (emit-page!
+   "account.html"
+   "account.html"
+   (hasheq 'site (site-for "./")
+           'page (hasheq 'title "Operator Account"
+                         'currentPath "./account.html"
+                         'returnTo "./account.html"
+                         'showSplash #f
+                         'splashResetAction "./index.html"
+                         'hidePasswordForms #t
+                         'edgeAccountMode #t
+                         'edgeAccountSummary "Static zero-JS storefront export. Launch the live Cloudflare Edge (/shop) or native Racket server to manage your workgroup operator session."
+                         'accountUpdateAction #f)))
+
+  (define static-sections
+    (list (hasheq 'name "Catalog" 'route "./index.html" 'layout "storefront-grid")
+          (hasheq 'name "Requisitions" 'route "./order.html" 'layout "requisition-cart")
+          (hasheq 'name "Order Ledger" 'route "./order-history.html" 'layout "order-ledger")
+          (hasheq 'name "Telemetry" 'route "./analytics.html" 'layout "benchmark-table")
+          (hasheq 'name "Architecture" 'route "./architecture.html" 'layout "tal-spec")))
+  (define static-kinds
+    (string-join (map (lambda (kd) (symbol->string (kind-def-name kd)))
+                      (world-kinds-list spec))
+                 ", "))
+  (define static-notices (shop-static-notices spec "./"))
+  (define spec-hash
+    (hasheq 'title (world-spec-title spec)
+            'subtitle (world-spec-subtitle spec)
+            'deploySurface "web"
+            'kindsSummary static-kinds
+            'ruleCount (number->string (length (world-spec-rules spec)))
+            'sections static-sections))
+
+  (for ([arch-page (in-list '(("analytics.html" "1-vCPU Docker Benchmark Telemetry"
+                               "Apples-to-apples 1-vCPU ARM64 Docker parity across NSFW-LSL, datastar-js, data-faster-go, and Remix 3.")
+                              ("architecture.html" "Architecture & Live Telemetry"
+                               "Pure static HTML5 + Zope TAL/METAL compiled from #lang lsl with 0 B client JavaScript.")))])
+    (define rel-p (car arch-page))
+    (define heading (cadr arch-page))
+    (define summary (caddr arch-page))
+    (emit-page!
+     rel-p
+     "architecture.html"
+     (hasheq 'site (site-for "./")
+             'page (hasheq 'title heading
+                           'heading heading
+                           'summary summary
+                           'currentPath (string-append "./" rel-p)
+                           'showSplash #f
+                           'splashResetAction "./index.html"
+                           'hasBenchRows #t
+                           'benchRows (shop-static-bench-rows)
+                           'metrics (hasheq 'requests "0"
+                                            'hitRate "100% (static)"
+                                            'latencySummary "0.0 / 0.0 ms")
+                           'spec spec-hash
+                           'hasNotices (pair? static-notices)
+                           'notices static-notices))))
+
+  ;; 3. Category pages (depth 1: products/<category-slug>.html, prefix "../")
+  ;;    and Product detail pages (depth 2: products/<category-slug>/<slug>.html, prefix "../../")
+  (for ([cslug (in-list sorted-cat-slugs)])
+    (define cname (hash-ref cat-names cslug))
+    (define cat-entries (reverse (hash-ref cat-groups cslug '())))
+    (define cat-cards
+      (for/list ([entry (in-list cat-entries)])
+        (define it (car entry))
+        (define sslug (cadr entry))
+        (define img-rel (shop-pack-image-rel raw-pack (hash-ref it 'imageKey "")))
+        (hasheq 'name (format "~a" (hash-ref it 'title sslug))
+                'slug sslug
+                'price (format "~a" (hash-ref it 'price "$0.00"))
+                'description (format "~a" (hash-ref it 'summary ""))
+                'image (if img-rel (shop-relative-href "../" img-rel) #f)
+                'href (format "./~a/~a.html" cslug sslug)
+                'addAction "../order.html")))
+    (emit-page!
+     (format "products/~a.html" cslug)
+     "catalog.html"
+     (hasheq 'site (site-for "../")
+             'page (hasheq 'title cname
+                           'heading cname
+                           'summary (format "~a SKUs in ~a" (length cat-cards) cname)
+                           'currentPath (format "../products/~a.html" cslug)
+                           'showSplash #f
+                           'splashResetAction "../index.html"
+                           'isHome #f
+                           'hasCrumbs #t
+                           'crumbs (list (hasheq 'name "Catalog" 'href "../index.html"))
+                           'hasStaticNotice #f
+                           'hasSortLinks #f
+                           'hasSections #f
+                           'hasProducts (pair? cat-cards)
+                           'products cat-cards
+                           'hasPager #f
+                           'emptyMessage (if (null? cat-cards) "No products in category." #f))))
+
+    (define cat-len (length cat-entries))
+    (for ([entry (in-list cat-entries)]
+          [cidx (in-naturals)])
+      (define it (car entry))
+      (define sslug (cadr entry))
+      (define title (format "~a" (hash-ref it 'title sslug)))
+      (define img-rel (shop-pack-image-rel raw-pack (hash-ref it 'imageKey "")))
+      (define related-cards
+        (for/list ([other (in-list cat-entries)]
+                   #:when (not (string=? (cadr other) sslug))
+                   [_k (in-range 4)])
+          (define oit (car other))
+          (define oslug (cadr other))
+          (define oimg (shop-pack-image-rel raw-pack (hash-ref oit 'imageKey "")))
+          (hasheq 'name (format "~a" (hash-ref oit 'title oslug))
+                  'description (format "~a" (hash-ref oit 'summary ""))
+                  'price (format "~a" (hash-ref oit 'price "$0.00"))
+                  'image (if oimg (shop-relative-href "../../" oimg) #f)
+                  'href (format "./~a.html" oslug)
+                  'addAction "../../order.html")))
+      (define prev-entry (and (> cidx 0) (list-ref cat-entries (- cidx 1))))
+      (define next-entry (and (< (+ cidx 1) cat-len) (list-ref cat-entries (+ cidx 1))))
+      (define prod-hash
+        (hasheq 'name title
+                'slug sslug
+                'price (format "~a" (hash-ref it 'price "$0.00"))
+                'description (format "~a" (hash-ref it 'summary ""))
+                'image (if img-rel (shop-relative-href "../../" img-rel) #f)
+                'addAction "../../order.html"
+                'wishlistAction "../../wishlist.html"
+                'wishlistLabel "Save to Workgroup List"
+                'hasRelated (pair? related-cards)
+                'related related-cards
+                'prevHref (if prev-entry (format "./~a.html" (cadr prev-entry)) #f)
+                'prevName (if prev-entry (format "~a" (hash-ref (car prev-entry) 'title (cadr prev-entry))) #f)
+                'nextHref (if next-entry (format "./~a.html" (cadr next-entry)) #f)
+                'nextName (if next-entry (format "~a" (hash-ref (car next-entry) 'title (cadr next-entry))) #f)))
+      (emit-page!
+       (format "products/~a/~a.html" cslug sslug)
+       "product.html"
+       (hasheq 'site (site-for "../../")
+               'page (hasheq 'title title
+                             'currentPath (format "../../products/~a/~a.html" cslug sslug)
+                             'showSplash #f
+                             'splashResetAction "../../index.html"
+                             'canWishlist #t
+                             'crumbs (list (hasheq 'name "Catalog" 'href "../../index.html")
+                                           (hasheq 'name cname 'href (format "../~a.html" cslug)))
+                             'product prod-hash)))))
+
+  ;; sitemap.xml
+  (define ordered-emitted (reverse emitted-rel-paths))
+  (call-with-output-file (build-path out-dir "sitemap.xml")
+    (lambda (out)
+      (display "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" out)
+      (display "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n" out)
+      (for ([rel (in-list ordered-emitted)])
+        (fprintf out "  <url><loc>~a</loc></url>\n" (escape-xml-text (join-base-url base-url rel))))
+      (display "</urlset>\n" out))
+    #:exists 'truncate/replace)
+
+  ;; feed.xml
+  (call-with-output-file (build-path out-dir "feed.xml")
+    (lambda (out)
+      (display "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" out)
+      (display "<rss version=\"2.0\">\n<channel>\n" out)
+      (fprintf out "  <title>~a</title>\n" (escape-xml-text (world-spec-title spec)))
+      (fprintf out "  <link>~a</link>\n" (escape-xml-text (join-base-url base-url "index.html")))
+      (fprintf out "  <description>~a</description>\n"
+               (escape-xml-text (if (string=? (world-spec-intro spec) "")
+                                    (world-spec-subtitle spec)
+                                    (world-spec-intro spec))))
+      (for ([rec (in-list (take ordered-items (min 50 (length ordered-items))))])
+        (define it (car rec))
+        (define cslug (cadr rec))
+        (define sslug (cadddr rec))
+        (define page-url (join-base-url base-url (format "products/~a/~a.html" cslug sslug)))
+        (display "  <item>\n" out)
+        (fprintf out "    <title>~a</title>\n" (escape-xml-text (hash-ref it 'title sslug)))
+        (fprintf out "    <link>~a</link>\n" (escape-xml-text page-url))
+        (fprintf out "    <guid>~a</guid>\n" (escape-xml-text page-url))
+        (fprintf out "    <description>~a</description>\n" (escape-xml-text (hash-ref it 'summary "")))
+        (display "  </item>\n" out))
+      (display "</channel>\n</rss>\n" out))
+    #:exists 'truncate/replace)
+
+  ;; robots.txt
+  (call-with-output-file (build-path out-dir "robots.txt")
+    (lambda (out)
+      (display "User-agent: *\nAllow: /\n" out)
+      (fprintf out "Sitemap: ~a\n" (join-base-url base-url "sitemap.xml")))
+    #:exists 'truncate/replace)
+
+  (check-no-root-absolute-assets! out-dir)
+  (printf "Built static shop web bundle into ~a (~a pages, interactive=~a)\n"
+          out-dir
+          (length ordered-emitted)
+          interactive?))
 
 (define (build-target-web! repo-root world-path spec out-dir base-url interactive?)
   (when (or (directory-exists? out-dir) (file-exists? out-dir))
     (delete-directory/files out-dir))
   (make-directory* out-dir)
+  (if (shop-world-spec? spec)
+      (build-target-shop-web! repo-root spec out-dir base-url interactive?)
+      (build-target-standard-web! repo-root world-path spec out-dir base-url interactive?)))
+
+(define (build-target-standard-web! repo-root world-path spec out-dir base-url interactive?)
   (define p-dir (build-path out-dir "p"))
   (define assets-dir (build-path out-dir "assets"))
   (make-directory* p-dir)
@@ -733,6 +1271,9 @@
       (define tpl-src (build-path web-dir "templates"))
       (when (directory-exists? tpl-src)
         (copy-tree! tpl-src (build-path stage-root "adapters" "browser" "web" "templates")))
+      (define styles-src (build-path web-dir "styles"))
+      (when (directory-exists? styles-src)
+        (copy-tree! styles-src (build-path stage-root "adapters" "browser" "web" "styles")))
 
       ;; Stage ONLY this single target .lsl file under examples/
       (make-directory* (build-path stage-root "examples"))

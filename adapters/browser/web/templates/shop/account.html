@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" metal:use-macro="shell.html/macros/page">
+<head>
+  <meta charset="utf-8" />
+  <title>Operator Account — NextStar For Workgroups 3.11</title>
+</head>
+<body>
+  <main id="main-content" class="wfw-main" metal:fill-slot="main" tal:define="hidePasswordForms page/hidePasswordForms | page/edgeAccountMode">
+    <h1>Workgroup Operator Account</h1>
+    <div class="wfw-flash wfw-flash-err" tal:condition="page/error" tal:content="page/error">Authentication error.</div>
+    <div class="wfw-flash" tal:condition="page/flash" tal:content="page/flash">Updated session.</div>
+
+    <div class="wfw-panel" tal:condition="site/user">
+      <p tal:content="string:Signed in as workgroup operator ${site/user}.">Signed in.</p>
+      <div class="wfw-actions-row">
+        <a class="wfw-btn wfw-btn-primary" href="/order" tal:attributes="href site/orderHref | string:/order">Review Requisition Cart</a>
+        <a class="wfw-btn" href="/order-history" tal:attributes="href site/orderHistoryHref | string:/order-history">Order Ledger</a>
+        <a class="wfw-btn" href="/wishlist" tal:attributes="href site/wishlistHref | string:/wishlist">Saved Lists</a>
+        <form class="wfw-inline-form" method="post" action="/account/signout" tal:attributes="action site/signOutAction | string:/account/signout">
+          <button class="wfw-btn" type="submit">Sign Out</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="wfw-panel" tal:condition="page/edgeAccountMode">
+      <p tal:content="page/edgeAccountSummary | string:Zero-JS cookie session active. Sign in with Passkeys in the main studio or update your default workgroup cost center below.">Zero-JS cookie session active.</p>
+      <form class="wfw-form-stack" method="post" action="/shop/account/update" tal:condition="page/accountUpdateAction" tal:attributes="action page/accountUpdateAction">
+        <input type="hidden" name="returnTo" value="/shop/account" tal:attributes="value page/currentPath | string:/shop/account" />
+        <div class="wfw-field">
+          <label for="edge-display-name">Operator Display Name</label>
+          <input id="edge-display-name" class="wfw-input" type="text" name="displayName" value="" tal:attributes="value page/displayName | string:" />
+        </div>
+        <div class="wfw-field">
+          <label for="edge-cost-center">Default Cost Center</label>
+          <input id="edge-cost-center" class="wfw-input" type="text" name="costCenter" value="WORKGROUP-OPS" tal:attributes="value page/costCenter | string:WORKGROUP-OPS" />
+        </div>
+        <div class="wfw-actions-row">
+          <button class="wfw-btn wfw-btn-primary" type="submit">Save Workgroup Defaults</button>
+        </div>
+      </form>
+      <div class="wfw-actions-row">
+        <a class="wfw-btn" href="/" tal:condition="site/passkeyHref" tal:attributes="href site/passkeyHref">Manage Passkey Session</a>
+        <a class="wfw-btn" href="/order" tal:attributes="href site/orderHref | string:/order">Requisition Cart</a>
+        <a class="wfw-btn" href="/order-history" tal:attributes="href site/orderHistoryHref | string:/order-history">Order Ledger</a>
+      </div>
+    </div>
+
+    <div tal:condition="not:hidePasswordForms">
+      <div class="wfw-grid" tal:condition="not:site/user">
+        <section class="wfw-panel">
+          <h2>Operator Sign In</h2>
+          <form class="wfw-form-stack" method="post" action="/account/signin" tal:attributes="action site/signInAction | string:/account/signin">
+            <input type="hidden" name="returnTo" value="/" tal:attributes="value page/returnTo | string:/" />
+            <div class="wfw-field">
+              <label for="signin-user">Username</label>
+              <input id="signin-user" class="wfw-input" type="text" name="username" required="required" autocomplete="username" />
+            </div>
+            <div class="wfw-field">
+              <label for="signin-pass">Password</label>
+              <input id="signin-pass" class="wfw-input" type="password" name="password" required="required" autocomplete="current-password" />
+            </div>
+            <div>
+              <button class="wfw-btn wfw-btn-primary" type="submit">Sign In</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="wfw-panel">
+          <h2>Provision Workgroup Operator</h2>
+          <form class="wfw-form-stack" method="post" action="/account/signup" tal:attributes="action site/signUpAction | string:/account/signup">
+            <input type="hidden" name="returnTo" value="/" tal:attributes="value page/returnTo | string:/" />
+            <div class="wfw-field">
+              <label for="signup-user">New Username</label>
+              <input id="signup-user" class="wfw-input" type="text" name="username" required="required" autocomplete="username" />
+            </div>
+            <div class="wfw-field">
+              <label for="signup-pass">Password (8+ characters)</label>
+              <input id="signup-pass" class="wfw-input" type="password" name="password" required="required" autocomplete="new-password" />
+            </div>
+            <div>
+              <button class="wfw-btn wfw-btn-primary" type="submit">Create Operator &amp; Merge Cart</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

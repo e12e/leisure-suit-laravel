@@ -150,9 +150,11 @@ export async function getStagedRacketEnv(racketExe = findRacketExe()) {
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "cli"), path.join(stageDir, "adapters", "cli"));
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "server"), path.join(stageDir, "adapters", "server"));
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "ai"), path.join(stageDir, "adapters", "ai"));
-    const templatesSrc = path.join(REPO_ROOT, "adapters", "browser", "web", "templates");
-    if (fs.existsSync(templatesSrc)) {
-      copyTreeFiltered(templatesSrc, path.join(stageDir, "adapters", "browser", "web", "templates"));
+    for (const sub of ["templates", "styles"]) {
+      const webSubSrc = path.join(REPO_ROOT, "adapters", "browser", "web", sub);
+      if (fs.existsSync(webSubSrc)) {
+        copyTreeFiltered(webSubSrc, path.join(stageDir, "adapters", "browser", "web", sub));
+      }
     }
     copyTreeFiltered(path.join(REPO_ROOT, "examples"), path.join(stageDir, "examples"));
     const infoSrc = path.join(REPO_ROOT, "info.rkt");

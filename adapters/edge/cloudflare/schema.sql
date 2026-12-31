@@ -386,3 +386,16 @@ CREATE INDEX IF NOT EXISTS idx_site_patches_target ON site_patches(target_site_i
 CREATE INDEX IF NOT EXISTS idx_site_patches_world ON site_patches(target_world_id, status);
 CREATE INDEX IF NOT EXISTS idx_moderation_reports_target ON moderation_reports(target_type, target_id, status);
 CREATE INDEX IF NOT EXISTS idx_moderation_audit_actor ON moderation_audit_log(actor_user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS shop_orders (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  order_number TEXT NOT NULL,
+  status TEXT NOT NULL,
+  items_json TEXT NOT NULL,
+  total_cents INTEGER NOT NULL,
+  shipping_json TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_shop_orders_user ON shop_orders(user_id, created_at DESC);

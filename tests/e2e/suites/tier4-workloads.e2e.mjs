@@ -627,7 +627,9 @@ export function registerTests(suite) {
           });
         }
         await page.waitFor(
-          () => document.body.textContent.includes("Mobile Redlink Draft"),
+          () =>
+            !document.querySelector("#compose-dialog[open]") &&
+            (document.querySelector("#browse-content")?.textContent || "").includes("Mobile Redlink Draft"),
           { timeoutMs: 2500, label: "Mobile Redlink Draft created" },
         );
         await openBrowseArticle(page, "Mobile Redlink Draft");

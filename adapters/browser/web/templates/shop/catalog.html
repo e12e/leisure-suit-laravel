@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" metal:use-macro="shell.html/macros/page">
+<head>
+  <meta charset="utf-8" />
+  <title>Catalog — NextStar For Workgroups 3.11</title>
+</head>
+<body>
+  <main id="main-content" class="wfw-main" metal:fill-slot="main">
+    <nav class="wfw-crumbs" aria-label="Breadcrumb" tal:condition="page/hasCrumbs">
+      <span tal:repeat="crumb page/crumbs">
+        <a href="/" tal:attributes="href crumb/href" tal:content="crumb/name">Home</a>
+        <span> / </span>
+      </span>
+      <span tal:content="page/heading | page/title">Catalog</span>
+    </nav>
+
+    <div class="wfw-flash" tal:condition="page/flash" tal:content="page/flash">Requisition updated.</div>
+
+    <div class="wfw-panel" tal:condition="page/isHome">
+      <h1 tal:content="site/brandTitle | string:NextStar For Workgroups 3.11 (NSFW)">NextStar For Workgroups 3.11 (NSFW)</h1>
+      <p class="wfw-subtitle" tal:content="site/subtitle | string:Enterprise Industrial Supply Catalog compiled from #lang lsl and Racket TAL/METAL with 0 B client JavaScript.">Enterprise Industrial Supply Catalog.</p>
+      <div class="wfw-kpi-row">
+        <div class="wfw-kpi">
+          <div class="wfw-kpi-label">Active SKUs</div>
+          <div class="wfw-kpi-value" tal:content="site/productCount | string:0">12000</div>
+        </div>
+        <div class="wfw-kpi">
+          <div class="wfw-kpi-label">Collections</div>
+          <div class="wfw-kpi-value" tal:content="site/collectionCount | string:0">12</div>
+        </div>
+        <div class="wfw-kpi">
+          <div class="wfw-kpi-label">Client JS</div>
+          <div class="wfw-kpi-value">0 B</div>
+        </div>
+      </div>
+    </div>
+
+    <div tal:condition="not:page/isHome">
+      <h1 tal:content="page/heading | page/title">Category</h1>
+      <p class="wfw-subtitle" tal:condition="page/summary" tal:content="page/summary">Summary text.</p>
+    </div>
+
+    <div class="wfw-panel" tal:condition="page/hasStaticNotice" tal:content="page/staticNotice">Static export preview.</div>
+
+    <div class="wfw-sort-bar" tal:condition="page/hasSortLinks">
+      <span class="wfw-tile-meta">Sort:</span>
+      <a class="wfw-btn" href="/" tal:repeat="sortLink page/sortLinks" tal:attributes="href sortLink/href; aria-current sortLink/active" tal:content="sortLink/label">Featured</a>
+    </div>
+
+    <section class="wfw-section-block" tal:condition="page/hasSections" tal:repeat="sec page/sections">
+      <div class="wfw-section-header">
+        <h2>
+          <a href="/" tal:attributes="href sec/href" tal:content="sec/name">Section Name</a>
+        </h2>
+        <span class="wfw-tile-meta" tal:condition="sec/countLabel" tal:content="sec/countLabel">12 items</span>
+      </div>
+      <div class="wfw-grid">
+        <article class="wfw-tile" tal:repeat="t sec/tiles">
+          <div class="wfw-tile-row">
+            <img class="wfw-thumb" width="48" height="48" loading="lazy" decoding="async" alt="" src="/" tal:condition="t/image" tal:attributes="src t/image" />
+            <div>
+              <a href="/" tal:attributes="href t/href" tal:content="t/name">Tile Name</a>
+              <div class="wfw-tile-meta" tal:condition="t/meta" tal:content="t/meta">Category</div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="wfw-section-block" tal:condition="page/hasProducts">
+      <div class="wfw-product-grid">
+        <article class="wfw-product-tile" tal:repeat="prod page/products">
+          <div class="wfw-product-tile-head">
+            <img class="wfw-thumb" width="48" height="48" loading="lazy" decoding="async" alt="" src="/" tal:condition="prod/image" tal:attributes="src prod/image" />
+            <div class="wfw-product-tile-body">
+              <a href="/" tal:attributes="href prod/href" tal:content="prod/name">Industrial Item</a>
+              <div class="wfw-tile-meta mono" tal:content="prod/slug">item-slug</div>
+              <p class="wfw-product-desc" tal:condition="prod/description" tal:content="prod/description">Product description.</p>
+            </div>
+          </div>
+          <div class="wfw-product-tile-foot">
+            <strong class="num" tal:content="prod/price">$19.95</strong>
+            <form class="wfw-inline-form" method="post" action="/cart/add/item" tal:attributes="action prod/addAction">
+              <input type="hidden" name="returnTo" value="/" tal:attributes="value page/currentPath | string:/" />
+              <button class="wfw-btn wfw-btn-primary" type="submit">Add</button>
+            </form>
+          </div>
+        </article>
+      </div>
+      <div class="wfw-pager" tal:condition="page/hasPager">
+        <a class="wfw-btn" tal:condition="page/prevPageHref" href="/" tal:attributes="href page/prevPageHref">Previous Page</a>
+        <span class="wfw-tile-meta" tal:content="page/pageLabel | string:Page 1">Page 1</span>
+        <a class="wfw-btn" tal:condition="page/nextPageHref" href="/" tal:attributes="href page/nextPageHref">Next Page</a>
+      </div>
+    </section>
+
+    <div class="wfw-panel" tal:condition="page/emptyMessage" tal:content="page/emptyMessage">No matching parts found.</div>
+  </main>
+</body>
+</html>

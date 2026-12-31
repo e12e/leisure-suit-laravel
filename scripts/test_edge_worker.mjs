@@ -3866,6 +3866,401 @@ async function main() {
     assert.equal(promoteRes.json.user.trustTier, 2);
   }
 
+  // 13. Zero-JS Edge Storefront (/shop/*) SSR, PRG Cart/Checkout, Cookies & WAF
+  {
+    const { NO_JS_CSP_HEADER } = await import("../adapters/edge/cloudflare/src/edge/security.js");
+    const shopDb = createD1Shim(schemaSql);
+    const shopEnv = {
+      DB: shopDb,
+      SESSION_SECRET: "edge-shop-test-session-secret-0001",
+      ASSETS: env.ASSETS,
+    };
+
+    const jar = new Map();
+    const applySetCookies = (response) => {
+      const list =
+        typeof response.headers.getSetCookie === "function"
+          ? response.headers.getSetCookie()
+          : response.headers.get("set-cookie")
+            ? [response.headers.get("set-cookie")]
+            : [];
+      for (const raw of list) {
+        const firstSemi = raw.indexOf(";");
+        const kv = firstSemi >= 0 ? raw.slice(0, firstSemi) : raw;
+        const eqIdx = kv.indexOf("=");
+        if (eqIdx <= 0) continue;
+        const name = kv.slice(0, eqIdx).trim();
+        const val = kv.slice(eqIdx + 1).trim();
+        if (/max-age=0\b/i.test(raw) || val === "") {
+          jar.delete(name);
+        } else {
+          jar.set(name, val);
+        }
+      }
+      return list;
+    };
+    const jarHeader = () =>
+      Array.from(jar.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join("; ");
+
+    const shopFetch = async (pathname, { method = "GET", form = null, headers = {}, useJar = true } = {}) => {
+      const reqHeaders = new Headers(headers);
+      if (useJar && jar.size > 0 && !reqHeaders.has("cookie")) {
+        reqHeaders.set("cookie", jarHeader());
+      }
+      let body;
+      if (form !== null) {
+        reqHeaders.set("content-type", "application/x-www-form-urlencoded");
+        body = new URLSearchParams(form).toString();
+      }
+      const res = await worker.fetch(
+        new Request(`${ORIGIN}${pathname}`, { method, headers: reqHeaders, body }),
+        shopEnv,
+      );
+      const setCookies = useJar ? applySetCookies(res) : [];
+      const text = await res.text();
+      return { res, status: res.status, text, setCookies };
+    };
+
+    const assertZeroJsHtml = (resObj, label) => {
+      assert.match(resObj.res.headers.get("content-type") || "", /text\/html/i, `${label}: content-type`);
+      assert.equal(resObj.res.headers.get("content-security-policy"), NO_JS_CSP_HEADER, `${label}: NO_JS_CSP_HEADER`);
+      assert.match(NO_JS_CSP_HEADER, /script-src 'none'/, `${label}: script-src none`);
+      assert.doesNotMatch(resObj.text, /<script\b/i, `${label}: 0 script tags`);
+      assert.doesNotMatch(resObj.text, /<[^>]*\son[a-z]+\s*=/i, `${label}: 0 inline handlers`);
+      assert.doesNotMatch(resObj.text, /\b(?:tal|metal):[a-z-]+/i, `${label}: no unrendered TAL/METAL`);
+    };
+
+    // GET routes return 200 HTML with 0 <script> tags and NO_JS_CSP_HEADER
+    for (const [route, needle] of [
+      ["/shop", "Canvas Zipper Tool Bag"],
+      ["/shop/", "1024 SKUs"],
+      ["/shop/catalog", "Drawing Accessories"],
+      ["/shop/products/drawing-accessories", "Canvas Zipper Tool Bag"],
+      ["/shop/products/drawing-accessories/canvas-zipper-tool-bag", "Related Parts"],
+      ["/shop/products/camera-bags/professional-makeup-artist-case", "Professional Makeup Artist Case"],
+      ["/shop/search?q=zipper", "Canvas Zipper Tool Bag"],
+      ["/shop/order", "Your workgroup requisition cart is empty"],
+      ["/shop/order-history", "No purchase orders recorded"],
+      ["/shop/wishlist", "No parts saved"],
+      ["/shop/account", "Save Workgroup Defaults"],
+      ["/shop/analytics", "NSFW-LSL (d457e73, br)"],
+      ["/shop/architecture", "Remix 3 (Node 24, PAGE_CACHE=0)"],
+    ]) {
+      const pageRes = await shopFetch(route);
+      assert.equal(pageRes.status, 200, `GET ${route} expected 200, got ${pageRes.status}`);
+      assertZeroJsHtml(pageRes, `GET ${route}`);
+      assert.ok(pageRes.text.includes(needle), `GET ${route} missing '${needle}'`);
+    }
+
+    // Verify 4-store benchmark table & /assets/nsfw/img/*.webp thumbnails
+    const homeRes = await shopFetch("/shop");
+    assert.ok(homeRes.text.includes("/assets/nsfw/img/d725b9120eb2e3145cc954a2087a66e1.webp"));
+    assert.ok(homeRes.text.includes('class="wfw-brand-mark"'));
+    assert.ok(homeRes.text.includes('class="wfw-panel wfw-splash"'));
+    assert.ok(homeRes.text.includes("Dismiss Intro"));
+    assert.equal(homeRes.text.includes("Reset Intro"), false);
+
+    const benchRes = await shopFetch("/shop/analytics");
+    for (const storeName of [
+      "NSFW-LSL (d457e73, br)",
+      "datastar-js (Bun + Hono)",
+      "data-faster-go (Go 1.25 + templ)",
+      "Remix 3 (Node 24, PAGE_CACHE=0)",
+    ]) {
+      assert.ok(benchRes.text.includes(storeName), `Missing benchmark row: ${storeName}`);
+    }
+
+    // 404 HTML on unknown category/SKU
+    const missingCat = await shopFetch("/shop/products/nonexistent-cat-999");
+    assert.equal(missingCat.status, 404);
+    assertZeroJsHtml(missingCat, "404 unknown category");
+    const missingSku = await shopFetch("/shop/products/drawing-accessories/nonexistent-sku-999");
+    assert.equal(missingSku.status, 404);
+    assertZeroJsHtml(missingSku, "404 unknown SKU");
+
+    // Splash dismiss & reset cookie flow
+    const dismissRes = await shopFetch("/shop/splash/dismiss", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { returnTo: "/shop" },
+    });
+    assert.equal(dismissRes.status, 303);
+    assert.equal(dismissRes.res.headers.get("location"), "/shop");
+    assert.equal(jar.get("lsl_shop_splash_seen"), "1");
+    assert.ok(dismissRes.setCookies.some((c) => /HttpOnly/i.test(c) && /Path=\/shop/i.test(c) && /SameSite=Lax/i.test(c)));
+
+    const afterDismiss = await shopFetch("/shop");
+    assert.equal(afterDismiss.status, 200);
+    assert.equal(afterDismiss.text.includes('class="wfw-panel wfw-splash"'), false);
+    assert.ok(afterDismiss.text.includes("Reset Intro"));
+
+    const resetRes = await shopFetch("/shop/splash/reset", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { returnTo: "/shop" },
+    });
+    assert.equal(resetRes.status, 303);
+    assert.equal(jar.has("lsl_shop_splash_seen"), false);
+
+    const afterReset = await shopFetch("/shop");
+    assert.ok(afterReset.text.includes('class="wfw-panel wfw-splash"'));
+
+    // Theme toggle cookie
+    const themeRes = await shopFetch("/shop/theme", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { theme: "contrast", returnTo: "/shop" },
+    });
+    assert.equal(themeRes.status, 303);
+    const contrastHome = await shopFetch("/shop");
+    assert.ok(contrastHome.text.includes('data-theme="contrast"'));
+
+    // Cart PRG flow -> Checkout -> Order Ledger
+    const addRes = await shopFetch("/shop/cart/add/canvas-zipper-tool-bag", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { qty: "2", returnTo: "/shop/order" },
+    });
+    assert.equal(addRes.status, 303);
+    assert.equal(addRes.res.headers.get("location"), "/shop/order");
+
+    const orderCart1 = await shopFetch("/shop/order");
+    assert.equal(orderCart1.status, 200);
+    assertZeroJsHtml(orderCart1, "GET /shop/order");
+    assert.ok(orderCart1.text.includes("Canvas Zipper Tool Bag"));
+    assert.ok(orderCart1.text.includes("$29.98"));
+
+    const incRes = await shopFetch("/shop/cart/increase/canvas-zipper-tool-bag", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { returnTo: "/shop/order" },
+    });
+    assert.equal(incRes.status, 303);
+    assert.ok((await shopFetch("/shop/order")).text.includes("$44.97"));
+
+    const decRes = await shopFetch("/shop/cart/decrease/canvas-zipper-tool-bag", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { returnTo: "/shop/order" },
+    });
+    assert.equal(decRes.status, 303);
+    assert.ok((await shopFetch("/shop/order")).text.includes("$29.98"));
+
+    const updRes = await shopFetch("/shop/cart/update/canvas-zipper-tool-bag", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { qty: "3", returnTo: "/shop/order" },
+    });
+    assert.equal(updRes.status, 303);
+    assert.ok((await shopFetch("/shop/order")).text.includes("$44.97"));
+
+    const checkoutRes = await shopFetch("/shop/checkout", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { costCenter: "ENG-42", note: "Edge test" },
+    });
+    assert.equal(checkoutRes.status, 303);
+    assert.equal(checkoutRes.res.headers.get("location"), "/shop/order-history");
+    assert.equal(jar.has("lsl_shop_cart"), false);
+
+    const historyRes = await shopFetch("/shop/order-history");
+    assert.equal(historyRes.status, 200);
+    assertZeroJsHtml(historyRes, "GET /shop/order-history");
+    assert.match(historyRes.text, /PO-\d{14}-[A-F0-9]{6}/);
+    assert.ok(historyRes.text.includes("ENG-42"));
+    assert.ok(historyRes.text.includes("$44.97"));
+
+    // Wishlist & Account update PRG (both :slug and slugless /shop/wishlist/toggle)
+    const wishToggle = await shopFetch("/shop/wishlist/toggle/canvas-zipper-tool-bag", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { returnTo: "/shop/wishlist" },
+    });
+    assert.equal(wishToggle.status, 303);
+    const wishPage = await shopFetch("/shop/wishlist");
+    assertZeroJsHtml(wishPage, "GET /shop/wishlist after toggle/:slug");
+    assert.ok(wishPage.text.includes("Canvas Zipper Tool Bag"));
+
+    const wishSluglessAdd = await shopFetch("/shop/wishlist/toggle", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { slug: ".professional-makeup-artist-case", returnTo: "/shop/wishlist" },
+    });
+    assert.equal(wishSluglessAdd.status, 303);
+    assert.equal(wishSluglessAdd.res.headers.get("location"), "/shop/wishlist");
+    const wishPageAfterSlugless = await shopFetch("/shop/wishlist");
+    assertZeroJsHtml(wishPageAfterSlugless, "GET /shop/wishlist after slugless toggle");
+    assert.ok(wishPageAfterSlugless.text.includes("Professional Makeup Artist Case"));
+
+    const acctUpd = await shopFetch("/shop/account/update", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { displayName: "Ada", costCenter: "LAB-07", returnTo: "/shop/account" },
+    });
+    assert.equal(acctUpd.status, 303);
+    const acctPage = await shopFetch("/shop/account");
+    assertZeroJsHtml(acctPage, "GET /shop/account");
+    assert.ok(acctPage.text.includes('value="Ada"'));
+    assert.ok(acctPage.text.includes('value="LAB-07"'));
+
+    // Tampered signed cookie fails closed
+    const tamperedCookie = `lsl_shop_cart=${jar.get("lsl_shop_orders") || "v1.bad.sig"}`;
+    const tamperedOrderView = await shopFetch("/shop/order", {
+      useJar: false,
+      headers: { cookie: `${tamperedCookie}; lsl_shop_orders=v1.eyJhIjoxfQ.invalidsig` },
+    });
+    assert.equal(tamperedOrderView.status, 200);
+    assert.ok(tamperedOrderView.text.includes("Your workgroup requisition cart is empty"));
+    assert.ok(tamperedOrderView.text.includes("Requisition (0)"));
+
+    // Open redirect returnTo rejected -> falls back to /shop
+    const openRedirRes = await shopFetch("/shop/splash/dismiss", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { returnTo: "https://evil.example/phish" },
+      useJar: false,
+    });
+    assert.equal(openRedirRes.status, 303);
+    assert.equal(openRedirRes.res.headers.get("location"), "/shop");
+
+    const protoRelRedir = await shopFetch("/shop/splash/dismiss", {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      form: { returnTo: "//evil.example/phish" },
+      useJar: false,
+    });
+    assert.equal(protoRelRedir.status, 303);
+    assert.equal(protoRelRedir.res.headers.get("location"), "/shop");
+
+    // Cross-site POST rejected with 403
+    const crossOriginPost = await shopFetch("/shop/cart/add/canvas-zipper-tool-bag", {
+      method: "POST",
+      headers: { origin: "https://evil.example" },
+      form: { qty: "1" },
+      useJar: false,
+    });
+    assert.equal(crossOriginPost.status, 403);
+
+    const crossSitePost = await shopFetch("/shop/cart/add/canvas-zipper-tool-bag", {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site" },
+      form: { qty: "1" },
+      useJar: false,
+    });
+    assert.equal(crossSitePost.status, 403);
+
+    // Authenticated D1 checkout with lazy schema creation (no pre-existing shop_orders table)
+    const legacyShopSql = schemaSql.slice(0, schemaSql.indexOf("CREATE TABLE IF NOT EXISTS shop_orders"));
+    const lazyShopDb = createD1Shim(legacyShopSql);
+    const lazyUserId = crypto.randomUUID();
+    const lazySessToken = "shop-lazy-session-token-0001";
+    const lazySessHash = Array.from(sha256Bytes(lazySessToken), (b) => b.toString(16).padStart(2, "0")).join("");
+    await lazyShopDb.prepare("INSERT INTO users (id, handle, display_name, passkey_user_id) VALUES (?, ?, ?, ?)").bind(
+      lazyUserId,
+      "shop_ada",
+      "Shop Ada",
+      "puid-shop-ada",
+    ).run();
+    await lazyShopDb.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(
+      crypto.randomUUID(),
+      lazyUserId,
+      lazySessHash,
+      Date.now() + 600_000,
+    ).run();
+
+    const lazyEnv = { DB: lazyShopDb, SESSION_SECRET: "edge-shop-test-session-secret-0001", ASSETS: env.ASSETS };
+    const authAdd = await worker.fetch(
+      new Request(`${ORIGIN}/shop/cart/add/professional-makeup-artist-case`, {
+        method: "POST",
+        headers: {
+          origin: ORIGIN,
+          cookie: `lsl_session=${lazySessToken}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "qty=2",
+      }),
+      lazyEnv,
+    );
+    assert.equal(authAdd.status, 303);
+    const authCartCookie = authAdd.headers.getSetCookie().find((c) => c.startsWith("lsl_shop_cart=")).split(";")[0];
+
+    const authCheckout = await worker.fetch(
+      new Request(`${ORIGIN}/shop/checkout`, {
+        method: "POST",
+        headers: {
+          origin: ORIGIN,
+          cookie: `lsl_session=${lazySessToken}; ${authCartCookie}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "costCenter=AUTH-D1",
+      }),
+      lazyEnv,
+    );
+    assert.equal(authCheckout.status, 303);
+    assert.equal(authCheckout.headers.get("location"), "/shop/order-history");
+
+    const d1OrderRow = await lazyShopDb
+      .prepare("SELECT order_number, total_cents FROM shop_orders WHERE user_id = ?")
+      .bind(lazyUserId)
+      .first();
+    assert.ok(d1OrderRow);
+    assert.match(d1OrderRow.order_number, /^PO-/);
+    assert.equal(d1OrderRow.total_cents, 4260);
+
+    // Order history reads from D1 even without lsl_shop_orders cookie
+    const authHistory = await worker.fetch(
+      new Request(`${ORIGIN}/shop/order-history`, {
+        headers: { cookie: `lsl_session=${lazySessToken}` },
+      }),
+      lazyEnv,
+    );
+    assert.equal(authHistory.status, 200);
+    const authHistoryText = await authHistory.text();
+    assert.ok(authHistoryText.includes(d1OrderRow.order_number));
+    assert.ok(authHistoryText.includes("AUTH-D1"));
+    assert.ok(authHistoryText.includes("$42.60"));
+
+    // Authenticated /shop/account renders Sign Out form -> POST /shop/account/signout clears cookies & D1 session
+    const authAcct = await worker.fetch(
+      new Request(`${ORIGIN}/shop/account`, {
+        headers: { cookie: `lsl_session=${lazySessToken}` },
+      }),
+      lazyEnv,
+    );
+    assert.equal(authAcct.status, 200);
+    const authAcctText = await authAcct.text();
+    assertZeroJsHtml({ res: authAcct, text: authAcctText }, "GET /shop/account authenticated");
+    assert.ok(authAcctText.includes('action="/shop/account/signout"'));
+
+    const signOutRes = await worker.fetch(
+      new Request(`${ORIGIN}/shop/account/signout`, {
+        method: "POST",
+        headers: {
+          origin: ORIGIN,
+          cookie: `lsl_session=${lazySessToken}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "",
+      }),
+      lazyEnv,
+    );
+    assert.equal(signOutRes.status, 303);
+    assert.equal(signOutRes.headers.get("location"), "/shop/account");
+    const signOutCookies = signOutRes.headers.getSetCookie();
+    assert.ok(signOutCookies.some((c) => /^lsl_session=;.*Max-Age=0/i.test(c)));
+    assert.ok(signOutCookies.some((c) => /^lsl_shop_account=;.*Max-Age=0/i.test(c)));
+    assert.equal(
+      await lazyShopDb.prepare("SELECT id FROM sessions WHERE token_hash = ?").bind(lazySessHash).first(),
+      null,
+    );
+
+    // WAF still blocks /.env with 403
+    const wafProbeRes = await shopFetch("/.env", { useJar: false });
+    assert.equal(wafProbeRes.status, 403);
+  }
+
   console.log("[ok] edge worker WebAuthn, D1 shim, normalized records/revisions, interactive wiki routes, MCP tools, and security tests passed");
 }
 

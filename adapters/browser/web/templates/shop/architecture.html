@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" metal:use-macro="shell.html/macros/page">
+<head>
+  <meta charset="utf-8" />
+  <title>Architecture &amp; Telemetry — NextStar For Workgroups 3.11</title>
+</head>
+<body>
+  <main id="main-content" class="wfw-main" metal:fill-slot="main">
+    <h1 tal:content="page/heading | string:Architecture &amp; Live Telemetry">Architecture &amp; Live Telemetry</h1>
+    <p class="wfw-subtitle" tal:content="page/summary | string:Pure server-rendered HTML5 + Zope TAL/METAL compiled from #lang lsl on Racket CS + SQLite WAL.">Summary</p>
+
+    <div class="wfw-kpi-row">
+      <div class="wfw-kpi">
+        <div class="wfw-kpi-label">Client JS Payload</div>
+        <div class="wfw-kpi-value">0 B</div>
+      </div>
+      <div class="wfw-kpi">
+        <div class="wfw-kpi-label">Total Requests</div>
+        <div class="wfw-kpi-value" tal:content="page/metrics/requests | string:0">0</div>
+      </div>
+      <div class="wfw-kpi">
+        <div class="wfw-kpi-label">Cache Hit Rate</div>
+        <div class="wfw-kpi-value" tal:content="page/metrics/hitRate | string:0%">0%</div>
+      </div>
+      <div class="wfw-kpi">
+        <div class="wfw-kpi-label">p50 / p95 Latency</div>
+        <div class="wfw-kpi-value" tal:content="page/metrics/latencySummary | string:0.0 / 0.0 ms">0.0 / 0.0 ms</div>
+      </div>
+    </div>
+
+    <section class="wfw-panel" tal:condition="page/hasBenchRows">
+      <h2>Zero-JS SSR Benchmark Telemetry (1-vCPU ARM64 Docker Harness)</h2>
+      <div class="wfw-table-wrap">
+        <table class="wfw-table">
+          <thead>
+            <tr>
+              <th>Storefront</th>
+              <th>Architecture</th>
+              <th class="num">Client JS</th>
+              <th class="num">p50 Latency</th>
+              <th class="num">RSS</th>
+              <th class="num">Throughput</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr tal:repeat="brow page/benchRows">
+              <td class="mono" tal:content="brow/store">NSFW-LSL</td>
+              <td tal:content="brow/arch">SSR Zero JS</td>
+              <td class="num mono" tal:content="brow/clientJs">0 B</td>
+              <td class="num mono" tal:content="brow/p50">0.19 ms</td>
+              <td class="num mono" tal:content="brow/rss">67.5 MB</td>
+              <td class="num mono" tal:content="brow/rps">4,873 rps*</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="wfw-panel">
+      <h2>Compiled #lang lsl Application Specification</h2>
+      <div class="wfw-table-wrap">
+        <table class="wfw-table">
+          <tbody>
+            <tr><th>Title</th><td tal:content="page/spec/title">NextStar For Workgroups 3.11</td></tr>
+            <tr><th>Subtitle</th><td tal:content="page/spec/subtitle">Enterprise Industrial Supply Catalog (NSFW)</td></tr>
+            <tr><th>Deploy Surface</th><td class="mono" tal:content="page/spec/deploySurface">web</td></tr>
+            <tr><th>Registered Kinds</th><td class="mono" tal:content="page/spec/kindsSummary">Page, Service, Requisition, WorkgroupNotice</td></tr>
+            <tr><th>Rulebooks</th><td class="mono" tal:content="page/spec/ruleCount">0</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="wfw-panel">
+      <h2>Declared #lang lsl Sections &amp; Layouts</h2>
+      <div class="wfw-table-wrap">
+        <table class="wfw-table">
+          <thead>
+            <tr>
+              <th>Section</th>
+              <th>Route</th>
+              <th>Layout</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr tal:repeat="sec page/spec/sections">
+              <td tal:content="sec/name">Catalog</td>
+              <td class="mono"><a href="/" tal:attributes="href sec/route" tal:content="sec/route">/</a></td>
+              <td class="mono" tal:content="sec/layout">directory-grid</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="wfw-panel" tal:condition="page/hasNotices">
+      <h2>Workgroup Policy Notices (#lang lsl)</h2>
+      <div class="wfw-panel" tal:repeat="n page/notices">
+        <h3 tal:content="n/title">Notice</h3>
+        <div tal:content="structure n/bodyHtml">Policy body</div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

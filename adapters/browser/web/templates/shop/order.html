@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" metal:use-macro="shell.html/macros/page">
+<head>
+  <meta charset="utf-8" />
+  <title>Requisition — NextStar For Workgroups 3.11</title>
+</head>
+<body>
+  <main id="main-content" class="wfw-main" metal:fill-slot="main" tal:define="canCheckout page/canCheckout | site/user; canViewOrders page/canViewOrders | site/user">
+    <h1 tal:content="page/heading | string:Workgroup Requisition Cart">Workgroup Requisition Cart</h1>
+    <div class="wfw-flash" tal:condition="page/flash" tal:content="page/flash">Updated.</div>
+
+    <div tal:condition="page/isHistory">
+      <div class="wfw-panel" tal:condition="not:canViewOrders">
+        <p>Sign in as a workgroup operator to inspect committed purchase orders and the SQLite audit log.</p>
+        <a class="wfw-btn wfw-btn-primary" href="/account" tal:attributes="href site/accountHref | string:/account">Operator Sign In</a>
+      </div>
+
+      <section tal:condition="canViewOrders">
+        <div class="wfw-panel" tal:condition="not:page/hasOrders">
+          <p>No purchase orders recorded for this operator yet.</p>
+          <a class="wfw-btn" href="/order" tal:attributes="href site/orderHref | string:/order">Open Requisition Cart</a>
+        </div>
+
+        <article class="wfw-panel" tal:repeat="ord page/orders">
+          <div class="wfw-section-header">
+            <h2 class="mono" tal:content="ord/poNumber">PO-WFW-1</h2>
+            <strong tal:content="ord/totalPrice">$49.00</strong>
+          </div>
+          <div class="wfw-tile-meta" tal:content="string:Cost Center: ${ord/costCenter} · Created ${ord/createdLabel}">Cost Center: ENG-01</div>
+          <div class="wfw-table-wrap">
+            <table class="wfw-table">
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Unit Price</th>
+                  <th class="num">Line Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr tal:repeat="it ord/items">
+                  <td><a href="/" tal:attributes="href it/href" tal:content="it/name">Part</a></td>
+                  <td class="num" tal:content="it/quantity">1</td>
+                  <td class="num" tal:content="it/unitPrice">$24.50</td>
+                  <td class="num" tal:content="it/lineTotal">$24.50</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <h2>Workgroup Audit Log</h2>
+        <div class="wfw-table-wrap" tal:condition="page/hasAuditLog">
+          <table class="wfw-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Operator</th>
+                <th>Action</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr tal:repeat="entry page/auditLog">
+                <td class="mono" tal:content="entry/timeLabel">2026-12-09</td>
+                <td class="mono" tal:content="entry/username">operator</td>
+                <td class="mono" tal:content="entry/action">PO_PLACED</td>
+                <td tal:content="entry/detail">Details</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div tal:condition="not:page/isHistory">
+      <div class="wfw-panel" tal:condition="not:page/hasCart">
+        <p>Your workgroup requisition cart is empty.</p>
+        <a class="wfw-btn wfw-btn-primary" href="/" tal:attributes="href site/homeHref | string:/">Browse Catalog</a>
+      </div>
+
+      <section tal:condition="page/hasCart">
+        <div class="wfw-table-wrap">
+          <table class="wfw-table">
+            <thead>
+              <tr>
+                <th>Part Name</th>
+                <th>SKU</th>
+                <th class="num">Unit</th>
+                <th class="num">Qty</th>
+                <th class="num">Subtotal</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr tal:repeat="row page/cart">
+                <td>
+                  <div class="wfw-cart-item-cell">
+                    <img class="wfw-thumb" width="48" height="48" loading="lazy" decoding="async" alt="" src="/" tal:condition="row/image" tal:attributes="src row/image" />
+                    <div>
+                      <a href="/" tal:attributes="href row/href" tal:content="row/name">Item</a>
+                      <div class="wfw-tile-meta" tal:condition="row/description" tal:content="row/description">Part spec</div>
+                    </div>
+                  </div>
+                </td>
+                <td class="mono" tal:content="row/slug">slug</td>
+                <td class="num" tal:content="row/unitPrice">$10.00</td>
+                <td class="num">
+                  <div class="wfw-qty-group">
+                    <form class="wfw-inline-form" method="post" action="/cart/decrease/item" tal:attributes="action row/decreaseAction">
+                      <input type="hidden" name="returnTo" value="/order" tal:attributes="value page/currentPath | string:/order" />
+                      <input type="hidden" name="delta" value="-1" tal:condition="row/deltaValue" tal:attributes="value row/deltaValue" />
+                      <button class="wfw-btn" type="submit" aria-label="Decrease quantity">-</button>
+                    </form>
+                    <span class="wfw-qty-val" tal:content="row/quantity">1</span>
+                    <form class="wfw-inline-form" method="post" action="/cart/increase/item" tal:attributes="action row/increaseAction">
+                      <input type="hidden" name="returnTo" value="/order" tal:attributes="value page/currentPath | string:/order" />
+                      <input type="hidden" name="delta" value="1" tal:condition="row/deltaValue" tal:attributes="value row/deltaValue" />
+                      <button class="wfw-btn" type="submit" aria-label="Increase quantity">+</button>
+                    </form>
+                  </div>
+                </td>
+                <td class="num" tal:content="row/lineTotal">$10.00</td>
+                <td>
+                  <form class="wfw-inline-form" method="post" action="/cart/remove/item" tal:attributes="action row/removeAction">
+                    <input type="hidden" name="returnTo" value="/order" tal:attributes="value page/currentPath | string:/order" />
+                    <button class="wfw-btn" type="submit">Remove</button>
+                  </form>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="wfw-panel">
+          <div class="wfw-price-tag" tal:content="string:Requisition Total: ${page/cartTotalPrice}">Requisition Total: $0.00</div>
+          <form class="wfw-form-stack" method="post" action="/api/orders/place" tal:condition="canCheckout" tal:attributes="action site/checkoutAction | string:/api/orders/place">
+            <div class="wfw-field">
+              <label for="cost-center">Workgroup Cost Center</label>
+              <input id="cost-center" class="wfw-input" type="text" name="costCenter" value="WORKGROUP-OPS" />
+            </div>
+            <div class="wfw-actions-row">
+              <button class="wfw-btn wfw-btn-primary" type="submit">Submit Purchase Order</button>
+            </div>
+          </form>
+          <div class="wfw-actions-row">
+            <a class="wfw-btn wfw-btn-primary" href="/account" tal:condition="not:canCheckout" tal:attributes="href site/accountHref | string:/account">Sign In to Place Purchase Order</a>
+            <form class="wfw-inline-form" method="post" action="/cart/clear" tal:attributes="action site/cartClearAction | string:/cart/clear">
+              <button class="wfw-btn" type="submit">Clear Requisition</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

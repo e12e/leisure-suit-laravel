@@ -25,6 +25,9 @@ export const MAX_SANITIZE_NODES = 10_000;
 export const CSP_HEADER =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
+export const NO_JS_CSP_HEADER =
+  "default-src 'self'; script-src 'none'; worker-src 'none'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
 export function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -90,9 +93,9 @@ export function copySafeProperties(target, source) {
   return target;
 }
 
-export function withSecurityHeaders(response) {
+export function withSecurityHeaders(response, { csp = CSP_HEADER } = {}) {
   const nextHeaders = new Headers(response.headers);
-  nextHeaders.set("Content-Security-Policy", CSP_HEADER);
+  nextHeaders.set("Content-Security-Policy", csp || CSP_HEADER);
   nextHeaders.set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()");
   nextHeaders.set("X-Content-Type-Options", "nosniff");
   nextHeaders.set("Referrer-Policy", "no-referrer");
@@ -114,15 +117,18 @@ export function jsonResponse(payload, status = 200, headers = {}) {
   });
 }
 
-export function htmlResponse(html, status = 200, headers = {}) {
+export function htmlResponse(html, status = 200, headers = {}, { csp = CSP_HEADER } = {}) {
   const responseHeaders = new Headers(headers);
   responseHeaders.set("Content-Type", "text/html; charset=utf-8");
-  responseHeaders.set("Cache-Control", "no-store");
+  if (!responseHeaders.has("Cache-Control")) {
+    responseHeaders.set("Cache-Control", "no-store");
+  }
   return withSecurityHeaders(
     new Response(html, {
       status,
       headers: responseHeaders,
     }),
+    { csp },
   );
 }
 
