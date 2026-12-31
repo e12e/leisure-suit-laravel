@@ -44,6 +44,7 @@
     "renderTalMetalTemplate"
     "renderSiteWithTalMetal"
     "buildTalMetalContext"
+    "renderShopTalPage"
     "markdownToHtml"))
 
 (define REQUIRED-WEB-FILES
@@ -77,6 +78,13 @@
     "templates/corporate-shell.html"
     "templates/corporate-page.html"
     "templates/wiki-handbook.html"
+    "templates/shop/shell.html"
+    "templates/shop/catalog.html"
+    "templates/shop/product.html"
+    "templates/shop/order.html"
+    "templates/shop/wishlist.html"
+    "templates/shop/account.html"
+    "templates/shop/architecture.html"
     "visuals.js"
     "mod-parser.js"
     "mod-browser.js"
@@ -96,6 +104,7 @@
     "styles/shop.css"
     "styles/splash.css"
     "styles/tutorial.css"
+    "styles/workgroups.css"
     "manifest.webmanifest"
     "sw.js"
     "sw-precache-manifest.json"
@@ -314,9 +323,13 @@
 
   (define tpl-dir (build-path repo-root "adapters" "browser" "web" "templates"))
   (when (directory-exists? tpl-dir)
-    (for ([entry (in-list (directory-list tpl-dir #:build? #t))])
-      (when (and (file-exists? entry) (equal? (path-get-extension entry) #".html"))
+    (for ([entry (in-list (walk-files tpl-dir))])
+      (when (equal? (path-get-extension entry) #".html")
         (hash-set! rel-map (path->posix-relative repo-root entry) entry))))
+
+  (define workgroups-css (build-path repo-root "adapters" "browser" "web" "styles" "workgroups.css"))
+  (when (file-exists? workgroups-css)
+    (hash-set! rel-map (path->posix-relative repo-root workgroups-css) workgroups-css))
 
   (for ([rel-file (in-list '("adapters/browser/entry.rkt"
                              "info.rkt"
@@ -404,7 +417,8 @@
     (define rel (path->posix-relative dist-dir p))
     (define ext (path-get-extension p))
     (cond
-      [(equal? ext #".html")
+      [(and (equal? ext #".html")
+            (not (string-prefix? rel "templates/shop/")))
        (define matches (regexp-match* HTML-ABS-RE (file->string p)))
        (when (pair? matches)
          (error 'build-browser "Root-absolute asset path(s) found in dist/~a: ~a" rel matches))]

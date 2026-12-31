@@ -14,6 +14,7 @@
          "../../core/tal-metal.rkt"
          "../../core/tal-context.rkt"
          "../../core/tal-builtins.rkt"
+         "../../core/shop-render.rkt"
          (prefix-in bar: "../../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../../examples/blog-wiki.lsl")
          (prefix-in linkedin: "../../examples/tiny-linkedin.lsl")
@@ -55,6 +56,7 @@
  renderTalMetalTemplate
  renderSiteWithTalMetal
  buildTalMetalContext
+ renderShopTalPage
  markdownToHtml)
 
 ;; ---------------------------------------------------------------------------
@@ -1290,3 +1292,46 @@
                            #:slot-overrides slot-overrides
                            #:allow-scripts? allow-scripts?))
   (js-string (sxml->html-string out-sxml)))
+
+(define (renderShopTalPage template-name-or-opts [raw-context #f] [raw-opts #f])
+  (define first-is-opts?
+    (and template-name-or-opts
+         (not ($/null? template-name-or-opts))
+         ($/defined? template-name-or-opts)
+         (js-object? template-name-or-opts)
+         (not (js-array? template-name-or-opts))
+         (not ($/instanceof template-name-or-opts ($ 'String)))))
+  (define opts-obj
+    (cond
+      [first-is-opts? template-name-or-opts]
+      [(and raw-opts (not ($/null? raw-opts)) ($/defined? raw-opts) (js-object? raw-opts)) raw-opts]
+      [else #f]))
+  (define template-name
+    (if first-is-opts?
+        (or (js-strict-str->rkt ($ opts-obj 'template))
+            (js-strict-str->rkt ($ opts-obj 'templateName))
+            "")
+        (or (js-strict-str->rkt template-name-or-opts) "")))
+  (define ctx-raw
+    (if first-is-opts?
+        ($ opts-obj 'context)
+        raw-context))
+  (define ctx-rkt
+    (if (and ctx-raw (not ($/null? ctx-raw)) ($/defined? ctx-raw))
+        (let ([v (tal-js->rkt ctx-raw)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (define slot-overrides-raw (if opts-obj ($ opts-obj 'slotOverrides) #f))
+  (define slot-overrides
+    (if (and slot-overrides-raw (not ($/null? slot-overrides-raw)) ($/defined? slot-overrides-raw))
+        (let ([v (tal-js->rkt slot-overrides-raw)])
+          (if (hash? v) v (hash)))
+        (hash)))
+  (define inline-css-raw (if opts-obj (js-strict-str->rkt ($ opts-obj 'inlineCss)) #f))
+  (define inline-css (if inline-css-raw inline-css-raw shop-inline-css))
+  (js-string
+   (render-shop-tal-page template-name
+                         ctx-rkt
+                         #:slot-overrides slot-overrides
+                         #:inline-css inline-css
+                         #:allow-scripts? #f)))

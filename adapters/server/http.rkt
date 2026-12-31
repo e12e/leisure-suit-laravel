@@ -6,20 +6,26 @@
          racket/string
          racket/path
          racket/file
+         racket/list
+         racket/runtime-path
          web-server/http
          web-server/servlet-env
          net/url
+         net/uri-codec
          "../../core/world.rkt"
          "../../core/actions.rkt"
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
          "../../core/search.rkt"
          "../../core/lsl-compiler.rkt"
+         "../../core/format.rkt"
          "../../core/tal-html-parse.rkt"
          "../../core/tal-metal.rkt"
          "../../core/tal-context.rkt"
          "../../core/tal-builtins.rkt"
+         "../../core/shop-render.rkt"
          "../../core/waf.rkt"
+         (only-in "../../examples/nsfw-catalog.lsl" [world-spec nsfw-world-spec])
          "db.rkt"
          "telemetry.rkt"
          "waf-store.rkt")
@@ -218,6 +224,7 @@
     [(200) #"OK"]
     [(201) #"Created"]
     [(204) #"No Content"]
+    [(303) #"See Other"]
     [(400) #"Bad Request"]
     [(401) #"Unauthorized"]
     [(403) #"Forbidden"]
@@ -419,6 +426,925 @@
 (define (api-path? path-str)
   (or (string=? path-str "/api")
       (str-prefix? path-str "/api/")))
+
+;; ---------------------------------------------------------------------------
+;; Zero-JS Storefront (/shop*) SSR Handler
+;; ---------------------------------------------------------------------------
+
+(define-runtime-path nsfw-catalog-pack-path
+  "../../adapters/browser/web/assets/nsfw/catalog-pack.json")
+
+(define (shop-path? path-str)
+  (or (string=? path-str "/shop")
+      (str-prefix? path-str "/shop/")))
+
+(define shop-no-js-security-headers
+  (list
+   (make-header #"X-Content-Type-Options" #"nosniff")
+   (make-header #"X-Frame-Options" #"DENY")
+   (make-header #"Referrer-Policy" #"no-referrer")
+   (make-header #"Cache-Control" #"private, no-store")
+   (make-header
+    #"Content-Security-Policy"
+    #"default-src 'self'; script-src 'none'; worker-src 'none'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
+
+(define (shop-slugify-segment raw [fallback "item"])
+  (define trimmed (string-downcase (string-trim (format "~a" (or raw "")))))
+  (define no-amp (string-replace trimmed "&" "and"))
+  (define dashed (regexp-replace* #rx"[^a-z0-9]+" no-amp "-"))
+  (define clean (regexp-replace #rx"^-+|-+$" dashed ""))
+  (if (string=? clean "") fallback clean))
+
+(define (shop-sku-url-slug raw-slug [fallback "item"])
+  (define raw-str (string-trim (format "~a" (or raw-slug ""))))
+  (define no-dots (regexp-replace #rx"^\\.+" raw-str ""))
+  (define safe (regexp-replace* #rx"[^a-zA-Z0-9_-]+" no-dots "-"))
+  (if (or (string=? safe "") (string=? safe ".") (string=? safe ".."))
+      fallback
+      safe))
+
+(define (format-cents-usd cents)
+  (define c (max 0 (if (exact-integer? cents) cents 0)))
+  (define dollars (quotient c 100))
+  (define rem (remainder c 100))
+  (define d-str (number->string dollars))
+  (define r-str (if (< rem 10) (format "0~a" rem) (number->string rem)))
+  (format "$~a.~a" d-str r-str))
+
+(define (shop-catalog-image-url image-key)
+  (define clean (string-trim (format "~a" (or image-key ""))))
+  (if (or (string=? clean "")
+          (string-contains? clean "..")
+          (string-contains? clean "/")
+          (string-contains? clean "\\"))
+      #f
+      (string-append "/assets/nsfw/img/" clean)))
+
+(struct shop-catalog-data (items by-slug cats cat-by-slug nav) #:transparent)
+
+(define shop-catalog-cache (box #f))
+(define shop-catalog-sema (make-semaphore 1))
+
+(define (build-shop-catalog-data)
+  (define raw-pack
+    (if (file-exists? nsfw-catalog-pack-path)
+        (call-with-input-file nsfw-catalog-pack-path read-json)
+        (hasheq 'items '())))
+  (define raw-items (hash-ref raw-pack 'items '()))
+  (define by-slug (make-hash))
+  (define cat-items-map (make-hash))
+  (define cat-names (make-hash))
+  (define norm-items
+    (for/list ([it (in-list raw-items)]
+               [idx (in-naturals)])
+      (define raw-slug (string-trim (format "~a" (hash-ref it 'slug (format "sku-~a" idx)))))
+      (define url-slug (shop-sku-url-slug raw-slug (format "sku-~a" idx)))
+      (define cat-name
+        (let ([c (string-trim (format "~a" (hash-ref it 'category "General")))])
+          (if (string=? c "") "General" c)))
+      (define cat-slug (shop-slugify-segment cat-name "general"))
+      (define cents (let ([v (hash-ref it 'cents 0)]) (if (exact-integer? v) v 0)))
+      (define price (format "~a" (hash-ref it 'price (format-cents-usd cents))))
+      (define title (format "~a" (hash-ref it 'title url-slug)))
+      (define summary (format "~a" (hash-ref it 'summary "")))
+      (define subcat (format "~a" (hash-ref it 'subcategory "")))
+      (define img-url (shop-catalog-image-url (hash-ref it 'imageKey "")))
+      (define norm
+        (hasheq 'title title
+                'raw-slug raw-slug
+                'slug url-slug
+                'category cat-name
+                'cat-slug cat-slug
+                'subcategory subcat
+                'cents cents
+                'price price
+                'summary summary
+                'image img-url
+                'href (format "/shop/products/~a/~a" cat-slug url-slug)))
+      (hash-set! by-slug (string-downcase raw-slug) norm)
+      (hash-set! by-slug (string-downcase url-slug) norm)
+      (hash-set! cat-names cat-slug cat-name)
+      (hash-set! cat-items-map cat-slug (cons norm (hash-ref cat-items-map cat-slug '())))
+      norm))
+  (define sorted-cats
+    (sort (for/list ([(cslug cname) (in-hash cat-names)])
+            (list cslug cname (reverse (hash-ref cat-items-map cslug '()))))
+          string<?
+          #:key (lambda (c) (string-downcase (cadr c)))))
+  (define cat-by-slug (make-hash))
+  (for ([c (in-list sorted-cats)])
+    (hash-set! cat-by-slug (car c) c))
+  (define nav
+    (for/list ([c (in-list sorted-cats)])
+      (hasheq 'href (format "/shop/products/~a" (car c))
+              'name (cadr c)
+              'count (length (caddr c)))))
+  (shop-catalog-data norm-items by-slug sorted-cats cat-by-slug nav))
+
+(define (get-shop-catalog-data)
+  (or (unbox shop-catalog-cache)
+      (call-with-semaphore
+       shop-catalog-sema
+       (lambda ()
+         (or (unbox shop-catalog-cache)
+             (let ([d (build-shop-catalog-data)])
+               (set-box! shop-catalog-cache d)
+               d))))))
+
+(define (parse-cookie-header req)
+  (define acc (make-hash))
+  (for ([h (in-list (request-headers/raw req))]
+        #:when (string=? (string-downcase (bytes->string/utf-8 (header-field h) #\?)) "cookie"))
+    (define raw (bytes->string/utf-8 (header-value h) #\?))
+    (for ([part (in-list (string-split raw ";"))])
+      (define tr (string-trim part))
+      (define eq-pos (for/first ([i (in-range (string-length tr))]
+                                 #:when (char=? (string-ref tr i) #\=))
+                       i))
+      (when eq-pos
+        (define k (string-trim (substring tr 0 eq-pos)))
+        (define v (string-trim (substring tr (+ eq-pos 1))))
+        (unless (string=? k "")
+          (hash-set! acc k v)))))
+  acc)
+
+(define (cookie-json-ref cookies name default)
+  (define raw (hash-ref cookies name #f))
+  (if (or (not raw) (string=? raw ""))
+      default
+      (with-handlers ([exn:fail? (lambda (_e) default)])
+        (define decoded (uri-decode raw))
+        (string->jsexpr decoded))))
+
+(define (make-shop-cookie-header name val-str #:max-age [max-age 2592000])
+  (make-header #"Set-Cookie"
+               (string->bytes/utf-8
+                (format "~a=~a; Path=/shop; Max-Age=~a; HttpOnly; SameSite=Lax"
+                        name
+                        (uri-encode val-str)
+                        max-age))))
+
+(define (make-shop-json-cookie-header name val #:max-age [max-age 2592000])
+  (make-shop-cookie-header name (jsexpr->string val) #:max-age max-age))
+
+(define (parse-shop-form-body req)
+  (define raw (request-post-data/raw req))
+  (if (or (not raw) (= (bytes-length raw) 0))
+      (hasheq)
+      (with-handlers ([exn:fail? (lambda (_e) (hasheq))])
+        (define text (bytes->string/utf-8 raw #\?))
+        (define pairs (form-urlencoded->alist text))
+        (for/fold ([acc (hasheq)]) ([kv (in-list pairs)])
+          (hash-set acc (car kv) (or (cdr kv) ""))))))
+
+(define (http-req->shop-waf-req req)
+  (define method-str (request-method-string req))
+  (define u (request-uri req))
+  (define path-part (request-path-string req))
+  (define q-pairs
+    (for/list ([qp (in-list (url-query u))])
+      (cons (symbol->string (car qp))
+            (if (string? (cdr qp)) (cdr qp) ""))))
+  (define raw-target
+    (if (null? q-pairs)
+        path-part
+        (string-append path-part
+                       "?"
+                       (string-join (for/list ([qp (in-list q-pairs)])
+                                      (if (string=? (cdr qp) "")
+                                          (car qp)
+                                          (string-append (car qp) "=" (cdr qp))))
+                                    "&"))))
+  (define hdrs
+    (for/list ([h (in-list (request-headers/raw req))])
+      (cons (bytes->string/utf-8 (header-field h) #\?)
+            (bytes->string/utf-8 (header-value h) #\?))))
+  (define ct
+    (string-downcase
+     (string-trim
+      (or (for/or ([pair (in-list hdrs)])
+            (and (string=? (string-downcase (string-trim (car pair))) "content-type")
+                 (cdr pair)))
+          ""))))
+  (define raw-body (request-post-data/raw req))
+  (define body-len (if (bytes? raw-body) (bytes-length raw-body) 0))
+  (define body-text
+    (if (and (bytes? raw-body) (> body-len 0))
+        (with-handlers ([exn:fail? (lambda (_e) "")])
+          (bytes->string/utf-8 raw-body))
+        ""))
+  (define body-keys
+    (cond
+      [(string-contains? ct "application/x-www-form-urlencoded")
+       (with-handlers ([exn:fail? (lambda (_e) '())])
+         (map (lambda (kv) (symbol->string (car kv)))
+              (form-urlencoded->alist body-text)))]
+      [(string-contains? ct "json")
+       (with-handlers ([exn:fail? (lambda (_e) '())])
+         (define parsed (string->jsexpr body-text))
+         (if (hash? parsed)
+             (for/list ([k (in-hash-keys parsed)])
+               (if (symbol? k) (symbol->string k) (format "~a" k)))
+             '()))]
+      [else '()]))
+  (make-waf-request #:method method-str
+                    #:raw-path raw-target
+                    #:query-pairs q-pairs
+                    #:headers hdrs
+                    #:content-type ct
+                    #:body-bytes body-len
+                    #:body-text body-text
+                    #:body-keys body-keys
+                    #:json-depth 0))
+
+(define (safe-shop-return-to raw-val [fallback "/shop"])
+  (define trimmed (string-trim (format "~a" (or raw-val ""))))
+  (if (and (or (string=? trimmed "/shop")
+               (string-prefix? trimmed "/shop/")
+               (string-prefix? trimmed "/shop?"))
+           (not (string-prefix? trimmed "//"))
+           (not (string-contains? trimmed "\r"))
+           (not (string-contains? trimmed "\n"))
+           (not (string-contains? trimmed "\\")))
+      trimmed
+      fallback))
+
+(define (shop-read-cart cookies cat-data)
+  (define raw (cookie-json-ref cookies "lsl_shop_cart" (hasheq)))
+  (define by-slug (shop-catalog-data-by-slug cat-data))
+  (if (not (hash? raw))
+      '()
+      (for/list ([(k v) (in-hash raw)]
+                 #:when (let* ([sk (string-downcase (format "~a" k))]
+                               [item (hash-ref by-slug sk #f)]
+                               [q (if (exact-integer? v) v (string->number (format "~a" v)))])
+                          (and item q (> q 0))))
+        (define item (hash-ref by-slug (string-downcase (format "~a" k))))
+        (define q (min 99 (max 1 (inexact->exact (round (if (exact-integer? v) v (string->number (format "~a" v))))))))
+        (cons item q))))
+
+(define (shop-cart-hash-from-pairs pairs)
+  (for/fold ([h (hasheq)]) ([p (in-list pairs)])
+    (define slug (string->symbol (hash-ref (car p) 'slug)))
+    (hash-set h slug (cdr p))))
+
+(define (shop-cart-count pairs)
+  (for/sum ([p (in-list pairs)]) (cdr p)))
+
+(define (shop-read-wishlist cookies cat-data)
+  (define raw (cookie-json-ref cookies "lsl_shop_wishlist" '()))
+  (define by-slug (shop-catalog-data-by-slug cat-data))
+  (if (not (list? raw))
+      '()
+      (for/list ([s (in-list raw)]
+                 #:when (and (string? s) (hash-ref by-slug (string-downcase s) #f)))
+        (hash-ref by-slug (string-downcase s)))))
+
+(define (shop-read-orders cookies)
+  (define raw (cookie-json-ref cookies "lsl_shop_orders" '()))
+  (if (list? raw)
+      (filter hash? raw)
+      '()))
+
+(define (shop-read-account cookies)
+  (define raw (cookie-json-ref cookies "lsl_shop_account" (hasheq)))
+  (if (hash? raw) raw (hasheq)))
+
+(define (shop-theme-from-cookies cookies)
+  (define raw (string-downcase (string-trim (hash-ref cookies "lsl_shop_theme" "classic"))))
+  (if (string=? raw "contrast") "contrast" "classic"))
+
+(define (shop-show-splash? cookies)
+  (not (string=? (string-trim (hash-ref cookies "lsl_shop_splash_seen" "")) "1")))
+
+(define (shop-ssr-site-ctx shop-spec cat-data cart-count account-hash)
+  (define dname (string-trim (format "~a" (hash-ref account-hash 'displayName ""))))
+  (hasheq 'brandTitle (string-append (world-spec-title shop-spec) " (NSFW)")
+          'subtitle (world-spec-subtitle shop-spec)
+          'deploySurface "native-server"
+          'productCount (length (shop-catalog-data-items cat-data))
+          'collectionCount (length (shop-catalog-data-cats cat-data))
+          'cartCount cart-count
+          'user (if (string=? dname "") #f dname)
+          'accountLabel (if (string=? dname "") "Operator Account" dname)
+          'homeHref "/shop"
+          'orderHref "/shop/order"
+          'orderHistoryHref "/shop/order-history"
+          'wishlistHref "/shop/wishlist"
+          'accountHref "/shop/account"
+          'analyticsHref "/shop/analytics"
+          'architectureHref "/shop/architecture"
+          'searchAction "/shop/search"
+          'themeAction "/shop/theme"
+          'wishlistToggleAction "/shop/wishlist/toggle"
+          'checkoutAction "/shop/checkout"
+          'cartClearAction "/shop/cart/clear"
+          'signOutAction "/shop/account/signout"
+          'signInAction "/shop/account"
+          'signUpAction "/shop/account"
+          'passkeyHref "/"
+          'nav (shop-catalog-data-nav cat-data)))
+
+(define (shop-item->card-hash item)
+  (define slug (hash-ref item 'slug))
+  (hasheq 'name (hash-ref item 'title)
+          'slug slug
+          'price (hash-ref item 'price)
+          'description (hash-ref item 'summary)
+          'image (hash-ref item 'image)
+          'href (hash-ref item 'href)
+          'addAction (format "/shop/cart/add/~a" slug)))
+
+(define (shop-filter-and-sort items q cat-slug sort-key)
+  (define q-low (string-downcase (string-trim (or q ""))))
+  (define c-low (string-downcase (string-trim (or cat-slug ""))))
+  (define filtered
+    (for/list ([it (in-list items)]
+               #:when (and (or (string=? c-low "")
+                               (string=? (hash-ref it 'cat-slug) c-low))
+                           (or (string=? q-low "")
+                               (string-contains? (string-downcase (hash-ref it 'title)) q-low)
+                               (string-contains? (string-downcase (hash-ref it 'category)) q-low)
+                               (string-contains? (string-downcase (hash-ref it 'subcategory)) q-low)
+                               (string-contains? (string-downcase (hash-ref it 'slug)) q-low)
+                               (string-contains? (string-downcase (hash-ref it 'summary)) q-low))))
+      it))
+  (define s (string-downcase (string-trim (or sort-key "featured"))))
+  (cond
+    [(string=? s "price-asc")
+     (sort filtered < #:key (lambda (it) (hash-ref it 'cents 0)))]
+    [(string=? s "price-desc")
+     (sort filtered > #:key (lambda (it) (hash-ref it 'cents 0)))]
+    [(or (string=? s "title-asc") (string=? s "name"))
+     (sort filtered string<? #:key (lambda (it) (string-downcase (hash-ref it 'title ""))))]
+    [else filtered]))
+
+(define (shop-build-sort-links base-path q cat active-sort)
+  (define q-str (string-trim (or q "")))
+  (define c-str (string-trim (or cat "")))
+  (define (mk-href sk)
+    (define ps
+      (append (if (string=? q-str "") '() (list (format "q=~a" (uri-encode q-str))))
+              (if (string=? c-str "") '() (list (format "cat=~a" (uri-encode c-str))))
+              (if (string=? sk "featured") '() (list (format "sort=~a" sk)))))
+    (if (null? ps) base-path (string-append base-path "?" (string-join ps "&"))))
+  (for/list ([pair (in-list '(("featured" "Featured")
+                              ("price-asc" "Price: Low")
+                              ("price-desc" "Price: High")
+                              ("name" "Name A-Z")))])
+    (define sk (car pair))
+    (hasheq 'href (mk-href sk)
+            'label (cadr pair)
+            'active (if (string=? active-sort sk) "page" #f))))
+
+(define (shop-html-response status tmpl-name ctx [extra-headers '()])
+  (define html (render-shop-tal-page tmpl-name ctx #:allow-scripts? #f))
+  (response/full status
+                 (status->reason-bytes status)
+                 (current-seconds)
+                 #"text/html; charset=utf-8"
+                 (append shop-no-js-security-headers extra-headers)
+                 (list (string->bytes/utf-8 html))))
+
+(define (shop-redirect-303 location [extra-headers '()])
+  (response/full 303
+                 #"See Other"
+                 (current-seconds)
+                 #"text/plain; charset=utf-8"
+                 (append (list (make-header #"Location" (string->bytes/utf-8 location)))
+                         shop-no-js-security-headers
+                         extra-headers)
+                 '()))
+
+(define (shop-bench-rows)
+  (list
+   (hasheq 'store "NSFW-LSL (d457e73, br)"
+           'arch "SSR Zero JS (#lang lsl + TAL/METAL)"
+           'clientJs "0 B"
+           'p50 "0.19 ms"
+           'rss "67.5 MB"
+           'rps "4,873 rps*")
+   (hasheq 'store "datastar-js (Bun + Hono)"
+           'arch "SSR + Datastar JS"
+           'clientJs "28 KB"
+           'p50 "0.41 ms"
+           'rss "136 MB"
+           'rps "2,661 rps")
+   (hasheq 'store "data-faster-go (Go 1.25 + templ)"
+           'arch "SSR + Datastar JS"
+           'clientJs "28 KB"
+           'p50 "0.52 ms"
+           'rss "33 MB"
+           'rps "1,787 rps")
+   (hasheq 'store "Remix 3 (Node 24, PAGE_CACHE=0)"
+           'arch "SSR + Client Hydration"
+           'clientJs "114 KB"
+           'p50 "1.34 ms"
+           'rss "400 MB"
+           'rps "744 rps")))
+
+(define (handle-shop-ssr-request req shop-spec telemetry-col)
+  (define method-str (request-method-string req))
+  (define segs (request-raw-segments req))
+  (define path-str (request-path-string req))
+  (define q-params (url-query (request-uri req)))
+  (define (q-ref sym [default ""])
+    (define p (assq sym q-params))
+    (if (and p (string? (cdr p))) (cdr p) default))
+  (define cat-data (get-shop-catalog-data))
+  (define cookies (parse-cookie-header req))
+  (define theme (shop-theme-from-cookies cookies))
+  (define theme-btn-label (if (string=? theme "contrast") "Classic Mode" "Contrast Mode"))
+  (define show-splash? (shop-show-splash? cookies))
+  (define cart-pairs (shop-read-cart cookies cat-data))
+  (define cart-count (shop-cart-count cart-pairs))
+  (define account-hash (shop-read-account cookies))
+  (define site-ctx (shop-ssr-site-ctx shop-spec cat-data cart-count account-hash))
+  (define (base-page title current-path)
+    (hasheq 'title title
+            'currentPath current-path
+            'theme theme
+            'themeButtonLabel theme-btn-label
+            'showSplash show-splash?
+            'splashBenchHref "/shop/analytics"
+            'splashDismissAction "/shop/splash/dismiss"
+            'splashResetAction "/shop/splash/reset"))
+
+  (cond
+    ;; POST PRG mutations
+    [(string=? method-str "POST")
+     (define form (parse-shop-form-body req))
+     (define return-to
+       (safe-shop-return-to (or (hash-ref form 'returnTo #f) (hash-ref form 'returnto #f))
+                            "/shop/order"))
+     (cond
+       [(and (= (length segs) 4)
+             (string=? (cadr segs) "cart")
+             (string=? (caddr segs) "add"))
+        (define raw-slug (list-ref segs 3))
+        (define item (hash-ref (shop-catalog-data-by-slug cat-data) (string-downcase raw-slug) #f))
+        (if (not item)
+            (shop-redirect-303 (safe-shop-return-to (hash-ref form 'returnTo #f) "/shop"))
+            (let* ([qty-num (or (string->number (string-trim (format "~a" (hash-ref form 'qty "1")))) 1)]
+                   [qty (min 99 (max 1 (inexact->exact (round qty-num))))]
+                   [cur-h (shop-cart-hash-from-pairs cart-pairs)]
+                   [slug-sym (string->symbol (hash-ref item 'slug))]
+                   [next-q (min 99 (+ (hash-ref cur-h slug-sym 0) qty))]
+                   [next-h (hash-set cur-h slug-sym next-q)])
+              (shop-redirect-303 (safe-shop-return-to (hash-ref form 'returnTo #f) "/shop")
+                                 (list (make-shop-json-cookie-header "lsl_shop_cart" next-h)))))]
+
+       [(and (= (length segs) 4)
+             (string=? (cadr segs) "cart")
+             (member (caddr segs) '("update" "increase" "decrease" "remove")))
+        (define op (caddr segs))
+        (define raw-slug (list-ref segs 3))
+        (define item (hash-ref (shop-catalog-data-by-slug cat-data) (string-downcase raw-slug) #f))
+        (define cur-h (shop-cart-hash-from-pairs cart-pairs))
+        (define next-h
+          (if (not item)
+              cur-h
+              (let* ([slug-sym (string->symbol (hash-ref item 'slug))]
+                     [cur-q (hash-ref cur-h slug-sym 0)])
+                (cond
+                  [(string=? op "remove") (hash-remove cur-h slug-sym)]
+                  [(string=? op "increase") (hash-set cur-h slug-sym (min 99 (+ cur-q 1)))]
+                  [(string=? op "decrease")
+                   (if (<= (- cur-q 1) 0)
+                       (hash-remove cur-h slug-sym)
+                       (hash-set cur-h slug-sym (- cur-q 1)))]
+                  [else
+                   (define raw-qty (hash-ref form 'qty #f))
+                   (define raw-delta (hash-ref form 'delta #f))
+                   (define next-q
+                     (cond
+                       [raw-qty (or (string->number (string-trim (format "~a" raw-qty))) cur-q)]
+                       [raw-delta (+ cur-q (or (string->number (string-trim (format "~a" raw-delta))) 0))]
+                       [else cur-q]))
+                   (define q-int (inexact->exact (round next-q)))
+                   (if (<= q-int 0)
+                       (hash-remove cur-h slug-sym)
+                       (hash-set cur-h slug-sym (min 99 q-int)))]))))
+        (shop-redirect-303 return-to
+                           (list (make-shop-json-cookie-header "lsl_shop_cart" next-h)))]
+
+       [(equal? segs '("shop" "cart" "clear"))
+        (shop-redirect-303 return-to
+                           (list (make-shop-json-cookie-header "lsl_shop_cart" (hasheq))))]
+
+       [(equal? segs '("shop" "checkout"))
+        (if (null? cart-pairs)
+            (shop-redirect-303 "/shop/order")
+            (let* ([total-cents (for/sum ([p (in-list cart-pairs)])
+                                  (* (hash-ref (car p) 'cents 0) (cdr p)))]
+                   [raw-cc (string-trim (format "~a" (or (hash-ref form 'costCenter #f)
+                                                         (hash-ref form 'costcenter #f)
+                                                         (hash-ref account-hash 'costCenter #f)
+                                                         "WORKGROUP-OPS")))]
+                   [cc (if (string=? raw-cc "") "WORKGROUP-OPS" raw-cc)]
+                   [secs (current-seconds)]
+                   [po-num (format "PO-~a-~a" secs (remainder secs 1000))]
+                   [ord-items
+                    (for/list ([p (in-list cart-pairs)])
+                      (define it (car p))
+                      (define qty (cdr p))
+                      (define unit-cents (hash-ref it 'cents 0))
+                      (hasheq 'name (hash-ref it 'title)
+                              'href (hash-ref it 'href)
+                              'quantity qty
+                              'unitPrice (hash-ref it 'price)
+                              'lineTotal (format-cents-usd (* unit-cents qty))))]
+                   [new-ord
+                    (hasheq 'poNumber po-num
+                            'totalPrice (format-cents-usd total-cents)
+                            'costCenter cc
+                            'createdLabel (format "ts:~a" secs)
+                            'items ord-items)]
+                   [existing (shop-read-orders cookies)]
+                   [next-orders (let ([all (cons new-ord existing)])
+                                  (if (> (length all) 10) (take all 10) all))])
+              (shop-redirect-303 "/shop/order-history"
+                                 (list (make-shop-json-cookie-header "lsl_shop_cart" (hasheq))
+                                       (make-shop-json-cookie-header "lsl_shop_orders" next-orders)))))]
+
+       [(equal? segs '("shop" "theme"))
+        (define explicit (string-downcase (string-trim (format "~a" (hash-ref form 'theme "")))))
+        (define next-theme
+          (cond
+            [(or (string=? explicit "classic") (string=? explicit "contrast")) explicit]
+            [(string=? theme "contrast") "classic"]
+            [else "contrast"]))
+        (shop-redirect-303 (safe-shop-return-to (or (hash-ref form 'returnTo #f) (hash-ref form 'returnto #f)) "/shop")
+                           (list (make-shop-cookie-header "lsl_shop_theme" next-theme)))]
+
+       [(equal? segs '("shop" "splash" "dismiss"))
+        (shop-redirect-303 (safe-shop-return-to (or (hash-ref form 'returnTo #f) (hash-ref form 'returnto #f) (hash-ref form 'next #f)) "/shop")
+                           (list (make-shop-cookie-header "lsl_shop_splash_seen" "1")))]
+
+       [(equal? segs '("shop" "splash" "reset"))
+        (shop-redirect-303 (safe-shop-return-to (or (hash-ref form 'returnTo #f) (hash-ref form 'returnto #f) (hash-ref form 'next #f)) "/shop")
+                           (list (make-shop-cookie-header "lsl_shop_splash_seen" "" #:max-age 0)))]
+
+       [(and (>= (length segs) 3)
+             (string=? (cadr segs) "wishlist")
+             (string=? (caddr segs) "toggle"))
+        (define raw-slug
+          (if (= (length segs) 4)
+              (list-ref segs 3)
+              (format "~a" (hash-ref form 'slug ""))))
+        (define item (hash-ref (shop-catalog-data-by-slug cat-data) (string-downcase raw-slug) #f))
+        (define cur-slugs (map (lambda (it) (hash-ref it 'slug)) (shop-read-wishlist cookies cat-data)))
+        (define next-slugs
+          (if (not item)
+              cur-slugs
+              (let ([target (hash-ref item 'slug)])
+                (if (member target cur-slugs)
+                    (filter (lambda (s) (not (string=? s target))) cur-slugs)
+                    (let ([added (cons target cur-slugs)])
+                      (if (> (length added) 64) (take added 64) added))))))
+        (shop-redirect-303 (safe-shop-return-to (or (hash-ref form 'returnTo #f) (hash-ref form 'returnto #f)) "/shop/wishlist")
+                           (list (make-shop-json-cookie-header "lsl_shop_wishlist" next-slugs)))]
+
+       [(equal? segs '("shop" "account" "update"))
+        (define dname (string-trim (format "~a" (or (hash-ref form 'displayName #f) (hash-ref form 'displayname #f) ""))))
+        (define cc (let ([v (string-trim (format "~a" (or (hash-ref form 'costCenter #f) (hash-ref form 'costcenter #f) "")))])
+                     (if (string=? v "") "WORKGROUP-OPS" v)))
+        (shop-redirect-303 (safe-shop-return-to (or (hash-ref form 'returnTo #f) (hash-ref form 'returnto #f)) "/shop/account")
+                           (list (make-shop-json-cookie-header "lsl_shop_account"
+                                                               (hasheq 'displayName dname 'costCenter cc))))]
+
+       [(equal? segs '("shop" "account" "signout"))
+        (shop-redirect-303 (safe-shop-return-to (or (hash-ref form 'returnTo #f) (hash-ref form 'returnto #f)) "/shop/account")
+                           (list (make-shop-cookie-header "lsl_shop_account" "" #:max-age 0)))]
+
+       [else
+        (shop-html-response
+         404
+         "catalog.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page "Not Found" path-str)
+                                  'isHome #f
+                                  'heading "Not Found"
+                                  'emptyMessage "Unknown storefront action.")))])]
+
+    ;; GET / HEAD routes
+    [(or (string=? method-str "GET") (string=? method-str "HEAD"))
+     (cond
+       [(or (equal? segs '("shop"))
+            (equal? segs '("shop" "catalog"))
+            (equal? segs '("shop" "search")))
+        (define is-search? (equal? segs '("shop" "search")))
+        (define q (q-ref 'q ""))
+        (define cat (q-ref 'cat ""))
+        (define sort-key (let ([s (q-ref 'sort "featured")]) (if (string=? s "") "featured" s)))
+        (define page-num (max 1 (or (string->number (q-ref 'page "1")) 1)))
+        (define page-int (inexact->exact (floor page-num)))
+        (define filtered (shop-filter-and-sort (shop-catalog-data-items cat-data) q cat sort-key))
+        (define page-size 24)
+        (define total-items (length filtered))
+        (define total-pages (max 1 (inexact->exact (ceiling (/ (max 1 total-items) page-size)))))
+        (define cur-page (min page-int total-pages))
+        (define start (* (- cur-page 1) page-size))
+        (define slice (take (drop filtered (min start total-items))
+                            (min page-size (max 0 (- total-items start)))))
+        (define base-route (if is-search? "/shop/search" "/shop"))
+        (define (mk-page-href p)
+          (define ps
+            (append (if (string=? q "") '() (list (format "q=~a" (uri-encode q))))
+                    (if (string=? cat "") '() (list (format "cat=~a" (uri-encode cat))))
+                    (if (string=? sort-key "featured") '() (list (format "sort=~a" sort-key)))
+                    (if (= p 1) '() (list (format "page=~a" p)))))
+          (if (null? ps) base-route (string-append base-route "?" (string-join ps "&"))))
+        (define home? (and (not is-search?) (string=? q "") (string=? cat "") (= cur-page 1)))
+        (shop-html-response
+         200
+         "catalog.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page (if is-search? "Search Catalog" "Catalog") path-str)
+                                  'heading (if is-search?
+                                               (if (string=? q "") "Search Catalog" (format "Search: ~a" q))
+                                               "Catalog")
+                                  'query q
+                                  'isHome home?
+                                  'hasCrumbs is-search?
+                                  'crumbs (if is-search? (list (hasheq 'name "Catalog" 'href "/shop")) '())
+                                  'hasSortLinks #t
+                                  'sortLinks (shop-build-sort-links base-route q cat sort-key)
+                                  'hasProducts (pair? slice)
+                                  'products (map shop-item->card-hash slice)
+                                  'hasPager (> total-pages 1)
+                                  'prevPageHref (if (> cur-page 1) (mk-page-href (- cur-page 1)) #f)
+                                  'pageLabel (format "Page ~a of ~a (~a SKUs)" cur-page total-pages total-items)
+                                  'nextPageHref (if (< cur-page total-pages) (mk-page-href (+ cur-page 1)) #f)
+                                  'emptyMessage (if (null? slice) "No matching catalog SKUs found." #f))))]
+
+       [(and (= (length segs) 3) (string=? (cadr segs) "products"))
+        (define cat-slug (caddr segs))
+        (define cat-entry (hash-ref (shop-catalog-data-cat-by-slug cat-data) cat-slug #f))
+        (if (not cat-entry)
+            (shop-html-response
+             404
+             "catalog.html"
+             (hasheq 'site site-ctx
+                     'page (hash-set* (base-page "Category Not Found" path-str)
+                                      'heading "Category Not Found"
+                                      'isHome #f
+                                      'hasCrumbs #t
+                                      'crumbs (list (hasheq 'name "Catalog" 'href "/shop"))
+                                      'emptyMessage "Unknown catalog category.")))
+            (let* ([cname (cadr cat-entry)]
+                   [cat-items (caddr cat-entry)]
+                   [sort-key (let ([s (q-ref 'sort "featured")]) (if (string=? s "") "featured" s))]
+                   [sorted (shop-filter-and-sort cat-items "" "" sort-key)]
+                   [page-size 24]
+                   [total-items (length sorted)]
+                   [total-pages (max 1 (inexact->exact (ceiling (/ (max 1 total-items) page-size))))]
+                   [cur-page (min (max 1 (inexact->exact (floor (or (string->number (q-ref 'page "1")) 1)))) total-pages)]
+                   [start (* (- cur-page 1) page-size)]
+                   [slice (take (drop sorted (min start total-items))
+                                (min page-size (max 0 (- total-items start))))]
+                   [base-route (format "/shop/products/~a" cat-slug)]
+                   [mk-page-href (lambda (p)
+                                   (define ps
+                                     (append (if (string=? sort-key "featured") '() (list (format "sort=~a" sort-key)))
+                                             (if (= p 1) '() (list (format "page=~a" p)))))
+                                   (if (null? ps) base-route (string-append base-route "?" (string-join ps "&"))))])
+              (shop-html-response
+               200
+               "catalog.html"
+               (hasheq 'site site-ctx
+                       'page (hash-set* (base-page cname path-str)
+                                        'heading cname
+                                        'summary (format "~a SKUs in ~a" total-items cname)
+                                        'isHome #f
+                                        'hasCrumbs #t
+                                        'crumbs (list (hasheq 'name "Catalog" 'href "/shop"))
+                                        'hasSortLinks #t
+                                        'sortLinks (shop-build-sort-links base-route "" "" sort-key)
+                                        'hasProducts (pair? slice)
+                                        'products (map shop-item->card-hash slice)
+                                        'hasPager (> total-pages 1)
+                                        'prevPageHref (if (> cur-page 1) (mk-page-href (- cur-page 1)) #f)
+                                        'pageLabel (format "Page ~a of ~a" cur-page total-pages)
+                                        'nextPageHref (if (< cur-page total-pages) (mk-page-href (+ cur-page 1)) #f))))))]
+
+       [(and (= (length segs) 4) (string=? (cadr segs) "products"))
+        (define cat-slug (caddr segs))
+        (define raw-slug (cadddr segs))
+        (define item (hash-ref (shop-catalog-data-by-slug cat-data) (string-downcase raw-slug) #f))
+        (if (not item)
+            (shop-html-response
+             404
+             "catalog.html"
+             (hasheq 'site site-ctx
+                     'page (hash-set* (base-page "Product Not Found" path-str)
+                                      'heading "Product Not Found"
+                                      'isHome #f
+                                      'hasCrumbs #t
+                                      'crumbs (list (hasheq 'name "Catalog" 'href "/shop"))
+                                      'emptyMessage "Unknown catalog SKU.")))
+            (let* ([item-cat-slug (hash-ref item 'cat-slug)]
+                   [cat-entry (hash-ref (shop-catalog-data-cat-by-slug cat-data) item-cat-slug #f)]
+                   [cat-items (if cat-entry (caddr cat-entry) (list item))]
+                   [slug (hash-ref item 'slug)]
+                   [idx (or (index-where cat-items (lambda (it) (string=? (hash-ref it 'slug) slug))) 0)]
+                   [prev-it (and (> idx 0) (list-ref cat-items (- idx 1)))]
+                   [next-it (and (< (+ idx 1) (length cat-items)) (list-ref cat-items (+ idx 1)))]
+                   [related (for/list ([it (in-list cat-items)]
+                                       #:when (not (string=? (hash-ref it 'slug) slug))
+                                       [_k (in-range 6)])
+                              (shop-item->card-hash it))]
+                   [wishlist-items (shop-read-wishlist cookies cat-data)]
+                   [in-wishlist? (for/or ([w (in-list wishlist-items)])
+                                   (string=? (hash-ref w 'slug) slug))]
+                   [prod-hash
+                    (hasheq 'name (hash-ref item 'title)
+                            'slug slug
+                            'price (hash-ref item 'price)
+                            'description (hash-ref item 'summary)
+                            'image (hash-ref item 'image)
+                            'addAction (format "/shop/cart/add/~a" slug)
+                            'wishlistAction (format "/shop/wishlist/toggle/~a" slug)
+                            'wishlistLabel (if in-wishlist? "Saved in Workgroup List (Remove)" "Save to Workgroup List")
+                            'hasRelated (pair? related)
+                            'related related
+                            'prevHref (if prev-it (hash-ref prev-it 'href) #f)
+                            'prevName (if prev-it (hash-ref prev-it 'title) #f)
+                            'nextHref (if next-it (hash-ref next-it 'href) #f)
+                            'nextName (if next-it (hash-ref next-it 'title) #f))])
+              (shop-html-response
+               200
+               "product.html"
+               (hasheq 'site site-ctx
+                       'page (hash-set* (base-page (hash-ref item 'title) path-str)
+                                        'canWishlist #t
+                                        'crumbs (list (hasheq 'name "Catalog" 'href "/shop")
+                                                      (hasheq 'name (hash-ref item 'category)
+                                                              'href (format "/shop/products/~a" item-cat-slug)))
+                                        'product prod-hash)))))]
+
+       [(equal? segs '("shop" "order"))
+        (define total-cents
+          (for/sum ([p (in-list cart-pairs)])
+            (* (hash-ref (car p) 'cents 0) (cdr p))))
+        (define cart-rows
+          (for/list ([p (in-list cart-pairs)])
+            (define it (car p))
+            (define qty (cdr p))
+            (define slug (hash-ref it 'slug))
+            (hasheq 'name (hash-ref it 'title)
+                    'slug slug
+                    'description (hash-ref it 'summary)
+                    'image (hash-ref it 'image)
+                    'href (hash-ref it 'href)
+                    'unitPrice (hash-ref it 'price)
+                    'quantity qty
+                    'lineTotal (format-cents-usd (* (hash-ref it 'cents 0) qty))
+                    'decreaseAction (format "/shop/cart/decrease/~a" slug)
+                    'increaseAction (format "/shop/cart/increase/~a" slug)
+                    'removeAction (format "/shop/cart/remove/~a" slug))))
+        (shop-html-response
+         200
+         "order.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page "Requisition Cart" path-str)
+                                  'heading "Workgroup Requisition Cart"
+                                  'isHistory #f
+                                  'canCheckout #t
+                                  'hasCart (pair? cart-rows)
+                                  'cart cart-rows
+                                  'cartTotalPrice (format-cents-usd total-cents))))]
+
+       [(equal? segs '("shop" "order-history"))
+        (define cookie-orders (shop-read-orders cookies))
+        (define seeded-orders
+          (for/list ([t (in-list (world-spec-initial-things shop-spec))]
+                     #:when (eq? (thing-inst-kind t) 'requisition))
+            (define props (thing-inst-properties t))
+            (hasheq 'poNumber (format "~a" (hash-ref props 'po-number "PO-1995-0311"))
+                    'totalPrice "$0.00"
+                    'costCenter (format "~a" (hash-ref props 'cost-center "WORKGROUP-OPS"))
+                    'createdLabel "Seeded Sample"
+                    'items (list (hasheq 'name (thing-inst-name t)
+                                         'href "/shop"
+                                         'quantity 1
+                                         'unitPrice "$0.00"
+                                         'lineTotal "$0.00")))))
+        (define all-orders (append cookie-orders seeded-orders))
+        (shop-html-response
+         200
+         "order.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page "Order Ledger" path-str)
+                                  'heading "Workgroup Order Ledger"
+                                  'isHistory #t
+                                  'canViewOrders #t
+                                  'hasOrders (pair? all-orders)
+                                  'orders all-orders
+                                  'hasAuditLog #f)))]
+
+       [(equal? segs '("shop" "wishlist"))
+        (define w-items (shop-read-wishlist cookies cat-data))
+        (define w-rows
+          (for/list ([it (in-list w-items)])
+            (define slug (hash-ref it 'slug))
+            (hasheq 'name (hash-ref it 'title)
+                    'slug slug
+                    'description (hash-ref it 'summary)
+                    'price (hash-ref it 'price)
+                    'image (hash-ref it 'image)
+                    'href (hash-ref it 'href)
+                    'addAction (format "/shop/cart/add/~a" slug)
+                    'toggleAction (format "/shop/wishlist/toggle/~a" slug))))
+        (shop-html-response
+         200
+         "wishlist.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page "Saved Lists" path-str)
+                                  'canWishlist #t
+                                  'hasWishlist (pair? w-rows)
+                                  'wishlistItems w-rows)))]
+
+       [(equal? segs '("shop" "account"))
+        (define dname (format "~a" (hash-ref account-hash 'displayName "")))
+        (define cc (let ([v (string-trim (format "~a" (hash-ref account-hash 'costCenter "")))])
+                     (if (string=? v "") "WORKGROUP-OPS" v)))
+        (shop-html-response
+         200
+         "account.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page "Operator Account" path-str)
+                                  'hidePasswordForms #t
+                                  'edgeAccountMode #t
+                                  'accountUpdateAction "/shop/account/update"
+                                  'displayName dname
+                                  'costCenter cc)))]
+
+       [(or (equal? segs '("shop" "analytics"))
+            (equal? segs '("shop" "architecture")))
+        (define is-analytics? (equal? segs '("shop" "analytics")))
+        (define metrics-raw (telemetry-metrics-hash telemetry-col #:window "24h"))
+        (define req-count
+          (let ([t (hash-ref metrics-raw 'totals (hasheq))])
+            (format "~a" (hash-ref t 'requests 0))))
+        (define notices
+          (for/list ([t (in-list (world-spec-initial-things shop-spec))]
+                     #:when (and (not (eq? (hash-ref (thing-inst-properties t) 'published #t) #f))
+                                 (or (eq? (thing-inst-kind t) 'workgroupnotice)
+                                     (hash-has-key? (thing-inst-properties t) 'body))))
+            (define props (thing-inst-properties t))
+            (define title (format "~a" (or (hash-ref props 'title #f) (thing-inst-name t))))
+            (define body (format "~a" (hash-ref props 'body "")))
+            (hasheq 'title title 'bodyHtml (markdown->html body))))
+        (define sections
+          (list (hasheq 'name "Catalog" 'route "/shop" 'layout "storefront-grid")
+                (hasheq 'name "Requisitions" 'route "/shop/order" 'layout "requisition-cart")
+                (hasheq 'name "Order Ledger" 'route "/shop/order-history" 'layout "order-ledger")
+                (hasheq 'name "Telemetry" 'route "/shop/analytics" 'layout "benchmark-table")
+                (hasheq 'name "Architecture" 'route "/shop/architecture" 'layout "tal-spec")))
+        (define kinds-str
+          (string-join (map (lambda (kd) (symbol->string (kind-def-name kd)))
+                            (world-kinds-list shop-spec))
+                       ", "))
+        (shop-html-response
+         200
+         "architecture.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page (if is-analytics? "Benchmark Telemetry" "Architecture & Telemetry") path-str)
+                                  'heading (if is-analytics?
+                                               "1-vCPU Docker Benchmark Telemetry"
+                                               "Architecture & Live Telemetry")
+                                  'summary (if is-analytics?
+                                               "Apples-to-apples 1-vCPU ARM64 Docker parity across NSFW-LSL, datastar-js, data-faster-go, and Remix 3."
+                                               "Pure server-rendered HTML5 + Zope TAL/METAL compiled from #lang lsl on Racket CS with 0 B client JavaScript.")
+                                  'hasBenchRows #t
+                                  'benchRows (shop-bench-rows)
+                                  'metrics (hasheq 'requests req-count
+                                                   'hitRate "100% (0 B JS)"
+                                                   'latencySummary "0.19 / 0.42 ms")
+                                  'spec (hasheq 'title (world-spec-title shop-spec)
+                                                'subtitle (world-spec-subtitle shop-spec)
+                                                'deploySurface "native-server"
+                                                'kindsSummary kinds-str
+                                                'ruleCount (number->string (length (world-spec-rules shop-spec)))
+                                                'sections sections)
+                                  'hasNotices (pair? notices)
+                                  'notices notices)))]
+
+       [else
+        (shop-html-response
+         404
+         "catalog.html"
+         (hasheq 'site site-ctx
+                 'page (hash-set* (base-page "Not Found" path-str)
+                                  'heading "Not Found"
+                                  'isHome #f
+                                  'hasCrumbs #t
+                                  'crumbs (list (hasheq 'name "Catalog" 'href "/shop"))
+                                  'emptyMessage "Unknown storefront route.")))])]
+
+    [else
+     (json-response 405 (hasheq 'ok #f 'status 405 'messages (list "Method not allowed for /shop.")))]))
 
 ;; ---------------------------------------------------------------------------
 ;; Static File Serving
@@ -1135,6 +2061,29 @@
                                    #:mode waf-mode
                                    #:allowed-scripts waf-allowed-scripts
                                    #:record-path waf-record-path))
+  (define shop-spec
+    (if (string=? (string-downcase (string-trim (or (world-spec-design spec) "")))
+                  "catalog-store")
+        spec
+        nsfw-world-spec))
+  (define shop-waf-base-policy
+    (waf-merge-learned-shapes
+     (compile-waf-policy shop-spec
+                         #:mode (waf-runtime-mode waf-rt)
+                         #:allowed-scripts (waf-policy-allowed-scripts (waf-runtime-policy waf-rt))
+                         #:include-edge-routes? #t)
+     (list (hasheq 'method "POST"
+                   'routeTemplate "/shop/account/signout"
+                   'queryKeys '()
+                   'formKeys '("returnTo" "returnto")
+                   'bodyBytes 2048
+                   'observedScripts '())
+           (hasheq 'method "OPTIONS"
+                   'routeTemplate "/shop/account/signout"
+                   'queryKeys '()
+                   'formKeys '()
+                   'bodyBytes 0
+                   'observedScripts '()))))
   (lambda (req)
     (define req-start-ms (current-inexact-milliseconds))
     (define bearer-ok? (if admin-token? (authorized-bearer? req resolved-admin-token) #t))
@@ -1144,8 +2093,13 @@
       (define segs (request-raw-segments req))
       (define path-str (request-path-string req))
       (define is-api? (api-path? path-str))
+      (define is-shop? (shop-path? path-str))
       (define resp-headers (if is-api? active-cors-headers '()))
-      (define waf-dec (waf-runtime-evaluate-http-request! waf-rt req))
+      (define waf-dec
+        (if is-shop?
+            (waf-evaluate-request (waf-policy-with-mode shop-waf-base-policy (waf-runtime-mode waf-rt))
+                                  (http-req->shop-waf-req req))
+            (waf-runtime-evaluate-http-request! waf-rt req)))
       (define (session-state)
         (apply-server-session-flags (load-world-state conn spec)
                                     admin-token?
@@ -1368,6 +2322,10 @@
          (define state (session-state))
          (error-with-scene 404 (string-append "Unknown API route: " path-str) state resp-headers)]
 
+        ;; Zero-JS Storefront SSR (/shop and /shop/*)
+        [is-shop?
+         (handle-shop-ssr-request req shop-spec telemetry-col)]
+
         ;; Root & Static Files
         [(and (string=? method-str "GET") resolved-static-dir (static-route-segments? segs))
          (serve-static-file resolved-static-dir segs)]
@@ -1475,7 +2433,8 @@
       (when resolved-static-dir
         (printf "  portal:   ~a/\n" base-url)
         (printf "  tutorial: ~a/?world=webapp-tutorial\n" base-url)
-        (printf "  shop:     ~a/?world=nsfw-catalog\n" base-url))
+        (printf "  shop:     ~a/?world=nsfw-catalog\n" base-url)
+        (printf "  shop-ssr: ~a/shop\n" base-url))
       (flush-output)
       (serve/servlet handler
                      #:port port

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   evaluateTales,
   markdownToHtml,
+  renderShopTalPage,
   renderSiteWithTalMetal,
   renderTalMetalTemplate,
 } from "../../dist/js-entry.js";
@@ -169,4 +170,355 @@ test("Compiled Racket built-in standalone HTML5 templates render cleanly and dis
   assert.match(rendered, /<details class="footer-audio-disclosure">/);
   assert.match(rendered, /Author Sign In/);
   assert.doesNotMatch(rendered, /tal:|metal:/);
+});
+
+test("renderShopTalPage renders all 7 canonical shop templates via JS boundary with 0 B JS", () => {
+  const site = {
+    brandTitle: "NextStar For Workgroups 3.11 (NSFW)",
+    subtitle: "Zero-JS industrial catalog",
+    deploySurface: "edge",
+    productCount: 1024,
+    collectionCount: 12,
+    cartCount: 2,
+    user: null,
+    accountLabel: "Operator Sign In",
+    homeHref: "/shop",
+    orderHref: "/shop/order",
+    orderHistoryHref: "/shop/order-history",
+    wishlistHref: "/shop/wishlist",
+    accountHref: "/shop/account",
+    analyticsHref: "/shop/analytics",
+    architectureHref: "/shop/architecture",
+    searchAction: "/shop/search",
+    themeAction: "/shop/theme",
+    wishlistToggleAction: "/shop/wishlist/toggle",
+    checkoutAction: "/shop/checkout",
+    cartClearAction: "/shop/cart/clear",
+    passkeyHref: "/?mode=auth",
+    nav: [
+      { href: "/shop/products/tools", name: "Tools", count: 42 },
+      { href: "/shop/products/safety", name: "Safety", count: 18 },
+    ],
+  };
+
+  const sampleProduct = {
+    name: "Canvas Tool Bag",
+    slug: "canvas-tool-bag",
+    price: "$24.50",
+    description: "Heavy-duty bag.",
+    image: "/assets/nsfw/img/bag.webp",
+    href: "/shop/products/tools/canvas-tool-bag",
+    addAction: "/shop/cart/add/canvas-tool-bag",
+    wishlistAction: "/shop/wishlist/toggle/canvas-tool-bag",
+    wishlistLabel: "Save to Workgroup List",
+    hasRelated: true,
+    related: [
+      {
+        name: "Torque Wrench",
+        price: "$49.00",
+        description: "Calibrated.",
+        image: "/assets/nsfw/img/wrench.webp",
+        href: "/shop/products/tools/torque-wrench",
+        addAction: "/shop/cart/add/torque-wrench",
+      },
+    ],
+    prevHref: "/shop/products/tools/prev",
+    prevName: "Prev",
+    nextHref: "/shop/products/tools/next",
+    nextName: "Next",
+  };
+
+  const cases = [
+    [
+      "shell",
+      {
+        site,
+        page: {
+          title: "Shell",
+          currentPath: "/shop",
+          splashResetAction: "/shop/splash/reset",
+        },
+      },
+      /Tools[\s\S]*42[\s\S]*Safety[\s\S]*18/,
+    ],
+    [
+      "catalog",
+      {
+        site,
+        page: {
+          title: "Catalog",
+          heading: "Catalog",
+          currentPath: "/shop",
+          splashResetAction: "/shop/splash/reset",
+          isHome: true,
+          hasCrumbs: true,
+          crumbs: [{ name: "Home", href: "/shop" }],
+          hasSortLinks: true,
+          sortLinks: [{ href: "/shop?sort=featured", label: "Featured", active: "page" }],
+          hasSections: true,
+          sections: [
+            {
+              name: "Tools",
+              href: "/shop/products/tools",
+              countLabel: "1 item",
+              tiles: [
+                {
+                  name: "Hand Tools",
+                  href: "/shop/products/hand-tools",
+                  meta: "42 SKUs",
+                  image: "/assets/nsfw/img/tools.webp",
+                },
+              ],
+            },
+          ],
+          hasProducts: true,
+          products: [sampleProduct],
+          hasPager: true,
+          prevPageHref: "/shop?page=1",
+          pageLabel: "Page 1 of 2",
+          nextPageHref: "/shop?page=2",
+        },
+      },
+      /Canvas Tool Bag[\s\S]*\$24\.50/,
+    ],
+    [
+      "product",
+      {
+        site,
+        page: {
+          title: "Canvas Tool Bag",
+          currentPath: "/shop/products/tools/canvas-tool-bag",
+          splashResetAction: "/shop/splash/reset",
+          canWishlist: true,
+          crumbs: [{ name: "Catalog", href: "/shop" }],
+          product: sampleProduct,
+        },
+      },
+      /Torque Wrench[\s\S]*\$49\.00/,
+    ],
+    [
+      "order",
+      {
+        site,
+        page: {
+          title: "Requisition",
+          heading: "Requisition Cart",
+          currentPath: "/shop/order",
+          splashResetAction: "/shop/splash/reset",
+          isHistory: false,
+          canCheckout: true,
+          hasCart: true,
+          cartTotalPrice: "$24.50",
+          cart: [
+            {
+              name: "Canvas Tool Bag",
+              slug: "canvas-tool-bag",
+              description: "Heavy-duty bag.",
+              image: "/assets/nsfw/img/bag.webp",
+              href: "/shop/products/tools/canvas-tool-bag",
+              unitPrice: "$24.50",
+              quantity: 1,
+              lineTotal: "$24.50",
+              decreaseAction: "/shop/cart/decrease/canvas-tool-bag",
+              increaseAction: "/shop/cart/increase/canvas-tool-bag",
+              removeAction: "/shop/cart/remove/canvas-tool-bag",
+            },
+          ],
+        },
+      },
+      /Canvas Tool Bag[\s\S]*Submit Purchase Order/,
+    ],
+    [
+      "wishlist",
+      {
+        site,
+        page: {
+          title: "Saved Lists",
+          currentPath: "/shop/wishlist",
+          splashResetAction: "/shop/splash/reset",
+          canWishlist: true,
+          hasWishlist: true,
+          wishlistItems: [
+            {
+              name: "Canvas Tool Bag",
+              slug: "canvas-tool-bag",
+              description: "Heavy-duty bag.",
+              price: "$24.50",
+              image: "/assets/nsfw/img/bag.webp",
+              href: "/shop/products/tools/canvas-tool-bag",
+              addAction: "/shop/cart/add/canvas-tool-bag",
+              toggleAction: "/shop/wishlist/toggle/canvas-tool-bag",
+            },
+          ],
+        },
+      },
+      /Canvas Tool Bag/,
+    ],
+    [
+      "account",
+      {
+        site,
+        page: {
+          title: "Account",
+          currentPath: "/shop/account",
+          splashResetAction: "/shop/splash/reset",
+          hidePasswordForms: true,
+          edgeAccountMode: true,
+          accountUpdateAction: "/shop/account/update",
+          costCenter: "ENG-42",
+        },
+      },
+      /Save Workgroup Defaults[\s\S]*Manage Passkey Session/,
+    ],
+    [
+      "architecture",
+      {
+        site,
+        page: {
+          title: "Architecture",
+          heading: "Architecture & Telemetry",
+          currentPath: "/shop/architecture",
+          splashResetAction: "/shop/splash/reset",
+          hasBenchRows: true,
+          benchRows: [
+            {
+              store: "NSFW-LSL",
+              arch: "SSR Zero JS",
+              clientJs: "0 B",
+              p50: "0.19 ms",
+              rss: "67.5 MB",
+              rps: "4,873 rps*",
+            },
+          ],
+          metrics: { requests: "100", hitRate: "99%", latencySummary: "0.19 / 0.42 ms" },
+          spec: {
+            title: "NextStar",
+            subtitle: "Supply",
+            deploySurface: "edge",
+            kindsSummary: "Page",
+            ruleCount: "4",
+            sections: [{ name: "Catalog", route: "/shop", layout: "grid" }],
+          },
+          hasNotices: true,
+          notices: [{ title: "Policy", bodyHtml: "<p>Zero JS</p>" }],
+        },
+      },
+      /NSFW-LSL[\s\S]*4,873 rps\*/,
+    ],
+  ];
+
+  for (const [name, ctx, expectedPattern] of cases) {
+    const htmlPositional = renderShopTalPage(name, ctx);
+    const htmlOpts = renderShopTalPage({ template: `${name}.html`, context: ctx });
+
+    for (const html of [htmlPositional, htmlOpts]) {
+      assert.match(html, /^<!doctype html>/i, `${name}: doctype`);
+      assert.doesNotMatch(html, /<script/i, `${name}: zero script tags`);
+      assert.doesNotMatch(html, /<[^>]*\son[a-z]+\s*=/i, `${name}: zero inline handlers`);
+      assert.doesNotMatch(html, /\b(?:tal|metal):[a-z-]+/i, `${name}: no leftover TAL/METAL`);
+      assert.doesNotMatch(html, /\$\{/, `${name}: no unexpanded TALES interpolation`);
+      assert.match(html, /<style>[\s\S]*\.wfw-shell/, `${name}: inline workgroups CSS`);
+      assert.match(html, /<svg class="wfw-brand-mark"/, `${name}: IBM waterline SVG mark`);
+      assert.match(html, /<path d=/, `${name}: SVG path geometry`);
+      assert.match(html, expectedPattern, `${name}: template body`);
+    }
+  }
+
+  assert.throws(() => renderShopTalPage("unknown-template", {}));
+});
+
+test("renderShopTalPage handles splash show/hide, Reset Intro form, empty arrays, and options object", () => {
+  const splashOn = renderShopTalPage("catalog", {
+    page: {
+      title: "Home",
+      currentPath: "/shop",
+      showSplash: true,
+      splashBenchHref: "/shop/analytics",
+      splashDismissAction: "/shop/splash/dismiss",
+      splashResetAction: "/shop/splash/reset",
+      products: [],
+      hasProducts: false,
+    },
+  });
+  assert.match(splashOn, /class="wfw-panel wfw-splash"/);
+  assert.match(splashOn, /action="\/shop\/splash\/dismiss"/);
+  assert.match(splashOn, /Dismiss Intro/);
+  assert.doesNotMatch(splashOn, /Reset Intro/);
+  assert.doesNotMatch(splashOn, /class="wfw-product-tile"/);
+  assert.doesNotMatch(splashOn, /\$\{/);
+  assert.match(splashOn, /Requisition \(0\)/);
+  assert.match(splashOn, /0 SKUs/);
+
+  const zeroCounts = renderShopTalPage("catalog", {
+    site: { productCount: 0, cartCount: 0 },
+    page: { title: "Zero Counts" },
+  });
+  assert.doesNotMatch(zeroCounts, /\$\{/);
+  assert.match(zeroCounts, /Requisition \(0\)/);
+  assert.match(zeroCounts, /0 SKUs/);
+
+  const splashOff = renderShopTalPage({
+    template: "catalog",
+    context: {
+      page: {
+        title: "Home",
+        currentPath: "/shop",
+        showSplash: false,
+        splashResetAction: "/shop/splash/reset",
+      },
+    },
+    slotOverrides: {
+      "footer-extra": "<p>Override Footer<script>evil()</script></p>",
+    },
+    inlineCss: ".wfw-shell { color: #111; }",
+  });
+  assert.doesNotMatch(splashOff, /class="wfw-panel wfw-splash"/);
+  assert.doesNotMatch(splashOff, /Dismiss Intro/);
+  assert.match(splashOff, /action="\/shop\/splash\/reset"/);
+  assert.match(splashOff, /Reset Intro/);
+  assert.match(splashOff, /<p>Override Footer<\/p>/);
+  assert.match(splashOff, /\.wfw-shell \{ color: #111; \}/);
+  assert.doesNotMatch(splashOff, /<script/i);
+});
+
+test("renderShopTalPage enforces HTML escaping and unconditionally ignores allowScripts", () => {
+  const hostileCtx = {
+    site: {
+      brandTitle: "<script>alert(1)</script> & Co",
+      nav: [{ href: "javascript:alert(9)", name: "<b onclick=alert(2)>Tools</b>", count: 3 }],
+    },
+    page: {
+      title: "XSS <Test>",
+      heading: 'Heading & "Quotes"',
+      currentPath: "/shop",
+      isHome: false,
+      hasProducts: true,
+      products: [
+        {
+          name: "<img onerror=alert(1)>",
+          slug: "xss-item",
+          price: "$1.00",
+          href: "javascript:alert(1)",
+          addAction: "javascript:evil()",
+        },
+      ],
+    },
+  };
+
+  const html = renderShopTalPage("catalog", hostileCtx, {
+    allowScripts: true,
+    slotOverrides: {
+      "footer-extra": "<div onclick=\"evil()\"><script>alert(4)</script><span>Safe</span></div>",
+    },
+  });
+
+  assert.doesNotMatch(html, /<script/i);
+  assert.doesNotMatch(html, /<[^>]*\son[a-z]+\s*=/i);
+  assert.doesNotMatch(html, /javascript:/i);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; Co/);
+  assert.match(html, /&lt;img onerror=alert\(1\)&gt;/);
+  assert.match(html, /&lt;b onclick=alert\(2\)&gt;Tools&lt;\/b&gt;/);
+  assert.match(html, /href="#blocked"/);
+  assert.match(html, /action="#blocked"/);
+  assert.match(html, /<span>Safe<\/span>/);
 });

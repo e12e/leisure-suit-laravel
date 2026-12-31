@@ -504,3 +504,178 @@
     (unless (hash-ref r 'allow)
       (check-equal? (waf-decision-status dec) (hash-ref r 'status)
                     (format "Request parity status mismatch on ~a: ~s" id dec)))))
+
+(test-case "Edge /shop and /shop/* routes allow valid catalog slugs, queries, and forms while blocking probes, dotfiles, traversal, and bad keys"
+  (define edge-pol (compile-waf-policy leftys-spec #:mode "enforce" #:include-edge-routes? #t))
+
+  (define valid-shop-requests
+    (list
+     (make-waf-request #:method "GET" #:raw-path "/shop")
+     (make-waf-request #:method "GET" #:raw-path "/shop/")
+     (make-waf-request #:method "GET" #:raw-path "/shop?cat=drawing-accessories&sort=price-asc&page=2&q=pencil")
+     (make-waf-request #:method "GET" #:raw-path "/shop/catalog?cat=art&sort=name&page=1")
+     (make-waf-request #:method "GET" #:raw-path "/shop/products/drawing-accessories?sort=featured&page=1")
+     (make-waf-request #:method "GET" #:raw-path "/shop/products/pastel-pencils/caran-d'ache-luminance-colored-pencils")
+     (make-waf-request #:method "GET" #:raw-path "/shop/products/sculptural-glass-art/whirlpool-30\"-combination-microwave-wall-oven")
+     (make-waf-request #:method "GET" #:raw-path "/shop/products/external-hard-drives/netgear-readynas-(nas)-drives")
+     (make-waf-request #:method "GET" #:raw-path "/shop/products/art/wow!-pigment+ink,set:v1&v2")
+     (make-waf-request #:method "GET" #:raw-path "/shop/search?q=pastel%20pencil&page=1&sort=name&cat=pastel-pencils")
+     (make-waf-request #:method "GET" #:raw-path "/shop/order")
+     (make-waf-request #:method "GET" #:raw-path "/shop/order-history")
+     (make-waf-request #:method "GET" #:raw-path "/shop/wishlist")
+     (make-waf-request #:method "GET" #:raw-path "/shop/account")
+     (make-waf-request #:method "GET" #:raw-path "/shop/analytics")
+     (make-waf-request #:method "GET" #:raw-path "/shop/architecture")
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/cart/add/caran-d'ache-luminance-colored-pencils"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Forder&qty=2"
+                       #:body-keys '("returnTo" "qty"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/cart/update/house-item"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnto=%2Fshop%2Forder&qty=3&delta=1"
+                       #:body-keys '("returnto" "qty" "delta"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/cart/increase/house-item"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Forder"
+                       #:body-keys '("returnTo"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/cart/decrease/house-item"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Forder"
+                       #:body-keys '("returnTo"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/cart/remove/house-item"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Forder"
+                       #:body-keys '("returnTo"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/cart/clear"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Forder"
+                       #:body-keys '("returnTo"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/checkout"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Forder-history&costCenter=CC-42&customer=Ada&email=ada@example.org&address=1+Main+St&note=Urgent"
+                       #:body-keys '("returnTo" "costCenter" "customer" "email" "address" "note"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/theme"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop&theme=contrast"
+                       #:body-keys '("returnTo" "theme"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/splash/dismiss"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop&next=%2Fshop"
+                       #:body-keys '("returnTo" "next"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/splash/reset"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop&next=%2Fshop"
+                       #:body-keys '("returnTo" "next"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/wishlist/toggle"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Fwishlist&slug=house-item"
+                       #:body-keys '("returnTo" "slug"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/wishlist/toggle/house-item"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Fwishlist&slug=house-item"
+                       #:body-keys '("returnTo" "slug"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/account/signout"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Faccount"
+                       #:body-keys '("returnTo"))
+     (make-waf-request #:method "POST"
+                       #:raw-path "/shop/account/update"
+                       #:content-type "application/x-www-form-urlencoded"
+                       #:body-text "returnTo=%2Fshop%2Faccount&costCenter=CC-99&displayName=Ada"
+                       #:body-keys '("returnTo" "costCenter" "displayName"))))
+
+  (for ([req (in-list valid-shop-requests)])
+    (define dec (waf-evaluate-request edge-pol req))
+    (check-true (waf-decision-allow? dec)
+                (format "Expected allow for ~a ~a, got ~a: ~a"
+                        (waf-request-method req)
+                        (waf-request-raw-path req)
+                        (waf-decision-rule-id dec)
+                        (waf-decision-reason dec))))
+
+  (define blocked-shop-requests
+    (list
+     (list "shop-probe-env"
+           (make-waf-request #:method "GET" #:raw-path "/.env")
+           403 "waf-probe-path")
+     (list "shop-traversal-dotdot"
+           (make-waf-request #:method "GET" #:raw-path "/shop/products/..secret/item")
+           403 "waf-path-traversal")
+     (list "shop-traversal-slug"
+           (make-waf-request #:method "GET" #:raw-path "/shop/products/drawing-accessories/..secret")
+           403 "waf-path-traversal")
+     (list "shop-leading-dot-cat"
+           (make-waf-request #:method "GET" #:raw-path "/shop/products/.hidden/item")
+           403 "waf-route-disallowed")
+     (list "shop-leading-dot-slug"
+           (make-waf-request #:method "GET" #:raw-path "/shop/products/drawing-accessories/.professional-makeup-artist-case")
+           403 "waf-route-disallowed")
+     (list "shop-percent-in-slug"
+           (make-waf-request #:method "GET" #:raw-path "/shop/products/drawing-accessories/foo%27bar")
+           403 "waf-route-disallowed")
+     (list "shop-bad-query-key"
+           (make-waf-request #:method "GET" #:raw-path "/shop?evil=1")
+           400 "waf-query-key-disallowed")
+     (list "shop-bad-form-key"
+           (make-waf-request #:method "POST"
+                             #:raw-path "/shop/checkout"
+                             #:content-type "application/x-www-form-urlencoded"
+                             #:body-text "customer=Ada&isAdmin=1"
+                             #:body-keys '("customer" "isAdmin"))
+           400 "waf-form-key-disallowed")
+     (list "shop-cart-add-body-too-large"
+           (make-waf-request #:method "POST"
+                             #:raw-path "/shop/cart/add/house-item"
+                             #:content-type "application/x-www-form-urlencoded"
+                             #:body-bytes 5000
+                             #:body-text "qty=1"
+                             #:body-keys '("qty"))
+           413 "waf-body-too-large")
+     (list "shop-checkout-body-too-large"
+           (make-waf-request #:method "POST"
+                             #:raw-path "/shop/checkout"
+                             #:content-type "application/x-www-form-urlencoded"
+                             #:body-bytes 20000
+                             #:body-text "customer=Ada"
+                             #:body-keys '("customer"))
+           413 "waf-body-too-large")
+     (list "shop-method-not-allowed-on-route"
+           (make-waf-request #:method "DELETE" #:raw-path "/shop/order")
+           405 "waf-route-method")
+     (list "shop-signout-bad-form-key"
+           (make-waf-request #:method "POST"
+                             #:raw-path "/shop/account/signout"
+                             #:content-type "application/x-www-form-urlencoded"
+                             #:body-text "returnTo=%2Fshop&evil=1"
+                             #:body-keys '("returnTo" "evil"))
+           400 "waf-form-key-disallowed")
+     (list "shop-wishlist-toggle-bad-form-key"
+           (make-waf-request #:method "POST"
+                             #:raw-path "/shop/wishlist/toggle"
+                             #:content-type "application/x-www-form-urlencoded"
+                             #:body-text "slug=house-item&evil=1"
+                             #:body-keys '("slug" "evil"))
+           400 "waf-form-key-disallowed")))
+
+  (for ([tc (in-list blocked-shop-requests)])
+    (define label (car tc))
+    (define req (cadr tc))
+    (define exp-status (caddr tc))
+    (define exp-rule (cadddr tc))
+    (define dec (waf-evaluate-request edge-pol req))
+    (check-false (waf-decision-allow? dec) (format "~a must be blocked" label))
+    (check-equal? (waf-decision-status dec) exp-status (format "~a status mismatch" label))
+    (check-equal? (waf-decision-rule-id dec) exp-rule (format "~a rule mismatch" label))))

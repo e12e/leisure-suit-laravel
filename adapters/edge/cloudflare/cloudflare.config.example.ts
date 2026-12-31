@@ -17,7 +17,7 @@ export default defineConfig({
     // domains: ["lsl.example.com"],
 
     assets: {
-      runWorkerFirst: ["/api/*", "/u/*", "/assets/voice/*"],
+      runWorkerFirst: ["/api/*", "/u/*", "/assets/voice/*", "/shop", "/shop/*"],
     },
     triggers: [
       triggers.scheduled({

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" metal:use-macro="shell.html/macros/page">
+<head>
+  <meta charset="utf-8" />
+  <title>Product — NextStar For Workgroups 3.11</title>
+</head>
+<body>
+  <main id="main-content" class="wfw-main" metal:fill-slot="main">
+    <nav class="wfw-crumbs" aria-label="Breadcrumb">
+      <span tal:repeat="crumb page/crumbs">
+        <a href="/" tal:attributes="href crumb/href" tal:content="crumb/name">Home</a>
+        <span> / </span>
+      </span>
+      <span tal:content="page/product/name">Part Name</span>
+    </nav>
+
+    <div class="wfw-flash" tal:condition="page/flash" tal:content="page/flash">Updated requisition.</div>
+
+    <article class="wfw-product-card">
+      <div class="wfw-product-detail-main">
+        <img class="wfw-product-hero" width="256" height="256" loading="eager" fetchpriority="high" decoding="async" alt="" src="/" tal:condition="page/product/image" tal:attributes="src page/product/image; alt page/product/name" />
+        <div>
+          <h1 tal:content="page/product/name">Canvas Zipper Tool Bag</h1>
+          <div class="mono" tal:content="string:SKU: ${page/product/slug}">SKU: canvas-zipper-tool-bag</div>
+          <div class="wfw-price-tag" tal:content="page/product/price">$24.50</div>
+          <p tal:content="page/product/description">Heavy-duty industrial specification.</p>
+
+          <div class="wfw-actions-row" tal:define="canWishlist page/canWishlist | site/user">
+            <form class="wfw-inline-form" method="post" action="/cart/add/item" tal:attributes="action page/product/addAction">
+              <input type="hidden" name="returnTo" value="/" tal:attributes="value page/currentPath | string:/" />
+              <button class="wfw-btn wfw-btn-primary add-to-cart-btn" type="submit">Add to Requisition Cart</button>
+            </form>
+
+            <form class="wfw-inline-form" method="post" action="/wishlist/toggle" tal:condition="canWishlist" tal:attributes="action page/product/wishlistAction | site/wishlistToggleAction | string:/wishlist/toggle">
+              <input type="hidden" name="slug" value="" tal:attributes="value page/product/slug" />
+              <input type="hidden" name="returnTo" value="/" tal:attributes="value page/currentPath | string:/" />
+              <button id="add-to-wishlist-btn" class="wfw-btn" type="submit" tal:content="page/product/wishlistLabel | string:Save to Workgroup List">Save to Workgroup List</button>
+            </form>
+            <a class="wfw-btn" href="/account" tal:condition="not:canWishlist" tal:attributes="href site/accountHref | string:/account">Sign in to save to Workgroup List</a>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <section class="wfw-section-block" tal:condition="page/product/hasRelated">
+      <div class="wfw-section-header">
+        <h2>Related Parts</h2>
+      </div>
+      <div class="wfw-product-grid">
+        <article class="wfw-product-tile" tal:repeat="rel page/product/related">
+          <div class="wfw-product-tile-head">
+            <img class="wfw-thumb" width="48" height="48" loading="lazy" decoding="async" alt="" src="/" tal:condition="rel/image" tal:attributes="src rel/image" />
+            <div class="wfw-product-tile-body">
+              <a href="/" tal:attributes="href rel/href" tal:content="rel/name">Related Part</a>
+              <p class="wfw-product-desc" tal:condition="rel/description" tal:content="rel/description">Related specification.</p>
+            </div>
+          </div>
+          <div class="wfw-product-tile-foot">
+            <strong class="num" tal:content="rel/price">$19.95</strong>
+            <form class="wfw-inline-form" method="post" action="/cart/add/item" tal:attributes="action rel/addAction">
+              <input type="hidden" name="returnTo" value="/" tal:attributes="value page/currentPath | string:/" />
+              <button class="wfw-btn" type="submit">Add</button>
+            </form>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <div class="wfw-pager">
+      <a class="wfw-btn" tal:condition="page/product/prevHref" href="/" tal:attributes="href page/product/prevHref" tal:content="string:← ${page/product/prevName}">← Previous</a>
+      <a class="wfw-btn" tal:condition="page/product/nextHref" href="/" tal:attributes="href page/product/nextHref" tal:content="string:${page/product/nextName} →">Next →</a>
+    </div>
+  </main>
+</body>
+</html>

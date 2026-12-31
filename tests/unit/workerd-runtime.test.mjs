@@ -196,6 +196,101 @@ test(
       const redirJson = await redirRes.json();
       assert.equal(redirJson.code, "EMAIL_DELIVERY_FAILED");
       assert.match(redirJson.error, /unexpected redirect \(302\)/i);
+
+      // Zero-JS /shop/* SSR, splash cookie flow, PRG cart/checkout, and WAF inside workerd
+      const shopHome = await mfOk.dispatchFetch("https://lsl.updraft.work/shop");
+      assert.equal(shopHome.status, 200);
+      const shopCsp = shopHome.headers.get("content-security-policy") || "";
+      assert.match(shopCsp, /script-src 'none'/);
+      assert.match(shopCsp, /worker-src 'none'/);
+      const shopHtml = await shopHome.text();
+      assert.doesNotMatch(shopHtml, /<script\b/i);
+      assert.doesNotMatch(shopHtml, /<[^>]*\son[a-z]+\s*=/i);
+      assert.match(shopHtml, /Canvas Zipper Tool Bag/);
+      assert.match(shopHtml, /class="wfw-panel wfw-splash"/);
+
+      const dismissRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/splash/dismiss", {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          origin: "https://lsl.updraft.work",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "returnTo=%2Fshop",
+      });
+      assert.equal(dismissRes.status, 303);
+      const splashCookie = dismissRes.headers.get("set-cookie").split(";")[0];
+      assert.equal(splashCookie, "lsl_shop_splash_seen=1");
+
+      const shopNoSplash = await mfOk.dispatchFetch("https://lsl.updraft.work/shop", {
+        headers: { cookie: splashCookie },
+      });
+      const shopNoSplashHtml = await shopNoSplash.text();
+      assert.equal(shopNoSplashHtml.includes('class="wfw-panel wfw-splash"'), false);
+      assert.match(shopNoSplashHtml, /Reset Intro/);
+
+      const addCartRes = await mfOk.dispatchFetch(
+        "https://lsl.updraft.work/shop/cart/add/canvas-zipper-tool-bag",
+        {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            origin: "https://lsl.updraft.work",
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: "qty=2&returnTo=%2Fshop%2Forder",
+        },
+      );
+      assert.equal(addCartRes.status, 303);
+      assert.equal(addCartRes.headers.get("location"), "/shop/order");
+      const cartCookie = addCartRes.headers
+        .getSetCookie()
+        .find((c) => c.startsWith("lsl_shop_cart="))
+        .split(";")[0];
+
+      const orderRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/order", {
+        headers: { cookie: cartCookie },
+      });
+      assert.equal(orderRes.status, 200);
+      const orderHtml = await orderRes.text();
+      assert.doesNotMatch(orderHtml, /<script\b/i);
+      assert.match(orderHtml, /Canvas Zipper Tool Bag/);
+      assert.match(orderHtml, /\$29\.98/);
+
+      const checkoutRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/checkout", {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          origin: "https://lsl.updraft.work",
+          cookie: cartCookie,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "costCenter=WORKGROUP-TEST",
+      });
+      assert.equal(checkoutRes.status, 303);
+      assert.equal(checkoutRes.headers.get("location"), "/shop/order-history");
+      const ordersCookie = checkoutRes.headers
+        .getSetCookie()
+        .find((c) => c.startsWith("lsl_shop_orders="))
+        .split(";")[0];
+
+      const historyRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/order-history", {
+        headers: { cookie: ordersCookie },
+      });
+      assert.equal(historyRes.status, 200);
+      const historyHtml = await historyRes.text();
+      assert.doesNotMatch(historyHtml, /<script\b/i);
+      assert.match(historyHtml, /PO-\d{14}-[A-F0-9]{6}/);
+      assert.match(historyHtml, /WORKGROUP-TEST/);
+
+      const tamperedRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/order", {
+        headers: { cookie: "lsl_shop_cart=v1.eyJpdGVtcyI6W3sicCI6MSwicSI6MX1dfQ.tamperedsig" },
+      });
+      assert.equal(tamperedRes.status, 200);
+      assert.match(await tamperedRes.text(), /Your workgroup requisition cart is empty/);
+
+      const envProbeRes = await mfOk.dispatchFetch("https://lsl.updraft.work/.env");
+      assert.equal(envProbeRes.status, 403);
     } finally {
       await mfOk?.dispose?.();
       await mfRedirect?.dispose?.();

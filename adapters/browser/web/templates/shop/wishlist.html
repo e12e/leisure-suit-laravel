@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" metal:use-macro="shell.html/macros/page">
+<head>
+  <meta charset="utf-8" />
+  <title>Saved Lists — NextStar For Workgroups 3.11</title>
+</head>
+<body>
+  <main id="main-content" class="wfw-main" metal:fill-slot="main" tal:define="canWishlist page/canWishlist | site/user">
+    <h1>Workgroup Saved Lists</h1>
+    <div class="wfw-flash" tal:condition="page/flash" tal:content="page/flash">Updated list.</div>
+
+    <div class="wfw-panel" tal:condition="not:canWishlist">
+      <p>Sign in as a workgroup operator to maintain saved parts lists across sessions.</p>
+      <a class="wfw-btn wfw-btn-primary" href="/account" tal:attributes="href site/accountHref | string:/account">Operator Sign In</a>
+    </div>
+
+    <section tal:condition="canWishlist">
+      <div class="wfw-panel" tal:condition="not:page/hasWishlist">
+        <p>No parts saved in your default workgroup list yet.</p>
+        <a class="wfw-btn wfw-btn-primary" href="/" tal:attributes="href site/homeHref | string:/">Browse Catalog</a>
+      </div>
+
+      <div class="wfw-table-wrap" tal:condition="page/hasWishlist">
+        <table class="wfw-table">
+          <thead>
+            <tr>
+              <th>Part Name</th>
+              <th>SKU</th>
+              <th class="num">Unit Price</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr tal:repeat="item page/wishlistItems">
+              <td>
+                <div class="wfw-cart-item-cell">
+                  <img class="wfw-thumb" width="48" height="48" loading="lazy" decoding="async" alt="" src="/" tal:condition="item/image" tal:attributes="src item/image" />
+                  <div>
+                    <a href="/" tal:attributes="href item/href" tal:content="item/name">Item</a>
+                    <div class="wfw-tile-meta" tal:condition="item/description" tal:content="item/description">Part spec</div>
+                  </div>
+                </div>
+              </td>
+              <td class="mono" tal:content="item/slug">slug</td>
+              <td class="num" tal:content="item/price">$10.00</td>
+              <td>
+                <form class="wfw-inline-form" method="post" action="/cart/add/item" tal:attributes="action item/addAction">
+                  <input type="hidden" name="returnTo" value="/wishlist" tal:attributes="value page/currentPath | string:/wishlist" />
+                  <button class="wfw-btn wfw-btn-primary" type="submit">Add to Cart</button>
+                </form>
+                <form class="wfw-inline-form" method="post" action="/wishlist/toggle" tal:attributes="action item/toggleAction | site/wishlistToggleAction | string:/wishlist/toggle">
+                  <input type="hidden" name="slug" value="" tal:attributes="value item/slug" />
+                  <input type="hidden" name="returnTo" value="/wishlist" tal:attributes="value page/currentPath | string:/wishlist" />
+                  <button class="wfw-btn" type="submit">Remove</button>
+                </form>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

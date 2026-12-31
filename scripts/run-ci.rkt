@@ -183,6 +183,7 @@
         "core/tal-metal.rkt"
         "core/tal-context.rkt"
         "core/tal-builtins.rkt"
+        "core/shop-render.rkt"
         "core/format.rkt"
         "core/waf.rkt"
         "examples/leftys-crud-bar.lsl"

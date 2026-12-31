@@ -110,6 +110,7 @@ import {
   jsonResponse,
   safeDecodeURIComponent,
 } from "./edge/security.js";
+import { handleShopSsrRequest } from "./edge/shop-ssr.js";
 import {
   SITE_ENGINE_HELPERS,
   handleCreateSite,
@@ -163,6 +164,10 @@ async function routeEdgeRequest(request, env, ctx = null) {
     const url = new URL(request.url);
     const { pathname } = url;
     const method = request.method.toUpperCase();
+
+    if (pathname === "/shop" || pathname.startsWith("/shop/")) {
+      return handleShopSsrRequest(request, env);
+    }
 
     if (pathname === "/api/mcp") {
       const authCtx = method === "OPTIONS" ? null : await resolveMcpAuth(request, env);
