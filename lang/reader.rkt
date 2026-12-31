@@ -71,6 +71,28 @@
                       ,(value->ctor-datum (understand-def-verb v))
                       ,(value->ctor-datum (understand-def-direct v))
                       ,(value->ctor-datum (understand-def-indirect v)))]
+    [(transclusion-ref? v)
+     `(transclusion-ref ,(value->ctor-datum (transclusion-ref-id v))
+                        ,(value->ctor-datum (transclusion-ref-scope v))
+                        ,(value->ctor-datum (transclusion-ref-handle v))
+                        ,(value->ctor-datum (transclusion-ref-site-slug v))
+                        ,(value->ctor-datum (transclusion-ref-version v))
+                        ,(value->ctor-datum (transclusion-ref-sha256 v))
+                        ,(value->ctor-datum (transclusion-ref-room-id v)))]
+    [(stage-link-def? v)
+     `(stage-link-def ,(value->ctor-datum (stage-link-def-id v))
+                      ,(value->ctor-datum (stage-link-def-kind v))
+                      ,(value->ctor-datum (stage-link-def-direction v))
+                      ,(value->ctor-datum (stage-link-def-from-room-id v))
+                      ,(value->ctor-datum (stage-link-def-mount-route v))
+                      ,(value->ctor-datum (stage-link-def-handle v))
+                      ,(value->ctor-datum (stage-link-def-site-slug v))
+                      ,(value->ctor-datum (stage-link-def-target-room v)))]
+    [(allow-policy-def? v)
+     `(allow-policy-def ,(value->ctor-datum (allow-policy-def-verb v))
+                        ,(value->ctor-datum (allow-policy-def-target-spec v))
+                        ,(value->ctor-datum (allow-policy-def-label v))
+                        ,(value->ctor-datum (allow-policy-def-roles v)))]
     [(world-spec? v)
      `(make-world-spec ,(value->ctor-datum (world-spec-title v))
                        ,(value->ctor-datum (world-spec-intro v))
@@ -94,7 +116,10 @@
                        ,(value->ctor-datum (world-spec-deploy-surface v))
                        ,(value->ctor-datum (world-spec-template v))
                        ,(value->ctor-datum (world-spec-slot-overrides v))
-                       ,(value->ctor-datum (world-spec-layout-bindings v)))]
+                       ,(value->ctor-datum (world-spec-layout-bindings v))
+                       ,(value->ctor-datum (world-spec-transclusions v))
+                       ,(value->ctor-datum (world-spec-stage-links v))
+                       ,(value->ctor-datum (world-spec-allow-policies v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)

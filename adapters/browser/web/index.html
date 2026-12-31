@@ -138,6 +138,12 @@
       <button type="button" id="popover-record-voice-btn" class="action-btn audio-popover-action">Record Voiceover</button>
       <button type="button" id="popover-stop-speech-btn" class="action-btn audio-popover-action">Stop Speech</button>
     </div>
+    <div class="audio-popover-pack">
+      <label for="voiceover-pack-select" class="audio-popover-pack-label">Voiceover Pack</label>
+      <select id="voiceover-pack-select" class="audio-popover-select">
+        <option value="builtin:heart-v3">Built-in Heart v3 (On-Device)</option>
+      </select>
+    </div>
     <button type="button" id="popover-audio-settings-btn" class="action-btn audio-popover-settings-btn">Audio &amp; Music Settings</button>
   </div>
 
@@ -150,6 +156,7 @@
         <span id="surface-game-room" class="route-pill surface-game-room">Room</span>
       </div>
       <div class="surface-game-strip-actions" role="group" aria-label="Game controls">
+        <button type="button" id="surface-portal-return-btn" class="action-btn surface-strip-btn" data-action="portal-return" hidden>Return</button>
         <button type="button" id="surface-game-map-btn" class="action-btn surface-strip-btn">Map</button>
         <button type="button" id="surface-game-audio-btn" class="action-btn surface-strip-btn">Audio</button>
         <button type="button" id="surface-game-settings-btn" class="action-btn surface-strip-btn">Settings</button>
@@ -167,6 +174,13 @@
           <div class="section-bar">
             <h2 id="stage-heading">Loading Room...</h2>
             <div class="stage-bar-actions">
+              <button
+                type="button"
+                id="stage-portal-return-btn"
+                class="action-btn stage-portal-return-btn"
+                data-action="portal-return"
+                hidden
+              >Return to Source World</button>
               <span id="room-route-caption" class="route-pill">/</span>
               <button
                 type="button"
@@ -844,7 +858,10 @@
   <dialog id="computer-dialog" class="computer-dialog" closedby="any" aria-labelledby="computer-dialog-title">
     <div class="computer-header">
       <h2 id="computer-dialog-title">Computer Terminal</h2>
-      <button type="button" id="computer-close-btn" class="action-btn dialog-close-btn" aria-label="Close computer screen" autofocus>Close</button>
+      <div class="computer-header-actions">
+        <button type="button" id="computer-step-back-btn" class="action-btn" data-computer-action="step-back" aria-label="Step back to room">Step Back</button>
+        <button type="button" id="computer-close-btn" class="action-btn dialog-close-btn" aria-label="Close computer screen" autofocus>Close</button>
+      </div>
     </div>
     <div id="computer-dialog-body" class="computer-body"></div>
   </dialog>

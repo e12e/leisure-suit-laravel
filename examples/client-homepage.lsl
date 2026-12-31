@@ -11,6 +11,8 @@ Map title is "Site Pages".
 Soundtrack is "pina-colada-cove".
 Status shows Page and Service.
 
+Include "terminal".
+
 # Domain Models & Properties
 A Page is a kind of content.
 A Page has a required text called title and a unique slug called slug and a text called nav-label and a number called nav-order and a text called summary and a markdown called body and a boolean called published.

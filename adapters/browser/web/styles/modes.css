@@ -1897,3 +1897,122 @@ html[data-surface="game"] .main-shell {
 html[data-surface="game"] #adventure-view {
   gap: 10px;
 }
+
+/* M4 Xanadu Transclusion, Stage Portal Return, Voiceover Pack & Patch Inbox */
+.audio-popover-pack {
+  display: grid;
+  gap: 4px;
+  padding-block: 4px;
+}
+
+.audio-popover-pack-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.audio-popover-select {
+  min-block-size: 38px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input, var(--bg-surface));
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+.stage-portal-return-btn {
+  border-color: var(--accent-teal, #2dd4bf);
+  color: var(--accent-teal, #2dd4bf);
+}
+
+.browse-portal-return-bar,
+.browse-stage-links {
+  margin-top: 8px;
+}
+
+.browse-xanadu-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.xanadu-transclusion {
+  margin: 10px 0;
+}
+
+.xanadu-transclusion-card {
+  margin: 0;
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--accent-cyan, #60a5fa);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-panel) 88%, var(--accent-cyan, #60a5fa) 12%);
+  display: grid;
+  gap: 8px;
+}
+
+.xanadu-transclusion-body {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.xanadu-transclusion-body p {
+  margin: 0;
+}
+
+.xanadu-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.xanadu-tombstone,
+.xanadu-mismatch {
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--bg-panel) 90%, #f87171 10%);
+}
+
+.xanadu-tombstone p,
+.xanadu-mismatch p {
+  margin: 4px 0 0;
+}
+
+.wizard-patch-inbox {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+
+.wizard-patch-inbox h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.wizard-patch-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-panel) 92%, black 8%);
+}
+
+.wizard-patch-diff {
+  margin: 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--bg-base, #111317);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.78rem;
+  white-space: pre;
+  overflow-x: auto;
+  max-block-size: 14rem;
+}

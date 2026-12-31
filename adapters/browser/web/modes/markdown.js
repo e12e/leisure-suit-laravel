@@ -91,6 +91,12 @@ function tokensRawPlainText(inlines) {
   return (Array.isArray(inlines) ? inlines : [])
     .map((tok) => {
       if (!tok) return "";
+      if (tok.kind === "xanadu-transclude" || tok.type === "xanadu-transclude") {
+        return `@${tok.handle}/${tok.siteSlug}/p/${tok.recordSlug}@v${tok.version}`;
+      }
+      if (tok.kind === "stage-link" || tok.type === "stage-link") {
+        return tok.label || "";
+      }
       if (tok.kind === "wikilink") return tok.label || "";
       if (tok.kind === "link") return tok.children ? tokensRawPlainText(tok.children) : (tok.label || "");
       if (tok.kind === "image") return tok.alt || "";
@@ -98,6 +104,104 @@ function tokensRawPlainText(inlines) {
       return tok.text || "";
     })
     .join("");
+}
+
+const XANADU_HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/;
+const XANADU_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,63}$/;
+const XANADU_ROOM_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const XANADU_RECORD_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/;
+const XANADU_SHA256_RE = /^[0-9a-f]{64}$/;
+
+export function parseXanaduWikilink(raw) {
+  if (typeof raw !== "string") return null;
+  let inner = raw.trim();
+  if (inner.length >= 4 && inner.startsWith("[[") && inner.endsWith("]]")) {
+    inner = inner.slice(2, -2).trim();
+  }
+  if (!inner || inner.includes("[") || inner.includes("]") || inner.includes("\n")) {
+    return null;
+  }
+  if (inner.startsWith("transclude:")) {
+    const specStr = inner.slice("transclude:".length).trim();
+    if (!specStr || specStr.includes("|")) return null;
+    const hashIdx = specStr.indexOf("#");
+    const mainPart = hashIdx >= 0 ? specStr.slice(0, hashIdx) : specStr;
+    const fragPart = hashIdx >= 0 ? specStr.slice(hashIdx + 1) : null;
+    let sha256 = null;
+    if (fragPart !== null) {
+      if (!fragPart.startsWith("sha256=")) return null;
+      const hex = fragPart.slice("sha256=".length);
+      if (!XANADU_SHA256_RE.test(hex)) return null;
+      sha256 = hex;
+    }
+    if (!mainPart.startsWith("@")) return null;
+    const body = mainPart.slice(1);
+    const atIdx = body.indexOf("@");
+    if (atIdx < 0) return null;
+    const pathPart = body.slice(0, atIdx);
+    const verPart = body.slice(atIdx + 1);
+    if (!/^v[1-9][0-9]*$/.test(verPart)) return null;
+    const version = Number.parseInt(verPart.slice(1), 10);
+    if (!Number.isInteger(version) || version < 1) return null;
+    const parts = pathPart.split("/");
+    if (parts.length !== 4 || parts[2] !== "p") return null;
+    const [handle, siteSlug, _p, recordSlug] = parts;
+    if (
+      !XANADU_HANDLE_RE.test(handle) ||
+      !XANADU_SLUG_RE.test(siteSlug) ||
+      !XANADU_RECORD_RE.test(recordSlug)
+    ) {
+      return null;
+    }
+    return {
+      type: "xanadu-transclude",
+      kind: "xanadu-transclude",
+      handle,
+      siteSlug,
+      recordSlug,
+      version,
+      sha256,
+    };
+  }
+  if (inner.startsWith("world:")) {
+    const barIdx = inner.indexOf("|");
+    const targetRaw = barIdx >= 0 ? inner.slice(0, barIdx).trim() : inner;
+    const rawLabel = barIdx >= 0 ? inner.slice(barIdx + 1).trim() : "";
+    const pathStr = targetRaw.slice("world:".length).trim();
+    if (!pathStr.startsWith("@")) return null;
+    const parts = pathStr.slice(1).split("/");
+    if (parts.length !== 3) return null;
+    const [handle, siteSlug, roomSlug] = parts;
+    if (
+      !XANADU_HANDLE_RE.test(handle) ||
+      !XANADU_SLUG_RE.test(siteSlug) ||
+      !XANADU_ROOM_RE.test(roomSlug)
+    ) {
+      return null;
+    }
+    const fallbackLabel = `@${handle}/${siteSlug}/${roomSlug}`;
+    return {
+      type: "stage-link",
+      kind: "stage-link",
+      handle,
+      siteSlug,
+      roomSlug,
+      label: rawLabel || fallbackLabel,
+    };
+  }
+  return null;
+}
+
+export function extractXanaduNodes(mdText) {
+  const src = String(mdText || "").replace(/```[\s\S]*?```/g, "");
+  const out = [];
+  const re = /\[\[([^\[\]\n]+?)\]\]/g;
+  let match;
+  while ((match = re.exec(src)) !== null) {
+    const parsed = parseXanaduWikilink(match[1]);
+    if (parsed) out.push(parsed);
+  }
+  return out;
 }
 
 const EMPTY_LOOKUP = new Map();
@@ -359,7 +463,14 @@ function buildLookupMap(pageIndex) {
   const byKey = new Map();
   if (!Array.isArray(pageIndex)) return byKey;
   for (const item of pageIndex) {
-    if (!item || !item.id) continue;
+    if (!item || typeof item !== "object") continue;
+    const hasXanadu = Boolean(
+      item.xanaduSource ||
+      item["xanadu-source"] ||
+      item.properties?.xanaduSource ||
+      item.properties?.["xanadu-source"]
+    );
+    if (!item.id && !hasXanadu) continue;
     const candidates = [
       item.id,
       item.slug,
@@ -367,6 +478,10 @@ function buildLookupMap(pageIndex) {
       item.title,
       item.properties?.title,
       item.name,
+      item.xanaduSource,
+      item["xanadu-source"],
+      item.properties?.xanaduSource,
+      item.properties?.["xanadu-source"],
     ];
     for (const c of candidates) {
       const k = normalizeLookupKey(c);
@@ -443,7 +558,8 @@ function makeCachedFinder(str, needle) {
   };
 }
 
-function tokenizeInline(rawText, lookup, depth = 0) {
+export function tokenizeInline(rawText, lookup = EMPTY_LOOKUP, depth = 0) {
+  const lookupMap = lookup instanceof Map ? lookup : buildLookupMap(lookup);
   const text = String(rawText || "");
   if (!text) return [];
   const len = text.length;
@@ -480,11 +596,28 @@ function tokenizeInline(rawText, lookup, depth = 0) {
         if (!rawInner.includes("[") && !rawInner.includes("]") && !rawInner.includes("\n")) {
           const inner = rawInner.trim();
           if (inner) {
+            const xnode = parseXanaduWikilink(inner);
+            if (xnode && xnode.type === "xanadu-transclude") {
+              const baseSrc = `@${xnode.handle}/${xnode.siteSlug}/p/${xnode.recordSlug}`;
+              const origin = `${baseSrc}@v${xnode.version}`;
+              const resolved =
+                lookupMap.get(normalizeLookupKey(origin)) ||
+                lookupMap.get(normalizeLookupKey(baseSrc)) ||
+                null;
+              tokens.push({ ...xnode, resolved });
+              i = close + 2;
+              continue;
+            }
+            if (xnode && xnode.type === "stage-link") {
+              tokens.push(xnode);
+              i = close + 2;
+              continue;
+            }
             const barIdx = inner.indexOf("|");
             const target = barIdx >= 0 ? inner.slice(0, barIdx).trim() : inner;
             const label = barIdx >= 0 ? inner.slice(barIdx + 1).trim() || target : target;
             if (target) {
-              const resolved = lookup.get(normalizeLookupKey(target)) || null;
+              const resolved = lookupMap.get(normalizeLookupKey(target)) || null;
               tokens.push({ kind: "wikilink", target, label, resolved });
               i = close + 2;
               continue;
@@ -614,7 +747,8 @@ function tokenizeInline(rawText, lookup, depth = 0) {
   return tokens;
 }
 
-function parseMarkdownBlocks(mdText, lookup) {
+export function parseMarkdownBlocks(mdText, lookup = EMPTY_LOOKUP) {
+  const lookupMap = lookup instanceof Map ? lookup : buildLookupMap(lookup);
   const src = String(mdText ?? "").replace(/\r\n?/g, "\n");
   if (!src.trim()) return [];
 
@@ -630,7 +764,7 @@ function parseMarkdownBlocks(mdText, lookup) {
 
   const flushPara = () => {
     if (para.length === 0) return;
-    blocks.push({ kind: "paragraph", inlines: tokenizeInline(para.join(" "), lookup) });
+    blocks.push({ kind: "paragraph", inlines: tokenizeInline(para.join(" "), lookupMap) });
     para = [];
   };
 
@@ -638,7 +772,7 @@ function parseMarkdownBlocks(mdText, lookup) {
     if (listItems.length === 0) return;
     blocks.push({
       kind: listKind === "ol" ? "olist" : "list",
-      items: listItems.map((item) => tokenizeInline(item, lookup)),
+      items: listItems.map((item) => tokenizeInline(item, lookupMap)),
     });
     listKind = null;
     listItems = [];
@@ -777,8 +911,68 @@ function parseMarkdownBlocks(mdText, lookup) {
   return blocks;
 }
 
+function resolveXanaduTransclusionState(tok) {
+  const baseSrc = `@${tok.handle}/${tok.siteSlug}/p/${tok.recordSlug}`;
+  const verTag = `v${tok.version}`;
+  const origin = `${baseSrc}@${verTag}`;
+  const originHref = `/u/@${tok.handle}/${tok.siteSlug}/p/${tok.recordSlug}`;
+  const sha = tok.sha256 || "";
+  const res = tok.resolved || null;
+  const resStatus = String(res?.status ?? res?.properties?.status ?? "").trim().toLowerCase();
+  const resSha = String(res?.sha256 ?? res?.properties?.sha256 ?? "").trim().toLowerCase();
+  const rawLatest =
+    res?.latestVersion ??
+    res?.["latest-version"] ??
+    res?.properties?.latestVersion ??
+    res?.properties?.["latest-version"];
+  const latestVersion = Number.isInteger(rawLatest) ? rawLatest : null;
+  const hashMismatch =
+    resStatus === "hash-mismatch" || Boolean(sha && resSha && sha !== resSha);
+  const unavailable =
+    resStatus === "unavailable" ||
+    resStatus === "quarantined" ||
+    resStatus === "unpublished";
+  const hasUpdate = Boolean(
+    latestVersion && latestVersion > tok.version && !unavailable && !hashMismatch
+  );
+  let bodyText;
+  if (hashMismatch) {
+    bodyText = "[Transclusion blocked: SHA-256 checksum mismatch]";
+  } else if (unavailable) {
+    bodyText = `[Transclusion unavailable: ${baseSrc} quarantined or unpublished]`;
+  } else if (res) {
+    const rawBody = String(res.properties?.body ?? res.body ?? res.description ?? "");
+    bodyText = rawBody || `[Transclusion: ${origin}]`;
+  } else {
+    bodyText = `[Transclusion: ${origin}]`;
+  }
+  let figClass = "xanadu-transclusion";
+  if (hashMismatch) figClass = "xanadu-transclusion xanadu-tombstone xanadu-hash-mismatch";
+  else if (unavailable) figClass = "xanadu-transclusion xanadu-tombstone";
+  return {
+    baseSrc,
+    verTag,
+    origin,
+    originHref,
+    sha,
+    latestVersion,
+    hasUpdate,
+    bodyText,
+    figClass,
+  };
+}
+
 function serializeInline(tok) {
-  switch (tok.kind) {
+  switch (tok.kind || tok.type) {
+    case "xanadu-transclude": {
+      const st = resolveXanaduTransclusionState(tok);
+      const updateBtn = st.hasUpdate
+        ? ` <button type="button" class="xanadu-update-btn" data-xanadu-update="v${st.latestVersion}">Update to v${st.latestVersion}</button>`
+        : "";
+      return `<figure class="${st.figClass}" data-xanadu-source="${escapeHtml(st.baseSrc)}" data-xanadu-version="${escapeHtml(st.verTag)}" data-xanadu-sha256="${escapeHtml(st.sha)}"><figcaption class="xanadu-attribution"><a class="xanadu-origin-badge" href="${escapeHtml(st.originHref)}" data-xanadu-origin="${escapeHtml(st.origin)}">${escapeHtml(st.origin)}</a>${updateBtn}</figcaption><div class="xanadu-transclusion-body">${escapeHtml(st.bodyText)}</div></figure>`;
+    }
+    case "stage-link":
+      return `<button type="button" class="stage-portal-link" data-stage-handle="${escapeHtml(tok.handle)}" data-stage-slug="${escapeHtml(tok.siteSlug)}" data-stage-room="${escapeHtml(tok.roomSlug)}">${escapeHtml(tok.label)}</button>`;
     case "code":
       return `<code>${escapeHtml(tok.text)}</code>`;
     case "bold":
@@ -912,6 +1106,67 @@ function appendInlineNodes(doc, parent, inlines, handlers) {
         a.textContent = tok.label;
       }
       parent.append(a);
+    } else if ((tok.kind || tok.type) === "xanadu-transclude") {
+      const st = resolveXanaduTransclusionState(tok);
+      const figure = doc.createElement("figure");
+      figure.className = st.figClass;
+      figure.dataset.xanaduSource = st.baseSrc;
+      figure.dataset.xanaduVersion = st.verTag;
+      figure.dataset.xanaduSha256 = st.sha;
+
+      const figcaption = doc.createElement("figcaption");
+      figcaption.className = "xanadu-attribution";
+
+      const badge = doc.createElement("a");
+      badge.className = "xanadu-origin-badge";
+      badge.href = st.originHref;
+      badge.dataset.xanaduOrigin = st.origin;
+      badge.textContent = st.origin;
+      badge.addEventListener("click", (ev) => {
+        if (ev?.metaKey || ev?.ctrlKey || ev?.shiftKey || (typeof ev?.button === "number" && ev.button !== 0)) {
+          return;
+        }
+        if (typeof handlers?.onXanaduOrigin === "function") {
+          ev?.preventDefault?.();
+          handlers.onXanaduOrigin(tok, st);
+        }
+      });
+      figcaption.append(badge);
+
+      if (st.hasUpdate) {
+        const nextVerTag = `v${st.latestVersion}`;
+        const updBtn = doc.createElement("button");
+        updBtn.type = "button";
+        updBtn.className = "xanadu-update-btn";
+        updBtn.dataset.xanaduUpdate = nextVerTag;
+        updBtn.textContent = `Update to ${nextVerTag}`;
+        updBtn.addEventListener("click", (ev) => {
+          ev?.preventDefault?.();
+          handlers?.onXanaduUpdate?.(tok, st.latestVersion, st);
+        });
+        figcaption.append(updBtn);
+      }
+
+      const bodyDiv = doc.createElement("div");
+      bodyDiv.className = "xanadu-transclusion-body";
+      bodyDiv.textContent = st.bodyText;
+
+      figure.append(figcaption);
+      figure.append(bodyDiv);
+      parent.append(figure);
+    } else if ((tok.kind || tok.type) === "stage-link") {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "stage-portal-link";
+      btn.dataset.stageHandle = tok.handle;
+      btn.dataset.stageSlug = tok.siteSlug;
+      btn.dataset.stageRoom = tok.roomSlug;
+      btn.textContent = tok.label;
+      btn.addEventListener("click", (ev) => {
+        ev?.preventDefault?.();
+        handlers?.onStageLink?.(tok);
+      });
+      parent.append(btn);
     } else if (tok.kind === "wikilink") {
       const a = doc.createElement("a");
       if (tok.resolved) {

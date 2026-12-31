@@ -917,4 +917,172 @@ assert.equal(writeWorldIdToLocation("blog-wiki"), false);
   }
 }
 
+// ===========================================================================
+// Part D: Track 5 (11-World Bar Drinks, Workbench, Terminal, open screen) & Track 6 Xanadu
+// ===========================================================================
+
+// D1. All 15 drinks (12 portal pours covering all 10 other worlds across 3 flights) + Guest Taps + Workbench Desk + Lighter Fluid return
+{
+  let s = initWorld("leftys-bar");
+  s = runCommand(s, "take id card").state;
+  s = runCommand(s, "use id card").state;
+
+  const menuRes = runCommand(s, "use bar menu");
+  assert.equal(menuRes.ok, true);
+  assert.ok(menuRes.messages[0].includes("Web & Editorial"));
+  assert.ok(menuRes.messages[0].includes("Business & Enterprise"));
+  assert.ok(menuRes.messages[0].includes("Adventure & Simulation"));
+  assert.ok(menuRes.messages[0].includes("Guest Taps"));
+
+  const guestTapsRes = runCommand(s, "use guest taps");
+  assert.equal(guestTapsRes.ok, true);
+  assert.ok(guestTapsRes.messages[0].includes("/api/sites/public"));
+
+  const leftyDrinksRes = runCommand(runAction(s, "travel", "leftys-bar").state, "talk to lefty about drinks");
+  assert.equal(leftyDrinksRes.ok, true);
+  for (const drinkName of [
+    "Editorial Espresso",
+    "Workshop Matcha",
+    "Chirp Fizz",
+    "Syndication Stout",
+    "Client Cold Brew",
+    "Rolodex Spritzer",
+    "Workgroup Coffee",
+    "Handbook Earl Grey",
+    "Frontier Whiskey",
+    "Parisian Champagne",
+    "Bohemian Absinthe",
+    "Nordic Schnapps",
+    "Reserve Bourbon",
+  ]) {
+    assert.ok(leftyDrinksRes.messages[0].includes(drinkName), `Lefty drinks reply missing ${drinkName}`);
+  }
+
+  const allDrinks = exportState(s).things.filter((t) => t.kind === "drink");
+  assert.equal(allDrinks.length, 15, `Expected 15 drinks in leftys-bar, got ${allDrinks.length}`);
+
+  const portalPours = [
+    ["leftys-bar", "editorial-espresso", "blog-wiki", "/site"],
+    ["leftys-bar", "workshop-matcha", "webapp-tutorial", "/blog"],
+    ["leftys-bar", "chirp-fizz", "chirper", "/chirps"],
+    ["leftys-bar", "syndication-stout", "rss-reader", "/inbox"],
+    ["leftys-bar", "rolodex-spritzer", "tiny-linkedin", "/lobby"],
+    ["leftys-bar", "frontier-whiskey", "oregon-trail", "/independence"],
+    ["leftys-bar", "parisian-champagne", "where-is-larry", "/paris"],
+    ["leftys-bar", "bohemian-absinthe", "where-is-larry", "/prague"],
+    ["leftys-bar", "nordic-schnapps", "where-is-larry", "/oslo"],
+    ["vip-lounge", "client-cold-brew", "client-homepage", "/studio"],
+    ["vip-lounge", "workgroup-coffee", "nsfw-catalog", "/catalog"],
+    ["vip-lounge", "handbook-earl-grey", "corporate-wiki", "/"],
+  ];
+
+  const reachedWorlds = new Set();
+  for (const [roomId, drinkId, targetWorld, targetRoute] of portalPours) {
+    const inRoom = runAction(s, "travel", roomId);
+    assert.equal(inRoom.ok, true, `Failed to travel to ${roomId}`);
+    const pourRes = runAction(inRoom.state, "use", drinkId);
+    assert.equal(pourRes.ok, true, `Failed to use portal drink ${drinkId}`);
+    const tpDiff = pourRes.diffs.find((d) => d.type === "teleport");
+    assert.ok(tpDiff, `Expected teleport diff for ${drinkId}, got diffs=${JSON.stringify(pourRes.diffs)}`);
+    assert.equal(tpDiff.worldId, targetWorld);
+    assert.equal(tpDiff.roomRoute, targetRoute);
+    reachedWorlds.add(targetWorld);
+
+    // Lighter Fluid in sibling worlds returns back to leftys-bar /bar
+    if (["blog-wiki", "tiny-linkedin", "oregon-trail", "where-is-larry", "chirper", "rss-reader"].includes(targetWorld)) {
+      const destState = initWorld(targetWorld);
+      const lfRes = runAction(destState, "use", "lighter-fluid");
+      assert.equal(lfRes.ok, true, `Lighter Fluid failed in ${targetWorld}`);
+      const returnDiff = lfRes.diffs.find((d) => d.type === "teleport");
+      assert.ok(returnDiff, `Expected return teleport diff for Lighter Fluid in ${targetWorld}`);
+      assert.equal(returnDiff.worldId, "leftys-bar");
+      assert.equal(returnDiff.roomRoute, "/bar");
+    }
+  }
+  assert.equal(reachedWorlds.size, 10, "All 10 non-hub bundled worlds must be reachable via Bar drinks");
+
+  // Workbench Desk in /office
+  const officeRes = runAction(s, "travel", "larrys-office");
+  assert.equal(officeRes.ok, true);
+  assert.equal(officeRes.scene.room.route, "/office");
+  const wbUse = runAction(officeRes.state, "use", "workbench-desk");
+  assert.equal(wbUse.ok, true);
+  assert.deepEqual(
+    wbUse.diffs.find((d) => d.type === "open-screen"),
+    { type: "open-screen", tab: "spec", mode: "", kind: "" },
+  );
+  for (const topic of ["spec", "publish", "media", "self-host"]) {
+    const wbTopic = runCommand(officeRes.state, `open ${topic}`);
+    assert.equal(wbTopic.ok, true);
+    assert.deepEqual(
+      wbTopic.diffs.find((d) => d.type === "open-screen"),
+      { type: "open-screen", tab: topic, mode: "", kind: "" },
+    );
+  }
+}
+
+// D2. Include "terminal". across the 6 project worlds & open screen "spec"/"template"/"shell"
+{
+  for (const wid of ["blog-wiki", "corporate-wiki", "tiny-linkedin", "nsfw-catalog", "client-homepage", "webapp-tutorial"]) {
+    const st = initWorld(wid);
+    const sc = getScene(st);
+    const term = sc.things.find((t) => t.id === "terminal");
+    assert.ok(term, `Expected Terminal placed in initial room of ${wid}`);
+    const useTerm = runAction(st, "use", "terminal");
+    assert.equal(useTerm.ok, true, `use terminal failed in ${wid}`);
+    assert.deepEqual(
+      useTerm.diffs.find((d) => d.type === "open-screen"),
+      { type: "open-screen", tab: "form", mode: "", kind: "" },
+    );
+  }
+
+  const screenSrc = `#lang lsl
+Title is "Screen Tabs Smoke".
+Lobby is a room at "/lobby".
+Desk is a scenery in Lobby.
+The player starts in Lobby.
+Instead of using Desk: open screen "spec".
+Instead of examining Desk: open screen "template".
+Instead of talking to Desk: open screen "shell".
+`;
+  const compiled = compileLsl(screenSrc);
+  assert.equal(compiled.ok, true);
+  const st = initCustomWorld(screenSrc, "screen-tabs-smoke");
+  assert.deepEqual(
+    runAction(st, "use", "desk").diffs.find((d) => d.type === "open-screen"),
+    { type: "open-screen", tab: "spec", mode: "", kind: "" },
+  );
+  assert.deepEqual(
+    runAction(st, "examine", "desk").diffs.find((d) => d.type === "open-screen"),
+    { type: "open-screen", tab: "template", mode: "", kind: "" },
+  );
+  assert.deepEqual(
+    runAction(st, "talk", "desk").diffs.find((d) => d.type === "open-screen"),
+    { type: "open-screen", tab: "shell", mode: "", kind: "" },
+  );
+}
+
+// D3. Xanadu compileLsl round-trip (Include stage, Link exit, Transclude + sha256)
+{
+  const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const xanaduSrc = `#lang lsl
+Title is "Xanadu JS Roundtrip".
+Lobby is a room at "/lobby".
+The player starts in Lobby.
+Include stage "@ada/garden-world/courtyard" at "/portal/garden" east of Lobby.
+Link exit west to "@bob/tea-house/parlor" of Lobby.
+Transclude kinds from "@ada/garden-world@v2" sha256 "${sha}".
+`;
+  const compiled = compileLsl(xanaduSrc);
+  assert.equal(compiled.ok, true);
+  assertPlainJsValue(compiled.blueprint, "xanadu.blueprint");
+  assert.equal(compiled.blueprint.stageLinks.length, 2);
+  assert.equal(compiled.blueprint.stageLinks[0].kind, "include-stage");
+  assert.equal(compiled.blueprint.stageLinks[0].mountRoute, "/portal/garden");
+  assert.equal(compiled.blueprint.stageLinks[1].kind, "link-exit");
+  assert.equal(compiled.blueprint.transclusions.length, 1);
+  assert.equal(compiled.blueprint.transclusions[0].version, 2);
+  assert.equal(compiled.blueprint.transclusions[0].sha256, sha);
+}
+
 console.log("smoke_v2_worlds.mjs: all assertions passed");

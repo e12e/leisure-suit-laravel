@@ -11,7 +11,11 @@ import {
   readPublishedSiteFromLocation,
   readRoomRouteFromLocation,
 } from "./transport.js";
-import { initSpeechControls } from "./speech.js";
+import {
+  computeTextOnlyHash,
+  computeVoiceClipHash,
+  initSpeechControls,
+} from "./speech.js";
 import { initQuickAudioControls } from "./audio-quick.js";
 import {
   createUtilityTabsController,
@@ -69,7 +73,7 @@ import {
 } from "./modes/helpers.js";
 import { fallbackMarkdownExcerpt, fallbackMarkdownToc } from "./modes/markdown.js";
 import { initPwaControls } from "./pwa.js";
-import { saveSiteSyncMeta } from "./storage.js";
+import { loadUserMedia, saveSiteSyncMeta } from "./storage.js";
 
 let authModulePromise = null;
 let syncModulePromise = null;
@@ -149,6 +153,10 @@ const appState = {
   previousRoomId: null,
   forceSpawnReset: true,
   bootReady: false,
+  portalReturnStack: [],
+  activeSiteMeta: null,
+  voiceoverPacks: [],
+  activeVoiceoverPack: null,
 };
 
 const dom = {
@@ -197,6 +205,8 @@ const dom = {
   gameStatusHud: document.getElementById("game-status-hud"),
   stageDescription: document.getElementById("stage-description"),
   roomRouteCaption: document.getElementById("room-route-caption"),
+  stagePortalReturnBtn: document.getElementById("stage-portal-return-btn"),
+  surfacePortalReturnBtn: document.getElementById("surface-portal-return-btn"),
   stageOpenBrowseBtn: document.getElementById("stage-open-browse-btn"),
   stageFrame: document.getElementById("stage-frame"),
   stageFullscreenBtn: document.getElementById("stage-fullscreen-btn"),
@@ -262,6 +272,7 @@ const dom = {
   computerDialog: document.getElementById("computer-dialog"),
   computerDialogTitle: document.getElementById("computer-dialog-title"),
   computerDialogBody: document.getElementById("computer-dialog-body"),
+  computerStepBackBtn: document.getElementById("computer-step-back-btn"),
   computerCloseBtn: document.getElementById("computer-close-btn"),
   posterDialog: document.getElementById("poster-dialog"),
   posterDialogTitle: document.getElementById("poster-dialog-title"),
@@ -1137,6 +1148,620 @@ function renderSurfaceChrome(scene, sitemap = null) {
   }
 }
 
+const PORTAL_STACK_STORAGE_KEY = "lsl:portal-return-stack";
+const PORTAL_STACK_MAX = 16;
+
+function resolveEdgeRequestUrl(relativePath) {
+  const cleanRel = String(relativePath || "").replace(/^\.\//, "").replace(/^\/+/, "");
+  const authEdge = appState.authController?.getState?.()?.edgeUrl;
+  const configured = authEdge || getConfiguredEdgeUrl();
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return `${configured.replace(/\/+$/, "")}/${cleanRel}`;
+  }
+  return `./${cleanRel}`;
+}
+
+async function fetchEdgeJson(relativePath, init = {}) {
+  const url = resolveEdgeRequestUrl(relativePath);
+  try {
+    const res = await fetch(url, {
+      credentials: "include",
+      headers: {
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...(init.headers || {}),
+      },
+      ...init,
+    });
+    const json = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, json, error: json?.error || null };
+  } catch (err) {
+    return { ok: false, status: 0, json: null, error: err?.message || "Network request failed." };
+  }
+}
+
+function savePortalReturnStackToSession() {
+  try {
+    const compact = appState.portalReturnStack.map((item) => ({
+      handle: item.handle || "",
+      slug: item.slug || "",
+      worldId: item.worldId || "",
+      roomId: item.roomId || "",
+      roomRoute: item.roomRoute || "/",
+      worldTitle: item.worldTitle || "",
+      sourceKind: item.sourceKind || "local",
+    }));
+    globalThis.sessionStorage?.setItem?.(PORTAL_STACK_STORAGE_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function updatePortalReturnButtons() {
+  const stack = appState.portalReturnStack;
+  const top = stack.length > 0 ? stack[stack.length - 1] : null;
+  const label = top
+    ? `Return to ${top.worldTitle || top.slug || top.worldId || "Source World"}`
+    : "Return to Source World";
+  if (dom.stagePortalReturnBtn) {
+    dom.stagePortalReturnBtn.hidden = !top;
+    dom.stagePortalReturnBtn.textContent = label;
+  }
+  if (dom.surfacePortalReturnBtn) {
+    dom.surfacePortalReturnBtn.hidden = !top;
+    dom.surfacePortalReturnBtn.textContent = top ? `Return (${top.worldTitle || top.slug || "Back"})` : "Return";
+  }
+  if (appState.scene && typeof appState.scene === "object") {
+    appState.scene.portalReturnStack = stack.slice();
+  }
+}
+
+function parseStagePortalTarget(target) {
+  if (target && typeof target === "object") {
+    return {
+      handle: String(target.handle || "").replace(/^@/, "").trim(),
+      slug: String(target.slug || target.siteSlug || "").trim(),
+      room: String(target.room || target.roomSlug || target.targetRoom || target.roomId || "").trim(),
+    };
+  }
+  const raw = String(target || "").trim();
+  const m = raw.match(/(?:\[\[world:)?@?([a-z0-9._-]+)\/([a-z0-9._-]+)(?:\/([^\]]+))?\]?\]?/i);
+  if (!m) return { handle: "", slug: "", room: "" };
+  return { handle: m[1] || "", slug: m[2] || "", room: (m[3] || "").trim() };
+}
+
+async function resolveActiveSiteHandleAndSlug() {
+  if (appState.activeSiteMeta?.handle && appState.activeSiteMeta?.slug) {
+    return { handle: appState.activeSiteMeta.handle, slug: appState.activeSiteMeta.slug };
+  }
+  const locSite = readPublishedSiteFromLocation();
+  if (locSite?.handle && locSite?.slug) return locSite;
+  const auth = appState.authController?.getState?.();
+  if (auth?.user?.handle && auth?.publish?.slug) {
+    return { handle: auth.user.handle, slug: auth.publish.slug };
+  }
+  return null;
+}
+
+async function loadVoiceoverPacksForSite(siteRef = null) {
+  const target = siteRef || (await resolveActiveSiteHandleAndSlug());
+  if (!target?.handle || !target?.slug) {
+    appState.voiceoverPacks = [];
+    appState.quickAudioController?.syncVoiceoverPacks?.([], "builtin:heart-v3");
+    return [];
+  }
+  const res = await fetchEdgeJson(
+    `./api/sites/public/${encodeURIComponent(target.handle)}/${encodeURIComponent(target.slug)}/voiceover-packs`,
+  );
+  const packs = res.ok && Array.isArray(res.json?.packs) ? res.json.packs : [];
+  appState.voiceoverPacks = packs;
+  const activeId = appState.activeVoiceoverPack?.id || "builtin:heart-v3";
+  const matched = packs.find((p) => String(p.id) === String(activeId)) || null;
+  if (!matched && activeId !== "builtin:heart-v3") {
+    appState.activeVoiceoverPack = null;
+  }
+  appState.quickAudioController?.syncVoiceoverPacks?.(
+    packs,
+    matched ? matched.id : "builtin:heart-v3",
+  );
+  window.dispatchEvent(
+    new CustomEvent("lsl:voiceover-packs", {
+      detail: { packs, activePackId: matched ? matched.id : "builtin:heart-v3" },
+    }),
+  );
+  return packs;
+}
+
+function setVoiceoverPack(packOrId) {
+  if (!packOrId || packOrId === "builtin:heart-v3" || packOrId?.id === "builtin:heart-v3") {
+    appState.activeVoiceoverPack = null;
+    return null;
+  }
+  const pack =
+    typeof packOrId === "string"
+      ? appState.voiceoverPacks.find((p) => String(p.id) === packOrId) || null
+      : packOrId;
+  appState.activeVoiceoverPack = pack || null;
+  return appState.activeVoiceoverPack;
+}
+
+async function enterStagePortal(target) {
+  const parsed = parseStagePortalTarget(target);
+  if (!parsed.handle || !parsed.slug) {
+    return { ok: false, error: "Invalid stage portal target." };
+  }
+  const currentSnapshot = {
+    handle: appState.activeSiteMeta?.handle || "",
+    slug: appState.activeSiteMeta?.slug || "",
+    siteId: appState.activeSiteMeta?.id || "",
+    worldId: getActiveWorldIdFallback(),
+    roomId: appState.scene?.room?.id || "",
+    roomRoute: appState.scene?.room?.route || "/",
+    worldTitle: appState.scene?.title || getActiveWorldIdFallback(),
+    lslSource: appState.scene?.lslSource || appState.blueprint?.lslSource || "",
+    stateSnapshot: appState.transport?.exportState ? await appState.transport.exportState().catch(() => null) : null,
+    sourceKind: appState.activeSiteMeta?.slug ? "published" : "local",
+  };
+
+  const query = parsed.room ? `?room=${encodeURIComponent(parsed.room)}` : "";
+  const resp = await fetchEdgeJson(
+    `./api/sites/public/${encodeURIComponent(parsed.handle)}/${encodeURIComponent(parsed.slug)}/stage${query}`,
+  );
+  if (!resp.ok || !resp.json?.ok) {
+    const reason =
+      resp.status === 451
+        ? `Stage unavailable (quarantined: ${resp.json?.quarantine_reason || "moderation hold"}).`
+        : resp.json?.error || `Could not open @${parsed.handle}/${parsed.slug}.`;
+    announceAlert(reason);
+    appendTranscriptEntry(`[PORTAL @${parsed.handle}/${parsed.slug}]`, {
+      ok: false,
+      status: resp.status || 404,
+      messages: [reason],
+      diffs: [],
+    });
+    return { ok: false, status: resp.status, quarantined: resp.status === 451, error: reason };
+  }
+
+  const stageData = resp.json;
+  appState.portalReturnStack = [...appState.portalReturnStack, currentSnapshot].slice(-PORTAL_STACK_MAX);
+  savePortalReturnStackToSession();
+
+  let loaded = null;
+  if (typeof stageData.lsl_source === "string" && stageData.lsl_source.trim()) {
+    loaded = await loadCustomWorld(stageData.lsl_source, stageData.slug || parsed.slug, {
+      preserveMode: true,
+    });
+  }
+  if ((!loaded || !loaded.ok) && stageData.state_json) {
+    loaded = await importPublishedState({
+      ...stageData.state_json,
+      ...(stageData.lsl_source ? { lslSource: stageData.lsl_source } : {}),
+    });
+  }
+  if (!loaded || !loaded.ok) {
+    appState.portalReturnStack.pop();
+    savePortalReturnStackToSession();
+    updatePortalReturnButtons();
+    const errMsg = loaded?.messages?.[0] || "Target stage LSL failed pure sandbox compilation.";
+    announceAlert(errMsg);
+    return { ok: false, error: errMsg };
+  }
+
+  appState.activeSiteMeta = {
+    id: stageData.site_id || "",
+    handle: stageData.handle || parsed.handle,
+    slug: stageData.slug || parsed.slug,
+    title: stageData.title || parsed.slug,
+    version: Number(stageData.version || 1),
+  };
+
+  const targetRoom = parsed.room || stageData.requested_room || stageData.entry_room || "";
+  if (targetRoom && targetRoom !== appState.scene?.room?.id) {
+    await travelToRoom(targetRoom).catch(() => null);
+  }
+  if (Array.isArray(stageData.voiceover_packs)) {
+    appState.voiceoverPacks = stageData.voiceover_packs;
+    appState.quickAudioController?.syncVoiceoverPacks?.(
+      stageData.voiceover_packs,
+      appState.activeVoiceoverPack?.id || "builtin:heart-v3",
+    );
+  } else {
+    void loadVoiceoverPacksForSite({ handle: parsed.handle, slug: parsed.slug });
+  }
+  updatePortalReturnButtons();
+  const msg = `Entered stage @${parsed.handle}/${parsed.slug}${targetRoom ? ` (${targetRoom})` : ""}.`;
+  appendTranscriptEntry(`[STAGE PORTAL]`, { ok: true, status: 200, messages: [msg], diffs: [] });
+  announce(msg);
+  return { ok: true, scene: appState.scene, message: msg };
+}
+
+async function returnFromStagePortal() {
+  if (appState.portalReturnStack.length === 0) {
+    return { ok: false, message: "No source world on portal return stack." };
+  }
+  const prev = appState.portalReturnStack.pop();
+  savePortalReturnStackToSession();
+
+  if (prev.sourceKind === "published" && prev.lslSource) {
+    await loadCustomWorld(prev.lslSource, prev.slug || prev.worldId, { preserveMode: true });
+  } else if (prev.stateSnapshot) {
+    await importPublishedState(prev.stateSnapshot);
+  } else if (prev.worldId) {
+    await selectWorld(prev.worldId, { preserveMode: true });
+  }
+
+  if (prev.roomId && prev.roomId !== appState.scene?.room?.id) {
+    await travelToRoom(prev.roomId).catch(() => null);
+  }
+  appState.activeSiteMeta =
+    prev.handle && prev.slug
+      ? { id: prev.siteId || "", handle: prev.handle, slug: prev.slug, title: prev.worldTitle || "" }
+      : null;
+  updatePortalReturnButtons();
+  void loadVoiceoverPacksForSite();
+  const msg = `Returned to ${prev.worldTitle || prev.worldId || "source world"}.`;
+  appendTranscriptEntry("[PORTAL RETURN]", { ok: true, status: 200, messages: [msg], diffs: [] });
+  announce(msg);
+  return { ok: true, scene: appState.scene, message: msg };
+}
+
+async function computeUtf8Sha256Hex(text) {
+  const bytes = new TextEncoder().encode(String(text ?? ""));
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle && typeof subtle.digest === "function") {
+    try {
+      const digest = await subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+async function resolveXanaduTransclusion({ handle, slug, recordSlug, version = null, sha256 = "" }) {
+  if (!handle || !slug || !recordSlug) {
+    return { ok: false, status: 400, error: "Invalid transclusion reference." };
+  }
+  const qs = new URLSearchParams();
+  if (version !== null && version !== undefined && String(version).trim() !== "") {
+    qs.set("version", String(version).replace(/^v/i, ""));
+  }
+  const cleanPinSha = String(sha256 || "").trim().toLowerCase();
+  if (cleanPinSha) qs.set("sha256", cleanPinSha);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const resp = await fetchEdgeJson(
+    `./api/sites/public/${encodeURIComponent(handle)}/${encodeURIComponent(slug)}/transclude/${encodeURIComponent(recordSlug)}${suffix}`,
+  );
+  if (!resp.ok || !resp.json?.ok) {
+    return {
+      ok: false,
+      status: resp.status,
+      quarantined: resp.status === 451 || Boolean(resp.json?.quarantined),
+      tombstone: resp.status === 404 || resp.status === 451,
+      integrityMismatch: resp.status === 409,
+      error:
+        resp.status === 451
+          ? `Transcluded record quarantined (${resp.json?.quarantine_reason || "moderation hold"}).`
+          : resp.status === 409
+            ? "Integrity checksum mismatch against pinned sha256."
+            : resp.json?.error || "Transcluded record unavailable.",
+      json: resp.json,
+    };
+  }
+  if (cleanPinSha) {
+    const contentText = String(resp.json.content_markdown ?? "");
+    const computedSha = await computeUtf8Sha256Hex(contentText);
+    const serverSha = String(resp.json.sha256 || "").trim().toLowerCase();
+    if ((computedSha && computedSha !== cleanPinSha) || (serverSha && serverSha !== cleanPinSha)) {
+      return {
+        ok: false,
+        status: 409,
+        integrityMismatch: true,
+        error: "Integrity checksum mismatch against pinned sha256.",
+        json: resp.json,
+      };
+    }
+  }
+  return { ok: true, status: 200, data: resp.json };
+}
+
+function renderTransclusionIntoNode(el, result, ref, onReload) {
+  const doc = el.ownerDocument || document;
+  el.classList.remove("is-loading");
+  const isFigureHost = String(el.tagName || "").toUpperCase() === "FIGURE";
+  const baseSrc = `@${ref.handle}/${ref.slug}/p/${ref.recordSlug}`;
+
+  if (!result?.ok) {
+    el.classList.add("xanadu-tombstone");
+    if (result?.integrityMismatch) {
+      el.classList.add("xanadu-hash-mismatch");
+    }
+    const existingCaption = el.querySelector?.(":scope > figcaption.xanadu-attribution");
+    const existingBody = el.querySelector?.(":scope > .xanadu-transclusion-body");
+    const msgText = result?.integrityMismatch
+      ? "[Transclusion blocked: SHA-256 checksum mismatch]"
+      : `[Transclusion unavailable: ${baseSrc} quarantined or unpublished]`;
+    if (isFigureHost && existingCaption && existingBody) {
+      existingBody.textContent = msgText;
+      return;
+    }
+    const bodyEl = doc.createElement("div");
+    bodyEl.className = result?.integrityMismatch
+      ? "xanadu-transclusion-body xanadu-mismatch"
+      : "xanadu-transclusion-body";
+    bodyEl.textContent = msgText;
+    if (isFigureHost) {
+      const cap = doc.createElement("figcaption");
+      cap.className = "xanadu-attribution";
+      const badge = doc.createElement("span");
+      badge.className = "xanadu-origin-badge";
+      badge.textContent = `${baseSrc}${ref.version ? `@v${String(ref.version).replace(/^v/i, "")}` : ""}`;
+      cap.append(badge);
+      el.replaceChildren(cap, bodyEl);
+    } else {
+      const box = doc.createElement("div");
+      box.className = result?.integrityMismatch ? "xanadu-mismatch" : "xanadu-tombstone";
+      box.append(bodyEl);
+      el.replaceChildren(box);
+    }
+    return;
+  }
+
+  el.classList.remove("xanadu-tombstone", "xanadu-hash-mismatch", "is-tombstone");
+  const d = result.data;
+  const originText = `@${d.handle}/${d.slug}/p/${d.record_slug}@v${d.pinned_version}`;
+
+  const caption = doc.createElement("figcaption");
+  caption.className = "xanadu-attribution xanadu-provenance";
+
+  const provBtn = doc.createElement("button");
+  provBtn.type = "button";
+  provBtn.className = "action-btn xanadu-origin-badge xanadu-provenance-btn";
+  provBtn.dataset.action = "stage-portal";
+  provBtn.dataset.xanaduOrigin = originText;
+  provBtn.textContent = originText;
+  provBtn.addEventListener("click", () => {
+    void enterStagePortal({ handle: d.handle, slug: d.slug, room: "" });
+  });
+  caption.append(provBtn);
+
+  if (d.sha256) {
+    const shaPill = doc.createElement("span");
+    shaPill.className = "route-pill";
+    shaPill.textContent = `sha256:${String(d.sha256).slice(0, 10)}`;
+    caption.append(shaPill);
+  }
+
+  if (Number(d.latest_version) > Number(d.pinned_version)) {
+    const updBtn = doc.createElement("button");
+    updBtn.type = "button";
+    updBtn.className = "action-btn xanadu-update-btn";
+    updBtn.dataset.xanaduUpdate = `v${d.latest_version}`;
+    updBtn.textContent = `Update to v${d.latest_version}`;
+    updBtn.addEventListener("click", async () => {
+      updBtn.disabled = true;
+      const nextRes = await resolveXanaduTransclusion({
+        handle: d.handle,
+        slug: d.slug,
+        recordSlug: d.record_slug,
+        version: d.latest_version,
+      });
+      renderTransclusionIntoNode(el, nextRes, ref, onReload);
+      if (typeof onReload === "function") onReload(nextRes);
+    });
+    caption.append(updBtn);
+  }
+
+  const bodyEl = doc.createElement("div");
+  bodyEl.className = "xanadu-transclusion-body";
+  const bodyLines = String(d.content_markdown || "").split(/\n{2,}/);
+  for (const paraText of bodyLines) {
+    if (!paraText.trim()) continue;
+    const p = doc.createElement("p");
+    p.textContent = paraText.trim();
+    bodyEl.append(p);
+  }
+  if (!bodyEl.firstChild) {
+    const emptyP = doc.createElement("p");
+    emptyP.textContent = d.title || ref.recordSlug;
+    bodyEl.append(emptyP);
+  }
+
+  if (isFigureHost) {
+    el.replaceChildren(caption, bodyEl);
+  } else {
+    const figure = doc.createElement("figure");
+    figure.className = "xanadu-transclusion-card";
+    figure.append(caption, bodyEl);
+    el.replaceChildren(figure);
+  }
+}
+
+function parseXanaduRefFromNode(node) {
+  const rawSource =
+    node.dataset.xanaduSource ||
+    node.dataset.xanaduTarget ||
+    node.textContent ||
+    "";
+  const parsedMatch = String(rawSource).match(
+    /@?([a-z0-9._-]+)\/([a-z0-9._-]+)(?:\/p)?\/([a-z0-9._-]+)(?:@v?(\d+))?(?:[#?&]sha256[:=]([a-f0-9]+))?/i,
+  );
+  const rawVer = node.dataset.xanaduVersion || node.dataset.version || parsedMatch?.[4] || "";
+  const rawSha = node.dataset.xanaduSha256 || node.dataset.sha256 || parsedMatch?.[5] || "";
+  return {
+    handle: node.dataset.handle || parsedMatch?.[1] || "",
+    slug: node.dataset.slug || parsedMatch?.[2] || "",
+    recordSlug: node.dataset.recordSlug || parsedMatch?.[3] || "",
+    version: rawVer ? String(rawVer).replace(/^v/i, "") : null,
+    sha256: String(rawSha || "").replace(/^#?sha256[:=]/i, "").trim(),
+  };
+}
+
+async function hydrateXanaduTransclusions(rootEl, opts = {}) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
+  const nodes = Array.from(rootEl.querySelectorAll(".xanadu-transclusion"));
+  for (const node of nodes) {
+    if (node.dataset.xanaduHydrated === "true") continue;
+    node.dataset.xanaduHydrated = "true";
+    const ref = parseXanaduRefFromNode(node);
+    if (!ref.handle || !ref.slug || !ref.recordSlug) continue;
+    node.classList.add("is-loading");
+    const result = await resolveXanaduTransclusion(ref);
+    renderTransclusionIntoNode(node, result, ref, opts.onUpdated);
+  }
+}
+
+function resolveActiveSiteIdForApi(explicitId = "") {
+  const auth = appState.authController?.getState?.();
+  return (
+    explicitId ||
+    appState.activeSiteMeta?.id ||
+    auth?.publish?.siteId ||
+    auth?.sites?.[0]?.id ||
+    ""
+  );
+}
+
+async function forkCurrentWorld({ specSource = "" } = {}) {
+  const siteId = resolveActiveSiteIdForApi();
+  if (siteId) {
+    const resp = await fetchEdgeJson(`./api/sites/${encodeURIComponent(siteId)}/fork`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: `${appState.scene?.title || "World"} (Fork)`,
+        ...(specSource ? { lsl_source: specSource } : {}),
+      }),
+    });
+    if (resp.ok && resp.json?.ok && resp.json.site) {
+      const forkedSite = resp.json.site;
+      const forkedLsl =
+        resp.json.snapshot?.lslSource ||
+        forkedSite.lslSource ||
+        specSource ||
+        appState.scene?.lslSource ||
+        "";
+      appState.activeSiteMeta = {
+        id: forkedSite.id,
+        handle: forkedSite.handle || appState.authController?.getState?.()?.user?.handle || "",
+        slug: forkedSite.slug,
+        title: forkedSite.title || appState.scene?.title || "Fork",
+        version: Number(forkedSite.version || 1),
+      };
+      if (forkedLsl) {
+        await loadCustomWorld(forkedLsl, forkedSite.slug, { preserveMode: true });
+      }
+      await appState.computerModal?.open?.(appState.scene, appState.blueprint, {
+        tab: "spec",
+        sitemap: appState.sitemap,
+      });
+      return {
+        ok: true,
+        site: forkedSite,
+        scene: appState.scene,
+        message: `Forked to @${appState.activeSiteMeta.handle || "you"}/${forkedSite.slug}.`,
+      };
+    }
+    if (resp.status === 401) {
+      return { ok: false, error: "Sign in with a passkey to create a cloud fork." };
+    }
+  }
+  const source =
+    specSource || appState.scene?.lslSource || appState.blueprint?.lslSource || "";
+  if (!source) {
+    return { ok: false, error: "No editable #lang lsl source available to fork." };
+  }
+  const forkSlug = `fork-${slugifyText(appState.scene?.title || getActiveWorldIdFallback()) || "world"}`;
+  const localRes = await loadCustomWorld(source, forkSlug, { preserveMode: true });
+  if (localRes?.ok) {
+    await appState.computerModal?.open?.(appState.scene, appState.blueprint, {
+      tab: "spec",
+      sitemap: appState.sitemap,
+    });
+    return {
+      ok: true,
+      scene: appState.scene,
+      message: `Opened local sandbox fork (${forkSlug}) in Card Spec.`,
+    };
+  }
+  return { ok: false, error: localRes?.messages?.[0] || "Could not fork world." };
+}
+
+async function fetchPatchesForSite(siteIdOverride = "") {
+  const siteId = resolveActiveSiteIdForApi(siteIdOverride);
+  if (!siteId) return { ok: true, patches: [] };
+  const resp = await fetchEdgeJson(`./api/sites/${encodeURIComponent(siteId)}/patches`);
+  if (!resp.ok) return { ok: false, patches: [], error: resp.error || "Failed to load patches." };
+  return { ok: true, patches: Array.isArray(resp.json?.patches) ? resp.json.patches : [] };
+}
+
+async function submitPatchForSite(payload = {}, siteIdOverride = "") {
+  const siteId = resolveActiveSiteIdForApi(siteIdOverride);
+  if (!siteId) return { ok: false, error: "Select or publish a target site first." };
+  const resp = await fetchEdgeJson(`./api/sites/${encodeURIComponent(siteId)}/patches`, {
+    method: "POST",
+    body: JSON.stringify({
+      patch_kind: payload.patch_kind || "lsl_diff",
+      title: payload.title || "Community patch",
+      summary: payload.summary || "",
+      lsl_patch_source: payload.lsl_patch_source || "",
+      payload: payload.payload || null,
+      base_version: Number(payload.base_version || appState.activeSiteMeta?.version || 1),
+      source_site_id: payload.source_site_id || appState.activeSiteMeta?.id || null,
+    }),
+  });
+  return resp.ok
+    ? { ok: true, patch: resp.json?.patch || null }
+    : { ok: false, error: resp.error || "Patch submission failed." };
+}
+
+async function mergePatchForSite(patchOrId, siteIdOverride = "") {
+  const siteId = resolveActiveSiteIdForApi(siteIdOverride);
+  const patchId = typeof patchOrId === "string" ? patchOrId : patchOrId?.id;
+  if (!siteId || !patchId) return { ok: false, error: "Missing site or patch id." };
+  const resp = await fetchEdgeJson(
+    `./api/sites/${encodeURIComponent(siteId)}/patches/${encodeURIComponent(patchId)}/merge`,
+    { method: "POST", body: "{}" },
+  );
+  return resp.ok
+    ? { ok: true, patch: resp.json?.patch || null, snapshot: resp.json?.snapshot || null }
+    : { ok: false, error: resp.error || "Merge gate rejected patch.", checks: resp.json?.checks };
+}
+
+async function rollbackPatchForSite(patchOrId, siteIdOverride = "") {
+  const siteId = resolveActiveSiteIdForApi(siteIdOverride);
+  const patchId = typeof patchOrId === "string" ? patchOrId : patchOrId?.id;
+  if (!siteId || !patchId) return { ok: false, error: "Missing site or patch id." };
+  const resp = await fetchEdgeJson(
+    `./api/sites/${encodeURIComponent(siteId)}/patches/${encodeURIComponent(patchId)}/rollback`,
+    { method: "POST", body: "{}" },
+  );
+  return resp.ok
+    ? { ok: true, patch: resp.json?.patch || null }
+    : { ok: false, error: resp.error || "Rollback failed." };
+}
+
+async function exportPatchForSite(patchOrId, siteIdOverride = "") {
+  const siteId = resolveActiveSiteIdForApi(siteIdOverride);
+  const patchId = typeof patchOrId === "string" ? patchOrId : patchOrId?.id;
+  if (!siteId || !patchId) return { ok: false, error: "Missing site or patch id." };
+  const resp = await fetchEdgeJson(
+    `./api/sites/${encodeURIComponent(siteId)}/patches/${encodeURIComponent(patchId)}/export`,
+  );
+  return resp.ok ? { ok: true, ...resp.json } : { ok: false, error: resp.error || "Export failed." };
+}
+
+async function previewPatchInSandbox(patch) {
+  const src = String(patch?.lslPatchSource || patch?.lsl_patch_source || "").trim();
+  if (!src) return { ok: true, message: "Record patch validated for sandbox preview." };
+  const compiled = await compileLsl(src);
+  if (compiled?.ok) return { ok: true, diagnostics: [] };
+  return {
+    ok: false,
+    error: compiled?.errors?.[0]?.message || "Patch LSL source failed sandbox compilation.",
+    diagnostics: compiled?.errors || [],
+  };
+}
+
 function renderScene(response) {
   if (!response) {
     return;
@@ -1185,6 +1810,7 @@ function renderScene(response) {
 
   updateHeaderTheme(worldId, scene);
   renderSurfaceChrome(scene, appState.sitemap);
+  updatePortalReturnButtons();
   renderStatusStrip(scene, response);
   renderVerbButtons(scene, appState.blueprint);
   renderHotspots(scene);
@@ -1237,7 +1863,7 @@ async function refreshSitemapAndViews() {
   appState.mapController?.updateModalIfOpen?.(appState.sitemap, theme);
   renderSurfaceChrome(appState.scene, appState.sitemap);
   if (appState.computerModal?.getState?.().open) {
-    appState.computerModal.setScene(appState.scene, appState.blueprint);
+    appState.computerModal.setScene(appState.scene, appState.blueprint, appState.sitemap);
   }
   appState.modesController?.renderActiveMode?.();
 }
@@ -1247,7 +1873,27 @@ async function refreshBlueprint() {
     return null;
   }
   try {
-    appState.blueprint = await appState.transport.getBlueprint(appState.transport.getWorldId());
+    const bp = await appState.transport.getBlueprint(appState.transport.getWorldId());
+    if (bp && Array.isArray(bp.rules)) {
+      const kindNames = new Set(
+        (Array.isArray(bp.kinds) ? bp.kinds : [])
+          .map((k) => String(k?.kind || k?.name || "").trim().toLowerCase())
+          .filter(Boolean),
+      );
+      for (const r of bp.rules) {
+        if (
+          r &&
+          Array.isArray(r.targetSpec) &&
+          r.targetSpec.length === 2 &&
+          r.targetSpec[0] === "id" &&
+          typeof r.targetSpec[1] === "string" &&
+          !kindNames.has(r.targetSpec[1].toLowerCase())
+        ) {
+          r.targetSpec = r.targetSpec[1];
+        }
+      }
+    }
+    appState.blueprint = bp;
   } catch {
     appState.blueprint = null;
   }
@@ -1294,9 +1940,19 @@ async function handleResponseSideEffects(res, opts = {}) {
   if (openScreenDiff) {
     if (readStandaloneConfig()?.surface === "game") {
       const tab = String(openScreenDiff.tab || "form").trim().toLowerCase();
+      const mode = String(openScreenDiff.mode || "").trim().toLowerCase();
       if (tab === "media") {
         appState.mediaCapture?.openVoiceoverRecorder?.({
           scene: res?.scene || appState.scene,
+        });
+      } else if (
+        ["form", "datasheet", "modern", "template", "spec", "vintage", "shell"].includes(tab)
+      ) {
+        await appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
+          tab,
+          mode: mode || "browse",
+          kind: openScreenDiff.kind || "",
+          sitemap: appState.sitemap,
         });
       }
     } else {
@@ -1335,19 +1991,49 @@ async function handleResponseSideEffects(res, opts = {}) {
           scene: res?.scene || appState.scene,
         });
       } else {
-        appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
+        await appState.computerModal?.open?.(res?.scene || appState.scene, appState.blueprint, {
           tab,
           mode: mode || "browse",
           kind: openScreenDiff.kind || "",
+          sitemap: appState.sitemap,
         });
       }
     }
+  }
+  const stagePortalDiff = diffs.find(
+    (d) => d?.type === "stage-portal" && d?.handle && (d?.siteSlug || d?.slug),
+  );
+  if (stagePortalDiff) {
+    await enterStagePortal({
+      handle: stagePortalDiff.handle,
+      slug: stagePortalDiff.siteSlug || stagePortalDiff.slug,
+      room: stagePortalDiff.targetRoom || stagePortalDiff.room || "",
+    });
   }
   const teleportDiff = diffs.find((d) => d?.type === "teleport" && d?.worldId);
   if (teleportDiff) {
     await teleportToWorldRoute(teleportDiff.worldId, teleportDiff.roomRoute || "/", {
       preserveMode: opts.preserveMode !== false,
     });
+  }
+  const msgs = Array.isArray(res?.messages) ? res.messages : [];
+  if (res?.ok && msgs.some((m) => String(m).includes("/api/sites/public"))) {
+    const publicResp = await fetchEdgeJson("./api/sites/public");
+    if (publicResp.ok && Array.isArray(publicResp.json?.sites)) {
+      const publicSites = publicResp.json.sites;
+      const summaryLines = publicSites.length
+        ? publicSites
+            .slice(0, 10)
+            .map((s) => `@${s.handle || "user"}/${s.slug} — ${s.title || s.slug}`)
+        : ["No public community worlds published yet."];
+      appendTranscriptEntry("[COMMUNITY SITES]", {
+        ok: true,
+        status: 200,
+        messages: summaryLines,
+        diffs: [],
+      });
+      announce(summaryLines[0]);
+    }
   }
 }
 
@@ -1596,6 +2282,15 @@ async function executeCommandString(cmdText) {
   if (!trimmed || !appState.transport) {
     return null;
   }
+  if (trimmed.toLowerCase() === "return" && appState.portalReturnStack.length > 0) {
+    const portalRes = await returnFromStagePortal();
+    return {
+      ok: Boolean(portalRes?.ok),
+      handledLocally: true,
+      messages: [portalRes?.message || "Returned to source world."],
+      scene: appState.scene,
+    };
+  }
   const posterIntent = parsePosterCustomizeCommand(trimmed);
   if (posterIntent.matched) {
     const targetThing = findPosterThingInScene(posterIntent.targetNeedle, appState.scene);
@@ -1732,6 +2427,8 @@ async function selectWorld(worldId, opts = {}) {
   const prevMode = appState.modesController?.getMode?.() || "adventure";
   const res = await appState.transport.selectWorld(worldId);
   const activeWorld = appState.transport.getWorldId();
+  appState.activeSiteMeta = null;
+  void loadVoiceoverPacksForSite();
   populateWorldPicker(appState.worlds, appState.transport, res?.scene || null);
   if (!res?.ok) {
     appendTranscriptEntry(`[SWITCH WORLD ${worldId}]`, res);
@@ -2203,7 +2900,10 @@ function setupEventListeners() {
 
   dom.openComputerBtn?.addEventListener("click", () => {
     closeUtilityDialogIfOpen();
-    appState.computerModal?.open?.(appState.scene, appState.blueprint, { tab: "form" });
+    appState.computerModal?.open?.(appState.scene, appState.blueprint, {
+      tab: "form",
+      sitemap: appState.sitemap,
+    });
   });
 
   dom.openCompanionBtn?.addEventListener("click", () => {
@@ -2645,9 +3345,69 @@ async function initApp() {
   setupEventListeners();
   appState.speechController = initSpeechControls(window.lslApp, {
     ttsAvailable: standaloneConfig?.ttsEnabled !== false,
+    readHumanVoiceover: async (cleanText, speaker, options = {}) => {
+      const hash = await computeVoiceClipHash(cleanText, speaker);
+      const exactRec = await loadUserMedia(`voiceover:clip:${hash}`).catch(() => null);
+      if (exactRec && (exactRec.blob || exactRec.bytes || exactRec.remoteUrl)) {
+        return exactRec;
+      }
+      const th = await computeTextOnlyHash(cleanText);
+      const alias = await loadUserMedia(`voiceover:text:${th}`).catch(() => null);
+      if (alias?.clipId) {
+        const byTextRec = await loadUserMedia(alias.clipId).catch(() => null);
+        if (byTextRec && (byTextRec.blob || byTextRec.bytes || byTextRec.remoteUrl)) {
+          return byTextRec;
+        }
+      }
+      const entityVoUrl = String(
+        options.entity?.properties?.voiceoverUrl || options.entity?.properties?.voiceover || "",
+      ).trim();
+      if (
+        entityVoUrl &&
+        (/^https?:\/\//i.test(entityVoUrl) ||
+          entityVoUrl.startsWith("./") ||
+          entityVoUrl.startsWith("u/"))
+      ) {
+        return {
+          remoteUrl: entityVoUrl,
+          mimeType: "audio/ogg",
+          source: "human-voiceover",
+        };
+      }
+      const packClips = Array.isArray(appState.activeVoiceoverPack?.manifest?.clips)
+        ? appState.activeVoiceoverPack.manifest.clips
+        : [];
+      if (packClips.length > 0) {
+        const entityId = String(options.entity?.id || "").trim().toLowerCase();
+        const entityName = String(options.entity?.name || "").trim().toLowerCase();
+        const matchedClip = packClips.find(
+          (c) =>
+            c &&
+            c.url &&
+            (c.clipHash === hash ||
+              c.textHash === th ||
+              (entityId && String(c.targetLabel || "").toLowerCase() === entityId) ||
+              (entityName && String(c.targetLabel || "").toLowerCase() === entityName)),
+        );
+        if (matchedClip) {
+          return {
+            remoteUrl: matchedClip.url,
+            mimeType: matchedClip.mimeType || "audio/ogg",
+            source: "voiceover-pack",
+          };
+        }
+      }
+      return null;
+    },
   });
   appState.trackerController = initTrackerControls(window.lslApp);
   appState.quickAudioController = initQuickAudioControls(window.lslApp);
+  dom.stagePortalReturnBtn?.addEventListener("click", () => {
+    void returnFromStagePortal();
+  });
+  dom.surfacePortalReturnBtn?.addEventListener("click", () => {
+    void returnFromStagePortal();
+  });
   if (lockedStandaloneSurface !== "game") {
     const [syncMod, authMod] = await Promise.all([
       loadSyncModule().catch(() => null),
@@ -2880,7 +3640,12 @@ async function initApp() {
     if (dom.openCompanionBtn) dom.openCompanionBtn.hidden = true;
   }
   const noopModalController = {
-    open: async () => {},
+    open: async (_scene, _bp, opts = {}) => {
+      const requestedTab = String(opts?.tab || "terminal").trim() || "terminal";
+      const msg = `Terminal (${requestedTab}) is not bundled in standalone game mode; continue via commands or open the full workspace.`;
+      appendTranscriptEntry("[TERMINAL]", { ok: true, status: 200, messages: [msg], diffs: [] });
+      announce(msg);
+    },
     close: () => {},
     setScene: () => {},
     getState: () => ({ open: false }),
@@ -2888,55 +3653,110 @@ async function initApp() {
 
   // Lazy-loaded modal controllers for heavy secondary modules (computer-ui.js,
   // static-bundle.js, chat-companion.js) to keep initial ES module startup lean.
-  appState.computerModal =
-    lockedStandaloneSurface === "game"
-      ? noopModalController
-      : (() => {
-          let instance = null;
-          let loading = null;
-          const ensureLoaded = async () => {
-            if (instance) return instance;
-            if (!loading) {
-              loading = Promise.all([
-                import("./computer-ui.js"),
-                import("./static-bundle.js"),
-              ]).then(([{ createComputerScreenController }, { compileStaticBundle }]) => {
-                instance = createComputerScreenController({
-                  dialogEl: dom.computerDialog,
-                  titleEl: dom.computerDialogTitle,
-                  bodyEl: dom.computerDialogBody,
-                  closeBtnEl: dom.computerCloseBtn,
-                  onExecuteAction: executeStructuredAction,
-                  onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
-                  renderDesignPreviewHtml: (opts = {}) => {
-                    try {
-                      const bundle = compileStaticBundle({
-                        scene: opts.scene || appState.scene,
-                        blueprint: opts.blueprint || appState.blueprint,
-                        design: opts.design || "",
-                        themePreset: opts.design || "",
-                        sitePresentation: opts.sitePresentation || "",
-                      });
-                      const html = bundle?.files?.["index.html"] || "";
-                      return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
-                    } catch {
-                      return "";
-                    }
-                  },
-                  onAnnounce: announce,
-                });
-                return instance;
-              });
-            }
-            return loading;
-          };
-          return {
-            open: async (...args) => (await ensureLoaded()).open(...args),
-            close: () => instance?.close?.(),
-            setScene: (...args) => instance?.setScene?.(...args),
-            getState: () => (instance ? instance.getState() : { open: false }),
-          };
+  appState.computerModal = (() => {
+    let instance = null;
+    let loading = null;
+    const ensureLoaded = async () => {
+      if (instance) return instance;
+      if (!loading) {
+        loading = (async () => {
+          try {
+            const [{ createComputerScreenController }, staticBundleMod] = await Promise.all([
+              import("./computer-ui.js"),
+              import("./static-bundle.js").catch(() => null),
+            ]);
+            const compileStaticBundle = staticBundleMod?.compileStaticBundle;
+            instance = createComputerScreenController({
+              dialogEl: dom.computerDialog,
+              titleEl: dom.computerDialogTitle,
+              bodyEl: dom.computerDialogBody,
+              stepBackBtnEl: dom.computerStepBackBtn,
+              closeBtnEl: dom.computerCloseBtn,
+              onExecuteAction: executeStructuredAction,
+              onTravelRoom: travelToRoom,
+              onStagePortal: enterStagePortal,
+              getSitemap: () => appState.sitemap,
+              onRunCommand: async (cmd) => {
+                const res = await executeCommandString(cmd);
+                return {
+                  scene: res?.scene || appState.scene,
+                  output: Array.isArray(res?.messages) ? res.messages.join("\n") : "",
+                };
+              },
+              onCompileWorld: async (sourceText) => {
+                const res = await loadCustomWorld(
+                  sourceText,
+                  appState.activeSiteMeta?.slug || getActiveWorldIdFallback(),
+                  { preserveMode: true, preserveRoom: true },
+                );
+                return {
+                  ok: Boolean(res?.ok),
+                  scene: res?.scene || appState.scene,
+                  blueprint: appState.blueprint,
+                  diagnostics: res?.errors || [],
+                  message: res?.messages?.[0] || "Compiled custom world.",
+                  error: res?.errors?.[0]?.message || res?.messages?.[0] || "",
+                };
+              },
+              onFormatLsl: async (sourceText) => {
+                const formatted = await window.lslApp.formatLsl(sourceText);
+                return formatted?.text || sourceText;
+              },
+              onForkWorld: forkCurrentWorld,
+              onPortalReturn: returnFromStagePortal,
+              onFetchPatches: () => fetchPatchesForSite(),
+              onSubmitPatch: (payload) => submitPatchForSite(payload),
+              onMergePatch: (patch) => mergePatchForSite(patch),
+              onRollbackPatch: (patch) => rollbackPatchForSite(patch),
+              onExportPatch: (patch) => exportPatchForSite(patch),
+              onPreviewPatch: (patch) => previewPatchInSandbox(patch),
+              onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
+              renderDesignPreviewHtml: (sceneArg, optsArg = {}) => {
+                if (typeof compileStaticBundle !== "function") return "";
+                const opts =
+                  optsArg && typeof optsArg === "object" && Object.keys(optsArg).length > 0
+                    ? optsArg
+                    : sceneArg || {};
+                const targetScene = optsArg && typeof optsArg === "object" ? sceneArg : opts.scene;
+                const modeDesign =
+                  opts.mode === "vintage-web-1996"
+                    ? "vintage-web-1996"
+                    : opts.mode === "vintage-crt"
+                      ? "vintage-crt"
+                      : opts.design || "";
+                try {
+                  const bundle = compileStaticBundle({
+                    scene: targetScene || appState.scene,
+                    blueprint: opts.blueprint || appState.blueprint,
+                    design: modeDesign,
+                    themePreset: modeDesign,
+                    customTemplateHtml: opts.customTemplateHtml || "",
+                    sitePresentation: opts.sitePresentation || "",
+                  });
+                  const html = bundle?.files?.["index.html"] || "";
+                  return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+                } catch {
+                  return "";
+                }
+              },
+              onAnnounce: announce,
+            });
+            return instance;
+          } catch {
+            instance = noopModalController;
+            return instance;
+          }
         })();
+      }
+      return loading;
+    };
+    return {
+      open: async (...args) => (await ensureLoaded()).open(...args),
+      close: () => instance?.close?.(),
+      setScene: (...args) => instance?.setScene?.(...args),
+      getState: () => (instance ? instance.getState() : { open: false }),
+    };
+  })();
 
   appState.aiIntentController =
     lockedStandaloneSurface === "game"
@@ -3110,6 +3930,14 @@ async function initApp() {
           ...(pubResp.json.site.lslSource ? { lslSource: pubResp.json.site.lslSource } : {}),
         };
         await importPublishedState(snapshot);
+        appState.activeSiteMeta = {
+          id: pubResp.json.site.id || "",
+          handle: pubSite.handle,
+          slug: pubResp.json.site.slug || pubSite.slug,
+          title: pubResp.json.site.title || appState.scene?.title || pubSite.slug,
+          version: Number(pubResp.json.site.version ?? 1),
+        };
+        void loadVoiceoverPacksForSite({ handle: pubSite.handle, slug: pubResp.json.site.slug || pubSite.slug });
         await saveSiteSyncMeta(pubResp.json.site.slug || pubSite.slug, {
           slug: pubResp.json.site.slug || pubSite.slug,
           baseVersion: Number(pubResp.json.site.version ?? 1),
@@ -3201,7 +4029,10 @@ window.lslApp = {
   getMode: () => appState.modesController?.getMode?.() || "adventure",
   openMap: openMapModal,
   openComputerScreen: (opts = {}) =>
-    appState.computerModal?.open?.(appState.scene, appState.blueprint, opts),
+    appState.computerModal?.open?.(appState.scene, appState.blueprint, {
+      sitemap: appState.sitemap,
+      ...(opts && typeof opts === "object" ? opts : {}),
+    }),
   openChatCompanion: () => appState.companionModal?.open?.(),
   openVoteBoard: (opts = {}) => appState.voteBoard?.openDialog?.(opts),
   openUtilityDialog,
@@ -3251,6 +4082,23 @@ window.lslApp = {
   getTrackerController: () => appState.trackerController,
   getSyncController: () => appState.syncController,
   importPublishedState,
+  enterStagePortal,
+  returnFromStagePortal,
+  getPortalReturnStack: () => appState.portalReturnStack.slice(),
+  resolveXanaduTransclusion,
+  hydrateXanaduTransclusions,
+  forkCurrentWorld,
+  loadVoiceoverPacksForSite,
+  getVoiceoverPacks: () => appState.voiceoverPacks.slice(),
+  getVoiceoverPack: () => appState.activeVoiceoverPack || { id: "builtin:heart-v3" },
+  setVoiceoverPack,
+  fetchPatchesForSite,
+  submitPatchForSite,
+  mergePatchForSite,
+  rollbackPatchForSite,
+  exportPatchForSite,
+  previewPatchInSandbox,
+  getActiveSiteMeta: () => appState.activeSiteMeta,
   announce,
   announceAlert,
   appendTranscriptEntry,

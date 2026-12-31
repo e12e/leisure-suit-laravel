@@ -862,6 +862,27 @@
       room-routes))
    rooms)
 
+  ;; 5. Compiler-derived Xanadu stage-link & transclusion routes
+  (define stage-links (world-spec-stage-links spec))
+  (when (pair? stage-links)
+    (add-rule! "/api/sites/public/:handle/:slug/stage" '("GET" "HEAD" "OPTIONS") '("room") '() 0)
+    (safe-for-each
+     (lambda (sl)
+       (define mr (and (stage-link-def? sl) (stage-link-def-mount-route sl)))
+       (when (and (string? mr) (valid-xanadu-mount-route? mr))
+         (define pat (normalize-route-pattern mr))
+         (unless (string=? pat "/")
+           (add-rule! pat '("GET" "HEAD" "OPTIONS") '("format" "wiki" "site" "room") '() 0))))
+     stage-links))
+
+  (define transclusions (world-spec-transclusions spec))
+  (when (pair? transclusions)
+    (add-rule! "/api/sites/public/:handle/:slug/transclude/:record"
+               '("GET" "HEAD" "OPTIONS")
+               '("version" "sha256")
+               '()
+               0))
+
   (define final-routes (sort-route-rules (hash-map rmap (lambda (_k v) v))))
   (define final-scripts (union-sorted-strings waf-default-scripts allowed-scripts))
   (waf-policy (world-spec-title spec)

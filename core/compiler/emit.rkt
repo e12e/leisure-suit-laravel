@@ -67,6 +67,9 @@
   (define allow-stmts-raw-rev '())
   (define include-to-decls-raw-rev '())
   (define user-to-decls-raw-rev '())
+  (define stage-links-raw-rev '())
+  (define transclusions-raw-rev '())
+  (define current-room-ctx #f)
 
   (define (fail-tok t msg)
     (if t
@@ -103,10 +106,11 @@
              (unless (member inc-name seen-includes)
                (set! seen-includes (cons inc-name seen-includes))
                (walk-includes! frag-stmts)
-               (walk-stmts! frag-stmts #t)))
+               (walk-stmts! frag-stmts inc-name)))
            (inner (+ k 1)))))))
 
-  (define (walk-stmts! stmt-list in-include?)
+  (define (walk-stmts! stmt-list include-name)
+    (define in-include? (if include-name #t #f))
     (define cur stmt-list)
     (run-iterative
      (lambda () (pair? cur))
@@ -215,6 +219,7 @@
               (define rsection? (and (> (length stmt) 5) (list-ref stmt 5)))
               (unless (hash-has-key? rooms-hash rid)
                 (set! room-order-rev (cons rid room-order-rev)))
+              (set! current-room-ctx rid)
               ;; #(name route desc backdrop exits-alist hotspots-alist tok soundtrack visual-prompt exit-hotspots-alist layout section?)
               (set! rooms-hash (hash-set rooms-hash rid (vector rname rroute "" "" '() '() (list-ref stmt 1) #f #f '() rlayout rsection?)))]
              [(eq? tag 'room-exit-stmt)
@@ -260,10 +265,11 @@
               (define prop-inits
                 (map (lambda (p) (cons (normalize-id (car p)) (cdr p)))
                      (list-ref stmt 5)))
+              (define stdlib-terminal? (equal? include-name "terminal"))
               (unless (hash-has-key? things-hash tid)
                 (set! thing-order-rev (cons tid thing-order-rev)))
-              ;; #(kind name room-id props-alist desc portable-ov tok visual-prompt)
-              (set! things-hash (hash-set things-hash tid (vector kname tname rid prop-inits "" 'unset (list-ref stmt 1) #f)))]
+              ;; #(kind name room-id props-alist desc portable-ov tok visual-prompt stdlib-terminal?)
+              (set! things-hash (hash-set things-hash tid (vector kname tname rid prop-inits "" 'unset (list-ref stmt 1) #f stdlib-terminal?)))]
              [(eq? tag 'player-start-room)
               (set! initial-room (words->id (list-ref stmt 2)))]
              [(eq? tag 'player-start-flag)
@@ -290,6 +296,31 @@
               (if in-include?
                   (set! include-to-decls-raw-rev (cons stmt include-to-decls-raw-rev))
                   (set! user-to-decls-raw-rev (cons stmt user-to-decls-raw-rev)))]
+             [(eq? tag 'include-stage-stmt)
+              (set! stage-links-raw-rev
+                    (cons (list 'include-stage
+                                (list-ref stmt 1)
+                                (list-ref stmt 2)
+                                (list-ref stmt 3)
+                                (list-ref stmt 4)
+                                (list-ref stmt 5)
+                                (list-ref stmt 6)
+                                (list-ref stmt 7))
+                          stage-links-raw-rev))]
+             [(eq? tag 'link-exit-stmt)
+              (set! stage-links-raw-rev
+                    (cons (list 'link-exit
+                                (list-ref stmt 1)
+                                (list-ref stmt 2)
+                                (list-ref stmt 3)
+                                (list-ref stmt 4)
+                                (list-ref stmt 5)
+                                (list-ref stmt 6)
+                                current-room-ctx)
+                          stage-links-raw-rev))]
+             [(eq? tag 'transclude-stmt)
+              (set! transclusions-raw-rev
+                    (cons stmt transclusions-raw-rev))]
              [else (void)])
            (inner (+ k 1))))))
     #t)
@@ -323,6 +354,8 @@
   (define allow-stmts-raw (safe-reverse allow-stmts-raw-rev))
   (define include-to-decls-raw (safe-reverse include-to-decls-raw-rev))
   (define user-to-decls-raw (safe-reverse user-to-decls-raw-rev))
+  (define stage-links-raw (safe-reverse stage-links-raw-rev))
+  (define transclusions-raw (safe-reverse transclusions-raw-rev))
   (define versioned-kinds '())
 
   (define (kind-has-prop-in-chain? kname pname)
@@ -749,6 +782,114 @@
      room-order)
     l-ok?)
 
+  ;; Place stdlib "terminal"-injected Terminal (when rid = #f) into early-init-room,
+  ;; leaving all other rid = #f off-stage quest items unplaced (room-id = #f).
+  (define early-init-room
+    (cond
+      [(and initial-room (hash-has-key? rooms-hash initial-room)) initial-room]
+      [(pair? room-order) (car room-order)]
+      [else #f]))
+  (when early-init-room
+    (for-each
+     (lambda (tid)
+       (define vec (hash-ref things-hash tid #f))
+       (when (and vec
+                  (not (vector-ref vec 2))
+                  (> (vector-length vec) 8)
+                  (vector-ref vec 8))
+         (vector-set! vec 2 early-init-room)))
+     thing-order))
+
+  (define (pass-xanadu-stage-links!)
+    (define sl-ok? #t)
+    (define acc '())
+    (define idx 0)
+    (define sls stage-links-raw)
+    (run-iterative
+     (lambda () (and sl-ok? (pair? sls)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) sl-ok? (pair? sls))
+           (define item (car sls))
+           (set! sls (cdr sls))
+           (set! idx (+ idx 1))
+           (define sl-kind (list-ref item 0))
+           (define st-tok (list-ref item 1))
+           (define sl-id (string->symbol (string-append "stage-link-" (number->string idx))))
+           (cond
+             [(eq? sl-kind 'include-stage)
+              (define handle (list-ref item 2))
+              (define site-slug (list-ref item 3))
+              (define target-room (list-ref item 4))
+              (define mount-route (list-ref item 5))
+              (define dir-sym (list-ref item 6))
+              (define room-words (list-ref item 7))
+              (define from-rid (words->id room-words))
+              (cond
+                [(not (hash-has-key? rooms-hash from-rid))
+                 (fail-tok st-tok (string-append "Unknown room in Include stage: " (symbol->string from-rid)))
+                 (set! sl-ok? #f)]
+                [else
+                 (define rvec (hash-ref rooms-hash from-rid))
+                 (define cur-exits (vector-ref rvec 4))
+                 (unless (assq dir-sym cur-exits)
+                   (vector-set! rvec 4 (append cur-exits (list (cons dir-sym mount-route)))))
+                 (set! acc (cons (stage-link-def sl-id 'include-stage dir-sym from-rid mount-route handle site-slug target-room) acc))
+                 (inner (+ k 1))])]
+             [else
+              (define dir-sym (list-ref item 2))
+              (define handle (list-ref item 3))
+              (define site-slug (list-ref item 4))
+              (define target-room (list-ref item 5))
+              (define room-words (list-ref item 6))
+              (define ctx-room (list-ref item 7))
+              (define from-rid (if room-words (words->id room-words) (or ctx-room early-init-room)))
+              (cond
+                [(not (and from-rid (hash-has-key? rooms-hash from-rid)))
+                 (fail-tok st-tok (string-append "Unknown room in Link exit: "
+                                                 (if from-rid (symbol->string from-rid) "<none>")))
+                 (set! sl-ok? #f)]
+                [else
+                 (define rvec (hash-ref rooms-hash from-rid))
+                 (define cur-exits (vector-ref rvec 4))
+                 (define target-ref (string-append "@" handle "/" site-slug "/" target-room))
+                 (unless (assq dir-sym cur-exits)
+                   (vector-set! rvec 4 (append cur-exits (list (cons dir-sym target-ref)))))
+                 (set! acc (cons (stage-link-def sl-id 'link-exit dir-sym from-rid #f handle site-slug target-room) acc))
+                 (inner (+ k 1))])])))))
+    (and sl-ok? (safe-reverse acc)))
+
+  (define (pass-xanadu-transclusions!)
+    (define tr-ok? #t)
+    (define acc '())
+    (define idx 0)
+    (define trs transclusions-raw)
+    (run-iterative
+     (lambda () (and tr-ok? (pair? trs)))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 16) tr-ok? (pair? trs))
+           (define stmt (car trs))
+           (set! trs (cdr trs))
+           (set! idx (+ idx 1))
+           (define st-tok (list-ref stmt 1))
+           (define scope-str (list-ref stmt 2))
+           (define handle (list-ref stmt 3))
+           (define site-slug (list-ref stmt 4))
+           (define ver (list-ref stmt 5))
+           (define sha256-str (list-ref stmt 6))
+           (define room-words (list-ref stmt 7))
+           (define rid (and room-words (words->id room-words)))
+           (cond
+             [(and room-words (not (hash-has-key? rooms-hash rid)))
+              (fail-tok st-tok (string-append "Unknown room in Transclude: " (symbol->string rid)))
+              (set! tr-ok? #f)]
+             [else
+              (define tr-id (string->symbol (string-append "transclude-" (number->string idx))))
+              (set! acc (cons (transclusion-ref tr-id scope-str handle site-slug ver sha256-str rid) acc))
+              (inner (+ k 1))])))))
+    (and tr-ok? (safe-reverse acc)))
+
   (define traits-ok? (and pass1-ok? (apply-trait-defaults!)))
   (define-values (phrases-hash phrases-ok?)
     (if traits-ok?
@@ -761,13 +902,16 @@
   (define rel-defs (and compile-spec (pass-3-relations!)))
   (define pa-ok? (and rel-defs (pass-4-prop-assigns! compile-spec)))
   (define layouts-ok? (and pa-ok? (validate-room-layouts!)))
-  (define eh-ok? (and layouts-ok? (pass-5-exits-and-hotspots!)))
+  (define stage-link-defs (and layouts-ok? (pass-xanadu-stage-links!)))
+  (define transclusion-refs (and stage-link-defs (pass-xanadu-transclusions!)))
+  (define eh-ok? (and transclusion-refs (pass-5-exits-and-hotspots!)))
   (define thing-insts (and eh-ok? (pass-6-things! compile-spec)))
+  (define allow-policies-box (box '()))
   (define rule-defs
     (and thing-insts
          (lower-rules-and-policies! compile-spec rules-raw allow-stmts-raw versioned-kinds
                                     kinds-hash rooms-hash things-hash phrases-hash
-                                    resolve-kind fail-tok)))
+                                    resolve-kind fail-tok allow-policies-box)))
   (define understand-defs
     (and rule-defs
          (lower-understand-rules! understand-raw kinds-hash rooms-hash things-hash fail-tok)))
@@ -849,7 +993,10 @@
                    deploy-surface-val
                    template-val
                    slot-overrides-val
-                   layout-bindings-val)))
+                   layout-bindings-val
+                   transclusion-refs
+                   stage-link-defs
+                   (unbox allow-policies-box))))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -1093,8 +1240,14 @@
        'meta-two]
       [(and (string=? lw0 "status") (string=? lw1 "shows"))
        'status-shows]
+      [(and (string=? lw0 "include") (string=? lw1 "stage"))
+       'include-stage]
       [(and (string=? lw0 "include") (not (member (w-at 1) '("is" "relates"))))
        'include]
+      [(and (string=? lw0 "link") (string=? lw1 "exit"))
+       'link-exit]
+      [(and (string=? lw0 "transclude") (not (member (w-at 1) '("is" "relates"))))
+       'transclude]
       [(and (string=? lw0 "understand") (not (member (w-at 1) '("is" "relates"))))
        'understand]
       [(and (string=? lw0 "every") (string=? lw1 "turn") (member (w-at 2) '("when" ":")))
@@ -1353,6 +1506,28 @@
                 [(eq? stmt-cat 'status-shows)
                  (if (and (= idx 1) (string=? lw "shows")) "shows" txt)]
                 [(eq? stmt-cat 'include) txt]
+                [(eq? stmt-cat 'include-stage)
+                 (cond
+                   [(and (= idx 1) (string=? lw "stage")) "stage"]
+                   [(member lw '("at" "of")) lw]
+                   [(and (> idx 2) (string=? (lw-at (- idx 1)) "at")) txt]
+                   [(and (member lw hl-exit-dirs-list)
+                         (string=? (lw-at (+ idx 1)) "of"))
+                    lw]
+                   [else txt])]
+                [(eq? stmt-cat 'link-exit)
+                 (cond
+                   [(and (= idx 1) (string=? lw "exit")) "exit"]
+                   [(and (= idx 2) (member lw hl-exit-dirs-list)) lw]
+                   [(member lw '("to" "of")) lw]
+                   [else txt])]
+                [(eq? stmt-cat 'transclude)
+                 (cond
+                   [(and (member lw '("kinds" "room"))
+                         (string=? (lw-at (+ idx 1)) "from"))
+                    lw]
+                   [(member lw '("from" "sha256" "in")) lw]
+                   [else txt])]
                 ;; Allow clause
                 [(eq? stmt-cat 'allow)
                  (cond

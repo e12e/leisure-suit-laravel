@@ -17,7 +17,7 @@ import {
   importState,
   setSessionContext,
 } from "../../../../../dist/js-entry.js";
-import { assertSameOrigin, ensureTrackCSchema, getSessionUser } from "./auth.js";
+import { assertSameOrigin, ensureTrackBSchema, ensureTrackCSchema, getSessionUser, sha256Hex } from "./auth.js";
 import { renderPublicArticleHtml, renderPublicSiteHtml, resolveDefaultSiteMode } from "./render.js";
 import { renderSiteRssXml } from "./render-feed.js";
 import { worldAllowsAnonymousWrite } from "./render-wiki-design.js";
@@ -39,6 +39,7 @@ export const DEFAULT_MAX_SITES_PER_USER = 20;
 export const MAX_LSL_SOURCE_BYTES = 128 * 1024;
 export const MAX_STATE_JSON_BYTES = 512 * 1024;
 export const MAX_REVISIONS_PER_RECORD = 50;
+export const VALID_VISIBILITIES = new Set(["private", "unlisted", "public"]);
 const READ_ONLY_VERBS = new Set(["look", "examine", "travel", "help", "inventory", "search"]);
 
 function positiveSiteLimit(raw, fallback) {
@@ -48,17 +49,17 @@ function positiveSiteLimit(raw, fallback) {
 
 const ensuredDbs = new WeakSet();
 
-function getDefaultWorldTemplate() {
+export function getDefaultWorldTemplate() {
   const worlds = listWorlds();
   return (Array.isArray(worlds) && worlds[0]?.id) || "custom";
 }
 
-function isBundledWorld(worldId) {
+export function isBundledWorld(worldId) {
   const worlds = listWorlds();
   return Array.isArray(worlds) && worlds.some((w) => w?.id === worldId);
 }
 
-function resolveWorldDefaults(worldTemplate, blueprint = null) {
+export function resolveWorldDefaults(worldTemplate, blueprint = null) {
   if (blueprint && typeof blueprint === "object") {
     return {
       title: blueprint.title || worldTemplate || "Custom #lang lsl World",
@@ -133,7 +134,124 @@ export async function ensureNormalizedSchema(db) {
     }
   }
   await ensureTrackCSchema(db);
+  await ensureTrackBSchema(db);
   ensuredDbs.add(db);
+}
+
+export async function computeContentSha256(lslSource = "", stateJson = "{}") {
+  return sha256Hex(`${String(lslSource || "")}\n---\n${String(stateJson || "{}")}`);
+}
+
+export async function createSiteSnapshot(
+  env,
+  {
+    siteId,
+    version = null,
+    lslSource = "",
+    stateJson = "{}",
+    mergedPatchId = null,
+    createdByUserId = null,
+    updateSitePointer = true,
+  },
+) {
+  await ensureNormalizedSchema(env.DB);
+  let targetVersion = Number.isInteger(version) && version > 0 ? version : null;
+  if (!targetVersion) {
+    const maxRow = await env.DB.prepare(
+      "SELECT COALESCE(MAX(version), 0) AS max_ver FROM site_snapshots WHERE site_id = ?",
+    )
+      .bind(siteId)
+      .first();
+    targetVersion = Number(maxRow?.max_ver || 0) + 1;
+  }
+  const cleanLsl = String(lslSource || "");
+  const cleanState = typeof stateJson === "string" ? stateJson : JSON.stringify(stateJson || {});
+  const contentSha256 = await computeContentSha256(cleanLsl, cleanState);
+  const snapId = crypto.randomUUID();
+  await env.DB.prepare(
+    `INSERT INTO site_snapshots (
+      id, site_id, version, lsl_source, state_json, content_sha256, merged_patch_id, created_by_user_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      snapId,
+      siteId,
+      targetVersion,
+      cleanLsl,
+      cleanState,
+      contentSha256,
+      mergedPatchId || null,
+      createdByUserId || null,
+    )
+    .run();
+
+  if (updateSitePointer) {
+    await env.DB.prepare(
+      "UPDATE sites SET published_revision_id = ?, version = CASE WHEN version < ? THEN ? ELSE version END WHERE id = ?",
+    )
+      .bind(snapId, targetVersion, targetVersion, siteId)
+      .run();
+  }
+
+  return {
+    id: snapId,
+    siteId,
+    version: targetVersion,
+    lslSource: cleanLsl,
+    stateJson: cleanState,
+    contentSha256,
+    mergedPatchId: mergedPatchId || null,
+    createdByUserId: createdByUserId || null,
+  };
+}
+
+export async function resolveSiteOrCanonicalTarget(env, rawTargetId, user = null) {
+  const decoded = safeDecodeURIComponent(String(rawTargetId ?? ""));
+  if (decoded === null) {
+    return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding." }, 400) };
+  }
+  const cleanId = decoded.trim();
+  if (!cleanId) {
+    return { errorResponse: jsonResponse({ ok: false, status: 400, error: "Target identifier is required." }, 400) };
+  }
+  await ensureNormalizedSchema(env.DB);
+
+  const byId = await env.DB.prepare(
+    "SELECT s.*, u.handle AS owner_handle, u.display_name AS owner_display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE s.id = ?",
+  )
+    .bind(cleanId)
+    .first();
+  if (byId) {
+    return { kind: "site", site: byId };
+  }
+
+  const lower = cleanId.toLowerCase();
+  if (user?.id) {
+    const ownedBySlug = await env.DB.prepare(
+      "SELECT s.*, u.handle AS owner_handle, u.display_name AS owner_display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE s.owner_user_id = ? AND s.slug = ?",
+    )
+      .bind(user.id, lower)
+      .first();
+    if (ownedBySlug) {
+      return { kind: "site", site: ownedBySlug };
+    }
+  }
+
+  if (isBundledWorld(lower)) {
+    return { kind: "canonical", worldId: lower };
+  }
+
+  const bySlugRows = await env.DB.prepare(
+    "SELECT s.*, u.handle AS owner_handle, u.display_name AS owner_display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE s.slug = ? ORDER BY s.updated_at DESC LIMIT 2",
+  )
+    .bind(lower)
+    .all();
+  const slugMatches = bySlugRows?.results || [];
+  if (slugMatches.length >= 1) {
+    return { kind: "site", site: slugMatches[0] };
+  }
+
+  return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Site or world not found." }, 404) };
 }
 
 export async function syncNormalizedTables(env, siteId, stateObj) {
@@ -592,6 +710,14 @@ export function formatSiteRow(row, includeState = false) {
     worldTemplate: row.world_template,
     published: Boolean(row.published),
     version: Number(row.version ?? 1),
+    parentSiteId: row.parent_site_id || null,
+    parentVersion: row.parent_version !== null && row.parent_version !== undefined ? Number(row.parent_version) : null,
+    upstreamKind: row.upstream_kind || "none",
+    visibility: row.visibility || "unlisted",
+    publishedRevisionId: row.published_revision_id || null,
+    quarantined: Boolean(row.quarantined_at),
+    quarantinedAt: row.quarantined_at || null,
+    quarantineReason: row.quarantine_reason || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -610,7 +736,7 @@ export async function handleListSites(request, env) {
   if (!user) return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
   await ensureNormalizedSchema(env.DB);
   const result = await env.DB.prepare(
-    "SELECT id, owner_user_id, slug, title, world_template, published, version, created_at, updated_at FROM sites WHERE owner_user_id = ? ORDER BY updated_at DESC, created_at DESC",
+    "SELECT id, owner_user_id, slug, title, world_template, published, version, parent_site_id, parent_version, upstream_kind, visibility, published_revision_id, quarantined_at, quarantine_reason, created_at, updated_at FROM sites WHERE owner_user_id = ? ORDER BY updated_at DESC, created_at DESC",
   )
     .bind(user.id)
     .all();
@@ -619,6 +745,56 @@ export async function handleListSites(request, env) {
     status: 200,
     sites: (result?.results || []).map((row) => formatSiteRow(row, false)),
   });
+}
+
+export async function handleListPublicSites(request, env) {
+  await ensureNormalizedSchema(env.DB);
+  const url = new URL(request.url);
+  const q = String(url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 64);
+  const rawLimit = Number.parseInt(url.searchParams.get("limit") || "50", 10);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 50;
+
+  const sql = q
+    ? `SELECT s.id, s.owner_user_id, u.handle, u.display_name, s.slug, s.title, s.world_template, s.published, s.version,
+              s.parent_site_id, s.parent_version, s.upstream_kind, s.visibility, s.published_revision_id, s.updated_at, s.created_at
+       FROM sites s
+       JOIN users u ON u.id = s.owner_user_id
+       WHERE s.published = 1 AND s.visibility = 'public' AND s.quarantined_at IS NULL
+         AND (LOWER(s.title) LIKE ? OR LOWER(s.slug) LIKE ? OR LOWER(u.handle) LIKE ?)
+       ORDER BY s.updated_at DESC, s.created_at DESC
+       LIMIT ?`
+    : `SELECT s.id, s.owner_user_id, u.handle, u.display_name, s.slug, s.title, s.world_template, s.published, s.version,
+              s.parent_site_id, s.parent_version, s.upstream_kind, s.visibility, s.published_revision_id, s.updated_at, s.created_at
+       FROM sites s
+       JOIN users u ON u.id = s.owner_user_id
+       WHERE s.published = 1 AND s.visibility = 'public' AND s.quarantined_at IS NULL
+       ORDER BY s.updated_at DESC, s.created_at DESC
+       LIMIT ?`;
+
+  const pattern = `%${q}%`;
+  const res = q
+    ? await env.DB.prepare(sql).bind(pattern, pattern, pattern, limit).all()
+    : await env.DB.prepare(sql).bind(limit).all();
+
+  const sites = (res?.results || []).map((row) => ({
+    id: row.id,
+    handle: row.handle,
+    author: row.display_name,
+    slug: row.slug,
+    title: row.title,
+    worldTemplate: row.world_template,
+    version: Number(row.version ?? 1),
+    visibility: row.visibility || "public",
+    parentSiteId: row.parent_site_id || null,
+    parentVersion: row.parent_version !== null && row.parent_version !== undefined ? Number(row.parent_version) : null,
+    upstreamKind: row.upstream_kind || "none",
+    publishedRevisionId: row.published_revision_id || null,
+    stagePath: `@${row.handle}/${row.slug}`,
+    updatedAt: row.updated_at,
+    createdAt: row.created_at,
+  }));
+
+  return jsonResponse({ ok: true, status: 200, sites });
 }
 
 export async function handleCreateSite(request, env) {
@@ -708,6 +884,28 @@ export async function handleCreateSite(request, env) {
   }
   const published = parsedPublished.value;
 
+  let visibility = "unlisted";
+  if (body.visibility !== undefined) {
+    const rawVis = typeof body.visibility === "string" ? body.visibility.trim().toLowerCase() : "";
+    if (!VALID_VISIBILITIES.has(rawVis)) {
+      return jsonResponse({ ok: false, status: 400, error: "visibility must be private, unlisted, or public." }, 400);
+    }
+    visibility = rawVis;
+  }
+  const userTrustTier = Number(user.trust_tier ?? 1);
+  const isAdminUser = user.role === "admin" || user.role === "super_admin";
+  if (visibility === "public" && userTrustTier < 2 && !isAdminUser) {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 403,
+        code: "TRUST_TIER_REQUIRED",
+        error: "Tier 2 trust verification is required to publish publicly.",
+      },
+      403,
+    );
+  }
+
   const existing = await env.DB.prepare("SELECT id FROM sites WHERE owner_user_id = ? AND slug = ?").bind(user.id, slug).first();
   if (existing) {
     return jsonResponse({ ok: false, status: 409, error: "Site slug already exists for user." }, 409);
@@ -736,13 +934,20 @@ export async function handleCreateSite(request, env) {
 
   const siteId = crypto.randomUUID();
   await env.DB.prepare(
-    "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+    "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, version, visibility) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
   )
-    .bind(siteId, user.id, slug, title, worldTemplate, serializedState, published)
+    .bind(siteId, user.id, slug, title, worldTemplate, serializedState, published, visibility)
     .run();
 
   if (hasLslSource) await upsertSiteSpecSource(env, siteId, rawLslSource);
   await syncNormalizedTables(env, siteId, parsedState);
+  await createSiteSnapshot(env, {
+    siteId,
+    version: 1,
+    lslSource: hasLslSource ? rawLslSource : (typeof parsedState?.lslSource === "string" ? parsedState.lslSource : ""),
+    stateJson: serializedState,
+    createdByUserId: user.id,
+  });
 
   const created = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteId).first();
   const formatted = formatSiteRow(created, true);
@@ -830,6 +1035,28 @@ export async function handleSiteAction(request, env, slug) {
     return jsonResponse({ ok: false, status: 400, error: "published must be a boolean (or 0/1)." }, 400);
   }
   const nextPublished = parsedPublished.value;
+
+  let nextVisibility = siteRow.visibility || "unlisted";
+  if (body.visibility !== undefined) {
+    const rawVis = typeof body.visibility === "string" ? body.visibility.trim().toLowerCase() : "";
+    if (!VALID_VISIBILITIES.has(rawVis)) {
+      return jsonResponse({ ok: false, status: 400, error: "visibility must be private, unlisted, or public." }, 400);
+    }
+    const userTrustTier = Number(user.trust_tier ?? 1);
+    const isAdminUser = user.role === "admin" || user.role === "super_admin";
+    if (rawVis === "public" && userTrustTier < 2 && !isAdminUser) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 403,
+          code: "TRUST_TIER_REQUIRED",
+          error: "Tier 2 trust verification is required to publish publicly.",
+        },
+        403,
+      );
+    }
+    nextVisibility = rawVis;
+  }
 
   const rawNewLsl = body.lsl_source ?? body.lslSource;
   let newLslSource = null;
@@ -933,6 +1160,7 @@ export async function handleSiteAction(request, env, slug) {
   } else if (
     body.title === undefined &&
     body.published === undefined &&
+    body.visibility === undefined &&
     body.world_template === undefined &&
     body.worldTemplate === undefined &&
     newLslSource === null
@@ -953,9 +1181,9 @@ export async function handleSiteAction(request, env, slug) {
 
   const nextVersion = currentVersion + 1;
   const updRes = await env.DB.prepare(
-    "UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = ?, updated_at = datetime('now') WHERE id = ? AND owner_user_id = ? AND version = ?",
+    "UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, visibility = ?, version = ?, updated_at = datetime('now') WHERE id = ? AND owner_user_id = ? AND version = ?",
   )
-    .bind(nextTitle, nextWorldTemplate, serializedNextState, nextPublished, nextVersion, siteRow.id, user.id, currentVersion)
+    .bind(nextTitle, nextWorldTemplate, serializedNextState, nextPublished, nextVisibility, nextVersion, siteRow.id, user.id, currentVersion)
     .run();
   if (Number(updRes?.meta?.changes ?? 1) === 0) {
     const latest = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteRow.id).first();
@@ -997,9 +1225,17 @@ export async function handleSiteAction(request, env, slug) {
     }
   }
 
+  const persistedSpec = newLslSource || existingSpecSource;
+  await createSiteSnapshot(env, {
+    siteId: siteRow.id,
+    version: nextVersion,
+    lslSource: persistedSpec || (typeof nextState?.lslSource === "string" ? nextState.lslSource : ""),
+    stateJson: serializedNextState,
+    createdByUserId: user.id,
+  });
+
   const updated = await env.DB.prepare("SELECT * FROM sites WHERE id = ?").bind(siteRow.id).first();
   const formattedUpdated = formatSiteRow(updated, true);
-  const persistedSpec = newLslSource || existingSpecSource;
   if (persistedSpec) formattedUpdated.lslSource = persistedSpec;
   return jsonResponse({
     ok: true,
@@ -1069,7 +1305,7 @@ export function filterPublicSiteData(hydrated, engine = null) {
   };
 }
 
-async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
+export async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
   const decodedHandle = safeDecodeURIComponent(rawHandle);
   const decodedSlug = safeDecodeURIComponent(rawSlug);
   if (decodedHandle === null || decodedSlug === null) {
@@ -1082,11 +1318,28 @@ async function resolvePublicSiteRow(env, rawHandle, rawSlug) {
   }
   await ensureNormalizedSchema(env.DB);
   const row = await env.DB.prepare(
-    "SELECT s.*, u.handle, u.display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE u.handle = ? AND s.slug = ? AND s.published = 1",
+    "SELECT s.*, u.handle, u.display_name FROM sites s JOIN users u ON u.id = s.owner_user_id WHERE u.handle = ? AND s.slug = ?",
   )
     .bind(handle, slug)
     .first();
   if (!row) {
+    return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404) };
+  }
+  if (row.quarantined_at) {
+    return {
+      errorResponse: jsonResponse(
+        {
+          ok: false,
+          status: 451,
+          error: "Quarantined",
+          quarantined: true,
+          quarantine_reason: row.quarantine_reason || "Quarantined by moderation.",
+        },
+        451,
+      ),
+    };
+  }
+  if (!row.published || row.visibility === "private") {
     return { errorResponse: jsonResponse({ ok: false, status: 404, error: "Published site not found." }, 404) };
   }
   const specSource = await getSiteSpecSource(env, row.id);
@@ -1425,6 +1678,12 @@ export async function handlePublicWikiEdit(request, env, rawHandle, rawSlug) {
     return jsonResponse({ ok: false, status: 409, error: "Version conflict; retry wiki edit." }, 409);
   }
   await syncNormalizedTables(env, row.id, nextState);
+  await createSiteSnapshot(env, {
+    siteId: row.id,
+    version: currentVersion + 1,
+    lslSource: specSource || (typeof nextState?.lslSource === "string" ? nextState.lslSource : ""),
+    stateJson: serialized,
+  });
   const diffs = Array.isArray(execRes.diffs) ? execRes.diffs : [];
   for (const d of diffs) {
     if (d?.type === "update" && d.id) {
@@ -1638,6 +1897,12 @@ export async function handlePublicSiteComment(request, env, rawHandle, rawSlug) 
     return jsonResponse({ ok: false, status: 409, error: "Version conflict; retry comment." }, 409);
   }
   await syncNormalizedTables(env, row.id, nextState);
+  await createSiteSnapshot(env, {
+    siteId: row.id,
+    version: currentVersion + 1,
+    lslSource: specSource || (typeof nextState?.lslSource === "string" ? nextState.lslSource : ""),
+    stateJson: serialized,
+  });
   return jsonResponse(
     {
       ok: true,

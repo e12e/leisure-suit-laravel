@@ -3186,6 +3186,686 @@ async function main() {
     assert.equal(retiredTtsRes.status, 404, "POST /api/ai/tts must be retired (404)");
   }
 
+  // -------------------------------------------------------------------------
+  // Track 6: Trust-Tiers, CoW Forks, Xanadu Transclusion, Stage-Path,
+  // Patch Inbox & 5-Part Merge Gate, Voiceover Packs, & Moderation
+  // -------------------------------------------------------------------------
+  {
+    const track6Media = new Map();
+    const track6R2 = {
+      async put(key, value, opts = {}) {
+        const bytes =
+          value instanceof Uint8Array
+            ? new Uint8Array(value)
+            : new Uint8Array(await new Response(value).arrayBuffer());
+        track6Media.set(key, { bytes, httpMetadata: opts.httpMetadata || {} });
+        return { key, size: bytes.byteLength };
+      },
+      async get(key) {
+        const entry = track6Media.get(key);
+        if (!entry) return null;
+        return {
+          key,
+          size: entry.bytes.byteLength,
+          httpMetadata: entry.httpMetadata,
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(entry.bytes);
+              controller.close();
+            },
+          }),
+        };
+      },
+      async delete(key) {
+        track6Media.delete(key);
+      },
+    };
+
+    const track6Env = {
+      DB: createD1Shim(schemaSql),
+      SITE_ASSETS: track6R2,
+      WEBAUTHN_ORIGIN: ORIGIN,
+      WEBAUTHN_RP_ID: RP_ID,
+      ADMIN_HANDLES: "t6_admin",
+      EMAIL_PROVIDER: "console",
+      ALLOW_CONSOLE_EMAIL: "true",
+      EMAIL_HASH_PEPPER: "lsl-t6-pepper-0000000000000001",
+      BYOK_MASTER_KEY: "lsl-t6-master-00000000000000001",
+      EMAIL_VERIFICATION_REQUIRED: "false",
+    };
+
+    async function registerTrack6User(handle, displayName, email = null) {
+      const auth = createVirtualAuthenticator(0);
+      let emailVerificationToken;
+      if (email) {
+        const startRes = await callJson(track6Env, ORIGIN, "/api/auth/email/register/start", {
+          method: "POST",
+          body: { handle, email },
+        });
+        assert.equal(startRes.status, 200, `email start ${handle}: ${JSON.stringify(startRes.json)}`);
+        const devCode = startRes.json.devCode;
+        assert.ok(devCode, "devCode expected in console email provider test mode");
+        const verRes = await callJson(track6Env, ORIGIN, "/api/auth/email/register/verify", {
+          method: "POST",
+          body: { handle, email, code: devCode },
+        });
+        assert.equal(verRes.status, 200);
+        emailVerificationToken = verRes.json.emailVerificationToken;
+        assert.ok(emailVerificationToken);
+      }
+
+      const optsRes = await callJson(track6Env, ORIGIN, "/api/auth/register/options", {
+        method: "POST",
+        body: { handle, displayName, emailVerificationToken },
+      });
+      assert.equal(optsRes.status, 200, `reg options ${handle}`);
+      const attestation = auth.createRegistrationResponse(optsRes.json.options, { origin: ORIGIN });
+      const verifyRes = await callJson(track6Env, ORIGIN, "/api/auth/register/verify", {
+        method: "POST",
+        body: { challengeId: optsRes.json.challengeId, response: attestation },
+      });
+      assert.equal(verifyRes.status, 200, `reg verify ${handle}`);
+      const cookie = extractSessionCookie(verifyRes.response.headers.get("set-cookie"));
+      return { auth, cookie, user: verifyRes.json.user };
+    }
+
+    async function getStepUpGrant(userCtx, scope = "account_security") {
+      const opts = await callJson(track6Env, ORIGIN, "/api/auth/step-up/options", {
+        method: "POST",
+        cookie: userCtx.cookie,
+        body: { scope },
+      });
+      assert.equal(opts.status, 200);
+      const assertion = userCtx.auth.createAuthenticationResponse(opts.json.options, { origin: ORIGIN });
+      const verify = await callJson(track6Env, ORIGIN, "/api/auth/step-up/verify", {
+        method: "POST",
+        cookie: userCtx.cookie,
+        body: { challengeId: opts.json.challengeId, response: assertion },
+      });
+      assert.equal(verify.status, 200);
+      return verify.json.grantToken;
+    }
+
+    // 1. Trust Tiers: open passkey signup -> Tier 1 (cannot publish public), email-verified -> Tier 2 (can publish public)
+    const t1User = await registerTrack6User("tier1_ada", "Tier1 Ada");
+    assert.equal(t1User.user.trustTier, 1);
+    assert.equal(t1User.user.emailVerified, false);
+
+    const t2User = await registerTrack6User("tier2_grace", "Tier2 Grace", "grace-t6@example.test");
+    assert.equal(t2User.user.trustTier, 2);
+    assert.equal(t2User.user.emailVerified, true);
+
+    const adminUser = await registerTrack6User("t6_admin", "Mod Admin", "mod-t6@example.test");
+    assert.equal(adminUser.user.role, "admin");
+
+    const thirdParty = await registerTrack6User("t6_carol", "Carol Reviewer", "carol-t6@example.test");
+
+    const baseSafeLsl = [
+      '#lang lsl',
+      'Title is "Xanadu Garden".',
+      'A Note is a kind of thing.',
+      'A Note has a text called slug and a text called title and a text called body and a boolean called published.',
+      'Studio is a room at "/studio".',
+      'The description of Studio is "A quiet digital garden.".',
+      'GuideNote is a Note in Studio with slug "guide" and title "Garden Guide" and body "Initial **Xanadu** passage v1." and published true.',
+      'GuardGate is a thing in Studio.',
+      'The player starts in Studio.',
+      'The player starts not authenticated.',
+      'Before examining GuardGate when the player is not authenticated: refuse 401 with "Locked gate.".',
+    ].join("\n");
+
+    // Tier 1 requesting public -> 403 TRUST_TIER_REQUIRED
+    const t1PubTry = await callJson(track6Env, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        slug: "t1-public-try",
+        title: "T1 Public Try",
+        world_template: "custom",
+        lsl_source: baseSafeLsl,
+        published: true,
+        visibility: "public",
+      },
+    });
+    assert.equal(t1PubTry.status, 403);
+    assert.equal(t1PubTry.json.code, "TRUST_TIER_REQUIRED");
+
+    // Tier 1 defaulting to unlisted -> 201, excluded from /api/sites/public
+    const t1Unlisted = await callJson(track6Env, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        slug: "t1-unlisted",
+        title: "T1 Unlisted World",
+        world_template: "custom",
+        lsl_source: baseSafeLsl,
+        published: true,
+      },
+    });
+    assert.equal(t1Unlisted.status, 201);
+    assert.equal(t1Unlisted.json.site.visibility, "unlisted");
+
+    // Tier 2 publishing public -> 201, appears in /api/sites/public
+    const t2Public = await callJson(track6Env, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: {
+        slug: "grace-garden",
+        title: "Grace Xanadu Garden",
+        world_template: "custom",
+        lsl_source: baseSafeLsl,
+        published: true,
+        visibility: "public",
+      },
+    });
+    assert.equal(t2Public.status, 201);
+    assert.equal(t2Public.json.site.visibility, "public");
+
+    const publicDir = await callJson(track6Env, ORIGIN, "/api/sites/public", { method: "GET" });
+    assert.equal(publicDir.status, 200);
+    assert.ok(publicDir.json.sites.some((s) => s.slug === "grace-garden"));
+    assert.equal(publicDir.json.sites.some((s) => s.slug === "t1-unlisted"), false);
+
+    // 2. CoW Fork & dynamic R2 refcount preservation across parent/fork DELETE
+    const samplePng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const parentImgForm = new FormData();
+    parentImgForm.append("file", new Blob([samplePng], { type: "image/png" }), "cover.png");
+    parentImgForm.append("assetKind", "cover");
+    const parentImgRes = await worker.fetch(
+      new Request(`${ORIGIN}/api/sites/grace-garden/assets`, {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: t2User.cookie },
+        body: parentImgForm,
+      }),
+      track6Env,
+    );
+    assert.equal(parentImgRes.status, 201);
+    const parentImgJson = await parentImgRes.json();
+    assert.ok(parentImgJson.asset?.id);
+    const sharedObjectKey = Array.from(track6Media.keys()).find((k) => k.includes("/grace-garden/"));
+    assert.ok(sharedObjectKey && track6Media.has(sharedObjectKey), "Uploaded R2 object should exist before fork");
+
+    // Fork user site (Tier 1 requesting public fork -> 403)
+    const t1ForkPubTry = await callJson(track6Env, ORIGIN, `/api/sites/${t2Public.json.site.id}/fork`, {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: { slug: "ada-pub-fork", visibility: "public" },
+    });
+    assert.equal(t1ForkPubTry.status, 403);
+    assert.equal(t1ForkPubTry.json.code, "TRUST_TIER_REQUIRED");
+
+    // Valid fork of user site (by site id) into unlisted CoW fork
+    const userForkRes = await callJson(track6Env, ORIGIN, `/api/sites/${t2Public.json.site.id}/fork`, {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: { slug: "grace-garden-cow", visibility: "unlisted" },
+    });
+    assert.equal(userForkRes.status, 201);
+    assert.equal(userForkRes.json.site.parentSiteId, t2Public.json.site.id);
+    assert.equal(userForkRes.json.site.upstreamKind, "site");
+
+    // Fork canonical world ("leftys-bar")
+    const canonForkRes = await callJson(track6Env, ORIGIN, "/api/sites/leftys-bar/fork", {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: { slug: "grace-bar-remix", visibility: "public" },
+    });
+    assert.equal(canonForkRes.status, 201);
+    assert.equal(canonForkRes.json.site.upstreamKind, "canonical");
+    assert.equal(canonForkRes.json.site.worldTemplate, "leftys-bar");
+
+    // Verify CoW media cloning and R2 refcount preservation on parent/fork delete
+    const parentToDelete = await callJson(track6Env, ORIGIN, "/api/sites", {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: {
+        slug: "cow-parent",
+        title: "CoW Parent",
+        world_template: "custom",
+        lsl_source: baseSafeLsl,
+        published: true,
+        visibility: "unlisted",
+      },
+    });
+    assert.equal(parentToDelete.status, 201);
+    const cowForm = new FormData();
+    cowForm.append("file", new Blob([samplePng], { type: "image/png" }), "shared.png");
+    const cowUpload = await worker.fetch(
+      new Request(`${ORIGIN}/api/sites/cow-parent/assets`, {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie: t2User.cookie },
+        body: cowForm,
+      }),
+      track6Env,
+    );
+    assert.equal(cowUpload.status, 201);
+    const cowUploadJson = await cowUpload.json();
+    assert.ok(cowUploadJson.asset?.id);
+    const cowR2Key = Array.from(track6Media.keys()).find((k) => k.includes("/cow-parent/"));
+    assert.ok(cowR2Key && track6Media.has(cowR2Key));
+
+    const cowFork = await callJson(track6Env, ORIGIN, `/api/sites/${parentToDelete.json.site.id}/fork`, {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: { slug: "cow-child-fork" },
+    });
+    assert.equal(cowFork.status, 201);
+
+    // Delete parent: R2 object MUST survive because cow-child-fork references it in site_media
+    const delParent = await callJson(track6Env, ORIGIN, "/api/sites/cow-parent", {
+      method: "DELETE",
+      cookie: t2User.cookie,
+    });
+    assert.equal(delParent.status, 200);
+    assert.equal(delParent.json.deletedAssetsCount, 0);
+    assert.ok(track6Media.has(cowR2Key), "R2 blob must be preserved while CoW fork still references it");
+
+    // Delete fork: refcount hits 0 -> R2 blob is now deleted
+    const delFork = await callJson(track6Env, ORIGIN, "/api/sites/cow-child-fork", {
+      method: "DELETE",
+      cookie: t1User.cookie,
+    });
+    assert.equal(delFork.status, 200);
+    assert.ok(delFork.json.deletedAssetsCount >= 1);
+    assert.equal(track6Media.has(cowR2Key), false, "R2 blob should be deleted after last CoW consumer is deleted");
+
+    // 3. Patch Inbox (5 patch_kinds + 5-part merge gate pass/reject + rollback + Git PR export)
+    const v2SafeLsl = [
+      '#lang lsl',
+      'Title is "Xanadu Garden".',
+      'A Note is a kind of thing.',
+      'A Note has a text called slug and a text called title and a text called body and a boolean called published.',
+      'Studio is a room at "/studio".',
+      'The description of Studio is "A quiet digital garden v2.".',
+      'GuideNote is a Note in Studio with slug "guide" and title "Garden Guide" and body "Updated Xanadu passage v2." and published true.',
+      'GuardGate is a thing in Studio.',
+      'The player starts in Studio.',
+      'The player starts not authenticated.',
+      'Before examining GuardGate when the player is not authenticated: refuse 401 with "Locked gate.".',
+    ].join("\n");
+
+    // Submit valid lsl_diff patch from t1User against grace-garden
+    const pLslGood = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        patch_kind: "lsl_diff",
+        title: "Update guide to v2",
+        summary: "Adds v2 wording",
+        base_version: 1,
+        lsl_patch_source: v2SafeLsl,
+      },
+    });
+    assert.equal(pLslGood.status, 201);
+    assert.equal(pLslGood.json.patch.patchKind, "lsl_diff");
+
+    // Author can list own patch; unrelated thirdParty gets 403; owner can export & list ?format=git-pr
+    const authorInbox = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "GET",
+      cookie: t1User.cookie,
+    });
+    assert.equal(authorInbox.status, 200);
+    assert.equal(authorInbox.json.patches.length, 1);
+
+    const thirdPartyInbox = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "GET",
+      cookie: thirdParty.cookie,
+    });
+    assert.equal(thirdPartyInbox.status, 403);
+
+    const ownerGitPrList = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches?format=git-pr", {
+      method: "GET",
+      cookie: t2User.cookie,
+    });
+    assert.equal(ownerGitPrList.status, 200);
+    assert.ok(ownerGitPrList.json.patches[0].prExport.unified_diff.includes("-GuideNote is a Note"));
+    assert.ok(ownerGitPrList.json.patches[0].prExport.unified_diff.includes("+GuideNote is a Note"));
+
+    // Oversized patch payload (> 256 KB) -> 413
+    const oversizedPatch = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        patch_kind: "lsl_diff",
+        title: "Oversized",
+        lsl_patch_source: `${baseSafeLsl}\n# ${"x".repeat(265 * 1024)}`,
+      },
+    });
+    assert.equal(oversizedPatch.status, 413);
+
+    // Other 4 valid patch_kind creations on grace-garden
+    const wavPatchHeader = Buffer.alloc(52);
+    wavPatchHeader.write("RIFF", 0, "ascii");
+    wavPatchHeader.writeUInt32LE(44, 4);
+    wavPatchHeader.write("WAVE", 8, "ascii");
+    wavPatchHeader.write("fmt ", 12, "ascii");
+    wavPatchHeader.writeUInt32LE(16, 16);
+    wavPatchHeader.writeUInt16LE(1, 20);
+    wavPatchHeader.writeUInt16LE(1, 22);
+    wavPatchHeader.writeUInt32LE(24000, 24);
+    wavPatchHeader.writeUInt32LE(48000, 28);
+    wavPatchHeader.writeUInt16LE(2, 32);
+    wavPatchHeader.writeUInt16LE(16, 34);
+    wavPatchHeader.write("data", 36, "ascii");
+    wavPatchHeader.writeUInt32LE(8, 40);
+
+    for (const [kind, payload] of [
+      ["record_upsert", { record: { id: "new-note", name: "New Note", kind: "page", properties: { slug: "new-note", title: "New Note", body: "Fresh page.", published: true } } }],
+      ["voiceover_pack", { clips: [{ targetLabel: "Intro", dataB64: wavPatchHeader.toString("base64") }] }],
+      ["poster_override", { imageBase64: samplePng.toString("base64") }],
+      ["template_patch", { customTemplateHtml: "<main><h1>Clean Template</h1></main>" }],
+    ]) {
+      const pRes = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+        method: "POST",
+        cookie: t1User.cookie,
+        body: { patch_kind: kind, title: `Patch ${kind}`, payload },
+      });
+      assert.equal(pRes.status, 201, `create ${kind}: ${JSON.stringify(pRes.json)}`);
+      assert.equal(pRes.json.patch.patchKind, kind);
+    }
+
+    // 5-part merge gate rejections:
+    // (a) XSS in LSL source
+    const pXss = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        patch_kind: "lsl_diff",
+        title: "XSS attack",
+        lsl_patch_source: `${baseSafeLsl}\n# <script>alert(1)</script>`,
+      },
+    });
+    assert.equal(pXss.status, 201);
+    const mergeXss = await callJson(track6Env, ORIGIN, `/api/sites/grace-garden/patches/${pXss.json.patch.id}/merge`, {
+      method: "POST",
+      cookie: t2User.cookie,
+    });
+    assert.equal(mergeXss.status, 422);
+    assert.equal(mergeXss.json.checks.compile_and_budget.ok, false);
+
+    // (b) <script>/SVG payload in poster_override
+    const pBadSvg = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        patch_kind: "poster_override",
+        title: "SVG injection",
+        payload: { svg: "<svg onload=alert(1)>", imageBase64: Buffer.from("<svg></svg>").toString("base64") },
+      },
+    });
+    assert.equal(pBadSvg.status, 201);
+    const mergeBadSvg = await callJson(track6Env, ORIGIN, `/api/sites/grace-garden/patches/${pBadSvg.json.patch.id}/merge`, {
+      method: "POST",
+      cookie: t2User.cookie,
+    });
+    assert.equal(mergeBadSvg.status, 422);
+    assert.equal(mergeBadSvg.json.checks.media_integrity.ok, false);
+
+    // (c) Guard relaxation (removes Before/Check refuse guard)
+    const pGuardRelax = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        patch_kind: "lsl_diff",
+        title: "Relax guard",
+        lsl_patch_source: [
+          '#lang lsl',
+          'Title is "Xanadu Garden".',
+          'A Note is a kind of thing.',
+          'A Note has a text called slug and a text called title and a text called body and a boolean called published.',
+          'Studio is a room at "/studio".',
+          'GuideNote is a Note in Studio with slug "guide" and title "Garden Guide" and body "Guard removed." and published true.',
+          'GuardGate is a thing in Studio.',
+          'The player starts in Studio.',
+        ].join("\n"),
+      },
+    });
+    assert.equal(pGuardRelax.status, 201);
+    const mergeGuardRelax = await callJson(track6Env, ORIGIN, `/api/sites/grace-garden/patches/${pGuardRelax.json.patch.id}/merge`, {
+      method: "POST",
+      cookie: t2User.cookie,
+    });
+    assert.equal(mergeGuardRelax.status, 422);
+    assert.equal(mergeGuardRelax.json.checks.static_policy_diff.ok, false);
+
+    // (d) Invalid LSL syntax
+    const pBadLsl = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/patches", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        patch_kind: "lsl_diff",
+        title: "Broken syntax",
+        lsl_patch_source: "#lang lsl\nThis is completely invalid syntax without punctuation",
+      },
+    });
+    assert.equal(pBadLsl.status, 201);
+    const mergeBadLsl = await callJson(track6Env, ORIGIN, `/api/sites/grace-garden/patches/${pBadLsl.json.patch.id}/merge`, {
+      method: "POST",
+      cookie: t2User.cookie,
+    });
+    assert.equal(mergeBadLsl.status, 422);
+    assert.equal(mergeBadLsl.json.checks.compile_and_budget.ok, false);
+
+    // Merge good lsl_diff patch (creates v2 snapshot!)
+    const nonOwnerMerge = await callJson(track6Env, ORIGIN, `/api/sites/grace-garden/patches/${pLslGood.json.patch.id}/merge`, {
+      method: "POST",
+      cookie: t1User.cookie,
+    });
+    assert.equal(nonOwnerMerge.status, 403);
+
+    const mergeGood = await callJson(track6Env, ORIGIN, `/api/sites/grace-garden/patches/${pLslGood.json.patch.id}/merge`, {
+      method: "POST",
+      cookie: t2User.cookie,
+    });
+    assert.equal(mergeGood.status, 200, `merge good: ${JSON.stringify(mergeGood.json)}`);
+    assert.equal(mergeGood.json.patch.status, "merged");
+    assert.equal(mergeGood.json.snapshot.version, 2);
+    assert.equal(mergeGood.json.checks.compile_and_budget.ok, true);
+    assert.equal(mergeGood.json.checks.waf_route_diff.usedCoreCompiler, true);
+
+    // Canonical world patch + admin approval -> returns canonical Git PR export payload
+    const pCanon = await callJson(track6Env, ORIGIN, "/api/sites/leftys-bar/patches", {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: {
+        patch_kind: "record_upsert",
+        title: "Fix bar menu typo",
+        base_version: 1,
+        payload: { record: { id: "bar-menu-note", name: "Bar Menu Note", kind: "page", properties: { slug: "bar-menu-note", title: "Bar Menu Note", body: "Menu note.", published: true } } },
+      },
+    });
+    assert.equal(pCanon.status, 201);
+    const approveCanon = await callJson(track6Env, ORIGIN, `/api/sites/leftys-bar/patches/${pCanon.json.patch.id}/merge`, {
+      method: "POST",
+      cookie: adminUser.cookie,
+    });
+    assert.equal(approveCanon.status, 200, `canon merge: ${JSON.stringify(approveCanon.json)}`);
+    assert.equal(approveCanon.json.patch.status, "approved");
+    assert.equal(approveCanon.json.pr_export.target_repo, "e12e/leisure-suit-laravel");
+    assert.match(approveCanon.json.pr_export.target_file, /^examples\/[a-z0-9-]+\.lsl$/);
+    assert.ok(approveCanon.json.pr_export.branch_suggestion);
+
+    // 4. Xanadu Version-Pinned Transclusion (@v1, update_available, sha256 409) & Stage-Path before/after rollback & quarantine
+    const trV1 = await callJson(
+      track6Env,
+      ORIGIN,
+      "/api/sites/public/tier2_grace/grace-garden/transclude/guide?version=1",
+      { method: "GET" },
+    );
+    assert.equal(trV1.status, 200);
+    assert.equal(trV1.json.pinned_version, 1);
+    assert.equal(trV1.json.latest_version, 2);
+    assert.equal(trV1.json.update_available, true);
+    assert.ok(trV1.json.content_markdown.includes("v1"));
+    assert.match(trV1.json.sha256, /^[0-9a-f]{64}$/);
+
+    const trBadHash = await callJson(
+      track6Env,
+      ORIGIN,
+      `/api/sites/public/tier2_grace/grace-garden/transclude/guide?version=1&sha256=${"0".repeat(64)}`,
+      { method: "GET" },
+    );
+    assert.equal(trBadHash.status, 409);
+
+    const stageRes = await callJson(
+      track6Env,
+      ORIGIN,
+      "/api/sites/public/tier2_grace/grace-garden/stage?room=%2Fstudio",
+      { method: "GET" },
+    );
+    assert.equal(stageRes.status, 200);
+    assert.equal(stageRes.json.requested_room, "/studio");
+    assert.equal(stageRes.json.version, 2);
+
+    // 1-click rollback restores v1 into v3 snapshot
+    const rollbackRes = await callJson(
+      track6Env,
+      ORIGIN,
+      `/api/sites/grace-garden/patches/${pLslGood.json.patch.id}/rollback`,
+      { method: "POST", cookie: t2User.cookie },
+    );
+    assert.equal(rollbackRes.status, 200);
+    assert.equal(rollbackRes.json.patch.status, "rolled_back");
+    assert.equal(rollbackRes.json.snapshot.version, 3);
+    const trLatestAfterRb = await callJson(
+      track6Env,
+      ORIGIN,
+      "/api/sites/public/tier2_grace/grace-garden/transclude/guide",
+      { method: "GET" },
+    );
+    assert.equal(trLatestAfterRb.status, 200);
+    assert.equal(trLatestAfterRb.json.pinned_version, 3);
+    assert.ok(trLatestAfterRb.json.content_markdown.includes("v1"));
+
+    // 5. Voiceover Packs (Ogg, MP3, WAV, WebM magic bytes + >16 MB cap)
+    const oggBytes = Buffer.from("OggS\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00", "latin1");
+    const mp3Bytes = Buffer.from("ID3\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00", "latin1");
+    const webmBytes = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 0x01]);
+
+    // Tier 1 non-owner contributor rejected on voiceover packs (requires trust_tier >= 2)
+    const t1VoTry = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/voiceover-packs", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        title: "T1 Blocked Pack",
+        locale: "en-GB",
+        clips: [{ targetLabel: "Ogg clip", dataB64: oggBytes.toString("base64") }],
+      },
+    });
+    assert.equal(t1VoTry.status, 403);
+    assert.match(t1VoTry.json.error, /Tier 2/i);
+
+    const voPackRes = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/voiceover-packs", {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: {
+        title: "Multi-Format Community Narration",
+        locale: "en-GB",
+        visibility: "public",
+        clips: [
+          { targetLabel: "Studio Intro Ogg", dataB64: oggBytes.toString("base64") },
+          { targetLabel: "Guide Note MP3", dataB64: mp3Bytes.toString("base64") },
+          { targetLabel: "Gate WAV", dataB64: wavPatchHeader.toString("base64") },
+          { targetLabel: "Epilogue WebM", dataB64: webmBytes.toString("base64") },
+        ],
+      },
+    });
+    assert.equal(voPackRes.status, 201, `vopack create: ${JSON.stringify(voPackRes.json)}`);
+    assert.equal(voPackRes.json.pack.manifest.clips.length, 4);
+    assert.deepEqual(
+      voPackRes.json.pack.manifest.clips.map((c) => c.mimeType),
+      ["audio/ogg", "audio/mpeg", "audio/wav", "audio/webm"],
+    );
+
+    // > 16 MB voiceover pack total rejected with 413
+    const hugeOgg = Buffer.alloc(16 * 1024 * 1024 + 64, 0);
+    Buffer.from("OggS", "ascii").copy(hugeOgg, 0);
+    const voTooBig = await callJson(track6Env, ORIGIN, "/api/sites/grace-garden/voiceover-packs", {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: {
+        title: "Oversized Pack",
+        clips: [{ targetLabel: "Huge Clip", dataB64: hugeOgg.toString("base64") }],
+      },
+    });
+    assert.equal(voTooBig.status, 413);
+    assert.equal(voTooBig.json.code, "VOICEOVER_PACK_TOO_LARGE");
+
+    // 6. Moderation Reports + Admin Step-Up Quarantine (451 tombstone) & Trust-Tier Promotion
+    const reportRes = await callJson(track6Env, ORIGIN, "/api/reports", {
+      method: "POST",
+      cookie: t1User.cookie,
+      body: {
+        target_type: "site",
+        target_id: t2Public.json.site.id,
+        reason: "spam",
+        details: "Automated QA quarantine check",
+      },
+    });
+    assert.equal(reportRes.status, 201);
+    assert.equal(reportRes.json.report.status, "open");
+
+    // Non-admin quarantine -> 403
+    const nonAdminQuar = await callJson(track6Env, ORIGIN, "/api/admin/quarantine", {
+      method: "POST",
+      cookie: t2User.cookie,
+      body: { target_type: "site", target_id: t2Public.json.site.id, quarantined: true, reason: "test" },
+    });
+    assert.equal(nonAdminQuar.status, 403);
+
+    // Admin without step-up -> 403 STEP_UP_REQUIRED
+    const adminNoStep = await callJson(track6Env, ORIGIN, "/api/admin/quarantine", {
+      method: "POST",
+      cookie: adminUser.cookie,
+      body: { target_type: "site", target_id: t2Public.json.site.id, quarantined: true, reason: "test" },
+    });
+    assert.equal(adminNoStep.status, 403);
+    assert.equal(adminNoStep.json.code, "STEP_UP_REQUIRED");
+
+    // Admin with step-up -> 200 quarantined + transclude/stage return 451 tombstone
+    const grantQuar = await getStepUpGrant(adminUser, "account_security");
+    const adminQuarOk = await callJson(track6Env, ORIGIN, "/api/admin/quarantine", {
+      method: "POST",
+      cookie: adminUser.cookie,
+      headers: { "x-lsl-stepup": grantQuar },
+      body: { target_type: "site", target_id: t2Public.json.site.id, quarantined: true, reason: "Policy violation" },
+    });
+    assert.equal(adminQuarOk.status, 200);
+    assert.equal(adminQuarOk.json.quarantined, true);
+
+    const trQuar = await callJson(
+      track6Env,
+      ORIGIN,
+      "/api/sites/public/tier2_grace/grace-garden/transclude/guide",
+      { method: "GET" },
+    );
+    assert.equal(trQuar.status, 451);
+    assert.equal(trQuar.json.quarantined, true);
+
+    const stageQuar = await callJson(
+      track6Env,
+      ORIGIN,
+      "/api/sites/public/tier2_grace/grace-garden/stage",
+      { method: "GET" },
+    );
+    assert.equal(stageQuar.status, 451);
+    assert.equal(stageQuar.json.quarantined, true);
+
+    // Admin promotes t1User to Tier 2 with step-up -> t1User can now publish public
+    const grantTier = await getStepUpGrant(adminUser, "account_security");
+    const promoteRes = await callJson(track6Env, ORIGIN, `/api/admin/users/${t1User.user.id}/trust-tier`, {
+      method: "POST",
+      cookie: adminUser.cookie,
+      headers: { "x-lsl-stepup": grantTier },
+      body: { trust_tier: 2, reason: "Verified contributor" },
+    });
+    assert.equal(promoteRes.status, 200);
+    assert.equal(promoteRes.json.user.trustTier, 2);
+  }
+
   console.log("[ok] edge worker WebAuthn, D1 shim, normalized records/revisions, interactive wiki routes, MCP tools, and security tests passed");
 }
 

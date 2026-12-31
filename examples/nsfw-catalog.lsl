@@ -12,6 +12,7 @@ Soundtrack is "pina-colada-cove".
 Status shows Product and Requisition.
 
 Include "auth".
+Include "terminal".
 
 # Domain Models & Properties
 A Product is a kind of content.

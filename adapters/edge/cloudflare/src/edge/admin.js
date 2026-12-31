@@ -7,11 +7,13 @@
 import {
   assertSameOrigin,
   consumeStepUpGrant,
+  ensureTrackBSchema,
   ensureTrackCSchema,
   getSessionUser,
   requireStepUp,
   resolveEffectiveRoleWithEmail,
 } from "./auth.js";
+import { deleteR2KeysIfUnreferenced } from "./assets.js";
 import { isEmailProviderConfigured, isEmailVerificationRequired } from "./email.js";
 import {
   WAF_VALID_MODES,
@@ -27,6 +29,7 @@ const VALID_ROLES = new Set(["user", "admin", "super_admin"]);
 
 async function requireSuperAdmin(request, env) {
   await ensureTrackCSchema(env.DB);
+  await ensureTrackBSchema(env.DB);
   const user = await getSessionUser(request, env);
   if (!user) {
     return {
@@ -39,6 +42,28 @@ async function requireSuperAdmin(request, env) {
       user: null,
       errorResponse: jsonResponse(
         { ok: false, status: 403, code: "FORBIDDEN", error: "Super-admin access required." },
+        403,
+      ),
+    };
+  }
+  return { user, errorResponse: null };
+}
+
+export async function requireAdminOrSuperAdmin(request, env) {
+  await ensureTrackCSchema(env.DB);
+  await ensureTrackBSchema(env.DB);
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return {
+      user: null,
+      errorResponse: jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401),
+    };
+  }
+  if (user.role !== "admin" && user.role !== "super_admin") {
+    return {
+      user: null,
+      errorResponse: jsonResponse(
+        { ok: false, status: 403, code: "FORBIDDEN", error: "Admin or super-admin access required." },
         403,
       ),
     };
@@ -98,14 +123,14 @@ export async function handleAdminListUsers(request, env) {
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 200) : 100;
 
   const sql = query
-    ? `SELECT u.id, u.handle, u.display_name, u.role, u.email_lookup, u.email_verified_at, u.created_at,
+    ? `SELECT u.id, u.handle, u.display_name, u.role, u.trust_tier, u.email_lookup, u.email_verified_at, u.created_at,
               (SELECT COUNT(*) FROM sites s WHERE s.owner_user_id = u.id) AS site_count,
               (SELECT COUNT(*) FROM passkey_credentials c WHERE c.user_id = u.id) AS passkey_count
        FROM users u
        WHERE LOWER(u.handle) LIKE ? OR LOWER(u.display_name) LIKE ?
        ORDER BY u.created_at DESC
        LIMIT ?`
-    : `SELECT u.id, u.handle, u.display_name, u.role, u.email_lookup, u.email_verified_at, u.created_at,
+    : `SELECT u.id, u.handle, u.display_name, u.role, u.trust_tier, u.email_lookup, u.email_verified_at, u.created_at,
               (SELECT COUNT(*) FROM sites s WHERE s.owner_user_id = u.id) AS site_count,
               (SELECT COUNT(*) FROM passkey_credentials c WHERE c.user_id = u.id) AS passkey_count
        FROM users u
@@ -126,6 +151,7 @@ export async function handleAdminListUsers(request, env) {
       storedRole: row.role || "user",
       effectiveRole: await resolveEffectiveRoleWithEmail(row.handle, row.role, env, row.email_lookup),
       emailVerified: Boolean(row.email_verified_at),
+      trustTier: Number(row.trust_tier ?? 1),
       siteCount: Number(row.site_count || 0),
       passkeyCount: Number(row.passkey_count || 0),
       createdAt: row.created_at,
@@ -313,14 +339,35 @@ export async function handleAdminDeleteSite(request, env, siteId) {
   )
     .bind(existing.owner_user_id, existing.slug)
     .all();
-  const r2Keys = (assetsRes?.results || []).map((r) => r.r2_key).filter(Boolean);
-
-  if (env?.SITE_ASSETS && typeof env.SITE_ASSETS.delete === "function" && r2Keys.length > 0) {
-    await env.SITE_ASSETS.delete(r2Keys).catch(() => {});
-  }
+  const voiceoversRes = await env.DB.prepare(
+    "SELECT r2_key FROM site_voiceovers WHERE owner_user_id = ? AND site_slug = ?",
+  )
+    .bind(existing.owner_user_id, existing.slug)
+    .all()
+    .catch(() => ({ results: [] }));
+  const mediaRes = await env.DB.prepare(
+    "SELECT object_key FROM site_media WHERE site_id = ?",
+  )
+    .bind(existing.id)
+    .all()
+    .catch(() => ({ results: [] }));
+  const r2Keys = Array.from(
+    new Set([
+      ...(assetsRes?.results || []).map((r) => r.r2_key).filter(Boolean),
+      ...(voiceoversRes?.results || []).map((r) => r.r2_key).filter(Boolean),
+      ...(mediaRes?.results || []).map((r) => r.object_key).filter(Boolean),
+    ]),
+  );
 
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM site_media WHERE site_id = ?").bind(existing.id),
+    env.DB.prepare("DELETE FROM site_snapshots WHERE site_id = ?").bind(existing.id),
+    env.DB.prepare("DELETE FROM voiceover_packs WHERE site_id = ?").bind(existing.id),
     env.DB.prepare("DELETE FROM site_assets WHERE owner_user_id = ? AND site_slug = ?").bind(
+      existing.owner_user_id,
+      existing.slug,
+    ),
+    env.DB.prepare("DELETE FROM site_voiceovers WHERE owner_user_id = ? AND site_slug = ?").bind(
       existing.owner_user_id,
       existing.slug,
     ),
@@ -331,13 +378,15 @@ export async function handleAdminDeleteSite(request, env, siteId) {
     env.DB.prepare("DELETE FROM sites WHERE id = ?").bind(existing.id),
   ]);
 
+  const deletedAssets = await deleteR2KeysIfUnreferenced(env, r2Keys);
+
   return jsonResponse({
     ok: true,
     status: 200,
     deleted: true,
     siteId: existing.id,
     slug: existing.slug,
-    deletedAssets: r2Keys.length,
+    deletedAssets,
   });
 }
 

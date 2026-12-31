@@ -1,8 +1,8 @@
 # ADR 0030: Per-User Sandboxes, Forks, and Secure Feature Merges
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
-- **Related:** [docs/GOALS.md](../GOALS.md), ADR 0007, ADR 0012, ADR 0013, ADR 0016, ADR 0018, ADR 0019, ADR 0021, ADR 0025, ADR 0026, ADR 0028, ADR 0029
+- **Related:** [docs/GOALS.md](../GOALS.md), ADR 0007, ADR 0012, ADR 0013, ADR 0016, ADR 0018, ADR 0019, ADR 0021, ADR 0025, ADR 0026, ADR 0028, ADR 0029, ADR 0031
 
 ## 1. Context & Goals
 
@@ -22,78 +22,79 @@ Safe community forking and merging are practical here because `#lang lsl` separa
 
 ## 3. Per-User Sandbox, Fork Lineage & Copy-on-Write Media
 
-### 3.1 Proposed `sites` Columns
+### 3.1 `sites` Metadata and `site_snapshots`
 
-Extend the existing `sites` table with fork and moderation metadata:
+The `sites` table (`adapters/edge/cloudflare/schema.sql`) records fork lineage, visibility, published snapshot pointer, and quarantine status:
 
-- `parent_site_id TEXT REFERENCES sites(id) ON DELETE SET NULL` — immediate upstream fork source (`NULL` for new blank worlds or forks directly from a repo template).
-- `parent_version INTEGER` — upstream `sites.version` at fork time (used as the 3-way merge base).
-- `root_template TEXT` — canonical bundled template ID (for grouping community remixes and voiceover packs).
-- `visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'unlisted', 'public'))` — controls directory listing and guest access.
-- `forkable INTEGER NOT NULL DEFAULT 1` — whether other signed-in users may fork this site.
-- `moderation_state TEXT NOT NULL DEFAULT 'active' CHECK (moderation_state IN ('active', 'quarantined', 'removed'))` — allows instant public suppression without deleting evidence.
+- `parent_site_id TEXT REFERENCES sites(id) ON DELETE SET NULL` — immediate upstream fork source (`NULL` for new blank worlds or forks directly from a canonical bundled world).
+- `parent_version INTEGER` — upstream `sites.version` at fork time.
+- `upstream_kind TEXT NOT NULL DEFAULT 'none' CHECK (upstream_kind IN ('none', 'site', 'canonical'))` — classifies the fork origin alongside `world_template`.
+- `visibility TEXT NOT NULL DEFAULT 'unlisted' CHECK (visibility IN ('private', 'unlisted', 'public'))` — controls directory listing and guest access.
+- `published_revision_id TEXT` — points to the active immutable snapshot row in `site_snapshots`.
+- `quarantined_at TEXT` and `quarantine_reason TEXT` — non-null `quarantined_at` enforces HTTP `451` suppression on public reads, forks, and patches without deleting evidence.
 
-### 3.2 Copy-on-Write Media & Quotas
+Immutable snapshots live in `site_snapshots` (`id`, `site_id`, `version`, `lsl_source`, `state_json`, `content_sha256`, `merged_patch_id`, `created_by_user_id`, `created_at`, with `UNIQUE (site_id, version)`) so every publish, merge, and rollback targets an addressed version.
 
-- Forks reference immutable base posters, plates, and inherited audio by `(sha256, r2_key)` instead of duplicating R2 objects.
-- Newly uploaded images or recorded voiceovers write to the fork owner's R2 prefix and count strictly against that owner's byte and file-count quota.
-- Deleting a fork only removes R2 objects whose `sha256` / `r2_key` reference count drops to zero.
+### 3.2 Copy-on-Write Media (`site_media`) & Quotas
 
-### 3.3 Voiceover Packs
+- Uploaded posters, plates, and voiceover clips are tracked in `site_media` (`id`, `site_id`, `object_key`, `content_type`, `size_bytes`, `sha256`, `created_at`) alongside `site_assets` and `site_voiceovers`. Forks clone `site_media` rows pointing to existing `object_key` and `sha256` values without duplicating R2 storage.
+- New uploads write under the owner's R2 prefix (`sites/<owner_user_id>/<slug>/...`) and count against implemented storage quotas (`25 MB` per user, `15 MB` per site, `50` user assets, `2 GB` global R2 hard cutoff).
+- Deleting a site or asset deletes its `site_media`, `site_assets`, and `site_voiceovers` rows and invokes `deleteR2KeysIfUnreferenced`, which evaluates a dynamic `COUNT(*)` across `site_media.object_key`, `site_assets.r2_key`, and `site_voiceovers.r2_key` and removes an R2 object only when total references reach zero.
 
-Custom voiceovers (`site_voiceovers`) are keyed by `clip_hash` / `text_hash` and `owner_user_id`. A fork can carry its own voiceover recordings, and optional **Voiceover Packs** let players swap between community-recorded tracks (or mute back to on-device `mesm-tts` Heart v3) without overwriting the base world's default audio.
+### 3.3 Community Voiceover Packs (`voiceover_packs`)
+
+Custom voiceovers are grouped in `voiceover_packs` (`id`, `site_id`, `author_user_id`, `title`, `locale`, `visibility`, `manifest_json`, `total_bytes`, `quarantined_at`, `created_at`, `updated_at`) and exposed read-only at `GET /api/sites/public/:handle/:slug/voiceover-packs` (filtering `quarantined_at IS NULL AND visibility != 'private'`), with an upper pack cap of `16 MB` (`100` clips max). Players switch between bundled on-device `mesm-tts` (`Heart v3`, Tier 1) and selectable community voiceover packs via `#voiceover-pack-select`, while Tier 0 local microphone overrides in IndexedDB always keep precedence (ADR 0028).
 
 ## 4. Structured Merge & Cherry-Pick Workflow (`site_patches`)
 
-Rather than merging whole forks blindly, contributors submit scoped patches to a target site (another user's fork or a canonical template).
+Contributors submit scoped patches against a target site or canonical world via `POST /api/sites/:id/patches` and inspect queued patches via `GET /api/sites/:id/patches`.
 
-### 4.1 Proposed `site_patches` Table
+### 4.1 `site_patches` Schema & Canonical PR Export
 
-- `id`, `source_site_id`, `source_version`, `target_site_id`, `target_version`, `author_user_id`
-- `title`, `summary`
-- `unit_kind` (`room | minigame | rules | copy | voiceover_pack | template | full_diff`)
-- `canonical_diff` — deterministic diff computed after running `format-lsl-source` on both specs so whitespace noise is eliminated.
-- `referenced_media_json` — list of verified `(sha256, r2_key, kind, byte_size)` references introduced by the patch.
-- `gate_report_json` — machine-readable result of the automated pre-merge security and compatibility gate.
-- `status` (`open | approved | merged | rejected | withdrawn`)
-- `reviewer_user_id`, `review_note`, `created_at`, `updated_at`
+- `id`, `target_site_id` (nullable `REFERENCES sites(id) ON DELETE CASCADE`), `target_world_id`, `source_site_id` (`REFERENCES sites(id) ON DELETE SET NULL`), `author_user_id` (`REFERENCES users(id) ON DELETE CASCADE`), constrained by `CHECK (target_site_id IS NOT NULL OR target_world_id IS NOT NULL)` (with `author_handle` joined from `users.handle` in query responses)
+- `patch_kind` (`'lsl_diff'`, `'record_upsert'`, `'voiceover_pack'`, `'poster_override'`, `'template_patch'`)
+- `base_snapshot_id`, `base_version`, `source_snapshot_id`, `title`, `summary`, `payload_json`, `diff_json` (containing `unified_diff`), `lsl_patch_source`
+- `gate_checks_json` — serialized 5-part gate report (`compile_and_budget`, `static_policy_diff`, `waf_route_diff`, `media_integrity`, `isolated_sandbox_preview`)
+- `status` (`'open'`, `'approved'`, `'merged'`, `'rejected'`, `'rolled_back'`), `merged_snapshot_id`, `rollback_snapshot_id`, `pr_export_json`, `reviewed_by_user_id`, `reviewed_at`, `created_at`, `updated_at`
 
-### 4.2 Automated Pre-Merge Security & Compatibility Gate
+Canonical worlds reject direct in-place D1 merges (`POST /api/sites/:id/patches/:patchId/merge` sets `status = 'approved'` and generates `pr_export_json` without mutating D1 site tables). `GET /api/sites/:id/patches/:patchId/export` (or `GET /api/sites/:id/patches?format=git-pr`) returns a deterministic GitHub Pull Request export payload (`target_repo`, `target_file`, `target_world_id`, `branch_suggestion`, `commit_message`, `patch_kind`, `base_version`, `unified_diff`, `security_report`) so canonical specs remain Git-reviewed and CI-verified.
 
-Every submitted patch runs an automated, read-only gate before the merge button is enabled:
+### 4.2 Automated 5-Part Pre-Merge Security & Compatibility Gate
 
-1. **Compile & resource budgets:** The candidate merged spec must compile cleanly under `core/lsl-compiler.rkt` within configured limits (AST size, rooms, entities, rules, recursion/loop bounds).
-2. **Static policy diff:** Explicitly flags any change that relaxes `Allow` / `Before` / `Check` auth guards, alters `deploySurface` or `template`, adds external URLs (`http://`, `https://`), or changes system routes.
-3. **WAF route diff:** Re-derives the `core/waf.rkt` route policy for the candidate spec and rejects unsafe or conflicting route patterns.
-4. **Media verification:** Confirms every referenced asset/voiceover exists in R2, matches its recorded `sha256`, passes MIME/magic-byte validation, and fits the target owner's quota.
-5. **Isolated preview sandbox:** Renders the candidate merge in a non-persistent preview session so the target owner can playtest the room, mini-game, or voiceover clip live before merging.
+Every `POST /api/sites/:id/patches/:patchId/merge` evaluates five deterministic checks before applying a merge and fails closed (`422`) when any check fails:
 
-### 4.3 Cherry-Picking, Rollback & Canonical Protection
+1. **`compile_and_budget`:** Verifies `lsl_source` (`128 KB` limit), `state_json` (`512 KB` limit), `base_version`, dangerous pattern checks (`ffi/unsafe`, `system/unsafe`, `<script>`, `<iframe>`, `javascript:`, inline `on*` handlers, destructive SQL), valid `#lang lsl` compilation, and entity budgets (`64` rooms, `1000` things, `500` rules).
+2. **`static_policy_diff`:** Flags removal of `Before`/`Check` `refuse` guards, unsafe markup in `customTemplateHtml`, and insecure `http://` external URLs in templates or LSL source.
+3. **`waf_route_diff`:** Compiles the candidate WAF policy via `compileCandidateWafPolicy` (`core/waf.rkt` compiled to `waf-core.js`) and rejects invalid route shapes or control-plane collisions.
+4. **`media_integrity`:** Rejects active `<svg>`/`<script>` media, validates inline images (`2 MB` cap, PNG/WebP/JPEG magic bytes) and audio (`16 MB` voiceover pack cap, Ogg/MP3/WAV/WebM/MP4 magic bytes), and confirms referenced R2 keys exist in `site_media` or `site_assets` with matching `sha256` within the `15 MB` site quota.
+5. **`isolated_sandbox_preview`:** Compiles and boots the candidate patch in an isolated in-memory world session before `site_snapshots` advances.
 
-- **Cherry-pickable units:** Target owners can accept an individual room, mini-game module, rule block, text edit, or voiceover clip instead of replacing their entire fork.
-- **1-click rollback:** Every accepted merge creates an immutable `site_revisions` checkpoint tagged with `merged_patch_id`, allowing immediate revert.
-- **Canonical main system protection:** Repo-owned canonical worlds never accept direct unreviewed D1 writes from user patches. Approved patches targeting canonical worlds either require maintainer sign-off or export as a GitHub Pull Request so canonical worlds stay Git-reviewed and CI-verified.
+### 4.3 Cherry-Picking & 1-Click Rollback
+
+Target owners cherry-pick individual `lsl_diff`, `record_upsert`, `voiceover_pack`, `poster_override`, or `template_patch` submissions. Every user-site merge writes a new immutable row in `site_snapshots` with `merged_patch_id`, and `POST /api/sites/:id/patches/:patchId/rollback` creates a new rollback snapshot restoring the base snapshot's `lsl_source` and `state_json` while marking the patch `'rolled_back'`.
 
 ## 5. Trust Tiers, Quotas & Moderation Workflow
 
-### 5.1 Trust Tiers
+### 5.1 Trust Tiers & Quotas
 
-| Tier | Capabilities | Server Storage Quota |
+Implemented resource limits are uniform across signed-in accounts (`DEFAULT_MAX_SITES_PER_USER = 20`, `DEFAULT_MAX_USER_ASSET_BYTES = 25 MB`, `DEFAULT_MAX_SITE_ASSET_BYTES = 15 MB`, `MAX_VOICEOVER_PACK_BYTES = 16 MB`, `DEFAULT_MAX_USER_ASSET_COUNT = 50`), while `users.trust_tier` (`1`–`3`) gates public listing and cross-site contribution privileges:
+
+| Tier | Capabilities | Quota Limits |
 | --- | --- | --- |
-| **Guest** | Play public worlds and forks; edit locally in `IndexedDB` only. | None |
-| **Verified Passkey User** | Create private/unlisted forks and sandboxes, upload validated images, record voiceovers, submit patches. | Strict per-user cap (sites, MB, clips) |
-| **Trusted Creator** | List forks in the public directory; submit patches directly to canonical worlds; publish selectable voiceover packs. | Elevated cap |
-| **Moderator / `super_admin`** | Triage `moderation_reports`, set `quarantined` or `removed` state, purge R2 objects, manage trust tiers, review audit logs. | Operational |
+| **Tier 0 — Guest** | Play non-quarantined public/unlisted worlds and forks; edit locally in IndexedDB. | None (client-local only) |
+| **Tier 1 — Open Passkey User (`trust_tier = 1`)** | Default on open passkey signup without verified email. Create/fork `private` or `unlisted` sites, upload validated media, submit patches. Setting `visibility = 'public'` returns `403 TRUST_TIER_REQUIRED`. | `20` sites, `25 MB` user media, `15 MB` site media, `16 MB` voiceover pack |
+| **Tier 2 — Email-Verified / Trusted Creator (`trust_tier = 2`)** | Auto-promoted on email-verified signup or email recovery, or set by admin. Unlocks `visibility = 'public'` listing, contributing `voiceover_packs` to other non-private published sites, and submitting patches to canonical worlds. | `20` sites, `25 MB` user media, `15 MB` site media, `16 MB` voiceover pack |
+| **Tier 3 / `admin` / `super_admin`** | `trust_tier = 3` (highest admin-assignable tier). `admin` / `super_admin` roles (with `account_security` step-up) manage quarantine, trust tiers, canonical patch approval, and `moderation_audit_log`. | `20` sites, `25 MB` user media, `15 MB` site media, `16 MB` voiceover pack (operational admin controls) |
 
-### 5.2 Moderation & Safety Controls
+### 5.2 Moderation & Audit Trail
 
-- **`moderation_reports` table:** Tracks reporter (or rate-limited anonymous abuse/DMCA submission), target (`site | patch | asset | voiceover`), reason category, status (`open | actioned | dismissed`), reviewer, and resolution note.
-- **Soft-quarantine vs. hard-delete:** Soft-quarantine immediately hides a site, patch, or voiceover from public listings and playback while retaining evidence for review. Hard-delete purges R2 objects and records an audit event.
-- **Voiceover safety:** Enforce strict per-clip duration/size caps, display creator provenance (`@handle`) next to every community voiceover pack, and keep a one-click mute/fallback toggle to bundled on-device `mesm-tts`.
-- **Audit trail:** Record all trust-tier changes, patch merges, quarantines, and deletions with actor ID, target ID, timestamp, and reason.
+- `moderation_reports` records `target_type` (`'site'`, `'patch'`, `'voiceover_pack'`, `'user'`), `target_id`, `reporter_user_id`, `reason`, `details`, `status` (`'open'`, `'reviewed'`, `'actioned'`, `'dismissed'`), `resolved_by_user_id`, and `resolved_at`, submitted by signed-in users via `POST /api/reports`.
+- `POST /api/admin/quarantine` (`admin` / `super_admin` with `account_security` step-up) sets or clears `quarantined_at` and `quarantine_reason` on `sites` (`target_type = 'site'`) or `quarantined_at` on `voiceover_packs` (`target_type = 'voiceover_pack'`), resolves matching `'open'` `moderation_reports` to `'actioned'`, and causes public stage, transclusion, fork, and patch endpoints on quarantined sites (`quarantined_at IS NOT NULL`) to fail closed with HTTP `451`.
+- `POST /api/admin/users/:id/trust-tier` (`admin` / `super_admin` with `account_security` step-up) sets `users.trust_tier` to `1`, `2`, or `3`.
+- `moderation_audit_log` appends every `quarantine`, `unquarantine`, `set_trust_tier`, `patch_merge`, `patch_rollback`, and `patch_approve_canonical_pr` event with `actor_user_id`, `action`, `target_type`, `target_id`, `reason`, `metadata_json`, and `created_at`.
 
-## 6. Open Decisions Before Implementation
+## 6. Resolved Decisions
 
-1. **Canonical upstream merges:** Should accepted patches to canonical repo worlds export as GitHub Pull Requests (Git as single source of truth), or apply as maintainer-approved D1 overlays?
-2. **Community voiceovers:** Should public worlds expose multiple selectable **Voiceover Packs** side by side, or keep one default voice track per fork?
-3. **Initial quotas & public listing gate:** What concrete starting limits (max sites, max voiceover MB/clips per user, and criteria to move from Verified Passkey User to Trusted Creator) fit the target Cloudflare D1 + R2 budget?
+1. **Canonical upstream merges:** Canonical repo worlds never accept direct D1 merges; approved patches (`status = 'approved'`) export as structured GitHub Pull Request diffs via `GET /api/sites/:id/patches/:patchId/export`.
+2. **Community voiceovers:** Public worlds expose selectable `voiceover_packs` (`16 MB` cap) alongside bundled `mesm-tts` (`Heart v3`), with Tier 0 local microphone recordings always retaining precedence.
+3. **Implemented quotas, trust tiers, and quarantine:** Signed-in accounts share flat quotas (`20` sites per user, `25 MB` per user, `15 MB` per site, `16 MB` per voiceover pack); open passkey signup starts at `trust_tier = 1` (`private`/`unlisted`), email-verified signup and email recovery auto-promote to `trust_tier = 2` (`public`), admins adjust tiers via `POST /api/admin/users/:id/trust-tier`, and `quarantined_at IS NOT NULL` (`POST /api/admin/quarantine`) enforces HTTP `451` uniformly across public stage, transclusion, fork, and patch endpoints.

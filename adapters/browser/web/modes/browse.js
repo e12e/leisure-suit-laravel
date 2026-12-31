@@ -987,6 +987,15 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
           renderBrowseView(ctx);
         }
       },
+      onStageLink: async (stageRef) => {
+        const res = await app?.enterStagePortal?.(stageRef);
+        if (res && res.ok === false) {
+          browseState.readerOk = false;
+          browseState.readerStatus = res.error || "Stage portal unavailable.";
+          announce?.(browseState.readerStatus);
+        }
+        renderBrowseView(ctx);
+      },
       onWikilink: (resolved) => {
         navigateToArticle(ctx, resolved);
         announce?.(`Navigated to ${resolved.properties?.title || resolved.name}.`);
@@ -1004,6 +1013,7 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
       },
     });
     panel.append(prose);
+    void app?.hydrateXanaduTransclusions?.(prose);
   }
 
   // Collapsible Backlinks drawer
@@ -1456,7 +1466,19 @@ export function renderBrowseView(ctx) {
   computerBtn.addEventListener("click", () => {
     app?.openComputerScreen?.({ tab: "modern", mode: "browse" });
   });
-  toolsActionRow.append(switchAdvBtn, computerBtn);
+  const forkBtn = doc.createElement("button");
+  forkBtn.type = "button";
+  forkBtn.id = "browse-fork-btn";
+  forkBtn.className = "action-btn";
+  forkBtn.dataset.action = "fork-world";
+  forkBtn.textContent = "Fork This World";
+  forkBtn.addEventListener("click", async () => {
+    const res = await app?.forkCurrentWorld?.();
+    if (res && !res.ok && res.error) {
+      announce?.(res.error);
+    }
+  });
+  toolsActionRow.append(switchAdvBtn, computerBtn, forkBtn);
 
   const designSelect = doc.createElement("select");
   designSelect.id = "browse-design-select";
@@ -1571,6 +1593,70 @@ export function renderBrowseView(ctx) {
     if (linksBar.children.length > 0) {
       heroBand.append(linksBar);
     }
+  }
+
+  const portalStack = app?.getPortalReturnStack?.() || [];
+  if (portalStack.length > 0) {
+    const topPortal = portalStack[portalStack.length - 1];
+    const portalBar = doc.createElement("div");
+    portalBar.className = "site-tools-row browse-portal-return-bar";
+    const returnBtn = doc.createElement("button");
+    returnBtn.type = "button";
+    returnBtn.className = "action-btn stage-portal-return-btn";
+    returnBtn.dataset.action = "portal-return";
+    returnBtn.textContent = `Return to ${topPortal?.worldTitle || topPortal?.slug || "Source World"}`;
+    returnBtn.addEventListener("click", async () => {
+      await app?.returnFromStagePortal?.();
+      renderBrowseView(ctx);
+    });
+    portalBar.append(returnBtn);
+    heroBand.append(portalBar);
+  }
+
+  const bpStageLinks = Array.isArray(blueprint?.stageLinks) ? blueprint.stageLinks : [];
+  if (bpStageLinks.length > 0) {
+    const stageLinksBar = doc.createElement("div");
+    stageLinksBar.className = "site-tools-row browse-stage-links";
+    for (const sl of bpStageLinks) {
+      if (!sl || (!sl.handle && !sl.target)) continue;
+      const slBtn = doc.createElement("button");
+      slBtn.type = "button";
+      slBtn.className = "action-btn stage-portal-link";
+      slBtn.dataset.stagePortal = sl.target || `@${sl.handle}/${sl.slug}/${sl.room || ""}`;
+      slBtn.textContent = sl.label || `Enter @${sl.handle}/${sl.slug}${sl.room ? `/${sl.room}` : ""}`;
+      slBtn.addEventListener("click", async () => {
+        await app?.enterStagePortal?.(
+          sl.target ? sl.target : { handle: sl.handle, slug: sl.slug, room: sl.room || "" },
+        );
+        renderBrowseView(ctx);
+      });
+      stageLinksBar.append(slBtn);
+    }
+    if (stageLinksBar.firstChild) {
+      heroBand.append(stageLinksBar);
+    }
+  }
+
+  const bpTransclusions = Array.isArray(blueprint?.transclusions) ? blueprint.transclusions : [];
+  const roomTransclusions = bpTransclusions.filter(
+    (tr) => !tr.roomId || tr.roomId === room.id,
+  );
+  if (roomTransclusions.length > 0) {
+    const transHost = doc.createElement("div");
+    transHost.className = "browse-xanadu-list";
+    for (const tr of roomTransclusions) {
+      const slot = doc.createElement("div");
+      slot.className = "xanadu-transclusion";
+      slot.dataset.handle = String(tr.handle || "");
+      slot.dataset.slug = String(tr.slug || "");
+      slot.dataset.recordSlug = String(tr.record || tr.recordSlug || "");
+      if (tr.version) slot.dataset.version = String(tr.version);
+      if (tr.sha256) slot.dataset.sha256 = String(tr.sha256);
+      slot.textContent = `Loading transclusion @${tr.handle}/${tr.slug}/${tr.record || tr.recordSlug}...`;
+      transHost.append(slot);
+    }
+    heroBand.append(transHost);
+    void app?.hydrateXanaduTransclusions?.(transHost);
   }
 
   // 2. Search & Category Filter Controls (kept mounted while #browse-records-container updates live)

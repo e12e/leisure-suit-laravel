@@ -12,6 +12,7 @@ Soundtrack is "pina-colada-cove".
 Status shows Post and WikiPage.
 
 Include "auth".
+Include "terminal".
 
 # Domain Models & Properties
 A Post is a kind of content.

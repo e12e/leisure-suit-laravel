@@ -262,7 +262,30 @@ export function renderWizardView(ctx) {
   openBrowseBtn.textContent = "Open in Web";
   openBrowseBtn.addEventListener("click", () => setMode("browse"));
 
-  studioJumpRow.append(playAdvBtn, openBrowseBtn);
+  const openSpecBtn = doc.createElement("button");
+  openSpecBtn.type = "button";
+  openSpecBtn.id = "wizard-open-spec-terminal-btn";
+  openSpecBtn.className = "action-btn";
+  openSpecBtn.dataset.action = "open-card-spec";
+  openSpecBtn.textContent = "Terminal (Spec)";
+  openSpecBtn.addEventListener("click", () => {
+    app?.openComputerScreen?.({ tab: "spec" });
+  });
+
+  const forkWorldBtn = doc.createElement("button");
+  forkWorldBtn.type = "button";
+  forkWorldBtn.id = "wizard-fork-world-btn";
+  forkWorldBtn.className = "action-btn";
+  forkWorldBtn.dataset.action = "fork-world";
+  forkWorldBtn.textContent = "Fork This World";
+  forkWorldBtn.addEventListener("click", async () => {
+    const res = await app?.forkCurrentWorld?.({ specSource: specEditor?.getValue?.() || "" });
+    if (res && !res.ok && res.error) {
+      announce?.(res.error);
+    }
+  });
+
+  studioJumpRow.append(playAdvBtn, openBrowseBtn, openSpecBtn, forkWorldBtn);
   studioBar.append(studioH3, studioJumpRow);
   studioPanel.append(studioBar);
 

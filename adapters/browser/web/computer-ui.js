@@ -1,6 +1,10 @@
 /**
- * Schema-Driven In-Game Computer Interface (FileMaker Form, Access Datasheet,
- * Modern Web Preview, and Vintage Connection Machine CRT / 1996 Web).
+ * Schema-Driven 5-Tab Diegetic Terminal Interface:
+ * 1. Form View (FileMaker Browse / Find / Layout)
+ * 2. Datasheet View (live filterable/sortable table over Kinds & Relations)
+ * 3. Live Web / Template (Dreamweaver-style TAL/METAL preview & template editor)
+ * 4. Card Spec (HyperCard #lang lsl & rulebook editor + Patch Inbox)
+ * 5. CRT Shell (Connection Machine CRT, 1996 Web, and interactive CLI REPL)
  *
  * Strictly generic over scene IR (`scene.blueprint`, `scene.entities`,
  * `scene.recordsByKind`, `scene.allThings`, `scene.room`, `scene.flags`,
@@ -23,9 +27,15 @@ import {
 const TABS = [
   { id: "form", label: "Form View" },
   { id: "datasheet", label: "Datasheet View" },
-  { id: "modern", label: "Modern Web" },
-  { id: "vintage", label: "Vintage CRT / 1996" },
+  { id: "modern", label: "Live Web / Template" },
+  { id: "spec", label: "Card Spec" },
+  { id: "vintage", label: "CRT Shell" },
 ];
+
+const TAB_ALIASES = {
+  template: "modern",
+  shell: "vintage",
+};
 
 const FORM_MODES = [
   { id: "browse", label: "Browse" },
@@ -479,6 +489,18 @@ function getRecordFieldValue(record, fieldKey) {
   return record[fieldKey] ?? "";
 }
 
+function getRecordTitle(record) {
+  if (!record || typeof record !== "object") return "Untitled";
+  return String(
+    record.properties?.title ||
+      record.properties?.name ||
+      record.title ||
+      record.name ||
+      record.id ||
+      "Untitled",
+  );
+}
+
 /**
  * Filter and sort normalized records for Datasheet view & Find matching.
  */
@@ -800,8 +822,24 @@ export function createComputerScreenController({
   titleEl = null,
   bodyEl = null,
   closeBtnEl = null,
+  stepBackBtnEl = null,
   onExecuteAction = null,
+  onRunCommand = null,
+  onTravelRoom = null,
+  onStagePortal = null,
+  getSitemap = null,
   onSearchWorld = null,
+  onCompileWorld = null,
+  onFormatLsl = null,
+  onForkWorld = null,
+  onPortalReturn = null,
+  onFetchPatches = null,
+  onSubmitPatch = null,
+  onMergePatch = null,
+  onRollbackPatch = null,
+  onExportPatch = null,
+  onPreviewPatch = null,
+  onApplyTemplate = null,
   renderDesignPreviewHtml = null,
   onClose = null,
   onAnnounce = null,
@@ -829,11 +867,31 @@ export function createComputerScreenController({
     sortField: "",
     sortDir: "asc",
     modernViewport: "desktop",
-    vintageMode: "crt",
+    templateDesign: "",
+    templateDraftHtml: "",
+    templateEditorOpen: false,
+    specDraft: "",
+    specWorldKey: "",
+    specDiagnostics: [],
+    specStatusText: "",
+    specStatusOk: true,
+    patches: [],
+    patchesLoaded: false,
+    patchStatusText: "",
+    patchStatusOk: true,
+    patchPreviewResult: null,
+    patchExportJson: "",
+    vintageMode: "vintage-crt",
     crtQuery: "",
     crtPage: 1,
     crtActiveRecordId: "",
     crtSearchHits: null,
+    cliHistory: [],
+    cliHistoryIdx: -1,
+    cliLog: [
+      "Workstation CRT Shell ready. Type 'help' for commands (ls, cd, open, new, look, go, fork, status, return, exit).",
+    ],
+    restoreSnapshot: null,
     statusText: "",
     statusOk: true,
     unlockHint: null,
@@ -845,6 +903,8 @@ export function createComputerScreenController({
   let mountTitleEl = titleEl || dialogEl?.querySelector?.("#computer-dialog-title") || null;
   let mountBodyEl = bodyEl || dialogEl?.querySelector?.("#computer-dialog-body") || null;
   let mountCloseBtnEl = closeBtnEl || dialogEl?.querySelector?.("#computer-close-btn") || null;
+  let mountStepBackBtnEl =
+    stepBackBtnEl || dialogEl?.querySelector?.('[data-computer-action="step-back"]') || null;
   let shellInitialized = false;
   let closingViaController = false;
 
@@ -859,6 +919,17 @@ export function createComputerScreenController({
       h2.id = "computer-dialog-title";
       h2.textContent = "Workstation Terminal";
 
+      const headerActions = documentRef.createElement("div");
+      headerActions.className = "computer-header-actions";
+
+      const stepBackBtn = documentRef.createElement("button");
+      stepBackBtn.type = "button";
+      stepBackBtn.id = "computer-step-back-btn";
+      stepBackBtn.className = "action-btn";
+      stepBackBtn.dataset.computerAction = "step-back";
+      stepBackBtn.setAttribute("aria-label", "Step back to room");
+      stepBackBtn.textContent = "Step Back";
+
       const closeBtn = documentRef.createElement("button");
       closeBtn.type = "button";
       closeBtn.id = "computer-close-btn";
@@ -866,7 +937,8 @@ export function createComputerScreenController({
       closeBtn.setAttribute("aria-label", "Close computer terminal");
       closeBtn.textContent = "Close";
 
-      header.append(h2, closeBtn);
+      headerActions.append(stepBackBtn, closeBtn);
+      header.append(h2, headerActions);
 
       const body = documentRef.createElement("div");
       body.id = "computer-dialog-body";
@@ -876,24 +948,61 @@ export function createComputerScreenController({
       mountTitleEl = h2;
       mountBodyEl = body;
       mountCloseBtnEl = closeBtn;
+      mountStepBackBtnEl = stepBackBtn;
       if (!dialogEl.getAttribute("aria-labelledby")) {
         dialogEl.setAttribute("aria-labelledby", "computer-dialog-title");
       }
     }
 
+    if (mountStepBackBtnEl) {
+      mountStepBackBtnEl.addEventListener("click", () => close("step-back"));
+    }
     if (mountCloseBtnEl) {
       mountCloseBtnEl.addEventListener("click", () => close("close"));
     }
     installDialogLightDismiss(dialogEl);
+    dialogEl.addEventListener("keydown", (ev) => {
+      if (ev?.key === "Escape") {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        close("escape");
+      }
+    });
     dialogEl.addEventListener("close", () => {
       state.open = false;
       if ("returnValue" in dialogEl) {
         dialogEl.returnValue = "";
       }
+      const snap = state.restoreSnapshot;
+      restorePreviousFocusAndScroll(snap);
       if (!closingViaController && typeof onClose === "function") {
-        onClose("close");
+        onClose("close", snap);
       }
     });
+  }
+
+  function restorePreviousFocusAndScroll(snap) {
+    if (!snap) return;
+    if (typeof globalThis.window?.scrollTo === "function" && typeof snap.scrollTop === "number") {
+      try {
+        globalThis.window.scrollTo(0, snap.scrollTop);
+      } catch {
+        // Ignore scroll restoration failures
+      }
+    }
+    const prevEl = snap.previousFocusElement;
+    if (prevEl && typeof prevEl.focus === "function" && prevEl !== dialogEl) {
+      try {
+        if (prevEl.isConnected !== false) {
+          prevEl.focus({ preventScroll: true });
+        }
+      } catch {
+        try {
+          prevEl.focus();
+        } catch {
+          // Ignore focus errors
+        }
+      }
+    }
   }
 
   ensureShell();
@@ -1948,13 +2057,59 @@ export function createComputerScreenController({
   function resolvePreviewHtml(mode, extraOpts = {}) {
     const scene = state.scene || {};
     const bp = getActiveBlueprint();
+    const resolvedDesign =
+      extraOpts.design || (mode === "modern" ? state.templateDesign || "" : mode);
+    if (state.templateDraftHtml && mode === "modern") {
+      const records = getRecordsForActiveKind();
+      const activeRecord = extraOpts.activeRecord || records[0] || null;
+      const rendered = String(state.templateDraftHtml)
+        .replace(/\{\{\s*world\.title\s*\}\}/gi, escapeHtmlAttr(scene?.title || "World"))
+        .replace(/\{\{\s*room\.name\s*\}\}/gi, escapeHtmlAttr(scene?.room?.name || ""))
+        .replace(/\{\{\s*room\.route\s*\}\}/gi, escapeHtmlAttr(scene?.room?.route || "/"))
+        .replace(
+          /\{\{\s*record\.title\s*\}\}/gi,
+          escapeHtmlAttr(getRecordTitle(activeRecord) || "Untitled"),
+        );
+      return rendered;
+    }
     if (typeof renderDesignPreviewHtml === "function") {
-      const out = renderDesignPreviewHtml(scene, { mode, blueprint: bp, ...extraOpts });
+      const out = renderDesignPreviewHtml(scene, {
+        mode,
+        blueprint: bp,
+        design: resolvedDesign,
+        customTemplateHtml: state.templateDraftHtml || "",
+        ...extraOpts,
+      });
       if (typeof out === "string" && out.trim()) {
         return out;
       }
     }
-    return buildFallbackDesignHtml(scene, { mode, ...extraOpts });
+    return buildFallbackDesignHtml(scene, { mode, design: resolvedDesign, ...extraOpts });
+  }
+
+  function escapeHtmlAttr(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function buildFallbackLslSpec(scene, bp) {
+    const title = String(scene?.title || bp?.title || "Untitled World");
+    const roomName = String(scene?.room?.name || "Entry Room");
+    const roomRoute = String(scene?.room?.route || "/");
+    const kinds = getKinds();
+    const lines = [
+      "#lang lsl",
+      `(world "${title.replace(/"/g, '\\"')}"`,
+      `  (room ${String(scene?.room?.id || "entry").replace(/[^a-zA-Z0-9_-]/g, "-")} "${roomName.replace(/"/g, '\\"')}"`,
+      `    (route "${roomRoute.replace(/"/g, '\\"')}")))`,
+    ];
+    for (const k of kinds.slice(0, 6)) {
+      lines.push(`(kind ${k.kind})`);
+    }
+    return `${lines.join("\n")}\n`;
   }
 
   function renderModernWebTab(container) {
@@ -1967,7 +2122,7 @@ export function createComputerScreenController({
 
     const badge = documentRef.createElement("span");
     badge.className = "route-pill";
-    badge.textContent = `Design: ${scene?.design?.preset || scene?.theme || "modern"}`;
+    badge.textContent = `Design: ${state.templateDesign || scene?.design?.preset || scene?.theme || "modern"}`;
     toolbar.append(badge);
 
     const vpGroup = documentRef.createElement("div");
@@ -2000,7 +2155,128 @@ export function createComputerScreenController({
     refreshBtn.addEventListener("click", () => render());
     toolbar.append(refreshBtn);
 
+    const exportBtn = documentRef.createElement("button");
+    exportBtn.type = "button";
+    exportBtn.className = "action-btn";
+    exportBtn.dataset.computerRole = "export-web-bundle";
+    exportBtn.textContent = "Export Web Bundle";
+    exportBtn.addEventListener("click", async () => {
+      try {
+        const mod = await import("./static-bundle.js");
+        if (typeof mod?.exportWorldWebBundle === "function") {
+          await mod.exportWorldWebBundle(scene, {
+            blueprint: getActiveBlueprint(),
+            sitemap: state.sitemap,
+          });
+          setStatus("Web bundle exported.", true);
+        } else {
+          setStatus("Static bundle exporter ready (no bundle generator found).", true);
+        }
+      } catch (err) {
+        setStatus(`Web bundle export unavailable: ${err?.message || "standalone build"}`, false);
+      }
+      render();
+    });
+    toolbar.append(exportBtn);
+
     container.append(toolbar);
+
+    const templateDrawer = documentRef.createElement("details");
+    templateDrawer.className = "computer-template-drawer";
+    templateDrawer.dataset.computerRole = "template-editor";
+    if (state.templateEditorOpen) {
+      templateDrawer.open = true;
+    }
+    templateDrawer.addEventListener("toggle", () => {
+      state.templateEditorOpen = Boolean(templateDrawer.open);
+    });
+
+    const drawerSummary = documentRef.createElement("summary");
+    drawerSummary.textContent = "TAL / METAL Template & Theme Editor";
+    templateDrawer.append(drawerSummary);
+
+    const drawerBody = documentRef.createElement("div");
+    drawerBody.className = "computer-template-body";
+
+    const presetRow = documentRef.createElement("div");
+    presetRow.className = "computer-fm-toolbar";
+
+    const presetLabel = documentRef.createElement("label");
+    presetLabel.textContent = "Preset: ";
+    const presetSelect = documentRef.createElement("select");
+    presetSelect.className = "computer-select";
+    presetSelect.dataset.computerRole = "template-preset-select";
+    for (const preset of [
+      "swiss-business",
+      "classic-editorial",
+      "warm-craft",
+      "minimal-studio",
+      "wikipedia",
+      "dokuwiki",
+      "c2wiki",
+      "catalog-store",
+      "vintage-web-1996",
+      "vintage-crt",
+    ]) {
+      const opt = documentRef.createElement("option");
+      opt.value = preset;
+      opt.textContent = preset;
+      if ((state.templateDesign || scene?.design?.preset || scene?.theme || "swiss-business") === preset) {
+        opt.selected = true;
+      }
+      presetSelect.append(opt);
+    }
+    presetSelect.addEventListener("change", () => {
+      state.templateDesign = presetSelect.value;
+      render();
+    });
+    presetLabel.append(presetSelect);
+    presetRow.append(presetLabel);
+
+    const htmlInput = documentRef.createElement("textarea");
+    htmlInput.className = "computer-code-textarea";
+    htmlInput.rows = 6;
+    htmlInput.dataset.computerRole = "template-html-input";
+    htmlInput.setAttribute("aria-label", "HTML template with TAL slots");
+    htmlInput.placeholder =
+      "<!DOCTYPE html><html><body><h1 tal:content=\"world/title\">{{world.title}}</h1><p>{{room.name}} ({{room.route}})</p></body></html>";
+    htmlInput.value = state.templateDraftHtml;
+    htmlInput.addEventListener("input", () => {
+      state.templateDraftHtml = String(htmlInput.value ?? "");
+    });
+
+    const applyTemplateBtn = documentRef.createElement("button");
+    applyTemplateBtn.type = "button";
+    applyTemplateBtn.className = "action-btn";
+    applyTemplateBtn.dataset.computerRole = "apply-template-btn";
+    applyTemplateBtn.textContent = "Apply Template Preview";
+    applyTemplateBtn.addEventListener("click", async () => {
+      if (typeof onApplyTemplate === "function") {
+        const res = await onApplyTemplate({
+          preset: state.templateDesign || presetSelect.value,
+          html: state.templateDraftHtml,
+        });
+        if (res?.scene) state.scene = res.scene;
+      }
+      setStatus("Template preview updated.", true);
+      render();
+    });
+
+    const resetTemplateBtn = documentRef.createElement("button");
+    resetTemplateBtn.type = "button";
+    resetTemplateBtn.className = "action-btn";
+    resetTemplateBtn.textContent = "Reset Template";
+    resetTemplateBtn.addEventListener("click", () => {
+      state.templateDraftHtml = "";
+      state.templateDesign = "";
+      setStatus("Template reset to compiled blueprint design.", true);
+      render();
+    });
+
+    presetRow.append(applyTemplateBtn, resetTemplateBtn);
+    drawerBody.append(presetRow, htmlInput);
+    templateDrawer.append(drawerBody);
+    container.append(templateDrawer);
 
     const frameWrap = documentRef.createElement("div");
     frameWrap.className =
@@ -2020,12 +2296,590 @@ export function createComputerScreenController({
     container.append(frameWrap);
   }
 
+  function renderCardSpecTab(container) {
+    const scene = state.scene || {};
+    const bp = getActiveBlueprint() || {};
+    const worldSource = String(
+      scene?.lslSource || bp?.lslSource || buildFallbackLslSpec(scene, bp),
+    );
+    const worldKey = `${scene?.id || scene?.title || ""}:${worldSource.length}`;
+    if (!state.specDraft || state.specWorldKey !== worldKey) {
+      state.specDraft = worldSource;
+      state.specWorldKey = worldKey;
+    }
+
+    const toolbar = documentRef.createElement("div");
+    toolbar.className = "computer-fm-toolbar";
+
+    const compileBtn = documentRef.createElement("button");
+    compileBtn.type = "button";
+    compileBtn.className = "action-btn";
+    compileBtn.dataset.computerAction = "compile-spec";
+    compileBtn.textContent = "Compile & Apply";
+    compileBtn.addEventListener("click", async () => {
+      if (typeof onCompileWorld !== "function") {
+        state.specStatusText = "Local compile adapter not wired.";
+        state.specStatusOk = false;
+        render();
+        return;
+      }
+      state.busy = true;
+      try {
+        const result = await onCompileWorld(state.specDraft);
+        state.specDiagnostics = Array.isArray(result?.diagnostics) ? result.diagnostics : [];
+        if (result?.ok) {
+          if (result.scene) state.scene = result.scene;
+          if (result.blueprint) state.blueprint = result.blueprint;
+          state.specStatusText = result.message || "Compiled and applied to active world.";
+          state.specStatusOk = true;
+        } else {
+          state.specStatusText = result?.error || "Compilation failed.";
+          state.specStatusOk = false;
+        }
+      } catch (err) {
+        state.specStatusText = err?.message || "Compilation error.";
+        state.specStatusOk = false;
+      } finally {
+        state.busy = false;
+        render();
+      }
+    });
+    toolbar.append(compileBtn);
+
+    const formatBtn = documentRef.createElement("button");
+    formatBtn.type = "button";
+    formatBtn.className = "action-btn";
+    formatBtn.dataset.computerAction = "format-spec";
+    formatBtn.textContent = "Format LSL";
+    formatBtn.addEventListener("click", async () => {
+      if (typeof onFormatLsl === "function") {
+        const formatted = await onFormatLsl(state.specDraft);
+        if (typeof formatted === "string" && formatted.trim()) {
+          state.specDraft = formatted;
+          state.specStatusText = "Formatted LSL source.";
+          state.specStatusOk = true;
+          render();
+        }
+      }
+    });
+    toolbar.append(formatBtn);
+
+    const resetBtn = documentRef.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "action-btn";
+    resetBtn.textContent = "Reset Source";
+    resetBtn.addEventListener("click", () => {
+      state.specDraft = worldSource;
+      state.specDiagnostics = [];
+      state.specStatusText = "Source reset to loaded world.";
+      state.specStatusOk = true;
+      render();
+    });
+    toolbar.append(resetBtn);
+
+    if (typeof onForkWorld === "function") {
+      const forkBtn = documentRef.createElement("button");
+      forkBtn.type = "button";
+      forkBtn.className = "action-btn";
+      forkBtn.dataset.action = "fork-world";
+      forkBtn.textContent = "Fork This World";
+      forkBtn.addEventListener("click", async () => {
+        const res = await onForkWorld({ specSource: state.specDraft });
+        if (res?.scene) state.scene = res.scene;
+        setStatus(res?.message || (res?.ok ? "Fork created." : "Fork failed."), Boolean(res?.ok));
+        render();
+      });
+      toolbar.append(forkBtn);
+    }
+
+    container.append(toolbar);
+
+    const editorLabel = documentRef.createElement("label");
+    editorLabel.className = "computer-spec-label";
+    editorLabel.textContent = "HyperCard / #lang lsl Card Spec";
+    const editor = documentRef.createElement("textarea");
+    editor.className = "computer-code-textarea computer-spec-textarea";
+    editor.rows = 11;
+    editor.dataset.computerRole = "spec-editor";
+    editor.setAttribute("aria-label", "HyperCard LSL Source Editor");
+    editor.value = state.specDraft;
+    editor.addEventListener("input", () => {
+      state.specDraft = String(editor.value ?? "");
+    });
+    container.append(editorLabel, editor);
+
+    if (state.specStatusText || state.specDiagnostics.length > 0) {
+      const diagBox = documentRef.createElement("div");
+      diagBox.className = state.specStatusOk
+        ? "computer-spec-diagnostics is-ok"
+        : "computer-spec-diagnostics is-error";
+      diagBox.dataset.computerRole = "spec-diagnostics";
+      const summaryP = documentRef.createElement("p");
+      summaryP.textContent =
+        state.specStatusText || `${state.specDiagnostics.length} diagnostic(s).`;
+      diagBox.append(summaryP);
+      if (state.specDiagnostics.length > 0) {
+        const ul = documentRef.createElement("ul");
+        for (const diag of state.specDiagnostics) {
+          const li = documentRef.createElement("li");
+          const lineInfo = diag?.line ? `L${diag.line}:${diag.column || 1} ` : "";
+          li.textContent = `${lineInfo}${diag?.message || String(diag)}`;
+          ul.append(li);
+        }
+        diagBox.append(ul);
+      }
+      container.append(diagBox);
+    }
+
+    // Rulebook & Xanadu / Stage-Link Inspector
+    const inspector = documentRef.createElement("section");
+    inspector.className = "computer-spec-inspector";
+    inspector.dataset.computerRole = "spec-inspector";
+    const inspHeading = documentRef.createElement("h3");
+    inspHeading.textContent = "Blueprint Inspector";
+    const statsP = documentRef.createElement("p");
+    const ruleCount = Array.isArray(bp?.rules) ? bp.rules.length : 0;
+    const kindCount = getKinds().length;
+    const stageLinks = Array.isArray(bp?.stageLinks) ? bp.stageLinks : [];
+    const transclusions = Array.isArray(bp?.transclusions) ? bp.transclusions : [];
+    statsP.textContent = `Kinds: ${kindCount} | Rules: ${ruleCount} | Stage Links: ${stageLinks.length} | Transclusions: ${transclusions.length}`;
+    inspector.append(inspHeading, statsP);
+
+    if (transclusions.length > 0) {
+      const tList = documentRef.createElement("ul");
+      tList.className = "computer-inspector-list";
+      for (const tr of transclusions) {
+        const li = documentRef.createElement("li");
+        li.textContent = `[[transclude:@${tr.handle || ""}/${tr.slug || ""}/${tr.record || tr.recordSlug || ""}${tr.version ? `@v${tr.version}` : ""}]]`;
+        tList.append(li);
+      }
+      inspector.append(tList);
+    }
+    container.append(inspector);
+
+    // Patch Inbox & Diff Preview
+    const patchSection = documentRef.createElement("section");
+    patchSection.className = "computer-patch-inbox";
+    patchSection.dataset.computerRole = "patch-inbox";
+    const patchHeader = documentRef.createElement("div");
+    patchHeader.className = "computer-fm-toolbar";
+    const patchHeading = documentRef.createElement("h3");
+    patchHeading.textContent = "Patch Inbox & Sandbox Merge";
+    patchHeader.append(patchHeading);
+
+    if (typeof onFetchPatches === "function") {
+      const refreshPatchesBtn = documentRef.createElement("button");
+      refreshPatchesBtn.type = "button";
+      refreshPatchesBtn.className = "action-btn";
+      refreshPatchesBtn.dataset.computerAction = "refresh-patches";
+      refreshPatchesBtn.textContent = "Refresh Patches";
+      refreshPatchesBtn.addEventListener("click", async () => {
+        const res = await onFetchPatches();
+        state.patches = Array.isArray(res?.patches) ? res.patches : [];
+        state.patchesLoaded = true;
+        state.patchStatusText = res?.ok
+          ? `Loaded ${state.patches.length} patch(es).`
+          : res?.error || "Could not load patches.";
+        state.patchStatusOk = Boolean(res?.ok);
+        render();
+      });
+      patchHeader.append(refreshPatchesBtn);
+    }
+
+    if (typeof onSubmitPatch === "function") {
+      const submitPatchBtn = documentRef.createElement("button");
+      submitPatchBtn.type = "button";
+      submitPatchBtn.className = "action-btn";
+      submitPatchBtn.dataset.computerAction = "submit-patch";
+      submitPatchBtn.textContent = "Submit Spec as Patch";
+      submitPatchBtn.addEventListener("click", async () => {
+        const res = await onSubmitPatch({
+          patch_kind: "lsl_diff",
+          title: `Spec update (${scene?.room?.name || "world"})`,
+          lsl_patch_source: state.specDraft,
+        });
+        if (res?.ok && res?.patch) {
+          state.patches = [res.patch, ...state.patches];
+          state.patchStatusText = `Submitted patch ${res.patch.id || ""}.`;
+          state.patchStatusOk = true;
+        } else {
+          state.patchStatusText = res?.error || "Patch submission failed.";
+          state.patchStatusOk = false;
+        }
+        render();
+      });
+      patchHeader.append(submitPatchBtn);
+    }
+    patchSection.append(patchHeader);
+
+    if (state.patchStatusText) {
+      const pStatus = documentRef.createElement("p");
+      pStatus.className = state.patchStatusOk ? "computer-status-ok" : "computer-status-err";
+      pStatus.textContent = state.patchStatusText;
+      patchSection.append(pStatus);
+    }
+
+    if (state.patches.length === 0) {
+      const emptyP = documentRef.createElement("p");
+      emptyP.textContent = "No queued patches for this world.";
+      patchSection.append(emptyP);
+    } else {
+      for (const patch of state.patches) {
+        const card = documentRef.createElement("article");
+        card.className = "computer-patch-card";
+        card.dataset.patchId = String(patch.id || "");
+        const titleElPatch = documentRef.createElement("h4");
+        titleElPatch.textContent = `${patch.title || "Untitled Patch"} [${patch.status || "pending"}]`;
+        const metaEl = documentRef.createElement("p");
+        metaEl.textContent = `Author: @${patch.authorHandle || patch.author_handle || "unknown"} | Kind: ${patch.patchKind || patch.patch_kind || "patch"} | Base v${patch.baseVersion || patch.base_version || 1}`;
+        const diffPre = documentRef.createElement("pre");
+        diffPre.className = "computer-patch-diff";
+        diffPre.textContent = String(
+          patch?.diff?.unified_diff || patch.lslPatchSource || patch.lsl_patch_source || "",
+        );
+        const actions = documentRef.createElement("div");
+        actions.className = "computer-fm-toolbar";
+
+        if (typeof onPreviewPatch === "function") {
+          const prevBtn = documentRef.createElement("button");
+          prevBtn.type = "button";
+          prevBtn.className = "action-btn";
+          prevBtn.dataset.computerAction = "preview-patch";
+          prevBtn.textContent = "Preview Patch in Sandbox";
+          prevBtn.addEventListener("click", async () => {
+            const res = await onPreviewPatch(patch);
+            state.patchStatusText = res?.ok
+              ? `Sandbox preview compiled cleanly (${patch.id}).`
+              : res?.error || "Sandbox preview failed.";
+            state.patchStatusOk = Boolean(res?.ok);
+            render();
+          });
+          actions.append(prevBtn);
+        }
+
+        if (typeof onMergePatch === "function" && patch.status !== "merged") {
+          const mergeBtn = documentRef.createElement("button");
+          mergeBtn.type = "button";
+          mergeBtn.className = "action-btn";
+          mergeBtn.dataset.computerAction = "merge-patch";
+          mergeBtn.textContent = "Approve & Merge";
+          mergeBtn.addEventListener("click", async () => {
+            const res = await onMergePatch(patch);
+            if (res?.ok && res?.patch) {
+              state.patches = state.patches.map((p) => (p.id === patch.id ? res.patch : p));
+              state.patchStatusText = `Merged patch ${patch.id}.`;
+              state.patchStatusOk = true;
+            } else {
+              state.patchStatusText = res?.error || "Merge gate rejected patch.";
+              state.patchStatusOk = false;
+            }
+            render();
+          });
+          actions.append(mergeBtn);
+        }
+
+        if (typeof onRollbackPatch === "function" && patch.status === "merged") {
+          const rbBtn = documentRef.createElement("button");
+          rbBtn.type = "button";
+          rbBtn.className = "action-btn";
+          rbBtn.dataset.computerAction = "rollback-patch";
+          rbBtn.textContent = "Rollback";
+          rbBtn.addEventListener("click", async () => {
+            const res = await onRollbackPatch(patch);
+            if (res?.ok && res?.patch) {
+              state.patches = state.patches.map((p) => (p.id === patch.id ? res.patch : p));
+              state.patchStatusText = `Rolled back patch ${patch.id}.`;
+              state.patchStatusOk = true;
+            } else {
+              state.patchStatusText = res?.error || "Rollback failed.";
+              state.patchStatusOk = false;
+            }
+            render();
+          });
+          actions.append(rbBtn);
+        }
+
+        if (typeof onExportPatch === "function") {
+          const expBtn = documentRef.createElement("button");
+          expBtn.type = "button";
+          expBtn.className = "action-btn";
+          expBtn.dataset.computerAction = "export-patch";
+          expBtn.textContent = "Export Git PR";
+          expBtn.addEventListener("click", async () => {
+            const res = await onExportPatch(patch);
+            state.patchExportJson = res?.ok ? JSON.stringify(res, null, 2) : "";
+            state.patchStatusText = res?.ok
+              ? `Exported Git PR payload (${res.branch_suggestion || "branch"}).`
+              : res?.error || "Export failed.";
+            state.patchStatusOk = Boolean(res?.ok);
+            render();
+          });
+          actions.append(expBtn);
+        }
+
+        card.append(titleElPatch, metaEl, diffPre, actions);
+        patchSection.append(card);
+      }
+    }
+
+    if (state.patchExportJson) {
+      const exportPre = documentRef.createElement("pre");
+      exportPre.className = "computer-patch-diff";
+      exportPre.dataset.computerRole = "patch-export-preview";
+      exportPre.textContent = state.patchExportJson;
+      patchSection.append(exportPre);
+    }
+
+    container.append(patchSection);
+  }
+
+  function renderCliShellSurface(container, scene, allDocs) {
+    const shell = documentRef.createElement("div");
+    shell.className = "computer-cli-shell";
+    shell.dataset.computerRole = "cli-shell";
+
+    const logEl = documentRef.createElement("div");
+    logEl.className = "computer-cli-log";
+    logEl.dataset.computerRole = "cli-output";
+    logEl.setAttribute("role", "log");
+    logEl.setAttribute("aria-live", "polite");
+    for (const entry of state.cliLog) {
+      const line = documentRef.createElement("pre");
+      line.className = "computer-cli-line";
+      line.textContent = String(entry);
+      logEl.append(line);
+    }
+
+    const form = documentRef.createElement("form");
+    form.className = "computer-cli-form";
+    const promptSpan = documentRef.createElement("span");
+    promptSpan.className = "computer-cli-prompt";
+    promptSpan.textContent = `${scene?.room?.route || "/"} >`;
+
+    const input = documentRef.createElement("input");
+    input.type = "text";
+    input.className = "computer-input computer-cli-input";
+    input.dataset.computerRole = "cli-input";
+    input.setAttribute("aria-label", "CRT Shell Command");
+    input.placeholder = "help | ls | cd /route | open <record> | new <kind> | look | go <dir> | fork | return | exit";
+
+    input.addEventListener("keydown", (ev) => {
+      if (ev?.key === "ArrowUp") {
+        if (state.cliHistory.length === 0) return;
+        ev.preventDefault?.();
+        if (state.cliHistoryIdx < 0) state.cliHistoryIdx = state.cliHistory.length - 1;
+        else if (state.cliHistoryIdx > 0) state.cliHistoryIdx -= 1;
+        input.value = state.cliHistory[state.cliHistoryIdx] || "";
+      } else if (ev?.key === "ArrowDown") {
+        if (state.cliHistory.length === 0) return;
+        ev.preventDefault?.();
+        if (state.cliHistoryIdx >= 0 && state.cliHistoryIdx < state.cliHistory.length - 1) {
+          state.cliHistoryIdx += 1;
+          input.value = state.cliHistory[state.cliHistoryIdx] || "";
+        } else {
+          state.cliHistoryIdx = -1;
+          input.value = "";
+        }
+      }
+    });
+
+    const runBtn = documentRef.createElement("button");
+    runBtn.type = "submit";
+    runBtn.className = "action-btn";
+    runBtn.textContent = "Run";
+
+    const appendCli = (line) => {
+      state.cliLog = [...state.cliLog.slice(-60), String(line)];
+    };
+
+    form.addEventListener("submit", async (ev) => {
+      ev?.preventDefault?.();
+      const raw = String(input.value ?? "").trim();
+      if (!raw) return;
+      state.cliHistory = [...state.cliHistory.slice(-49), raw];
+      state.cliHistoryIdx = -1;
+      appendCli(`> ${raw}`);
+      input.value = "";
+
+      const parts = raw.split(/\s+/);
+      const cmd = (parts[0] || "").toLowerCase();
+      const rest = raw.slice(parts[0].length).trim();
+
+      if (cmd === "help") {
+        appendCli("Commands: ls, cd /route, open <record>, new <kind>, look, go <dir>, fork, status, return, exit");
+        render();
+        return;
+      }
+      if (cmd === "exit") {
+        close("cli-exit");
+        return;
+      }
+      if (cmd === "status") {
+        const kinds = getKinds();
+        appendCli(
+          `World: ${scene?.title || "Untitled"} | Room: ${scene?.room?.name || "?"} (${scene?.room?.route || "/"}) | Auth: ${Boolean(scene?.flags?.authenticated)} | Kinds: ${kinds.length} | Records: ${allDocs.length}`,
+        );
+        render();
+        return;
+      }
+      if (cmd === "ls") {
+        const kinds = getKinds().map((k) => k.kind);
+        const titles = allDocs.slice(0, 12).map((r) => `${r.kind}:${getRecordTitle(r)} (${r.id})`);
+        appendCli(`Kinds: ${kinds.join(", ") || "none"}`);
+        appendCli(titles.length ? titles.join("\n") : "(no records)");
+        render();
+        return;
+      }
+      if (cmd === "open" && rest) {
+        const needle = rest.toLowerCase();
+        const match = allDocs.find(
+          (r) =>
+            String(r?.id || "").toLowerCase() === needle ||
+            String(r?.properties?.slug || "").toLowerCase() === needle ||
+            getRecordTitle(r).toLowerCase().includes(needle),
+        );
+        if (match) {
+          ensureActiveKind(match.kind);
+          const recs = getRecordsForActiveKind();
+          const idx = recs.findIndex((r) => r.id === match.id);
+          state.recordIndex = idx >= 0 ? idx : 0;
+          state.isNewRecord = false;
+          state.draftValues = {};
+          state.fieldErrors = {};
+          state.tab = "form";
+          state.formMode = "browse";
+          appendCli(`Opened ${match.kind} "${getRecordTitle(match)}" in Form View.`);
+        } else {
+          appendCli(`Record not found: ${rest}`);
+        }
+        render();
+        return;
+      }
+      if (cmd === "new" && rest) {
+        const kindDef = ensureActiveKind(rest);
+        if (kindDef) {
+          state.isNewRecord = true;
+          state.draftValues = {};
+          state.fieldErrors = {};
+          state.tab = "form";
+          state.formMode = "browse";
+          appendCli(`Starting new ${kindDef.kind} in Form View.`);
+        } else {
+          appendCli(`Unknown kind: ${rest}`);
+        }
+        render();
+        return;
+      }
+      if (cmd === "fork" && typeof onForkWorld === "function") {
+        const res = await onForkWorld({ specSource: state.specDraft });
+        if (res?.scene) state.scene = res.scene;
+        appendCli(res?.message || (res?.ok ? "Fork created." : "Fork failed."));
+        render();
+        return;
+      }
+      if (cmd === "return") {
+        if (typeof onPortalReturn === "function") {
+          const res = await onPortalReturn();
+          if (res?.scene) state.scene = res.scene;
+          appendCli(res?.message || "Returned to source world.");
+          render();
+        } else {
+          close("portal-return");
+        }
+        return;
+      }
+      if (cmd === "cd" && rest) {
+        const cleanRoute = rest.trim().toLowerCase();
+        const withSlash = cleanRoute.startsWith("/") ? cleanRoute : `/${cleanRoute}`;
+        const stripped = cleanRoute.replace(/^\/+/, "");
+        const activeSitemap =
+          state.sitemap || (typeof getSitemap === "function" ? getSitemap() : null) || scene?.sitemap || null;
+        const rooms = Array.isArray(activeSitemap?.rooms)
+          ? activeSitemap.rooms
+          : Array.isArray(scene?.rooms)
+            ? scene.rooms
+            : [];
+        const matchedRoom = rooms.find((r) => {
+          const rRoute = String(r?.route || "").toLowerCase();
+          const rId = String(r?.id || "").toLowerCase();
+          return rRoute === cleanRoute || rRoute === withSlash || rId === stripped;
+        });
+        if (matchedRoom && typeof onTravelRoom === "function") {
+          try {
+            const res = await onTravelRoom(matchedRoom.id);
+            if (res?.scene) state.scene = res.scene;
+            appendCli(
+              res?.messages?.join("\n") ||
+                `Moved to ${matchedRoom.name || matchedRoom.id} (${matchedRoom.route || withSlash}).`,
+            );
+          } catch (err) {
+            appendCli(`Error: ${err?.message || "route travel failed"}`);
+          }
+          render();
+          return;
+        }
+        const bp = getActiveBlueprint();
+        const stageLinks = Array.isArray(bp?.stageLinks) ? bp.stageLinks : [];
+        const matchedStage = stageLinks.find((sl) => {
+          const mr = String(sl?.mountRoute || sl?.mount_route || "").toLowerCase();
+          return mr && (mr === cleanRoute || mr === withSlash);
+        });
+        if (matchedStage && typeof onStagePortal === "function") {
+          try {
+            const res = await onStagePortal({
+              handle: matchedStage.handle,
+              slug: matchedStage.siteSlug || matchedStage.slug,
+              room: matchedStage.targetRoom || matchedStage.room || "",
+            });
+            if (res?.scene) state.scene = res.scene;
+            appendCli(res?.message || res?.error || "Entered mounted stage portal.");
+          } catch (err) {
+            appendCli(`Error: ${err?.message || "stage portal failed"}`);
+          }
+          render();
+          return;
+        }
+        if (typeof onRunCommand === "function") {
+          try {
+            const res = await onRunCommand(`go ${rest}`);
+            if (res?.scene) state.scene = res.scene;
+            appendCli(res?.output || res?.message || "OK");
+          } catch (err) {
+            appendCli(`Error: ${err?.message || "command failed"}`);
+          }
+        } else {
+          appendCli(`Route not found: ${rest}`);
+        }
+        render();
+        return;
+      }
+      if (typeof onRunCommand === "function") {
+        try {
+          const res = await onRunCommand(raw);
+          if (res?.scene) state.scene = res.scene;
+          appendCli(res?.output || res?.message || "OK");
+        } catch (err) {
+          appendCli(`Error: ${err?.message || "command failed"}`);
+        }
+      } else {
+        appendCli(`Unknown or unwired command: ${raw}`);
+      }
+      render();
+    });
+
+    form.append(promptSpan, input, runBtn);
+    shell.append(logEl, form);
+    container.append(shell);
+  }
+
   function renderVintageTab(container) {
     const scene = state.scene || {};
     const allDocs = resolveAllComputerRecords(scene, {
       blueprint: getActiveBlueprint(),
       sitemap: state.sitemap,
     });
+    const normalizedVintageMode =
+      state.vintageMode === "crt" ? "vintage-crt" : state.vintageMode;
 
     const toolbar = documentRef.createElement("div");
     toolbar.className = "computer-fm-toolbar";
@@ -2036,14 +2890,15 @@ export function createComputerScreenController({
     toggleGroup.setAttribute("aria-label", "Vintage display mode");
 
     for (const vm of [
-      { id: "crt", label: "Connection Machine CRT" },
+      { id: "vintage-crt", label: "Connection Machine CRT" },
       { id: "web-1996", label: "1996 Web" },
+      { id: "cli-shell", label: "CLI Shell" },
     ]) {
       const btn = documentRef.createElement("button");
       btn.type = "button";
       btn.className = "action-btn";
       btn.dataset.vintageMode = vm.id;
-      btn.setAttribute("aria-pressed", String(state.vintageMode === vm.id));
+      btn.setAttribute("aria-pressed", String(normalizedVintageMode === vm.id));
       btn.textContent = vm.label;
       btn.addEventListener("click", () => {
         state.vintageMode = vm.id;
@@ -2054,7 +2909,12 @@ export function createComputerScreenController({
     toolbar.append(toggleGroup);
     container.append(toolbar);
 
-    if (state.vintageMode === "web-1996") {
+    if (normalizedVintageMode === "cli-shell") {
+      renderCliShellSurface(container, scene, allDocs);
+      return;
+    }
+
+    if (normalizedVintageMode === "web-1996") {
       const activeRecord =
         allDocs.find((r) => r.id === state.crtActiveRecordId) || allDocs[0] || null;
       const frameWrap = documentRef.createElement("div");
@@ -2298,9 +3158,33 @@ export function createComputerScreenController({
     container.append(crtSurface);
   }
 
+  function resolveTabTarget(tabId) {
+    const raw = String(tabId || "").trim().toLowerCase();
+    const mapped = TAB_ALIASES[raw] || raw;
+    return {
+      raw,
+      tab: TABS.some((t) => t.id === mapped) ? mapped : "",
+    };
+  }
+
   function switchTab(tabId) {
-    if (!TABS.some((t) => t.id === tabId)) return;
-    state.tab = tabId;
+    const { raw, tab } = resolveTabTarget(tabId);
+    if (!tab) return;
+    if (raw === "template") {
+      state.templateEditorOpen = true;
+    } else if (raw === "shell") {
+      state.vintageMode = "cli-shell";
+    }
+    state.tab = tab;
+    if (tab === "spec" && !state.patchesLoaded && typeof onFetchPatches === "function") {
+      state.patchesLoaded = true;
+      Promise.resolve(onFetchPatches())
+        .then((res) => {
+          state.patches = Array.isArray(res?.patches) ? res.patches : [];
+          if (state.open && state.tab === "spec") render();
+        })
+        .catch(() => {});
+    }
     render();
   }
 
@@ -2334,9 +3218,25 @@ export function createComputerScreenController({
     authBadge.dataset.auth = String(authenticated);
     authBadge.textContent = `AUTH: ${authenticated}`;
     statusStrip.append(routeBadge, authBadge);
+
+    const portalStack = Array.isArray(scene?.portalReturnStack) ? scene.portalReturnStack : [];
+    if (portalStack.length > 0 && typeof onPortalReturn === "function") {
+      const topEntry = portalStack[portalStack.length - 1];
+      const returnBtn = documentRef.createElement("button");
+      returnBtn.type = "button";
+      returnBtn.className = "action-btn";
+      returnBtn.dataset.action = "portal-return";
+      returnBtn.textContent = `Return to ${topEntry?.worldTitle || topEntry?.slug || "Source World"}`;
+      returnBtn.addEventListener("click", async () => {
+        const res = await onPortalReturn();
+        if (res?.scene) state.scene = res.scene;
+        render();
+      });
+      statusStrip.append(returnBtn);
+    }
     rootNodes.push(statusStrip);
 
-    // 4-tab keyboard-accessible tablist
+    // 5-tab keyboard-accessible tablist
     const tablist = documentRef.createElement("div");
     tablist.className = "computer-tabs";
     tablist.setAttribute("role", "tablist");
@@ -2393,6 +3293,8 @@ export function createComputerScreenController({
       renderDatasheetViewTab(panel, kinds, kindDef);
     } else if (state.tab === "modern") {
       renderModernWebTab(panel);
+    } else if (state.tab === "spec") {
+      renderCardSpecTab(panel);
     } else if (state.tab === "vintage") {
       renderVintageTab(panel);
     }
@@ -2401,18 +3303,51 @@ export function createComputerScreenController({
     mountBodyEl.replaceChildren(...rootNodes);
   }
 
-  function open(sceneOrOpts = {}, maybeOpts = {}) {
+  function open(sceneOrOpts = {}, blueprintOrOpts = {}, maybeOpts = {}) {
     const isEnvelopeOpts =
       sceneOrOpts &&
       typeof sceneOrOpts === "object" &&
       sceneOrOpts.scene &&
       typeof sceneOrOpts.scene === "object";
     const nextScene = isEnvelopeOpts ? sceneOrOpts.scene : sceneOrOpts;
-    const opts = isEnvelopeOpts ? sceneOrOpts : maybeOpts || {};
+    const looksLikeBlueprint =
+      !isEnvelopeOpts &&
+      blueprintOrOpts &&
+      typeof blueprintOrOpts === "object" &&
+      !Array.isArray(blueprintOrOpts) &&
+      (Array.isArray(blueprintOrOpts.rooms) ||
+        Array.isArray(blueprintOrOpts.rules) ||
+        Array.isArray(blueprintOrOpts.kinds) ||
+        typeof blueprintOrOpts.lslSource === "string");
+    const hasThirdArg = maybeOpts && typeof maybeOpts === "object" && Object.keys(maybeOpts).length > 0;
+    const opts = isEnvelopeOpts
+      ? sceneOrOpts
+      : hasThirdArg || looksLikeBlueprint
+        ? {
+            ...(maybeOpts && typeof maybeOpts === "object" ? maybeOpts : {}),
+            ...(blueprintOrOpts && typeof blueprintOrOpts === "object" && !maybeOpts?.blueprint
+              ? { blueprint: blueprintOrOpts }
+              : {}),
+          }
+        : blueprintOrOpts && typeof blueprintOrOpts === "object"
+          ? blueprintOrOpts
+          : {};
+
+    state.restoreSnapshot = {
+      activeRoomId: String(nextScene?.room?.id || ""),
+      previousFocusElement: opts.previousFocusElement || documentRef?.activeElement || null,
+      scrollTop:
+        typeof globalThis.window?.scrollY === "number" ? globalThis.window.scrollY : 0,
+      previousTab: state.tab,
+    };
 
     state.scene = nextScene || {};
     state.blueprint = opts.blueprint || nextScene?.blueprint || null;
-    state.sitemap = opts.sitemap || nextScene?.sitemap || null;
+    state.sitemap =
+      opts.sitemap ||
+      nextScene?.sitemap ||
+      (typeof getSitemap === "function" ? getSitemap() : null) ||
+      null;
     state.unlockHint = opts.unlockHint || nextScene?.unlockHint || null;
     state.isNewRecord = Boolean(opts.newRecord);
     state.draftValues = {};
@@ -2425,19 +3360,35 @@ export function createComputerScreenController({
     state.crtPage = 1;
     state.statusText = "";
     state.statusOk = true;
+    state.patchesLoaded = false;
 
-    if (opts.tab && TABS.some((t) => t.id === opts.tab)) {
-      state.tab = opts.tab;
+    const resolvedTab = resolveTabTarget(opts.tab || "form");
+    if (resolvedTab.tab) {
+      state.tab = resolvedTab.tab;
+      if (resolvedTab.raw === "template") {
+        state.templateEditorOpen = true;
+      } else if (resolvedTab.raw === "shell") {
+        state.vintageMode = "cli-shell";
+      } else if (resolvedTab.raw === "vintage" && !opts.vintageMode) {
+        state.vintageMode = "vintage-crt";
+      }
     } else {
       state.tab = "form";
     }
+
     if (opts.mode && FORM_MODES.some((m) => m.id === opts.mode)) {
       state.formMode = opts.mode;
     } else {
       state.formMode = "browse";
     }
-    if (opts.vintageMode === "crt" || opts.vintageMode === "web-1996") {
-      state.vintageMode = opts.vintageMode;
+
+    if (
+      opts.vintageMode === "crt" ||
+      opts.vintageMode === "vintage-crt" ||
+      opts.vintageMode === "web-1996" ||
+      opts.vintageMode === "cli-shell"
+    ) {
+      state.vintageMode = opts.vintageMode === "crt" ? "vintage-crt" : opts.vintageMode;
     }
 
     const kindDef = ensureActiveKind(opts.kind || "");
@@ -2460,6 +3411,16 @@ export function createComputerScreenController({
       state.open = true;
     }
 
+    if (state.tab === "spec" && typeof onFetchPatches === "function") {
+      state.patchesLoaded = true;
+      Promise.resolve(onFetchPatches())
+        .then((res) => {
+          state.patches = Array.isArray(res?.patches) ? res.patches : [];
+          if (state.open && state.tab === "spec") render();
+        })
+        .catch(() => {});
+    }
+
     render();
     const activeTabBtn = mountBodyEl?.querySelector?.(`#computer-tab-${state.tab}`);
     activeTabBtn?.focus?.();
@@ -2467,6 +3428,8 @@ export function createComputerScreenController({
 
   function close(reason = "close") {
     state.open = false;
+    const snap = state.restoreSnapshot;
+    state.restoreSnapshot = null;
     if (dialogEl) {
       closingViaController = true;
       try {
@@ -2479,15 +3442,22 @@ export function createComputerScreenController({
         closingViaController = false;
       }
     }
+    restorePreviousFocusAndScroll(snap);
     if (typeof onClose === "function") {
-      onClose(reason);
+      onClose(reason, snap);
     }
   }
 
-  function setScene(nextScene, nextBlueprint = null) {
+  function setScene(nextScene, nextBlueprint = null, nextSitemap = null) {
     state.scene = nextScene || {};
     if (nextBlueprint) state.blueprint = nextBlueprint;
     else if (nextScene?.blueprint) state.blueprint = nextScene.blueprint;
+    if (nextSitemap) state.sitemap = nextSitemap;
+    else if (nextScene?.sitemap) state.sitemap = nextScene.sitemap;
+    else if (typeof getSitemap === "function") {
+      const liveSitemap = getSitemap();
+      if (liveSitemap) state.sitemap = liveSitemap;
+    }
     render();
   }
 
@@ -2538,6 +3508,7 @@ export function createComputerScreenController({
         totalRecords: recs.length,
         isNewRecord: state.isNewRecord,
         vintageMode: state.vintageMode,
+        templateEditorOpen: state.templateEditorOpen,
         crtPage: state.crtPage,
         crtActiveRecordId: state.crtActiveRecordId,
         sortField: state.sortField,

@@ -29,6 +29,7 @@
     "redactWafHeaders"
     "redactWafQuery"
     "compileDefaultEdgeWafPolicy"
+    "compileWafPolicy"
     "extractWafShape"
     "evaluateWafRequest"
     "mergeWafLearnedShapes"

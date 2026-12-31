@@ -2,6 +2,10 @@
 
 (require rackunit
          (except-in "../core/world.rkt" world-spec)
+         "../core/stdlib.rkt"
+         "../core/lsl-compiler.rkt"
+         "../core/actions.rkt"
+         "../core/rulebooks.rkt"
          "../lang/reader.rkt"
          "../examples/leftys-crud-bar.lsl")
 
@@ -137,7 +141,7 @@
 
 (test-case "leftys-crud-bar lowered 5-phase rules"
   (define rules (world-spec-rules world-spec))
-  (check-equal? (length rules) 68)
+  (check-equal? (length rules) 81)
 
   (define r-before-order
     (find-rule rules 'before 'order '(kind drink) '(flag-not authenticated)))
@@ -174,13 +178,13 @@
     (find-rule rules 'instead 'talk '(id lefty) '(flag-not authenticated)))
   (check-not-false r-talk-noauth)
   (check-equal? (rule-def-effect r-talk-noauth)
-                '(say "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours."))
+                '(say "Lefty polishes a glass. No ID, no tab. Check The Back Alley east of here if you dropped yours — or climb the fire escape up across the alley to Larry's Office for creative authoring."))
 
   (define r-talk-auth
     (find-rule rules 'instead 'talk '(id lefty) '(flag-is authenticated #t)))
   (check-not-false r-talk-auth)
   (check-equal? (rule-def-effect r-talk-auth)
-                '(say "Lefty grins. You are on the list. Order a Drink or void one off your tab."))
+                '(say "Lefty grins. You are on the list. Order a Drink or void one off your tab. Ask about drinks or examine the Bar Menu for the three flights (Web & Editorial, Business & Enterprise, Adventure & Simulation) plus Guest Taps; Lighter Fluid brings you back from any world, and up across the alley opens Larry's Office."))
 
   (define r-carry-order
     (find-rule rules 'carry-out 'order '(kind drink) #t))
@@ -259,3 +263,67 @@
   (check-equal? (world-spec-understand-rules spec)
                 (list (understand-def "key" #f 'brass-key #f)
                       (understand-def "unlock [something] with [something]" 'use #f #f))))
+
+(test-case "stdlib terminal include and open screen spec/template/shell tabs"
+  (check-not-false (lookup-stdlib-fragment "terminal"))
+  (check-not-false (member "terminal" (stdlib-fragment-names)))
+
+  ;; Include "terminal". places Terminal in initial room while keeping user rid=#f offstage items offstage
+  (define src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Terminal Stdlib Test\".\n"
+     "Include \"terminal\".\n"
+     "Include \"terminal\".\n"
+     "Studio is a room at \"/studio\".\n"
+     "Hidden Relic is a thing.\n"
+     "The player starts in Studio.\n"
+     "Instead of using Hidden Relic: open screen \"spec\".\n"
+     "Instead of examining Hidden Relic: open screen \"template\".\n"
+     "Instead of talking to Hidden Relic: open screen \"shell\".\n"))
+  (define res (compile-lsl-source src))
+  (check-true (lsl-compile-result-ok? res)
+              (format "Compile errors: ~s" (lsl-compile-result-errors res)))
+  (define spec (lsl-compile-result-spec res))
+  (define st (make-initial-state spec))
+  (define term (world-get-thing st 'terminal))
+  (define relic (world-get-thing st 'hidden-relic))
+  (check-not-false term)
+  (check-equal? (thing-inst-room-id term) 'studio)
+  (check-false (thing-inst-portable? term))
+  (check-not-false relic)
+  (check-false (thing-inst-room-id relic))
+
+  (define r-term (execute-action st (action 'use 'terminal #f (hasheq))))
+  (check-true (action-result-ok? r-term))
+  (check-equal? (action-result-diffs r-term)
+                (list (hash "type" "open-screen" "tab" "form" "mode" "" "kind" "")))
+
+  (for ([pair (in-list (list (cons 'use "spec")
+                             (cons 'examine "template")
+                             (cons 'talk "shell")))])
+    (define r-open (execute-action st (action (car pair) 'hidden-relic #f (hasheq))))
+    (check-true (action-result-ok? r-open))
+    (check-equal? (action-result-diffs r-open)
+                  (list (hash "type" "open-screen" "tab" (cdr pair) "mode" "" "kind" ""))))
+
+  ;; Pre-declared / overridden Terminal merges idempotently without duplicate failure
+  (define override-src
+    (string-append
+     "#lang lsl\n"
+     "Title is \"Terminal Override Test\".\n"
+     "Include \"terminal\".\n"
+     "Lobby is a room at \"/lobby\".\n"
+     "Lab is a room at \"/lab\".\n"
+     "Lab is east of Lobby.\n"
+     "The Terminal is a scenery in Lab.\n"
+     "The player starts in Lobby.\n"
+     "Instead of using Terminal: open screen \"shell\".\n"))
+  (define ov-res (compile-lsl-source override-src))
+  (check-true (lsl-compile-result-ok? ov-res)
+              (format "Override compile errors: ~s" (lsl-compile-result-errors ov-res)))
+  (define ov-st (make-initial-state (lsl-compile-result-spec ov-res)))
+  (check-equal? (thing-inst-room-id (world-get-thing ov-st 'terminal)) 'lab)
+  (define r-ov (execute-action ov-st (action 'use 'terminal #f (hasheq))))
+  (check-equal? (action-result-diffs r-ov)
+                (list (hash "type" "open-screen" "tab" "shell" "mode" "" "kind" ""))))

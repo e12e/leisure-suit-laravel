@@ -337,7 +337,115 @@ export function renderWizardPublishSlotView(ctx) {
     noticeChildren.push(
       createStaticArchiveButton(doc, app, publishState, currentWizardCtx),
     );
-    if (publishState.statusText) {
+    if (Array.isArray(publishState.patches) && publishState.patches.length > 0) {
+    const patchInbox = doc.createElement("section");
+    patchInbox.id = "wizard-patch-inbox";
+    patchInbox.className = "wizard-patch-inbox";
+    const patchTitle = doc.createElement("h4");
+    patchTitle.textContent = `Patch Inbox (${publishState.patches.length})`;
+    patchInbox.append(patchTitle);
+
+    for (const patch of publishState.patches) {
+      const card = doc.createElement("article");
+      card.className = "wizard-patch-card";
+      card.dataset.patchId = String(patch.id || "");
+      const heading = doc.createElement("strong");
+      heading.textContent = `${patch.title || "Patch"} [${patch.status || "pending"}]`;
+      const meta = doc.createElement("span");
+      meta.className = "hint-text";
+      meta.textContent = `by @${patch.authorHandle || patch.author_handle || "contributor"} · ${patch.patchKind || patch.patch_kind || "patch"}`;
+      const diffPre = doc.createElement("pre");
+      diffPre.className = "wizard-patch-diff";
+      diffPre.textContent = String(
+        patch?.diff?.unified_diff || patch.lslPatchSource || patch.lsl_patch_source || "",
+      );
+      const actionRow = doc.createElement("div");
+      actionRow.className = "wizard-deploy-panel";
+
+      const prevBtn = doc.createElement("button");
+      prevBtn.type = "button";
+      prevBtn.className = "action-btn";
+      prevBtn.textContent = "Preview Patch in Sandbox";
+      prevBtn.addEventListener("click", async () => {
+        const res = await app?.previewPatchInSandbox?.(patch);
+        publishState.statusOk = Boolean(res?.ok);
+        publishState.statusText = res?.ok
+          ? `Sandbox preview compiled cleanly (${patch.id}).`
+          : res?.error || "Sandbox preview failed.";
+        renderWizardPublishSlot();
+      });
+      actionRow.append(prevBtn);
+
+      if (patch.status !== "merged") {
+        const mergeBtn = doc.createElement("button");
+        mergeBtn.type = "button";
+        mergeBtn.className = "action-btn primary-btn";
+        mergeBtn.textContent = "Approve & Merge";
+        mergeBtn.addEventListener("click", async () => {
+          const targetSiteId = publishState.siteId || app?.getActiveSiteMeta?.()?.id || "";
+          const res = await app?.mergePatchForSite?.(patch, targetSiteId);
+          if (res?.ok && res?.patch) {
+            publishState.patches = publishState.patches.map((p) => (p.id === patch.id ? res.patch : p));
+            publishState.statusOk = true;
+            publishState.statusText = `Merged patch ${patch.id}.`;
+          } else {
+            publishState.statusOk = false;
+            publishState.statusText = res?.error || "Merge gate failed.";
+          }
+          renderWizardPublishSlot();
+        });
+        actionRow.append(mergeBtn);
+      } else {
+        const rbBtn = doc.createElement("button");
+        rbBtn.type = "button";
+        rbBtn.className = "action-btn";
+        rbBtn.textContent = "Rollback";
+        rbBtn.addEventListener("click", async () => {
+          const targetSiteId = publishState.siteId || app?.getActiveSiteMeta?.()?.id || "";
+          const res = await app?.rollbackPatchForSite?.(patch, targetSiteId);
+          if (res?.ok && res?.patch) {
+            publishState.patches = publishState.patches.map((p) => (p.id === patch.id ? res.patch : p));
+            publishState.statusOk = true;
+            publishState.statusText = `Rolled back patch ${patch.id}.`;
+          } else {
+            publishState.statusOk = false;
+            publishState.statusText = res?.error || "Rollback failed.";
+          }
+          renderWizardPublishSlot();
+        });
+        actionRow.append(rbBtn);
+      }
+
+      const expBtn = doc.createElement("button");
+      expBtn.type = "button";
+      expBtn.className = "action-btn";
+      expBtn.textContent = "Export Git PR";
+      expBtn.addEventListener("click", async () => {
+        const targetSiteId = publishState.siteId || app?.getActiveSiteMeta?.()?.id || "";
+        const res = await app?.exportPatchForSite?.(patch, targetSiteId);
+        publishState.patchExportText = res?.ok ? JSON.stringify(res, null, 2) : "";
+        publishState.statusOk = Boolean(res?.ok);
+        publishState.statusText = res?.ok
+          ? `Exported Git PR payload (${res.branch_suggestion || "branch"}).`
+          : res?.error || "Export failed.";
+        renderWizardPublishSlot();
+      });
+      actionRow.append(expBtn);
+
+      card.append(heading, meta, diffPre, actionRow);
+      patchInbox.append(card);
+    }
+
+    if (publishState.patchExportText) {
+      const expPre = doc.createElement("pre");
+      expPre.className = "wizard-patch-diff";
+      expPre.textContent = publishState.patchExportText;
+      patchInbox.append(expPre);
+    }
+    noticeChildren.push(patchInbox);
+  }
+
+  if (publishState.statusText) {
       const statusP = doc.createElement("p");
       statusP.id = "wizard-offline-status";
       statusP.className = publishState.statusOk ? "wizard-status-ok" : "wizard-status-err";
@@ -1086,7 +1194,36 @@ export function renderWizardPublishSlotView(ctx) {
     }
   });
 
-  deployBar.append(archiveBtn, vaultBtn, targetSelect, cfWrap, deployBtn, historyBtn);
+  const forkBtn = doc.createElement("button");
+  forkBtn.type = "button";
+  forkBtn.id = "wizard-publish-fork-btn";
+  forkBtn.className = "action-btn";
+  forkBtn.dataset.action = "fork-world";
+  forkBtn.textContent = "Fork This World";
+  forkBtn.addEventListener("click", async () => {
+    const res = await app?.forkCurrentWorld?.();
+    publishState.statusOk = Boolean(res?.ok);
+    publishState.statusText = res?.message || res?.error || "Fork finished.";
+    renderWizardPublishSlot();
+  });
+
+  const patchesBtn = doc.createElement("button");
+  patchesBtn.type = "button";
+  patchesBtn.id = "wizard-patches-refresh-btn";
+  patchesBtn.className = "action-btn";
+  patchesBtn.textContent = "Patch Inbox";
+  patchesBtn.addEventListener("click", async () => {
+    const targetSiteId = publishState.siteId || app?.getActiveSiteMeta?.()?.id || "";
+    const res = await app?.fetchPatchesForSite?.(targetSiteId);
+    publishState.patches = Array.isArray(res?.patches) ? res.patches : [];
+    publishState.statusOk = Boolean(res?.ok);
+    publishState.statusText = res?.ok
+      ? `Loaded ${publishState.patches.length} patch(es).`
+      : res?.error || "Could not load patches.";
+    renderWizardPublishSlot();
+  });
+
+  deployBar.append(archiveBtn, vaultBtn, targetSelect, cfWrap, deployBtn, historyBtn, forkBtn, patchesBtn);
   parts.push(deployBar);
 
   if (Array.isArray(publishState.deployments) && publishState.deployments.length > 0) {
@@ -1099,6 +1236,114 @@ export function renderWizardPublishSlotView(ctx) {
       histList.append(li);
     }
     parts.push(histList);
+  }
+
+  if (Array.isArray(publishState.patches) && publishState.patches.length > 0) {
+    const patchInbox = doc.createElement("section");
+    patchInbox.id = "wizard-patch-inbox";
+    patchInbox.className = "wizard-patch-inbox";
+    const patchTitle = doc.createElement("h4");
+    patchTitle.textContent = `Patch Inbox (${publishState.patches.length})`;
+    patchInbox.append(patchTitle);
+
+    for (const patch of publishState.patches) {
+      const card = doc.createElement("article");
+      card.className = "wizard-patch-card";
+      card.dataset.patchId = String(patch.id || "");
+      const heading = doc.createElement("strong");
+      heading.textContent = `${patch.title || "Patch"} [${patch.status || "pending"}]`;
+      const meta = doc.createElement("span");
+      meta.className = "hint-text";
+      meta.textContent = `by @${patch.authorHandle || patch.author_handle || "contributor"} · ${patch.patchKind || patch.patch_kind || "patch"}`;
+      const diffPre = doc.createElement("pre");
+      diffPre.className = "wizard-patch-diff";
+      diffPre.textContent = String(
+        patch?.diff?.unified_diff || patch.lslPatchSource || patch.lsl_patch_source || "",
+      );
+      const actionRow = doc.createElement("div");
+      actionRow.className = "wizard-deploy-panel";
+
+      const prevBtn = doc.createElement("button");
+      prevBtn.type = "button";
+      prevBtn.className = "action-btn";
+      prevBtn.textContent = "Preview Patch in Sandbox";
+      prevBtn.addEventListener("click", async () => {
+        const res = await app?.previewPatchInSandbox?.(patch);
+        publishState.statusOk = Boolean(res?.ok);
+        publishState.statusText = res?.ok
+          ? `Sandbox preview compiled cleanly (${patch.id}).`
+          : res?.error || "Sandbox preview failed.";
+        renderWizardPublishSlot();
+      });
+      actionRow.append(prevBtn);
+
+      if (patch.status !== "merged") {
+        const mergeBtn = doc.createElement("button");
+        mergeBtn.type = "button";
+        mergeBtn.className = "action-btn primary-btn";
+        mergeBtn.textContent = "Approve & Merge";
+        mergeBtn.addEventListener("click", async () => {
+          const targetSiteId = publishState.siteId || app?.getActiveSiteMeta?.()?.id || "";
+          const res = await app?.mergePatchForSite?.(patch, targetSiteId);
+          if (res?.ok && res?.patch) {
+            publishState.patches = publishState.patches.map((p) => (p.id === patch.id ? res.patch : p));
+            publishState.statusOk = true;
+            publishState.statusText = `Merged patch ${patch.id}.`;
+          } else {
+            publishState.statusOk = false;
+            publishState.statusText = res?.error || "Merge gate failed.";
+          }
+          renderWizardPublishSlot();
+        });
+        actionRow.append(mergeBtn);
+      } else {
+        const rbBtn = doc.createElement("button");
+        rbBtn.type = "button";
+        rbBtn.className = "action-btn";
+        rbBtn.textContent = "Rollback";
+        rbBtn.addEventListener("click", async () => {
+          const targetSiteId = publishState.siteId || app?.getActiveSiteMeta?.()?.id || "";
+          const res = await app?.rollbackPatchForSite?.(patch, targetSiteId);
+          if (res?.ok && res?.patch) {
+            publishState.patches = publishState.patches.map((p) => (p.id === patch.id ? res.patch : p));
+            publishState.statusOk = true;
+            publishState.statusText = `Rolled back patch ${patch.id}.`;
+          } else {
+            publishState.statusOk = false;
+            publishState.statusText = res?.error || "Rollback failed.";
+          }
+          renderWizardPublishSlot();
+        });
+        actionRow.append(rbBtn);
+      }
+
+      const expBtn = doc.createElement("button");
+      expBtn.type = "button";
+      expBtn.className = "action-btn";
+      expBtn.textContent = "Export Git PR";
+      expBtn.addEventListener("click", async () => {
+        const targetSiteId = publishState.siteId || app?.getActiveSiteMeta?.()?.id || "";
+        const res = await app?.exportPatchForSite?.(patch, targetSiteId);
+        publishState.patchExportText = res?.ok ? JSON.stringify(res, null, 2) : "";
+        publishState.statusOk = Boolean(res?.ok);
+        publishState.statusText = res?.ok
+          ? `Exported Git PR payload (${res.branch_suggestion || "branch"}).`
+          : res?.error || "Export failed.";
+        renderWizardPublishSlot();
+      });
+      actionRow.append(expBtn);
+
+      card.append(heading, meta, diffPre, actionRow);
+      patchInbox.append(card);
+    }
+
+    if (publishState.patchExportText) {
+      const expPre = doc.createElement("pre");
+      expPre.className = "wizard-patch-diff";
+      expPre.textContent = publishState.patchExportText;
+      patchInbox.append(expPre);
+    }
+    parts.push(patchInbox);
   }
 
   if (publishState.statusText) {

@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   email_salt TEXT,
   email_hash TEXT,
   email_verified_at TEXT,
+  trust_tier INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -86,6 +87,13 @@ CREATE TABLE IF NOT EXISTS sites (
   state_json TEXT NOT NULL,
   published INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL DEFAULT 1,
+  parent_site_id TEXT REFERENCES sites(id) ON DELETE SET NULL,
+  parent_version INTEGER,
+  upstream_kind TEXT NOT NULL DEFAULT 'none' CHECK (upstream_kind IN ('none', 'site', 'canonical')),
+  visibility TEXT NOT NULL DEFAULT 'unlisted' CHECK (visibility IN ('private', 'unlisted', 'public')),
+  published_revision_id TEXT,
+  quarantined_at TEXT,
+  quarantine_reason TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (owner_user_id, slug)
@@ -278,3 +286,103 @@ CREATE TABLE IF NOT EXISTS suggestion_digests (
 CREATE INDEX IF NOT EXISTS idx_suggestions_rank ON suggestions(status, priority DESC, votes_count DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_suggestions_world ON suggestions(world_id, status);
 CREATE INDEX IF NOT EXISTS idx_suggestion_digests_created ON suggestion_digests(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS site_snapshots (
+  id TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  lsl_source TEXT NOT NULL DEFAULT '',
+  state_json TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL,
+  merged_patch_id TEXT,
+  created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (site_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS site_media (
+  id TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  object_key TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS voiceover_packs (
+  id TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  author_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  locale TEXT NOT NULL DEFAULT 'en-GB',
+  visibility TEXT NOT NULL DEFAULT 'public',
+  manifest_json TEXT NOT NULL,
+  total_bytes INTEGER NOT NULL DEFAULT 0,
+  quarantined_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS site_patches (
+  id TEXT PRIMARY KEY,
+  target_site_id TEXT REFERENCES sites(id) ON DELETE CASCADE,
+  target_world_id TEXT,
+  source_site_id TEXT REFERENCES sites(id) ON DELETE SET NULL,
+  author_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  patch_kind TEXT NOT NULL CHECK (patch_kind IN ('lsl_diff', 'record_upsert', 'voiceover_pack', 'poster_override', 'template_patch')),
+  base_snapshot_id TEXT NOT NULL DEFAULT '',
+  base_version INTEGER NOT NULL DEFAULT 1,
+  source_snapshot_id TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  diff_json TEXT NOT NULL DEFAULT '{}',
+  lsl_patch_source TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'merged', 'rejected', 'rolled_back')),
+  gate_checks_json TEXT NOT NULL DEFAULT '{}',
+  merged_snapshot_id TEXT,
+  rollback_snapshot_id TEXT,
+  pr_export_json TEXT,
+  reviewed_by_user_id TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (target_site_id IS NOT NULL OR target_world_id IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS moderation_reports (
+  id TEXT PRIMARY KEY,
+  target_type TEXT NOT NULL CHECK (target_type IN ('site', 'patch', 'voiceover_pack', 'user')),
+  target_id TEXT NOT NULL,
+  reporter_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewed', 'actioned', 'dismissed')),
+  resolved_by_user_id TEXT,
+  resolved_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS moderation_audit_log (
+  id TEXT PRIMARY KEY,
+  actor_user_id TEXT NOT NULL REFERENCES users(id),
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sites_public_listing ON sites(published, visibility, quarantined_at);
+CREATE INDEX IF NOT EXISTS idx_sites_parent ON sites(parent_site_id);
+CREATE INDEX IF NOT EXISTS idx_site_snapshots_site ON site_snapshots(site_id, version);
+CREATE INDEX IF NOT EXISTS idx_site_media_site ON site_media(site_id);
+CREATE INDEX IF NOT EXISTS idx_site_media_key ON site_media(object_key);
+CREATE INDEX IF NOT EXISTS idx_site_media_sha256 ON site_media(sha256);
+CREATE INDEX IF NOT EXISTS idx_voiceover_packs_site ON voiceover_packs(site_id);
+CREATE INDEX IF NOT EXISTS idx_site_patches_target ON site_patches(target_site_id, status);
+CREATE INDEX IF NOT EXISTS idx_site_patches_world ON site_patches(target_world_id, status);
+CREATE INDEX IF NOT EXISTS idx_moderation_reports_target ON moderation_reports(target_type, target_id, status);
+CREATE INDEX IF NOT EXISTS idx_moderation_audit_actor ON moderation_audit_log(actor_user_id, created_at DESC);

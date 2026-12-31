@@ -1174,6 +1174,34 @@
       (make-ok 200 state (list (format-thing-details t state)) '())
       (make-err 404 state (list "You don't see that here."))))
 
+(define (resolve-stage-link-for-go state direct http-route?)
+  (define spec (world-state-spec state))
+  (define cur-room (world-state-current-room state))
+  (define dir-sym (as-sym direct))
+  (define expanded (and dir-sym (expand-direction-abbrev dir-sym)))
+  (define direct-str (if (string? direct) (str-downcase (str-trim direct)) ""))
+  (let loop ([sls (world-spec-stage-links spec)])
+    (cond
+      [(null? sls) #f]
+      [else
+       (define sl (car sls))
+       (define from-ok? (eq? (stage-link-def-from-room-id sl) cur-room))
+       (define sl-dir (stage-link-def-direction sl))
+       (define sl-route (stage-link-def-mount-route sl))
+       (define dir-ok?
+         (and from-ok?
+              dir-sym
+              (or (eq? sl-dir dir-sym)
+                  (eq? sl-dir expanded))))
+       (define route-ok?
+         (and http-route?
+              (string? sl-route)
+              (not (string=? sl-route ""))
+              (string=? direct-str (str-downcase sl-route))))
+       (if (or dir-ok? route-ok?)
+           sl
+           (loop (cdr sls)))])))
+
 (define (carry-out-go state direct payload)
   (define spec (world-state-spec state))
   (define dir-sym (as-sym direct))
@@ -1196,6 +1224,23 @@
                        (list (format-room-summary new-state rdef))
                        (list (hash "type" "enter"
                                    "room" (symbol->string target-room))))))]
+       [(resolve-stage-link-for-go state direct http-route?)
+        => (lambda (sl)
+             (define handle (stage-link-def-handle sl))
+             (define site-slug (stage-link-def-site-slug sl))
+             (define target-room-slug (stage-link-def-target-room sl))
+             (make-ok 200 state
+                      (list (string-append "Opening stage portal to @"
+                                           handle "/" site-slug "/" target-room-slug "."))
+                      (list (hash "type" "stage-portal"
+                                  "id" (symbol->string (stage-link-def-id sl))
+                                  "kind" (symbol->string (stage-link-def-kind sl))
+                                  "direction" (symbol->string (stage-link-def-direction sl))
+                                  "fromRoomId" (symbol->string (stage-link-def-from-room-id sl))
+                                  "mountRoute" (or (stage-link-def-mount-route sl) "")
+                                  "handle" handle
+                                  "siteSlug" site-slug
+                                  "targetRoom" target-room-slug))))]
        [(world-room spec dir-sym)
         (make-err 400 state (list "You can't go directly there from here."))]
        [else

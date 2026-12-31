@@ -272,7 +272,7 @@
       (check-equal? (response-mime r-plate) #"image/webp")
 
       (define initial-count (query-value conn "SELECT COUNT(*) FROM lsl_entities"))
-      (check-equal? initial-count 9)
+      (check-equal? initial-count 10)
 
       ;; Unauthenticated 401 guards across NL, travel, and REST
       (check-equal?

@@ -59,6 +59,7 @@ Sanitized engineering transcript for [`e12e/leisure-suit-laravel`](https://githu
 | [#47](https://github.com/e12e/leisure-suit-laravel/pull/47) | 2026-12-28 04:36 UTC | [`2ea81d3d42`](https://github.com/e12e/leisure-suit-laravel/commit/2ea81d3d426f561828ea4f1f25a58396f6d58ea618b4152f16ef9077db3cfb51) | refactor: Windows ESM/URL fixes, cross-platform mise launcher, and unified node:test integration wrapper |
 | [#48](https://github.com/e12e/leisure-suit-laravel/pull/48) | 2026-12-28 04:36 UTC | [`73b3568e32`](https://github.com/e12e/leisure-suit-laravel/commit/73b3568e32157b327b89df0f8d65f51ab4ba46ab8b89635c8292eb905af7190a) | refactor(waf): compile core/waf.rkt to ES6 for Cloudflare Workers parity |
 | [#49](https://github.com/e12e/leisure-suit-laravel/pull/49) | 2026-12-28 04:37 UTC | [`384702b6f8`](https://github.com/e12e/leisure-suit-laravel/commit/384702b6f81aff19596e27793535fab154cf5b46ed47418683db5ccbf3d53c46) | refactor(core): split lsl-compiler.rkt into lexer, ast, rules, emit modules |
+| [#50](https://github.com/e12e/leisure-suit-laravel/pull/50) | 2026-12-30 21:14 UTC | [`827f1799cf`](https://github.com/e12e/leisure-suit-laravel/commit/827f1799cf8fb435fb757087ef89c6a0042c0ea95331aa006b5d3a9e807c0527) | feat(milestone-a): Tracks 0-4 — green CI, GFM tables, 1979 fax brand, 3-track MOD score, standalone builds |
 
 ## Conversation Transcript
 
@@ -12632,6 +12633,77 @@ Approved task prompt sent. The Teamwork team ([Milestone A Delivery Team](conver
 _Tools invoked: `send_message`_
 
 #### Assistant (2026-12-30 16:48 UTC)
+
+Update from the Teamwork subagent:
+
+> Your Teamwork run has started—execution is now under way. You can ask for a status update at any time.
+
+#### Assistant (2026-12-30 19:08 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/18A9DTYn3zVFsoAOWHxMgyfcIjX9aM6mA/view
+`opus`, `48000 Hz`, mono, `102.3 s`, `888,751 B`
+
+Milestone A (Tracks 0–4) is complete on branch `feat/milestone-a-tracks-0-4` (`d5dcead`), opened as [PR #50](https://github.com/e12e/leisure-suit-laravel/pull/50): https://github.com/e12e/leisure-suit-laravel/pull/50
+
+- **Status:** `OPEN`, `MERGEABLE`, `git status --short` empty.
+- **GitHub Actions CI (all passed):** `hygiene-and-assets`, `racket-build-and-test`, `node-tests-and-smoke`.
+- **Track 0 (CI, E2E, Cleanup):** Moved `scripts/check-retro-posters.rkt` out of `tests/unit/poster-parity.test.mjs` into `scripts/run-ci.rkt` and `.github/workflows/ci.yml`; removed duplicate keys in `adapters/edge/cloudflare/src/edge/deploy.js`; reconciled E2E suite to `548/548` passing; deleted `docs/plans/` and `docs/reviews/`; replaced `PLAN.md` with a concise index; updated `README.md` (`Eleven` worlds, removed `*-plate.png`, synced `67.5 MB`) and `THIRD_PARTY_NOTICES.md`.
+- **Track 1 (Markdown & Mobile Parity):** Added GFM pipe tables (`<div class="md-table-wrap"><table class="md-table">`), `<ol>`, and `<hr class="md-hr">` in `adapters/browser/web/modes/markdown.js`, `core/format.rkt`, and `adapters/browser/web/styles/modes.css` with unit tests.
+- **Track 2 (1979 IBM Fax Branding):** Added [lsl-lockup-79.svg](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/brand/assets/lsl-lockup-79.svg), `lsl-mark-waterline-79.svg`, `lsl-mark-waterline-79-mono.svg`, and [telefax-1979.html](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/brand/telefax-1979.html); regenerated favicon and PWA icons; rewrote `docs/brand/BRANDING.md`; deleted all 18 untracked files in `docs/assets/branding/`, all 6 JPEGs in `docs/assets/brand/`, and `docs/brand/BRAND-ALTERNATIVES.md`.
+- **Track 3 (3-Track ProTracker `.mod` Score):** Upgraded `core/tracker.rkt` and `scripts/generate_demo_mod.rkt` to multi-pattern `M.K.` modules with 8 looped 8-bit PCM lounge instruments; generated [concorde-first-class.mod](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/music/concorde-first-class.mod), `pina-colada-cove.mod`, and `mach2-midnight.mod`; deleted `leftys-theme.mod`; updated `tracker.js` and `sw.js` (`v32`).
+- **Track 4 (Standalone Builds & Provenance):** Added [build-app.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-app.rkt) (`--target web` 0 B client JS default with opt-in `--interactive`; `--target game` single-world bundle with optional `--no-tts`), surface selectors in Build/Publish and Edge routing, and refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md).
+
+Let me know if you want to merge [PR #50](https://github.com/e12e/leisure-suit-laravel/pull/50) to `main` (triggering Edge and Pages deploy) and start Milestone B (Tracks 5–6).
+
+_Tools invoked: `update_focus` x5, `run_command` x6, `exit_plan_mode`, `write_file`_
+
+### Turn 208 — User (2026-12-30 21:10 UTC)
+
+What is milestone B?
+
+#### Assistant (2026-12-30 21:11 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1VMJUecP56eZXZGYBYSPComQ58_ld7KyO/view
+`opus`, `48000 Hz`, mono, `74.1 s`, `642,297 B`
+
+Milestone B consists of **Tracks 5 and 6** in [master-roadmap-plan-2026-12-30.md](<local-artifact>):
+
+- **Track 5 — Story, 11 Bar Drinks & 5-Tab Diegetic Terminal UX** ([GAME_DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GAME_DESIGN.md))
+  - Adds the three missing drinks in `examples/leftys-crud-bar.lsl` (`Workshop Matcha` -> `webapp-tutorial`, `Workgroup Coffee` -> `nsfw-catalog`, `Handbook Earl Grey` -> `corporate-wiki`) so all 11 bundled worlds are reachable from `/bar`.
+  - Organizes Lefty's menu into 3 flights plus `Guest Taps`, and wires the `/office` (Floppies"R"Us loft) desk to open creative authoring from Game mode.
+  - Builds a full-frame 5-tab CRT Terminal takeover (`Form View`, `Datasheet`, `Live Web / Template`, `Card Spec`, `CRT Shell`) with `Esc` / `Step Back` exit, modeled on FileMaker, Dreamweaver, and HyperCard.
+  - Packages it as a reusable `Include "terminal".` standard pack enabled across the project worlds (`blog-wiki`, `corporate-wiki`, `tiny-linkedin`, `nsfw-catalog`, `client-homepage`, `webapp-tutorial`).
+
+- **Track 6 — Project Xanadu Transclusion, Stage-Path Linking, User Sandboxes & Secure Merges** ([0030-user-sandboxes-forks-and-secure-merges.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0030-user-sandboxes-forks-and-secure-merges.md))
+  - **Path-based stage linking:** `Include stage "@handle/slug/room" at "/route" <dir> of <Room>.` and `Link exit <dir> to "@handle/slug/room".` (sandboxed IR/state with `401`/`403` guards and a return portal).
+  - **Origin-attributed transclusion:** Markdown `[[transclude:@handle/slug/p/record-slug@vN]]` and LSL `Transclude <kinds|room> from "@handle/slug@vN".`, version-pinned to `@vN` / `sha256` with update notices and quarantine tombstone fallbacks.
+  - **D1 schema and Edge API:** fork lineage, content-addressed `sha256` copy-on-write media, named selectable `voiceover_packs`, `site_patches` with a 5-part pre-merge security gate, and `moderation_reports`.
+  - **Merge and trust model:** open passkey signup starts in Tier 1 (private/unlisted sandboxes) and promotes to Tier 2 (public listing / Guest Taps) after email verification or owner approval; user-owned worlds merge in D1 with 1-click rollback, while accepted patches to canonical built-in worlds export a Git PR to `e12e/leisure-suit-laravel`.
+  - **UI and docs:** Fork button, Voiceover Pack selector, Patch Inbox in `/office` Terminal / Build studio, ADR 0030 marked `Accepted`, and new ADR 0031 for Xanadu transclusion and stage linking.
+
+_Tools invoked: `exit_plan_mode`, `update_focus` x4, `write_file`, `run_command` x3_
+
+### Turn 209 — User (2026-12-30 21:13 UTC)
+
+Merge the pull request, launch it, and continue on the next tracks. If any can be run in parallel, run it with teams. If not just see that we get to the end of the to-do list.
+
+#### Assistant (2026-12-30 21:15 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1DymI2s-V3T7gylSiqXHH7qFPiiWCTEjG/view
+`opus`, `48000 Hz`, mono, `52.7 s`, `456,666 B`
+
+[PR #50](https://github.com/e12e/leisure-suit-laravel/pull/50) is squash-merged to `main` (`827f179`), and `feat/milestone-a-tracks-0-4` is deleted locally and remotely. The working tree is clean.
+
+Workflows triggered on `main` for `827f179`:
+- **Deploy GitHub Pages Demo:** `in_progress` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52841342622
+- **Deploy Cloudflare Edge Worker:** `queued` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52841342560
+- **CI:** `in_progress` — https://github.com/e12e/leisure-suit-laravel/actions/runs/52841342596
+
+Milestone B (Tracks 5–6) is now assigned to [Milestone B Delivery Team](conversation://[REDACTED_UUID]) with `[skip-interview]` to execute disjoint tracks in parallel and open a verified PR on `feat/milestone-b-tracks-5-6`. Updates will be relayed here as they arrive.
+
+_Tools invoked: `run_command` x11, `exit_plan_mode`, `update_focus` x8, `invoke_subagent`, `write_file`_
+
+#### Assistant (2026-12-30 21:15 UTC)
 
 Update from the Teamwork subagent:
 
