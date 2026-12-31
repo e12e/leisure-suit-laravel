@@ -1,8 +1,8 @@
 # Story & Game Design Document (`leisure-suit-laravel`)
 
-- **Status:** Draft (grounded in `examples/leftys-crud-bar.lsl`)
-- **Date:** 2026-12-30
-- **Related:** [docs/GOALS.md](GOALS.md), [ADR 0022](adr/0022-generic-teleportation-ir-world-hub-and-guest-isolation.md), [ADR 0030](adr/0030-user-sandboxes-forks-and-secure-merges.md)
+- **Status:** Active (implemented in `examples/leftys-crud-bar.lsl`, PR #50, and PR #51)
+- **Date:** 2026-12-31
+- **Related:** [docs/GOALS.md](GOALS.md), [ADR 0022](adr/0022-generic-teleportation-ir-world-hub-and-guest-isolation.md), [ADR 0030](adr/0030-user-sandboxes-forks-and-secure-merges.md), [ADR 0031](adr/0031-xanadu-transclusion-and-stage-linking.md)
 
 ## 1. High-Concept Story & Setting
 
@@ -59,10 +59,10 @@ Every bundled world maps to a themed drink across three flights. Players return 
 | 2. Web Apps & Tutorial | `Rolodex Spritzer` | `$9` | `/bar` | `tiny-linkedin` | `/lobby` | Implemented |
 | 2. Web Apps & Tutorial | `Chirp Fizz` | `$8` | `/bar` | `chirper` | `/chirps` | Implemented |
 | 2. Web Apps & Tutorial | `Syndication Stout` | `$10` | `/bar` | `rss-reader` | `/inbox` | Implemented |
-| 2. Web Apps & Tutorial | `Workshop Matcha` (proposed) | `$6` | `/bar` | `webapp-tutorial` | `/blog` | Planned |
+| 2. Web Apps & Tutorial | `Workshop Matcha` | `$6` | `/bar` | `webapp-tutorial` | `/blog` | Implemented |
 | 3. Client & Enterprise | `Client Cold Brew` | `$12` | `/vip` | `client-homepage` | `/studio` | Implemented |
-| 3. Client & Enterprise | `Workgroup Coffee` (proposed) | `$11` | `/vip` | `nsfw-catalog` | `/catalog` | Planned |
-| 3. Client & Enterprise | `Handbook Earl Grey` (proposed) | `$8` | `/vip` | `corporate-wiki` | `/` | Planned |
+| 3. Client & Enterprise | `Workgroup Coffee` | `$11` | `/vip` | `nsfw-catalog` | `/catalog` | Implemented |
+| 3. Client & Enterprise | `Handbook Earl Grey` | `$8` | `/vip` | `corporate-wiki` | `/` | Implemented |
 
 ### Lefty's Guided Tour Script (Target Flow)
 
@@ -83,9 +83,9 @@ Every bundled world maps to a themed drink across three flights. Players return 
 
 ### What Already Exists
 
-- `core/compiler/rules.rkt` (`open screen "<tab>"`) already parses 9 targets: `form`, `datasheet`, `modern`, `vintage`, `vault`, `publish`, `self-host`, `admin`, and `media`.
-- `adapters/browser/web/computer-ui.js` (`<dialog id="computer-dialog">`) already renders 4 schema-driven screens with zero hardcoded world IDs: `Form View` (`Browse` / `Find` / `Layout`), `Datasheet View`, `Modern Web`, and `Vintage CRT / 1996`.
-- Only 2 of the 11 bundled worlds currently wire `open screen` props (`examples/leftys-crud-bar.lsl` via `Bar Terminal` and `/office` desks, and 1 rule in `examples/webapp-tutorial.lsl`). The remaining 9 worlds have no in-room terminal prop yet.
+- `core/compiler/rules.rkt` (`open screen "<tab>"`) parses 12 targets: `form`, `datasheet`, `modern`, `vintage`, `vault`, `publish`, `self-host`, `admin`, `media`, `spec`, `template`, and `shell`.
+- `adapters/browser/web/computer-ui.js` (`<dialog id="computer-dialog">`) renders the full-frame 5-tab CRT/bezel Terminal (`Form View`, `Datasheet`, `Live Web / Template`, `Card Spec`, and `CRT Shell`) with `Esc` / `Step Back` state restoration and zero hardcoded world IDs.
+- `core/stdlib.rkt` provides the reusable `Include "terminal".` pack, enabled across all 6 project worlds (`blog-wiki`, `corporate-wiki`, `tiny-linkedin`, `nsfw-catalog`, `client-homepage`, and `webapp-tutorial`) alongside `examples/leftys-crud-bar.lsl`.
 
 ### Target Diegetic Terminal Experience
 
@@ -113,10 +113,19 @@ Aligned with [docs/GOALS.md](GOALS.md) and [ADR 0030](adr/0030-user-sandboxes-fo
 - Community-published forks and mini-games appear under `/u/@handle/<slug>` without altering the main system.
 - Approved patches submitted through `site_patches` can promote popular community rooms, mini-games, or voiceover packs into the canonical tap list after automated security gates and maintainer review.
 
-## 8. Current Implementation Gaps (Planned Follow-Up)
+## 8. Completed Milestones & Next UX Polish
 
-1. **Missing portal drinks & map entry:** Add `Workshop Matcha` (`webapp-tutorial`), `Workgroup Coffee` (`nsfw-catalog`), and `Handbook Earl Grey` (`corporate-wiki`), and add the `corporate-wiki` link to `The Bar Map` in `examples/leftys-crud-bar.lsl`.
-2. **Guided tour dialogue:** Expand Lefty's `talk`/`examine` rules in `examples/leftys-crud-bar.lsl` to walk players through the three drink flights and point `up` across the alley to Creative/Operator mode.
-3. **Creative mode trigger in `/office`:** Add a dedicated drafting/workbench desk in `Larrys Office` (`/office`) that switches directly to Build mode, New World creation, or Fork Sandbox once ADR 0030 lands.
-4. **Standard diegetic terminal pack:** Add `open screen "spec"` (or `"terminal"`) in `core/compiler/rules.rkt` and `adapters/browser/web/computer-ui.js` (adding a Spec/CLI tab and full-frame terminal presentation), and wire an optional `Include "terminal".` / in-room terminal prop across application worlds (`blog-wiki`, `tiny-linkedin`, `chirper`, `rss-reader`, `nsfw-catalog`, `corporate-wiki`).
-5. **Standalone game-mode chrome:** Strip remaining workbench layers when viewing a world in dedicated Game mode so the room stage and its diegetic terminal are the entire interface.
+All five original design gaps are implemented (PR #50 `827f179` and PR #51 `ec4d767`):
+
+1. **Missing portal drinks & map entry (Implemented):** Added `Workshop Matcha` (`webapp-tutorial`), `Workgroup Coffee` (`nsfw-catalog`), and `Handbook Earl Grey` (`corporate-wiki`), and updated `The Bar Map` in `examples/leftys-crud-bar.lsl`.
+2. **Guided tour dialogue (Implemented):** Expanded Lefty's dialogue across all three drink flights plus `Guest Taps`.
+3. **Creative mode trigger in `/office` (Implemented):** Wired `Workbench Desk` / `Studio Terminal` in `Larrys Office` (`/office`) to open creative authoring screens.
+4. **Standard diegetic terminal pack (Implemented):** Added `spec`, `template`, and `shell` targets in `core/compiler/rules.rkt`, the full-frame 5-tab Terminal in `adapters/browser/web/computer-ui.js`, and `Include "terminal".` in `core/stdlib.rkt` across the 6 project worlds.
+5. **Standalone game-mode chrome (Implemented):** Added `html[data-surface="web|game"]` chrome stripping and `scripts/build-app.rkt` (`mise run build-app`).
+
+**Next UX polish (Milestone C, planned):**
+
+- Unified `1,024`-SKU NextStar webshop storefront with working persistent shopping cart and product detail views.
+- Website-native Wiki (`Overview` landing article, hierarchical page tree sidebar) and Blog (featured lead post, editorial stream) views.
+- First-visit welcome splash screen and dismissible `/alley` turn-0 orientation cue.
+- Hands-on interactive 6-lesson `#lang lsl` browser tutorial runner alongside the 12-chapter reference handbook.
