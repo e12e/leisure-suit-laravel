@@ -22,7 +22,7 @@ import {
 import { loadSiteSyncMeta, saveSiteSyncMeta } from "../storage.js";
 
 const LSL_PAGES_REUSABLE_REF =
-  "e12e/leisure-suit-laravel/.github/workflows/lsl-pages.yml@04d987e10bce4554931cf731ba4471851fbbd8652a271179f650692fc0aa43cd";
+  "e12e/leisure-suit-laravel/.github/workflows/lsl-pages.yml@0c64cb569078d38dc25dc1ae5c35f045a7436f14fb7afcfbc71f184452826055";
 
 export function buildSourcePackPagesWorkflowYaml({ target = "web", interactive = false } = {}) {
   const safeTarget = target === "game" ? "game" : "web";

@@ -7,7 +7,7 @@
  */
 
 const LSL_PAGES_REUSABLE_REF =
-  "e12e/leisure-suit-laravel/.github/workflows/lsl-pages.yml@04d987e10bce4554931cf731ba4471851fbbd8652a271179f650692fc0aa43cd";
+  "e12e/leisure-suit-laravel/.github/workflows/lsl-pages.yml@0c64cb569078d38dc25dc1ae5c35f045a7436f14fb7afcfbc71f184452826055";
 
 const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Static LSL Site">
   <rect width="512" height="512" rx="88" fill="#111214"/>
