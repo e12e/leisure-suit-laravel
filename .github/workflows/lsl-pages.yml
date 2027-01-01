@@ -104,7 +104,8 @@ jobs:
           if raco pkg show --user | grep -q 'leisure-suit-laravel'; then
             raco pkg remove --no-setup --batch leisure-suit-laravel
           fi
-          raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE/.lsl-toolchain"
+          raco link --remove --name lsl || true
+          raco link --name lsl "$GITHUB_WORKSPACE/.lsl-toolchain"
         env:
           BUILD_TARGET: ${{ inputs.target }}
 
