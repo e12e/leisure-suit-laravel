@@ -195,6 +195,11 @@
           </div>
           <div id="game-status-hud" class="game-status-hud" role="status" aria-live="off" hidden></div>
           <p id="stage-description" class="visually-hidden">Interactive #lang lsl stage viewport.</p>
+          <noscript>
+            <p class="latest-response" role="status">
+              Interactive Studio and Game mode require JavaScript enabled in your browser. Static sites built with <code>lsl build --target web</code> and the native server <code>/shop</code> storefront run with JavaScript disabled.
+            </p>
+          </noscript>
 
           <div class="stage-frame" id="stage-frame">
             <img

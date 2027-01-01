@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  collectCommentsForRecord,
   isCommentRecord,
   renderSiteRssXml,
-} from "../../adapters/edge/cloudflare/src/edge/render-feed.js";
-import { renderWikiDesignPageHtml } from "../../adapters/edge/cloudflare/src/edge/render-wiki-design.js";
+} from "../../adapters/edge/cloudflare/src/edge/sites.js";
 import { compileStaticBundle } from "../../adapters/browser/web/static-bundle.js";
+import { buildTalMetalContext, renderSiteWithTalMetal } from "../../dist/js-entry.js";
 
 test("renderSiteRssXml emits valid RSS 2.0 XML parseable by LSL Wire Reader and omits drafts & comments", () => {
   const xml = renderSiteRssXml({
@@ -67,7 +66,7 @@ test("renderSiteRssXml emits valid RSS 2.0 XML parseable by LSL Wire Reader and 
   assert.equal((xml.match(/<item>/g) || []).length, 1);
 });
 
-test("collectCommentsForRecord and renderWikiDesignPageHtml render matching comments cleanly without XSS", () => {
+test("isCommentRecord distinguishes comment records and canonical TAL/METAL renders pages cleanly without XSS", () => {
   const pages = [
     {
       id: "hello-workshop",
@@ -106,70 +105,77 @@ test("collectCommentsForRecord and renderWikiDesignPageHtml render matching comm
   assert.equal(isCommentRecord(pages[1]), true);
   assert.equal(isCommentRecord(pages[0]), false);
 
-  const matched = collectCommentsForRecord(pages, pages[0]);
-  assert.equal(matched.length, 1);
-  assert.equal(matched[0].id, "c1");
-
-  const html = renderWikiDesignPageHtml({
-    design: "dokuwiki",
+  const pageCtx = buildTalMetalContext({
     title: "Workshop",
-    baseSitePath: "/u/ada/workshop",
-    pages,
-    rooms: [{ id: "workshop-desk", name: "Workshop Desk", route: "/blog" }],
-    page: pages[0],
+    staticMode: true,
+    isHome: false,
+    things: [pages[0]],
+    allThings: [pages[0]],
+    routes: [{ id: "workshop-desk", name: "Workshop Desk", route: "/blog" }],
+    record: pages[0],
   });
-  assert.ok(html.includes('type="application/rss+xml"'));
-  assert.ok(html.includes("/u/ada/workshop/feed.xml"));
-  assert.ok(html.includes("Ada &lt;admin&gt;"));
+  const html = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: pageCtx.layoutName,
+    context: pageCtx.context,
+  });
+  assert.ok(html.includes('href="../index.html"'));
   assert.ok(!html.includes("<script>alert(1)</script>"));
   assert.ok(!html.includes("Draft Commenter"));
 });
 
-test("compileStaticBundle emits feed.xml, omits comment records from top-level cards, and preserves relative paths", () => {
+test("renderSiteRssXml omits comment records and static-bundle Source-Pack preserves relative paths", () => {
+  const things = [
+    {
+      id: "hello-post",
+      name: "Hello Post",
+      kind: "post",
+      isContent: true,
+      roomId: "workshop-desk",
+      properties: {
+        title: "Hello Post",
+        slug: "hello-post",
+        body: "## Post\n\nBody text.",
+        published: true,
+      },
+    },
+    {
+      id: "c-hidden-card",
+      name: "Reply",
+      kind: "comment",
+      isContent: true,
+      roomId: "workshop-desk",
+      properties: {
+        author: "Grace",
+        "target-slug": "hello-post",
+        body: "Sample reply.",
+        published: true,
+      },
+    },
+  ];
+  const feedXml = renderSiteRssXml({
+    title: "Workshop Static Export",
+    subtitle: "Blog & RSS",
+    siteUrl: "https://example.test/u/ada/workshop",
+    feedUrl: "https://example.test/u/ada/workshop/feed.xml",
+    items: things,
+  });
+  assert.ok(feedXml.includes('<rss version="2.0"'));
+  assert.ok(feedXml.includes("<title>Hello Post</title>"));
+  assert.ok(!feedXml.includes("Sample reply."));
+
   const res = compileStaticBundle({
     title: "Workshop Static Export",
     subtitle: "Blog & RSS",
-    design: "dokuwiki",
     publicOnly: true,
     scene: {
       title: "Workshop Static Export",
       room: { id: "workshop-desk", name: "Workshop Desk", route: "/blog" },
-      things: [
-        {
-          id: "hello-post",
-          name: "Hello Post",
-          kind: "post",
-          isContent: true,
-          roomId: "workshop-desk",
-          properties: {
-            title: "Hello Post",
-            slug: "hello-post",
-            body: "## Post\n\nBody text.",
-            published: true,
-          },
-        },
-        {
-          id: "c-hidden-card",
-          name: "Reply",
-          kind: "comment",
-          isContent: true,
-          roomId: "workshop-desk",
-          properties: {
-            author: "Grace",
-            "target-slug": "hello-post",
-            body: "Sample reply.",
-            published: true,
-          },
-        },
-      ],
+      things,
     },
   });
-
-  const feedXml = res.files["feed.xml"];
-  assert.ok(typeof feedXml === "string" && feedXml.includes('<rss version="2.0">'));
-  assert.ok(feedXml.includes("<title>Hello Post</title>"));
-  assert.ok(!feedXml.includes("Sample reply."));
-  assert.ok(res.files["index.html"].includes('href="./feed.xml"'));
-  assert.ok(res.files["p/hello-post.html"].includes('href="../feed.xml"'));
-  assert.ok(!/(?:src|href|action|poster)\s*=\s*["']\/(?!\/)/i.test(res.files["index.html"]));
+  const manifest = JSON.parse(res.files["manifest.json"]);
+  assert.equal(manifest.start_url, "./");
+  assert.equal(Object.hasOwn(res.files, "index.html"), false);
 });

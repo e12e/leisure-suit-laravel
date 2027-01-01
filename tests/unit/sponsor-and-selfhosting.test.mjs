@@ -6,16 +6,13 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import {
-  renderPublicArticleHtml,
-  renderPublicSiteHtml,
-} from "../../adapters/edge/cloudflare/src/edge/render.js";
 import { buildStaticBundle } from "../../adapters/browser/web/static-bundle.js";
+import { buildTalMetalContext, renderSiteWithTalMetal } from "../../dist/js-entry.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
 
-test("SSR renderPublicSiteHtml and renderPublicArticleHtml support configurable safe sponsorUrl", () => {
+test("TAL/METAL export supports configurable safe sponsorUrl and strips unsafe schemes", () => {
   const sampleRecord = {
     id: "home-note",
     kind: "wikipage",
@@ -30,74 +27,58 @@ test("SSR renderPublicSiteHtml and renderPublicArticleHtml support configurable 
     },
   };
 
-  const withSponsor = renderPublicSiteHtml({
-    handle: "ada",
-    displayName: "Ada",
-    slug: "notes",
-    title: "Ada Notes",
-    worldTemplate: "blog-wiki",
-    state: { currentRoom: "wiki-home", things: [sampleRecord], log: [] },
-    updatedAt: "2026-12-06T00:00:00Z",
-    sponsorUrl: "https://github.com/sponsors/e12e",
-  });
-  assert.ok(withSponsor.includes('href="https://github.com/sponsors/e12e"'));
-  assert.ok(withSponsor.includes(">Sponsor Hosting</a>"));
-
-  const withoutSponsor = renderPublicSiteHtml({
-    handle: "ada",
-    displayName: "Ada",
-    slug: "notes",
-    title: "Ada Notes",
-    worldTemplate: "blog-wiki",
-    state: { currentRoom: "wiki-home", things: [sampleRecord], log: [] },
-    updatedAt: "2026-12-06T00:00:00Z",
-    sponsorUrl: "",
-  });
-  assert.equal(withoutSponsor.includes("Sponsor Hosting"), false);
-
-  const articleUnsafeSponsor = renderPublicArticleHtml({
-    handle: "ada",
-    displayName: "Ada",
-    slug: "notes",
-    title: "Ada Notes",
-    record: sampleRecord,
+  const homeCtxSafe = buildTalMetalContext({
+    title: "Bob Wiki",
+    staticMode: true,
+    isHome: true,
+    things: [sampleRecord],
     allThings: [sampleRecord],
-    revisions: [],
-    updatedAt: "2026-12-06T00:00:00Z",
+    sponsorUrl: "https://github.com/sponsors/bob",
+  });
+  const homeHtmlSafe = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeCtxSafe.layoutName,
+    context: homeCtxSafe.context,
+  });
+  assert.ok(homeHtmlSafe.includes('href="https://github.com/sponsors/bob"'));
+  assert.ok(homeHtmlSafe.includes(">Support This Project</a>"));
+
+  const pageCtxSafe = buildTalMetalContext({
+    title: "Bob Wiki",
+    staticMode: true,
+    isHome: false,
+    things: [sampleRecord],
+    allThings: [sampleRecord],
+    record: sampleRecord,
+    sponsorUrl: "https://github.com/sponsors/bob",
+  });
+  const pageHtmlSafe = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: pageCtxSafe.layoutName,
+    context: pageCtxSafe.context,
+  });
+  assert.ok(pageHtmlSafe.includes('href="https://github.com/sponsors/bob"'));
+
+  const homeCtxUnsafe = buildTalMetalContext({
+    title: "Bob Wiki",
+    staticMode: true,
+    isHome: true,
+    things: [sampleRecord],
+    allThings: [sampleRecord],
     sponsorUrl: "javascript:alert(1)",
   });
-  assert.equal(articleUnsafeSponsor.includes("javascript:alert"), false);
-  assert.equal(articleUnsafeSponsor.includes("Sponsor Hosting"), false);
-
-  const articleSafeSponsor = renderPublicArticleHtml({
-    handle: "ada",
-    displayName: "Ada",
-    slug: "notes",
-    title: "Ada Notes",
-    record: sampleRecord,
-    allThings: [sampleRecord],
-    revisions: [],
-    updatedAt: "2026-12-06T00:00:00Z",
-    sponsorUrl: "https://github.com/sponsors/e12e",
+  const homeHtmlUnsafe = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeCtxUnsafe.layoutName,
+    context: homeCtxUnsafe.context,
   });
-  assert.ok(articleSafeSponsor.includes('href="https://github.com/sponsors/e12e"'));
+  assert.equal(homeHtmlUnsafe.includes("Support This Project"), false);
+  assert.equal(homeHtmlUnsafe.includes("javascript:alert"), false);
 
-  const perSiteOverride = renderPublicSiteHtml({
-    handle: "bob",
-    displayName: "Bob",
-    slug: "bob-wiki",
-    title: "Bob Wiki",
-    worldTemplate: "blog-wiki",
-    state: { currentRoom: "wiki-home", things: [sampleRecord], log: [], sponsorUrl: "https://github.com/sponsors/bob" },
-    updatedAt: "2026-12-06T00:00:00Z",
-    sponsorUrl: "https://github.com/sponsors/bob",
-    sponsorLabel: "Support This Project",
-  });
-  assert.ok(perSiteOverride.includes('href="https://github.com/sponsors/bob"'));
-  assert.ok(perSiteOverride.includes(">Support This Project</a>"));
-  assert.equal(perSiteOverride.includes("Sponsor Hosting"), false);
-
-  const bundleWithSponsor = buildStaticBundle({
+  const sourcePack = buildStaticBundle({
     worldId: "blog-wiki",
     title: "Bob Wiki",
     slug: "bob-wiki",
@@ -107,22 +88,9 @@ test("SSR renderPublicSiteHtml and renderPublicArticleHtml support configurable 
       sponsorUrl: "https://github.com/sponsors/bob",
     },
   });
-  assert.ok(bundleWithSponsor.files["index.html"].includes('href="https://github.com/sponsors/bob"'));
-  assert.ok(bundleWithSponsor.files["index.html"].includes(">Support This Project</a>"));
-  assert.ok(bundleWithSponsor.files["p/home-note.html"].includes('href="https://github.com/sponsors/bob"'));
-
-  const bundleUnsafeSponsor = buildStaticBundle({
-    worldId: "blog-wiki",
-    title: "Bob Wiki",
-    slug: "bob-wiki",
-    snapshot: {
-      currentRoom: "wiki-home",
-      things: [sampleRecord],
-      sponsorUrl: "javascript:alert(1)",
-    },
-  });
-  assert.equal(bundleUnsafeSponsor.files["index.html"].includes("Support This Project"), false);
-  assert.equal(bundleUnsafeSponsor.files["index.html"].includes("javascript:alert"), false);
+  assert.ok(Object.hasOwn(sourcePack.files, "snapshot.json"));
+  assert.ok(Object.hasOwn(sourcePack.files, "manifest.json"));
+  assert.ok(Object.hasOwn(sourcePack.files, "world.lsl"));
 });
 
 test("Self-hosting artifacts, FUNDING.yml, cloudflare.config.example.ts, and portable Racket launcher exist and are clean", () => {

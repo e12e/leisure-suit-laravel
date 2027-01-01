@@ -2159,18 +2159,54 @@ export function createComputerScreenController({
     exportBtn.type = "button";
     exportBtn.className = "action-btn";
     exportBtn.dataset.computerRole = "export-web-bundle";
-    exportBtn.textContent = "Export Web Bundle";
+    exportBtn.textContent = "Export Source Pack ZIP";
     exportBtn.addEventListener("click", async () => {
       try {
         const mod = await import("./static-bundle.js");
-        if (typeof mod?.exportWorldWebBundle === "function") {
-          await mod.exportWorldWebBundle(scene, {
-            blueprint: getActiveBlueprint(),
+        const compileFn = mod?.compileStaticBundle || mod?.buildStaticBundle;
+        const zipFn = mod?.createStoredZipBytes;
+        if (typeof compileFn === "function" && typeof zipFn === "function") {
+          const bp = getActiveBlueprint() || {};
+          const slug = String(scene?.worldId || bp?.worldId || scene?.title || "lsl-site")
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "lsl-site";
+          const bundle = compileFn({
+            worldId: scene?.worldId || bp?.worldId || slug,
+            slug,
+            title: scene?.title || bp?.title || "LSL Site",
+            subtitle: scene?.subtitle || bp?.subtitle || "",
+            intro: scene?.intro || bp?.intro || "",
+            lslSource: scene?.lslSource || bp?.lslSource || "",
+            includeWorkflows: true,
+            includeLslSource: true,
+            scene,
+            blueprint: bp,
             sitemap: state.sitemap,
+            snapshot: {
+              worldId: scene?.worldId || bp?.worldId || slug,
+              title: scene?.title || bp?.title || "LSL Site",
+              currentRoom: scene?.room?.id || "",
+              things: Array.isArray(scene?.allThings) ? scene.allThings : [],
+            },
           });
-          setStatus("Web bundle exported.", true);
+          const zipBytes = zipFn(bundle.files || {});
+          const filename = `${slug}-source-pack.zip`;
+          if (typeof globalThis.Blob === "function" && typeof globalThis.URL?.createObjectURL === "function") {
+            const blob = new globalThis.Blob([zipBytes], { type: "application/zip" });
+            const url = globalThis.URL.createObjectURL(blob);
+            const a = documentRef.createElement("a");
+            a.href = url;
+            a.download = filename;
+            documentRef.body?.append?.(a);
+            a.click?.();
+            a.remove?.();
+            globalThis.URL.revokeObjectURL?.(url);
+          }
+          setStatus(`Source-Pack ZIP exported (${filename}).`, true);
         } else {
-          setStatus("Static bundle exporter ready (no bundle generator found).", true);
+          setStatus("Static bundle exporter unavailable.", false);
         }
       } catch (err) {
         setStatus(`Web bundle export unavailable: ${err?.message || "standalone build"}`, false);

@@ -8,7 +8,17 @@ import { assertSameOrigin } from "../edge/auth.js";
 import {
   MAX_LSL_SOURCE_BYTES,
   MAX_STATE_JSON_BYTES,
+  applyStructuredAction,
+  buildPureScene,
+  buildPureVocabulary,
+  defaultStateForWorld,
   filterPublicSiteData,
+  hydrateSiteState,
+  recordNormalizedRevision,
+  stripTransientSessionFlags,
+  syncNormalizedTables,
+  upsertSiteSpecSource,
+  validateLslSource,
 } from "../edge/sites.js";
 import {
   PROTOCOL_VERSION,
@@ -271,7 +281,8 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
   const userCtx = isOwner
     ? { id: authCtx.user.id, handle: authCtx.user.handle, role: effectiveRole }
     : null;
-  const hydrated = await engine.hydrateSiteState(env, row, userCtx);
+  const hydrateFn = typeof engine?.hydrateSiteState === "function" ? engine.hydrateSiteState : hydrateSiteState;
+  const hydrated = await hydrateFn(env, row, userCtx);
   const guestFilter =
     typeof engine?.filterPublicSiteData === "function"
       ? engine.filterPublicSiteData
@@ -330,19 +341,46 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       return mcpJsonResponse(rpcResult(id, toolContent({ rooms: hydrated.sitemap?.rooms || hydrated.blueprint?.routes || [] })));
     }
     if (toolName === "get_room_scene") {
-      let targetWrapped = hydrated.wrapped;
-      if (targetWrapped && typeof args.roomId === "string" && args.roomId.trim()) {
-        const moved = engine.runAction(targetWrapped, "travel", args.roomId.trim(), false, {});
-        if (!moved?.ok) {
-          return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: moved?.status || 404, messages: moved?.messages || ["Unable to view room."] }, true)));
+      if (hydrated.wrapped && typeof engine?.runAction === "function") {
+        let targetWrapped = hydrated.wrapped;
+        if (typeof args.roomId === "string" && args.roomId.trim()) {
+          const moved = engine.runAction(targetWrapped, "travel", args.roomId.trim(), false, {});
+          if (!moved?.ok) {
+            return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: moved?.status || 404, messages: moved?.messages || ["Unable to view room."] }, true)));
+          }
+          targetWrapped = moved.state;
         }
-        targetWrapped = moved.state;
+        const rawScene = engine.getScene(targetWrapped);
+        const scene = isOwner
+          ? rawScene
+          : guestFilter({ wrapped: targetWrapped, sitemap: hydrated.sitemap, state: visibleHydrated.state, scene: rawScene }, engine).scene;
+        const rawVocab = typeof engine?.getVocabulary === "function" ? engine.getVocabulary(targetWrapped) : null;
+        const vocab = !isOwner && rawVocab ? filterGuestVocabulary(rawVocab, scene) : rawVocab;
+        return mcpJsonResponse(rpcResult(id, toolContent({ scene, vocabulary: vocab })));
       }
-      const rawScene = targetWrapped ? engine.getScene(targetWrapped) : visibleHydrated.state;
+
+      const targetRoomId =
+        typeof args.roomId === "string" && args.roomId.trim()
+          ? args.roomId.trim()
+          : visibleHydrated.state?.currentRoom || "lobby";
+      const roomsList = Array.isArray(hydrated.sitemap?.rooms) ? hydrated.sitemap.rooms : [];
+      const roomMeta = roomsList.find((r) => r && String(r.id) === targetRoomId);
+      if (roomsList.length > 0 && !roomMeta && typeof args.roomId === "string" && args.roomId.trim()) {
+        return mcpJsonResponse(
+          rpcResult(id, toolContent({ ok: false, status: 404, messages: [`Room '${targetRoomId}' not found.`] }, true)),
+        );
+      }
+      if (!isOwner && roomMeta?.locked === true) {
+        return mcpJsonResponse(
+          rpcResult(id, toolContent({ ok: false, status: 403, messages: ["Access denied."] }, true)),
+        );
+      }
+      const nextStateForRoom = { ...(visibleHydrated.state || {}), currentRoom: targetRoomId };
+      const rawScene = buildPureScene(nextStateForRoom, hydrated.blueprint || null);
       const scene = isOwner
         ? rawScene
-        : guestFilter({ wrapped: targetWrapped, sitemap: hydrated.sitemap, state: visibleHydrated.state, scene: rawScene }, engine).scene;
-      const rawVocab = targetWrapped ? engine.getVocabulary(targetWrapped) : null;
+        : guestFilter({ wrapped: null, sitemap: hydrated.sitemap, state: nextStateForRoom, scene: rawScene }, engine).scene;
+      const rawVocab = buildPureVocabulary(scene, hydrated.blueprint || null);
       const vocab = !isOwner && rawVocab ? filterGuestVocabulary(rawVocab, scene) : rawVocab;
       return mcpJsonResponse(rpcResult(id, toolContent({ scene, vocabulary: vocab })));
     }
@@ -399,7 +437,20 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
     if (toolName === "search_site") {
       const query = String(args.query || "");
       const kind = typeof args.kind === "string" && args.kind.trim() ? args.kind.trim() : null;
-      const rawHits = hydrated.wrapped ? engine.searchWorld(hydrated.wrapped, query, kind) : [];
+      let rawHits;
+      if (hydrated.wrapped && typeof engine?.searchWorld === "function") {
+        rawHits = engine.searchWorld(hydrated.wrapped, query, kind);
+      } else {
+        const qLower = query.trim().toLowerCase();
+        const things = Array.isArray(visibleHydrated.state?.things) ? visibleHydrated.state.things : [];
+        rawHits = things.filter((t) => {
+          if (!t) return false;
+          if (kind && t.kind !== kind) return false;
+          if (!qLower) return true;
+          const hay = `${t.id || ""} ${t.name || ""} ${t.description || ""} ${JSON.stringify(t.properties || {})}`.toLowerCase();
+          return hay.includes(qLower);
+        });
+      }
       const hits = isOwner ? rawHits : rawHits.filter((h) => visibleThingIds.has(String(h?.id || "")));
       return mcpJsonResponse(rpcResult(id, toolContent({ query, count: hits.length, hits })));
     }
@@ -417,6 +468,11 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
     if (!writeGate.ok) return mcpJsonResponse(rpcError(id, writeGate.code, writeGate.message));
     if (!isOwner) return mcpJsonResponse(rpcError(id, -32003, "Forbidden: only the site owner can modify this site."));
 
+    const stripFn = typeof engine?.stripTransientSessionFlags === "function" ? engine.stripTransientSessionFlags : stripTransientSessionFlags;
+    const upsertSpecFn = typeof engine?.upsertSiteSpecSource === "function" ? engine.upsertSiteSpecSource : upsertSiteSpecSource;
+    const syncTablesFn = typeof engine?.syncNormalizedTables === "function" ? engine.syncNormalizedTables : syncNormalizedTables;
+    const recordRevFn = typeof engine?.recordNormalizedRevision === "function" ? engine.recordNormalizedRevision : recordNormalizedRevision;
+
     if (toolName === "update_lsl_spec") {
       const src = typeof args.lslSource === "string" ? args.lslSource : "";
       if (src.length > MAX_LSL_SOURCE_BYTES) {
@@ -425,11 +481,17 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       let compiled;
       let nextState;
       try {
-        compiled = engine.compileLsl(src);
+        compiled =
+          typeof engine?.compileLsl === "function"
+            ? engine.compileLsl(src)
+            : validateLslSource(src);
         if (!compiled?.ok) {
           return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: 422, errors: compiled?.errors || [] }, true)));
         }
-        nextState = engine.stripTransientSessionFlags(engine.exportState(engine.initCustomWorld(src, "custom")));
+        nextState =
+          typeof engine?.initCustomWorld === "function" && typeof engine?.exportState === "function"
+            ? stripFn(engine.exportState(engine.initCustomWorld(src, "custom")))
+            : stripFn(defaultStateForWorld("custom", compiled.blueprint));
       } catch (err) {
         return mcpJsonResponse(rpcError(id, -32602, err?.message || "Invalid #lang lsl specification."));
       }
@@ -440,38 +502,95 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       }
       const nextTitle = typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0, 120) : compiled?.blueprint?.title || row.title;
       const nextPub = typeof args.published === "boolean" ? (args.published ? 1 : 0) : row.published;
-      await engine.upsertSiteSpecSource(env, row.id, src);
+      await upsertSpecFn(env, row.id, src);
       await env.DB.prepare("UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
         .bind(nextTitle, nextTemplate, serializedState, nextPub, row.id)
         .run();
-      await engine.syncNormalizedTables?.(env, row.id, nextState);
+      await syncTablesFn(env, row.id, nextState);
       return mcpJsonResponse(rpcResult(id, toolContent({ ok: true, status: 200, title: nextTitle, worldTemplate: nextTemplate })));
     }
 
-    if (!hydrated.wrapped) return mcpJsonResponse(rpcError(id, -32603, "Site world runtime is unavailable."));
-
     let execRes;
-    if (toolName === "run_action") {
-      execRes =
-        typeof args.command === "string" && args.command.trim()
-          ? engine.runCommand(hydrated.wrapped, args.command)
-          : engine.runAction(hydrated.wrapped, String(args.verb || "look"), args.direct ?? false, args.indirect ?? false, args.payload && typeof args.payload === "object" ? args.payload : {});
-    } else if (toolName === "create_record") {
-      let curState = hydrated.wrapped;
-      if (typeof args.roomId === "string" && args.roomId.trim()) {
-        const travelRes = engine.runAction(curState, "travel", args.roomId.trim(), false, {});
-        if (!travelRes?.ok) {
-          return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: travelRes?.status || 403, messages: travelRes?.messages || [] }, true)));
+    let outScene = null;
+    if (hydrated.wrapped && typeof engine?.runAction === "function") {
+      if (toolName === "run_action") {
+        execRes =
+          typeof args.command === "string" && args.command.trim()
+            ? engine.runCommand(hydrated.wrapped, args.command)
+            : engine.runAction(hydrated.wrapped, String(args.verb || "look"), args.direct ?? false, args.indirect ?? false, args.payload && typeof args.payload === "object" ? args.payload : {});
+      } else if (toolName === "create_record") {
+        let curState = hydrated.wrapped;
+        if (typeof args.roomId === "string" && args.roomId.trim()) {
+          const travelRes = engine.runAction(curState, "travel", args.roomId.trim(), false, {});
+          if (!travelRes?.ok) {
+            return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: travelRes?.status || 403, messages: travelRes?.messages || [] }, true)));
+          }
+          curState = travelRes.state;
         }
-        curState = travelRes.state;
+        execRes = engine.runAction(curState, "create", String(args.kind || "thing"), false, args.payload && typeof args.payload === "object" ? args.payload : {});
+      } else if (toolName === "update_record") {
+        execRes = engine.runAction(hydrated.wrapped, "update", String(args.id || ""), false, args.payload && typeof args.payload === "object" ? args.payload : {});
+      } else if (toolName === "delete_record") {
+        execRes = engine.runAction(hydrated.wrapped, "delete", String(args.id || ""), false, {});
+      } else {
+        return mcpJsonResponse(rpcError(id, -32601, `Unknown site MCP tool: ${toolName}`));
       }
-      execRes = engine.runAction(curState, "create", String(args.kind || "thing"), false, args.payload && typeof args.payload === "object" ? args.payload : {});
-    } else if (toolName === "update_record") {
-      execRes = engine.runAction(hydrated.wrapped, "update", String(args.id || ""), false, args.payload && typeof args.payload === "object" ? args.payload : {});
-    } else if (toolName === "delete_record") {
-      execRes = engine.runAction(hydrated.wrapped, "delete", String(args.id || ""), false, {});
+      outScene = execRes?.scene || null;
     } else {
-      return mcpJsonResponse(rpcError(id, -32601, `Unknown site MCP tool: ${toolName}`));
+      const payloadObj = args.payload && typeof args.payload === "object" ? args.payload : {};
+      if (toolName === "run_action") {
+        if (typeof args.command === "string" && args.command.trim() && !args.verb) {
+          return mcpJsonResponse(rpcError(id, -32602, "Thin Edge MCP run_action requires structured verb/direct/payload."));
+        }
+        execRes = applyStructuredAction(
+          hydrated.state,
+          {
+            verb: String(args.verb || "look"),
+            direct: args.direct ?? false,
+            indirect: args.indirect ?? false,
+            payload: payloadObj,
+          },
+          userCtx,
+          hydrated.blueprint || null,
+        );
+      } else if (toolName === "create_record") {
+        let curState = hydrated.state;
+        if (typeof args.roomId === "string" && args.roomId.trim()) {
+          const travelRes = applyStructuredAction(
+            curState,
+            { verb: "travel", direct: args.roomId.trim(), indirect: false, payload: {} },
+            userCtx,
+            hydrated.blueprint || null,
+          );
+          if (!travelRes?.ok) {
+            return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: travelRes?.status || 403, messages: travelRes?.messages || [] }, true)));
+          }
+          curState = travelRes.state;
+        }
+        execRes = applyStructuredAction(
+          curState,
+          { verb: "create", direct: String(args.kind || "thing"), indirect: false, payload: payloadObj },
+          userCtx,
+          hydrated.blueprint || null,
+        );
+      } else if (toolName === "update_record") {
+        execRes = applyStructuredAction(
+          hydrated.state,
+          { verb: "update", direct: String(args.id || ""), indirect: false, payload: payloadObj },
+          userCtx,
+          hydrated.blueprint || null,
+        );
+      } else if (toolName === "delete_record") {
+        execRes = applyStructuredAction(
+          hydrated.state,
+          { verb: "delete", direct: String(args.id || ""), indirect: false, payload: {} },
+          userCtx,
+          hydrated.blueprint || null,
+        );
+      } else {
+        return mcpJsonResponse(rpcError(id, -32601, `Unknown site MCP tool: ${toolName}`));
+      }
+      outScene = execRes?.state ? buildPureScene(execRes.state, hydrated.blueprint || null) : null;
     }
 
     const actionDiffs = Array.isArray(execRes?.diffs) ? execRes.diffs : [];
@@ -482,7 +601,9 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       args.command === undefined &&
       SITE_MCP_READ_ONLY_VERBS.has(verbLower);
     if (execRes?.ok && execRes.state && !isReadOnlyNoDiff) {
-      const nextExport = engine.stripTransientSessionFlags(engine.exportState(execRes.state));
+      const nextExport = hydrated.wrapped && typeof engine?.exportState === "function"
+        ? stripFn(engine.exportState(execRes.state))
+        : stripFn(execRes.state);
       const serializedNext = JSON.stringify(nextExport);
       if (serializedNext.length > MAX_STATE_JSON_BYTES) {
         return mcpJsonResponse(rpcError(id, -32602, "Resulting state exceeds 512 KB limit."));
@@ -490,10 +611,10 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
       await env.DB.prepare("UPDATE sites SET state_json = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
         .bind(serializedNext, row.id)
         .run();
-      await engine.syncNormalizedTables?.(env, row.id, nextExport);
+      await syncTablesFn(env, row.id, nextExport);
       for (const d of actionDiffs) {
         if (d?.type === "update" && d.id && Array.isArray(nextExport.revisions?.[d.id]) && nextExport.revisions[d.id][0]) {
-          await engine.recordNormalizedRevision?.(env, row.id, d.id, nextExport.revisions[d.id][0]);
+          await recordRevFn(env, row.id, d.id, nextExport.revisions[d.id][0]);
         }
       }
     }
@@ -501,7 +622,7 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
     return mcpJsonResponse(
       rpcResult(
         id,
-        toolContent({ ok: Boolean(execRes?.ok), status: Number(execRes?.status || 200), messages: execRes?.messages || [], diffs: execRes?.diffs || [], scene: execRes?.scene || null }, !execRes?.ok),
+        toolContent({ ok: Boolean(execRes?.ok), status: Number(execRes?.status || 200), messages: execRes?.messages || [], diffs: execRes?.diffs || [], scene: outScene }, !execRes?.ok),
       ),
     );
   }

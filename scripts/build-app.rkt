@@ -13,19 +13,61 @@
          setup/dirs
          "../core/format.rkt"
          "../core/lsl-compiler.rkt"
-         "../core/shop-render.rkt"
          "../core/tal-builtins.rkt"
          "../core/tal-context.rkt"
          "../core/tal-html-parse.rkt"
          "../core/tal-metal.rkt"
+         "../core/tal-render.rkt"
          "../core/tracker.rkt"
-         "../core/world.rkt")
+         "../core/world.rkt"
+         "../packs/shop/templates.rkt"
+         "../packs/shop/render.rkt"
+         (only-in "../lang/reader.rkt" resolve-world-templates-dir))
 
 ;; Standalone #lang lsl production app builder:
 ;;   --target web   Static HTML + CSS (0 B client JS by default; --interactive adds pub-search.js)
 ;;   --target game  Single-world RacketScript ES6 bundle + scoped assets + data-surface="game"
 
-(define-runtime-path script-dir ".")
+(provide
+ build-lsl-app!
+ build-target-web!
+ build-target-game!
+ shop-world-spec?
+ find-shop-catalog-pack-rel
+ load-world-merged-templates
+ REQUIRED-EXPORTS
+ OMITTED-GAME-JS-FILES)
+
+(define-runtime-path bundled-favicon-path
+  "../adapters/browser/web/assets/favicon.svg")
+(define-runtime-path bundled-nsfw-catalog-path
+  "../adapters/browser/web/assets/nsfw/catalog-pack.json")
+(define-runtime-path bundled-nsfw-img-dir
+  "../adapters/browser/web/assets/nsfw/img")
+(define-runtime-path bundled-templates-dir
+  "../adapters/browser/web/templates")
+(define-runtime-path bundled-packs-shop-dir
+  "../packs/shop")
+
+(define (valid-repo-root? dir)
+  (and (path? dir)
+       (directory-exists? dir)
+       (directory-exists? (build-path dir "core"))
+       (directory-exists? (build-path dir "packs"))
+       (file-exists? (build-path dir "scripts" "check_racks.rkt"))
+       (file-exists? (build-path dir "adapters" "browser" "entry.rkt"))))
+
+(define (detect-repo-root [override #f])
+  (define candidates
+    (filter values
+            (list (and override (simple-form-path override))
+                  (with-handlers ([exn:fail? (lambda (_) #f)])
+                    (simplify-path (build-path (path-only bundled-favicon-path) 'up 'up 'up 'up)))
+                  (with-handlers ([exn:fail? (lambda (_) #f)])
+                    (simple-form-path (current-directory))))))
+  (for/first ([c (in-list candidates)]
+              #:when (valid-repo-root? c))
+    c))
 
 (define REQUIRED-EXPORTS
   '("listWorlds"
@@ -299,6 +341,62 @@
    "  }\n"
    "})();\n"))
 
+(define (path-prefix-parts? prefix-parts full-parts)
+  (let loop ([ps prefix-parts] [fs full-parts])
+    (cond
+      [(null? ps) #t]
+      [(null? fs) #f]
+      [(equal? (car ps) (car fs)) (loop (cdr ps) (cdr fs))]
+      [else #f])))
+
+(define (load-dir-tal-templates world-dir raw-tdir)
+  (define resolved-dir (resolve-world-templates-dir world-dir raw-tdir))
+  (unless (directory-exists? resolved-dir)
+    (error 'build-app "Templates directory not found: ~a" resolved-dir))
+  (define real-world-root (resolve-path (simple-form-path world-dir)))
+  (define root-parts (explode-path real-world-root))
+  (define acc (hash))
+  (for ([p (in-directory resolved-dir)])
+    (when (or (link-exists? p) (file-exists? p))
+      (define real-p (resolve-path (simple-form-path p)))
+      (unless (path-prefix-parts? root-parts (explode-path real-p))
+        (error 'build-app "Symlink escape outside world root rejected in templates: ~a" p)))
+    (when (file-exists? p)
+      (define ext (path-get-extension p))
+      (when (or (equal? ext #".html") (equal? ext #".htm"))
+        (define rel-p (path->posix-relative resolved-dir p))
+        (define base-name (path->string (file-name-from-path p)))
+        (define sxml (parse-html->sxml (file->string p) #:allow-scripts? #f))
+        (set! acc (hash-set acc rel-p sxml))
+        (unless (hash-has-key? acc base-name)
+          (set! acc (hash-set acc base-name sxml))))))
+  acc)
+
+(define (load-world-merged-templates world-path spec fallback-templates)
+  (define pack-name (string-downcase (string-trim (or (world-spec-template-pack spec) ""))))
+  (define pack-registry (hash "shop" shop-tal-templates))
+  (define pack-templates (resolve-pack-templates pack-name pack-registry))
+  (unless pack-templates
+    (raise-user-error 'build-app "Unknown Template pack: ~s" (world-spec-template-pack spec)))
+  (define base-templates
+    (merge-tal-templates fallback-templates pack-templates))
+  (define raw-tdir (string-trim (or (world-spec-templates-dir spec) "")))
+  (if (string=? raw-tdir "")
+      base-templates
+      (let ([world-dir (or (and world-path (path-only world-path)) (current-directory))])
+        (merge-tal-templates base-templates (load-dir-tal-templates world-dir raw-tdir)))))
+
+(define (lookup-custom-template-key merged-sxml raw-name)
+  (define k (string-trim (format "~a" (or raw-name ""))))
+  (cond
+    [(string=? k "") #f]
+    [(hash-has-key? merged-sxml k) k]
+    [(hash-has-key? merged-sxml (string-downcase k)) (string-downcase k)]
+    [(not (string-suffix? (string-downcase k) ".html"))
+     (define with-ext (string-append (string-downcase k) ".html"))
+     (and (hash-has-key? merged-sxml with-ext) with-ext)]
+    [else #f]))
+
 (define (render-static-web-page spec
                                rooms
                                published-things
@@ -332,18 +430,26 @@
              'layout-bindings layout-bindings)))
   (define layout-name (hash-ref tal-data 'layoutName (if is-home? "landing" "sidebar-toc")))
   (define context (hash-ref tal-data 'context (hasheq)))
-  (define resolved-key (resolve-template-key template-name design-key layout-name layout-bindings))
-  (define target-sxml
-    (or (hash-ref merged-sxml resolved-key #f)
-        (hash-ref merged-sxml "corporate-page.html" #f)
-        '(*TOP*)))
-  (define rendered-sxml
-    (render-tal-metal-sxml target-sxml
-                           context
-                           #:templates-sxml merged-sxml
-                           #:slot-overrides slot-overrides
-                           #:allow-scripts? #f))
-  (define raw-html (sxml->html-string rendered-sxml))
+  (define layout-bound
+    (and (hash? layout-bindings)
+         (or (hash-ref layout-bindings layout-name #f)
+             (hash-ref layout-bindings (string->symbol layout-name) #f))))
+  (define custom-key
+    (or (and layout-bound (lookup-custom-template-key merged-sxml layout-bound))
+        (lookup-custom-template-key merged-sxml template-name)))
+  (define resolved-key
+    (or custom-key
+        (resolve-template-key template-name design-key layout-name layout-bindings)))
+  (define target-key
+    (if (hash-has-key? merged-sxml resolved-key)
+        resolved-key
+        "corporate-page.html"))
+  (define raw-html
+    (render-tal-page target-key
+                     context
+                     #:templates-sxml merged-sxml
+                     #:slot-overrides slot-overrides
+                     #:allow-scripts? #f))
   (define favicon-href (if is-home? "./assets/favicon.svg" "../assets/favicon.svg"))
   (define head-extra
     (format "<link rel=\"icon\" href=\"~a\" type=\"image/svg+xml\" />"
@@ -397,7 +503,9 @@
                 tr)))))
 
 (define (shop-world-spec? spec)
-  (or (string=? (string-downcase (string-trim (or (world-spec-design spec) "")))
+  (or (string=? (string-downcase (string-trim (or (world-spec-template-pack spec) "")))
+                "shop")
+      (string=? (string-downcase (string-trim (or (world-spec-design spec) "")))
                 "catalog-store")
       (and (find-shop-catalog-pack-rel spec) #t)))
 
@@ -523,27 +631,96 @@
                                  'unitPrice "$0.00"
                                  'lineTotal "$0.00")))))
 
-(define (build-target-shop-web! repo-root spec out-dir base-url interactive?)
+(define (resolve-safe-world-asset-path world-dir rel-path kind)
+  (define clean (string-trim (or rel-path "")))
+  (cond
+    [(or (string=? clean "")
+         (not world-dir)
+         (string-prefix? clean "/")
+         (string-contains? clean "..")
+         (string-contains? clean "\\")
+         (string-contains? clean ":"))
+     #f]
+    [else
+     (define base-root (simple-form-path world-dir))
+     (define real-root
+       (if (directory-exists? base-root)
+           (resolve-path base-root)
+           base-root))
+     (define root-parts (explode-path real-root))
+     (define cur-path base-root)
+     (for ([seg (in-list (explode-path (string->path clean)))])
+       (cond
+         [(eq? seg 'same) (void)]
+         [(eq? seg 'up)
+          (error 'build-app "Path traversal rejected in world asset path: ~a" rel-path)]
+         [else
+          (set! cur-path (build-path cur-path seg))
+          (when (or (link-exists? cur-path) (directory-exists? cur-path) (file-exists? cur-path))
+            (define resolved-seg (resolve-path (simple-form-path cur-path)))
+            (unless (path-prefix-parts? root-parts (explode-path resolved-seg))
+              (error 'build-app "Symlink escape outside world root rejected: ~a" cur-path)))]))
+     (define final-path (simple-form-path cur-path))
+     (cond
+       [(eq? kind 'file) (and (file-exists? final-path) final-path)]
+       [(eq? kind 'dir) (and (directory-exists? final-path) final-path)]
+       [else #f])]))
+
+(define (resolve-favicon-src repo-root world-dir)
+  (or (resolve-safe-world-asset-path world-dir "assets/favicon.svg" 'file)
+      (and repo-root
+           (let ([p (build-path repo-root "adapters" "browser" "web" "assets" "favicon.svg")])
+             (and (file-exists? p) p)))
+      (and (file-exists? bundled-favicon-path) bundled-favicon-path)))
+
+(define (build-target-shop-web! repo-root world-path spec out-dir base-url interactive?)
+  (define merged-shop-templates (load-world-merged-templates world-path spec shop-tal-templates))
+  (define world-dir (or (and world-path (path-only world-path)) (current-directory)))
   (define pack-rel (or (find-shop-catalog-pack-rel spec) "./assets/nsfw/catalog-pack.json"))
   (define clean-pack-rel (regexp-replace #rx"^\\./+" pack-rel ""))
-  (define pack-src (build-path repo-root "adapters" "browser" "web" clean-pack-rel))
-  (unless (file-exists? pack-src)
-    (error 'build-app "Shop catalog pack not found: ~a" pack-src))
+  (define pack-src
+    (or (resolve-safe-world-asset-path world-dir clean-pack-rel 'file)
+        (and repo-root
+             (let ([p (build-path repo-root "adapters" "browser" "web" clean-pack-rel)])
+               (and (file-exists? p) p)))
+        (and (string=? clean-pack-rel "assets/nsfw/catalog-pack.json")
+             (file-exists? bundled-nsfw-catalog-path)
+             bundled-nsfw-catalog-path)))
+  (unless (and pack-src (file-exists? pack-src))
+    (error 'build-app "Shop catalog pack not found: ~a" pack-rel))
   (define raw-pack (call-with-input-file pack-src read-json))
   (define raw-items (hash-ref raw-pack 'items '()))
   (define total-skus (length raw-items))
 
   ;; Copy catalog-pack.json, WebP images, and favicon.svg
   (define assets-dir (build-path out-dir "assets"))
-  (define nsfw-assets-dir (build-path assets-dir "nsfw"))
-  (define nsfw-img-out (build-path nsfw-assets-dir "img"))
+  (define pack-out-file (build-path out-dir clean-pack-rel))
+  (make-directory* (path-only pack-out-file))
+  (copy-file pack-src pack-out-file #t)
+
+  (define raw-img-base (format "~a" (hash-ref raw-pack 'imageBase "./assets/nsfw/img/")))
+  (define clean-img-base
+    (let ([b (regexp-replace #rx"^\\./+" (string-trim raw-img-base) "")])
+      (if (or (string=? b "") (string-contains? b "..") (string-contains? b "\\") (string-prefix? b "/"))
+          "assets/nsfw/img/"
+          (if (string-suffix? b "/") b (string-append b "/")))))
+  (define clean-img-dir-rel (regexp-replace #rx"/+$" clean-img-base ""))
+  (define nsfw-img-out (build-path out-dir clean-img-dir-rel))
   (make-directory* nsfw-img-out)
-  (copy-file pack-src (build-path nsfw-assets-dir "catalog-pack.json") #t)
-  (define nsfw-img-src (build-path repo-root "adapters" "browser" "web" "assets" "nsfw" "img"))
-  (when (directory-exists? nsfw-img-src)
+  (define nsfw-img-src
+    (or (resolve-safe-world-asset-path world-dir clean-img-dir-rel 'dir)
+        (and repo-root
+             (let ([d (build-path repo-root "adapters" "browser" "web" clean-img-dir-rel)])
+               (and (directory-exists? d) d)))
+        (and (string=? clean-img-dir-rel "assets/nsfw/img")
+             (directory-exists? bundled-nsfw-img-dir)
+             bundled-nsfw-img-dir)))
+  (when (and nsfw-img-src (directory-exists? nsfw-img-src))
     (copy-tree! nsfw-img-src nsfw-img-out))
-  (define favicon-src (build-path repo-root "adapters" "browser" "web" "assets" "favicon.svg"))
-  (when (file-exists? favicon-src)
+
+  (define favicon-src (resolve-favicon-src repo-root world-dir))
+  (when (and favicon-src (file-exists? favicon-src))
+    (make-directory* assets-dir)
     (copy-file favicon-src (build-path assets-dir "favicon.svg") #t))
 
   ;; Group items by deterministic ASCII category slug
@@ -601,7 +778,11 @@
 
   (define emitted-rel-paths '())
   (define (emit-page! rel-path tmpl-name ctx)
-    (define html (render-shop-tal-page tmpl-name ctx #:allow-scripts? #f))
+    (define html
+      (render-shop-tal-page tmpl-name
+                            ctx
+                            #:templates-sxml merged-shop-templates
+                            #:allow-scripts? #f))
     (write-html! rel-path html)
     (set! emitted-rel-paths (cons rel-path emitted-rel-paths)))
 
@@ -892,17 +1073,19 @@
     (delete-directory/files out-dir))
   (make-directory* out-dir)
   (if (shop-world-spec? spec)
-      (build-target-shop-web! repo-root spec out-dir base-url interactive?)
+      (build-target-shop-web! repo-root world-path spec out-dir base-url interactive?)
       (build-target-standard-web! repo-root world-path spec out-dir base-url interactive?)))
 
 (define (build-target-standard-web! repo-root world-path spec out-dir base-url interactive?)
+  (define merged-templates (load-world-merged-templates world-path spec builtin-tal-templates))
+  (define world-dir (or (and world-path (path-only world-path)) (current-directory)))
   (define p-dir (build-path out-dir "p"))
   (define assets-dir (build-path out-dir "assets"))
   (make-directory* p-dir)
   (make-directory* assets-dir)
 
-  (define favicon-src (build-path repo-root "adapters" "browser" "web" "assets" "favicon.svg"))
-  (when (file-exists? favicon-src)
+  (define favicon-src (resolve-favicon-src repo-root world-dir))
+  (when (and favicon-src (file-exists? favicon-src))
     (copy-file favicon-src (build-path assets-dir "favicon.svg") #t))
 
   (define rooms (world-rooms-list spec))
@@ -925,7 +1108,7 @@
                           rooms
                           page-things
                           page-things
-                          builtin-tal-templates
+                          merged-templates
                           #:record #f
                           #:is-home? #t
                           #:interactive? interactive?))
@@ -944,7 +1127,7 @@
                               rooms
                               page-things
                               page-things
-                              builtin-tal-templates
+                              merged-templates
                               #:record t
                               #:is-home? #f
                               #:interactive? interactive?))
@@ -1236,7 +1419,19 @@
       (display "export async function performStepUp() { return { ok: false }; }\n" out))
     #:exists 'truncate/replace))
 
+(define (racketscript-installed?)
+  (with-handlers ([exn:fail? (lambda (_) #f)])
+    (and (collection-path "racketscript") #t)))
+
 (define (build-target-game! repo-root world-path spec out-dir tts-enabled?)
+  (unless (valid-repo-root? repo-root)
+    (raise-user-error
+     'build-app
+     "--target game requires an LSL source checkout and racketscript-compiler (unavailable in standalone CLI binary)."))
+  (unless (racketscript-installed?)
+    (raise-user-error
+     'build-app
+     "--target game requires racketscript-compiler to be installed (raco pkg install racketscript-compiler)."))
   (define racket-exe (find-racket-exe))
   (define world-filename (path->string (file-name-from-path world-path)))
   (define world-id (world-slug-from-path world-path))
@@ -1256,7 +1451,7 @@
       (make-directory* stage-root)
       (make-directory* addon-tmp)
 
-      (for ([rel (in-list '("core" "lang" "tal"))])
+      (for ([rel (in-list '("core" "lang" "tal" "packs"))])
         (copy-tree! (build-path repo-root rel)
                     (build-path stage-root rel)
                     #:ignore? stage-ignore-name?))
@@ -1441,6 +1636,53 @@
           tts-enabled?
           precache-count))
 
+(define (build-lsl-app! #:world world-arg
+                        #:target [target-arg "web"]
+                        #:out out-arg
+                        #:base-url [base-url-arg ""]
+                        #:interactive? [interactive? #f]
+                        #:tts? [tts? #t]
+                        #:repo-root [repo-root-override #f])
+  (unless (and world-arg (not (string=? (string-trim world-arg) "")))
+    (raise-user-error 'build-app "Missing required --world <path.lsl> argument"))
+  (unless (and out-arg (not (string=? (string-trim out-arg) "")))
+    (raise-user-error 'build-app "Missing required --out <dir> argument"))
+  (define target (string-downcase (string-trim target-arg)))
+  (unless (or (string=? target "web") (string=? target "game"))
+    (raise-user-error 'build-app "Invalid --target ~s (expected \"web\" or \"game\")" target-arg))
+  (when (and interactive? (string=? target "game"))
+    (raise-user-error 'build-app "--interactive is only valid with --target web"))
+
+  (define repo-root (detect-repo-root repo-root-override))
+  (define world-path
+    (let ([p (string->path world-arg)])
+      (if (absolute-path? p) p (simplify-path (build-path (current-directory) p)))))
+  (unless (file-exists? world-path)
+    (raise-user-error 'build-app "World file not found: ~a" world-arg))
+
+  (define src
+    (with-handlers ([exn:fail? (lambda (e) (raise-user-error 'build-app "Failed to read ~a: ~a" world-arg (exn-message e)))])
+      (file->string world-path)))
+  (define compile-res (compile-lsl-source src))
+  (unless (lsl-compile-result-ok? compile-res)
+    (for ([err (in-list (lsl-compile-result-errors compile-res))])
+      (fprintf (current-error-port)
+               "~a:~a:~a: ~a\n"
+               world-arg
+               (lsl-compile-error-line err)
+               (lsl-compile-error-column err)
+               (lsl-compile-error-message err)))
+    (raise-user-error 'build-app "Failed to compile ~a" world-arg))
+
+  (define spec (lsl-compile-result-spec compile-res))
+  (define out-dir
+    (let ([p (string->path out-arg)])
+      (if (absolute-path? p) p (simplify-path (build-path (current-directory) p)))))
+
+  (if (string=? target "web")
+      (build-target-web! repo-root world-path spec out-dir base-url-arg interactive?)
+      (build-target-game! repo-root world-path spec out-dir tts?)))
+
 (module+ main
   (define world-arg #f)
   (define target-arg "web")
@@ -1458,44 +1700,10 @@
      [("--out") o "Output directory" (set! out-arg o)]
      [("--base-url") u "Optional public base URL for sitemap.xml and feed.xml" (set! base-url-arg u)]
      [("--interactive") "Emit lightweight pub-search.js helper for --target web" (set! interactive? #t)]
-     [("--no-tts") "Omit bundled assets/tts/ weights and WASM for --target game" (set! no-tts? #t)]))
-
-  (unless (and world-arg (not (string=? (string-trim world-arg) "")))
-    (fail-cli "Missing required --world <path.lsl> argument"))
-  (unless (and out-arg (not (string=? (string-trim out-arg) "")))
-    (fail-cli "Missing required --out <dir> argument"))
-  (define target (string-downcase (string-trim target-arg)))
-  (unless (or (string=? target "web") (string=? target "game"))
-    (fail-cli (format "Invalid --target ~s (expected \"web\" or \"game\")" target-arg)))
-  (when (and interactive? (string=? target "game"))
-    (fail-cli "--interactive is only valid with --target web"))
-
-  (define repo-root (simplify-path (build-path script-dir "..")))
-  (define world-path
-    (let ([p (string->path world-arg)])
-      (if (absolute-path? p) p (simplify-path (build-path (current-directory) p)))))
-  (unless (file-exists? world-path)
-    (fail-cli (format "World file not found: ~a" world-arg)))
-
-  (define src
-    (with-handlers ([exn:fail? (lambda (e) (fail-cli (format "Failed to read ~a: ~a" world-arg (exn-message e))))])
-      (file->string world-path)))
-  (define compile-res (compile-lsl-source src))
-  (unless (lsl-compile-result-ok? compile-res)
-    (for ([err (in-list (lsl-compile-result-errors compile-res))])
-      (fprintf (current-error-port)
-               "~a:~a:~a: ~a\n"
-               world-arg
-               (lsl-compile-error-line err)
-               (lsl-compile-error-column err)
-               (lsl-compile-error-message err)))
-    (exit 1))
-
-  (define spec (lsl-compile-result-spec compile-res))
-  (define out-dir
-    (let ([p (string->path out-arg)])
-      (if (absolute-path? p) p (simplify-path (build-path (current-directory) p)))))
-
-  (if (string=? target "web")
-      (build-target-web! repo-root world-path spec out-dir base-url-arg interactive?)
-      (build-target-game! repo-root world-path spec out-dir (not no-tts?))))
+     [("--no-tts") "Omit bundled assets/tts/ weights and WASM for --target game" (set! no-tts? #t)])
+    (build-lsl-app! #:world world-arg
+                    #:target target-arg
+                    #:out out-arg
+                    #:base-url base-url-arg
+                    #:interactive? interactive?
+                    #:tts? (not no-tts?))))

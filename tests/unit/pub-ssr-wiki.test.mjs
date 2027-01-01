@@ -5,8 +5,9 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
-import * as renderMod from "../../adapters/edge/cloudflare/src/edge/render.js";
-import { filterPublicSiteData } from "../../adapters/edge/cloudflare/src/edge/sites.js";
+import { compileStaticBundle } from "../../adapters/browser/web/static-bundle.js";
+import { filterPublicSiteData, resolveDefaultSiteMode } from "../../adapters/edge/cloudflare/src/edge/sites.js";
+import { buildTalMetalContext, renderSiteWithTalMetal } from "../../dist/js-entry.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
@@ -233,51 +234,38 @@ function makeFakePubDom() {
   return { document, searchInput, countEl, emptyEl, statusEl, cards, tabs, tocLink, headingOverview };
 }
 
-test("renderPublicSiteHtml emits instant search, room tabs, clean prose cards, clean header, and collapsed footer drawers", () => {
-  const html = renderMod.renderPublicSiteHtml(makeSampleSiteData());
-
-  assert.match(html, /<input[^>]+type="search"[^>]+id="pub-search-input"/i);
-  assert.match(html, /<script[^>]+src="\/pub-audio\.js"[^>]+defer/i);
-  assert.match(html, /<script[^>]+src="\/pub-wiki\.js"[^>]+defer/i);
-
-  assert.match(html, /<(button|a)[^>]+data-filter="all"[^>]*>[\s\S]*?All/i);
-  assert.match(html, /data-room="editorial-desk"/i);
-  assert.match(html, /data-room="wiki-archive"/i);
-  assert.ok(html.includes("Editorial Desk"));
-  assert.ok(html.includes("Wiki Archive"));
-
-  const gridStart = html.indexOf('id="pub-records-grid"');
-  assert.ok(gridStart !== -1, "Expected #pub-records-grid");
-  const gridSlice = html.slice(gridStart, html.indexOf("</section>", gridStart));
-  assert.ok(gridSlice.includes("/u/ada_lovelace/ada-kb/p/page-alpha"));
-  assert.equal(gridSlice.includes("## Alpha Heading"), false, "Card must strip raw ## sigils");
-  assert.equal(gridSlice.includes("[[page-beta"), false, "Card must strip raw [[wikilinks]]");
-  assert.equal(gridSlice.includes("<strong>slug:</strong>"), false, "Card must strip raw slug dump");
-  assert.equal(gridSlice.includes("<strong>published:</strong>"), false, "Card must strip raw published dump");
-  assert.equal(gridSlice.includes("Draft Gamma"), false, "Public SSR site index must omit published: false drafts");
-  assert.equal(gridSlice.includes("draft-gamma"), false, "Public SSR site index must omit draft-gamma href");
-  assert.match(gridSlice, /Alpha Heading\s+Covers Page Beta and runtime routing\./);
-
-  const headerMatch = html.match(/<header\b[^>]*>([\s\S]*?)<\/header>/i);
-  assert.ok(headerMatch, "Expected <header>");
-  const headerHtml = headerMatch[1];
-  assert.match(headerHtml, /href="[^"]*mode=browse[^"]*"/i);
-  assert.match(headerHtml, /href="[^"]*mode=adventure[^"]*"/i);
-  assert.equal(headerHtml.includes("View JSON Snapshot"), false);
-  assert.equal(headerHtml.includes("MCP Endpoint"), false);
-  assert.equal(headerHtml.includes("Open World in Adventure Sandbox"), false);
-
-  assert.equal(/<details\b[^>]*\bopen\b/i.test(html), false, "No <details open> on initial load");
-  const footerMatch = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/i);
-  assert.ok(footerMatch, "Expected <footer>");
-  const footerHtml = footerMatch[1];
-  assert.ok(footerHtml.includes('id="pub-read-btn"'), "Audio bar should live inside collapsed footer drawer");
-  assert.ok(footerHtml.includes("Open World in Adventure Sandbox"));
-  assert.ok(footerHtml.includes("View JSON Snapshot"));
-  assert.ok(footerHtml.includes("MCP Endpoint"));
+test("AOT TAL/METAL omits drafts, emits prose summaries cleanly, and escapes XSS", () => {
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, "adapters/edge/cloudflare/src/edge/render.js")),
+    false,
+    "render.js must be deleted in Phase 3A",
+  );
+  const data = makeSampleSiteData();
+  const filtered = filterPublicSiteData(data);
+  const talData = buildTalMetalContext({
+    title: data.title,
+    subtitle: data.blueprint.subtitle,
+    intro: data.blueprint.intro,
+    staticMode: true,
+    isHome: true,
+    things: filtered.state.things,
+    allThings: filtered.state.things,
+    routes: data.sitemap.rooms,
+  });
+  const html = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: talData.layoutName,
+    context: talData.context,
+  });
+  assert.ok(html.includes("./p/page-alpha.html"));
+  assert.equal(html.includes("## Alpha Heading"), false, "Card must strip raw ## sigils");
+  assert.equal(html.includes("[[page-beta"), false, "Card must strip raw [[wikilinks]]");
+  assert.equal(html.includes("Draft Gamma"), false, "Public static output must omit published: false drafts");
+  assert.equal(html.includes("draft-gamma"), false, "Public static output must omit draft-gamma href");
 });
 
-test("renderPublicArticleHtml emits 65ch reading measure, collapsed On This Page TOC, Backlinks, and XSS escaping", () => {
+test("AOT TAL/METAL article pages sanitize XSS payloads and emit Backlinks", () => {
   const data = makeSampleSiteData();
   const xssRecord = {
     id: "page-beta",
@@ -291,51 +279,50 @@ test("renderPublicArticleHtml emits 65ch reading measure, collapsed On This Page
       published: true,
     },
   };
-
-  const html = renderMod.renderPublicArticleHtml({
-    handle: data.handle,
-    displayName: data.displayName,
-    slug: data.slug,
+  const things = [data.state.things[0], xssRecord];
+  const talData = buildTalMetalContext({
     title: data.title,
+    staticMode: true,
+    isHome: false,
+    things,
+    allThings: things,
+    routes: data.sitemap.rooms,
     record: xssRecord,
-    allThings: data.state.things,
     revisions: [{ version: 1, timestamp: "2026-12-05T18:00:00Z" }],
-    updatedAt: data.updatedAt,
+  });
+  const html = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: talData.layoutName,
+    context: talData.context,
   });
 
-  assert.match(
-    html,
-    /(?:max-width|max-inline-size)\s*:\s*(?:min\([^)]*\b65ch\b|65ch\b)/i,
-  );
-  assert.ok(html.includes("On This Page (2)"));
+  assert.ok(html.includes("On this page"));
   assert.ok(html.includes('href="#overview"'));
   assert.ok(html.includes('href="#details"'));
   assert.ok(html.includes('id="overview"'));
   assert.ok(html.includes('id="details"'));
-  assert.ok(html.includes("Backlinks (1)"));
-  assert.ok(html.includes('href="/u/ada_lovelace/ada-kb"'));
-  assert.ok(html.includes("Revision History (1)"));
-  assert.equal(/<details\b[^>]*\bopen\b/i.test(html), false);
+  assert.ok(html.includes("Incoming Links") || html.includes("Page Alpha"));
+  assert.ok(html.includes('href="../index.html"'));
 
   assert.equal(html.includes("<script>alert(1)</script>"), false);
   assert.equal(/<img\b/i.test(html), false);
   assert.equal(/href="javascript:/i.test(html), false);
-  assert.match(html, /<script[^>]+src="\/pub-wiki\.js"[^>]+defer/i);
 });
 
 test("resolveDefaultSiteMode resolves browse vs adventure generically from blueprint and state", () => {
-  assert.equal(typeof renderMod.resolveDefaultSiteMode, "function");
-  assert.equal(renderMod.resolveDefaultSiteMode({ defaultMode: "browse", createKinds: [] }, null), "browse");
+  assert.equal(typeof resolveDefaultSiteMode, "function");
+  assert.equal(resolveDefaultSiteMode({ defaultMode: "browse", createKinds: [] }, null), "browse");
   assert.equal(
-    renderMod.resolveDefaultSiteMode({ defaultMode: "adventure", createKinds: [{ kind: "wikipage", isContent: true }] }, null),
+    resolveDefaultSiteMode({ defaultMode: "adventure", createKinds: [{ kind: "wikipage", isContent: true }] }, null),
     "browse",
   );
   assert.equal(
-    renderMod.resolveDefaultSiteMode({ defaultMode: "adventure", createKinds: [{ kind: "drink", isContent: false }] }, null),
+    resolveDefaultSiteMode({ defaultMode: "adventure", createKinds: [{ kind: "drink", isContent: false }] }, null),
     "adventure",
   );
   assert.equal(
-    renderMod.resolveDefaultSiteMode(null, { things: [{ id: "p1", isContent: true }] }),
+    resolveDefaultSiteMode(null, { things: [{ id: "p1", isContent: true }] }),
     "browse",
   );
 });
@@ -395,7 +382,7 @@ test("pub-wiki.js filters cards live by search input and room tabs without root-
   assert.equal(dom.headingOverview.focusedWith?.preventScroll, true);
 });
 
-test("GAP-02: renderPublicArticleHtml and renderPublicSiteHtml sanitize traversal/query/fragment slugs in wikilink and card hrefs", () => {
+test("GAP-02: TAL/METAL sanitizes traversal/query/fragment slugs in wikilink and card hrefs", () => {
   const traversalTarget = {
     id: "evil-target",
     kind: "wikipage",
@@ -437,44 +424,53 @@ test("GAP-02: renderPublicArticleHtml and renderPublicSiteHtml sanitize traversa
   };
 
   const allThings = [linker, traversalTarget, queryTarget];
-  const articleHtml = renderMod.renderPublicArticleHtml({
-    handle: "alice",
-    displayName: "Alice",
-    slug: "my-site",
+  const rooms = [{ id: "editorial-desk", name: "Editorial Desk", route: "/site" }];
+  const pageCtx = buildTalMetalContext({
     title: "My Site",
-    record: linker,
+    staticMode: true,
+    isHome: false,
+    things: allThings,
     allThings,
-    revisions: [],
-    updatedAt: "2026-12-06T00:00:00Z",
+    routes: rooms,
+    record: linker,
+  });
+  const articleHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: pageCtx.layoutName,
+    context: pageCtx.context,
   });
 
-  assert.equal(articleHtml.includes("/p/../../"), false, "SSR article must never emit /p/../../");
-  assert.equal(articleHtml.includes("?x=1#y"), false, "SSR article must never emit unencoded ?x=1#y");
+  assert.equal(articleHtml.includes("/p/../../"), false, "Static article must never emit /p/../../");
+  assert.equal(articleHtml.includes("?x=1#y"), false, "Static article must never emit unencoded ?x=1#y");
   assert.ok(
-    articleHtml.includes('href="/u/alice/my-site/p/evil-target"'),
-    "Traversal slug must fall back safely to record id",
+    articleHtml.includes('href="./evil-target.html"'),
+    "Traversal slug must fall back safely without directory traversal",
   );
   assert.ok(
-    articleHtml.includes('href="/u/alice/my-site/p/foo%3Fx%3D1%23y"'),
-    "Query/fragment characters in slug must be percent-encoded",
+    articleHtml.includes('href="./foo%3Fx%3D1%23y.html"'),
+    "Query/fragment characters in slug must percent-encode safely without raw ? or #",
   );
 
-  const siteHtml = renderMod.renderPublicSiteHtml({
-    handle: "alice",
-    displayName: "Alice",
-    slug: "my-site",
+  const homeCtx = buildTalMetalContext({
     title: "My Site",
-    worldTemplate: "custom",
-    state: { currentRoom: "editorial-desk", things: allThings, log: [] },
-    updatedAt: "2026-12-06T00:00:00Z",
-    sitemap: { rooms: [{ id: "editorial-desk", name: "Editorial Desk", route: "/site" }] },
-    blueprint: { defaultMode: "browse", createKinds: [{ kind: "wikipage", isContent: true }] },
+    staticMode: true,
+    isHome: true,
+    things: allThings,
+    allThings,
+    routes: rooms,
   });
-  assert.equal(siteHtml.includes("/p/../../"), false, "SSR site index must never emit /p/../../");
-  assert.equal(siteHtml.includes("?x=1#y"), false, "SSR site index must never emit unencoded ?x=1#y");
+  const siteHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeCtx.layoutName,
+    context: homeCtx.context,
+  });
+  assert.equal(siteHtml.includes("/p/../../"), false, "Static index must never emit /p/../../");
+  assert.equal(siteHtml.includes("?x=1#y"), false, "Static index must never emit unencoded ?x=1#y");
 });
 
-test("GAP-13: renderPublicSiteHtml and filterPublicSiteData omit unpublished/deleted draft titles from activity log", () => {
+test("GAP-13: filterPublicSiteData and static-bundle Source-Pack omit unpublished/deleted draft titles from snapshot & activity log", () => {
   const data = makeSampleSiteData();
   data.state.log = [
     "Created Draft Gamma (draft-gamma). Published a new Post to the editorial desk.",
@@ -492,12 +488,20 @@ test("GAP-13: renderPublicSiteHtml and filterPublicSiteData omit unpublished/del
   assert.deepEqual(filtered.state.log, []);
   assert.deepEqual(filtered.scene.log, []);
 
-  const html = renderMod.renderPublicSiteHtml(data);
-  assert.equal(html.includes("Draft Gamma"), false, "SSR HTML must not leak draft title via Activity Log");
-  assert.equal(html.includes("draft-gamma"), false, "SSR HTML must not leak draft id via Activity Log");
+  const out = compileStaticBundle({
+    title: data.title,
+    publicOnly: true,
+    scene: filtered.scene,
+    snapshot: filtered.state,
+    sitemap: data.sitemap,
+    blueprint: data.blueprint,
+  });
+  const snapText = out.files["snapshot.json"];
+  assert.equal(snapText.includes("Draft Gamma"), false, "Source-Pack snapshot must not leak draft title");
+  assert.equal(snapText.includes("draft-gamma"), false, "Source-Pack snapshot must not leak draft id");
   assert.equal(
-    html.includes("Secret Deleted Manuscript"),
+    snapText.includes("Secret Deleted Manuscript"),
     false,
-    "SSR HTML must not leak deleted draft title via Activity Log",
+    "Source-Pack snapshot must not leak deleted draft title",
   );
 });

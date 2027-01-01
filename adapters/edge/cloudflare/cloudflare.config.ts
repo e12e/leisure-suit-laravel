@@ -9,7 +9,7 @@ export default defineConfig({
     workersDev: false,
     domains: ["lsl.updraft.work"],
     assets: {
-      runWorkerFirst: ["/api/*", "/u/*", "/assets/voice/*", "/shop", "/shop/*"],
+      runWorkerFirst: ["/api/*", "/u/*", "/assets/voice/*"],
     },
     triggers: [
       triggers.scheduled({

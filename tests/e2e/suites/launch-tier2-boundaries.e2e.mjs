@@ -2078,9 +2078,9 @@ Instead of using Button: loop-forever target.
     id: "LAUNCH-T2-F13-05",
     feature: 13,
     tier: 2,
-    title: "Zero legacy mode labels remain across SPA views and Edge SSR HTML",
+    title: "Zero legacy mode labels remain across SPA views and published static HTML",
     tags: ["modes", "copy", "regression"],
-    fn: async () => {
+    fn: async ({ cli }) => {
       await withBrowserPage({ viewport: "desktop", urlPath: "/#world=blog-wiki&mode=browse" }, async (page) => {
         for (const mode of ["browse", "adventure", "wizard"]) {
           await page.eval((m) => window.lslApp.setMode(m), mode);
@@ -2100,11 +2100,42 @@ Instead of using Button: loop-forever target.
       const h = edge.createEdgeHarness();
       try {
         const ada = await h.registerPasskeyUser({ handle: "ada_labels" });
-        await h.createPublishedSite({ cookie: ada.cookie, slug: "labels-check", worldTemplate: "blog-wiki", published: true });
+        const blogLsl = cli.readRepoFile("examples/blog-wiki.lsl");
+        await h.createPublishedSite({ cookie: ada.cookie, slug: "labels-check", worldTemplate: "blog-wiki", lslSource: blogLsl, published: true });
+        const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+        const st = await cli.initCustomWorldJs(blogLsl, "blog-wiki");
+        const scene = await cli.getSceneJs(st);
+        const bp = await cli.getBlueprintJs(st);
+        const pubThings = (scene.allThings || []).filter((t) => t?.properties?.published !== false);
+        const ctx = buildTalMetalContext({
+          title: scene.title || "Blog & Wiki",
+          subtitle: scene.subtitle || "",
+          intro: scene.intro || "",
+          baseSitePath: "/u/ada_labels/labels-check",
+          staticMode: false,
+          interactive: true,
+          siteParam: "@ada_labels/labels-check",
+          things: pubThings,
+          allThings: pubThings,
+          routes: bp.routes || [],
+          isHome: true,
+        });
+        const indexHtml = renderSiteWithTalMetal({
+          designKey: "corporate-wiki",
+          templateName: "wiki-handbook",
+          layoutName: ctx.layoutName,
+          context: ctx.context,
+        });
+        const upRes = await h.requestJson("/api/sites/labels-check/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: { files: { "index.html": { content: indexHtml, contentType: "text/html", csp: "self" } } },
+        });
+        assert.equal(upRes.status, 200);
         const html = await h.requestText("/u/ada_labels/labels-check", { headers: { accept: "text/html" } });
         assert.equal(html.status, 200);
         for (const oldLabel of LEGACY_MODE_LABELS) {
-          assert.equal(html.text.includes(oldLabel), false, `Found leftover legacy label '${oldLabel}' in SSR HTML`);
+          assert.equal(html.text.includes(oldLabel), false, `Found leftover legacy label '${oldLabel}' in static HTML`);
         }
       } finally {
         h.close();

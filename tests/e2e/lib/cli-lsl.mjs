@@ -147,6 +147,9 @@ export async function getStagedRacketEnv(racketExe = findRacketExe()) {
 
     copyTreeFiltered(path.join(REPO_ROOT, "core"), path.join(stageDir, "core"));
     copyTreeFiltered(path.join(REPO_ROOT, "lang"), path.join(stageDir, "lang"));
+    if (fs.existsSync(path.join(REPO_ROOT, "packs"))) {
+      copyTreeFiltered(path.join(REPO_ROOT, "packs"), path.join(stageDir, "packs"));
+    }
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "cli"), path.join(stageDir, "adapters", "cli"));
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "server"), path.join(stageDir, "adapters", "server"));
     copyTreeFiltered(path.join(REPO_ROOT, "adapters", "ai"), path.join(stageDir, "adapters", "ai"));

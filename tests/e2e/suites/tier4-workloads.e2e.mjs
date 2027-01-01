@@ -210,6 +210,104 @@ function asUtf8Text(content) {
   return String(content ?? "");
 }
 
+async function renderTalSiteFiles({
+  cli,
+  lslSource,
+  worldTemplate = "custom",
+  things: explicitThings = null,
+  title: explicitTitle = "",
+  subtitle: explicitSubtitle = "",
+  intro: explicitIntro = "",
+  routes: explicitRoutes = null,
+  baseSitePath = ".",
+  staticMode = false,
+  interactive = false,
+  showAudio = false,
+  siteParam = "",
+  csp = "none",
+}) {
+  const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+  let title = explicitTitle;
+  let subtitle = explicitSubtitle;
+  let intro = explicitIntro;
+  let allThings = explicitThings;
+  let routes = explicitRoutes;
+  if (!allThings) {
+    const st = await cli.initCustomWorldJs(lslSource, worldTemplate);
+    const scene = await cli.getSceneJs(st);
+    const bp = await cli.getBlueprintJs(st);
+    const sitemap = await cli.getSitemapJs(st);
+    title = title || scene.title || bp.title || worldTemplate;
+    subtitle = subtitle || scene.subtitle || bp.subtitle || "";
+    intro = intro || scene.intro || bp.intro || "";
+    allThings = scene.allThings || [];
+    routes = routes || sitemap?.rooms || bp?.routes || [];
+  }
+  const pubThings = (allThings || []).filter((t) => t?.properties?.published !== false);
+  const homeData = buildTalMetalContext({
+    title: title || "Site",
+    subtitle,
+    intro,
+    baseSitePath,
+    staticMode,
+    interactive,
+    showAudio,
+    siteParam,
+    things: pubThings,
+    allThings: pubThings,
+    routes: routes || [],
+    isHome: true,
+  });
+  let indexHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeData.layoutName,
+    context: homeData.context,
+  });
+  if (interactive) {
+    const extraScripts = showAudio
+      ? '<script src="/pub-wiki.js" defer></script>\n<script src="/pub-audio.js" defer></script>'
+      : '<script src="/pub-wiki.js" defer></script>';
+    indexHtml = indexHtml.replace("</body>", `${extraScripts}\n</body>`);
+  }
+  const files = {
+    "index.html": { content: indexHtml, contentType: "text/html", csp },
+  };
+  for (const rec of pubThings) {
+    const recSlug = rec?.properties?.slug || rec?.slug || rec?.id;
+    if (!recSlug || rec.isMap || rec.kind === "thing") continue;
+    const pageData = buildTalMetalContext({
+      title: title || "Site",
+      subtitle,
+      intro,
+      baseSitePath,
+      staticMode,
+      interactive,
+      showAudio,
+      siteParam,
+      things: pubThings,
+      allThings: pubThings,
+      routes: routes || [],
+      record: rec,
+      isHome: false,
+    });
+    let pageHtml = renderSiteWithTalMetal({
+      designKey: "corporate-wiki",
+      templateName: "wiki-handbook",
+      layoutName: pageData.layoutName,
+      context: pageData.context,
+    });
+    if (interactive) {
+      const extraScripts = showAudio
+        ? '<script src="/pub-wiki.js" defer></script>\n<script src="/pub-audio.js" defer></script>'
+        : '<script src="/pub-wiki.js" defer></script>';
+      pageHtml = pageHtml.replace("</body>", `${extraScripts}\n</body>`);
+    }
+    files[`p/${recSlug}.html`] = { content: pageHtml, contentType: "text/html", csp };
+  }
+  return files;
+}
+
 function assertStaticBundleExists(cli) {
   assert.equal(
     cli.repoFileExists("adapters/browser/web/static-bundle.js"),
@@ -914,28 +1012,80 @@ export function registerTests(suite) {
     id: "T4-SC-05",
     features: [5, 11, 18],
     tier: 4,
-    title: "Published SSR /u/:handle/:slug instant search, category tabs, prose cards & /p/:slug navigation",
-    tags: ["workload", "ssr", "wiki"],
+    title: "Published R2 static /u/:handle/:slug serves strict zero-JS CSP, clean cards & /p/:slug navigation",
+    tags: ["workload", "static", "wiki"],
     fn: async ({ cli }) => {
       const h = edge.createEdgeHarness();
       try {
         const reg = await h.registerPasskeyUser({ handle: "ada_lovelace", displayName: "Ada" });
+        const blogLsl = cli.readRepoFile("examples/blog-wiki.lsl");
         await h.createPublishedSite({
           cookie: reg.cookie,
           slug: "ada-gazette",
           worldTemplate: "blog-wiki",
-          lslSource: cli.readRepoFile("examples/blog-wiki.lsl"),
+          lslSource: blogLsl,
           published: true,
         });
+
+        const unbuiltRes = await h.requestJson("/u/ada_lovelace/ada-gazette", { headers: { accept: "text/html" } });
+        assert.equal(unbuiltRes.status, 404);
+        assert.equal(unbuiltRes.json?.code, "STATIC_NOT_BUILT");
+
+        const st = await cli.initCustomWorldJs(blogLsl, "blog-wiki");
+        const sceneSc05 = await cli.getSceneJs(st);
+        const bpSc05 = await cli.getBlueprintJs(st);
+        const bundleMod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
+        const compiler = resolveStaticBundleCompiler(bundleMod);
+        const builtFiles = normalizeStaticBundleFiles(
+          await compiler({
+            worldId: "blog-wiki",
+            title: "Ada Gazette",
+            slug: "ada-gazette",
+            lslSource: blogLsl,
+            blueprint: bpSc05,
+            scene: sceneSc05,
+            snapshot: await cli.exportStateJs(st),
+            publicOnly: true,
+          }),
+        );
+        const staticPayload = await renderTalSiteFiles({
+          cli,
+          title: "Ada Gazette",
+          subtitle: sceneSc05.subtitle || "",
+          intro: sceneSc05.intro || "",
+          things: sceneSc05.allThings || [],
+          routes: bpSc05.routes || [],
+          baseSitePath: "/u/ada_lovelace/ada-gazette",
+          staticMode: false,
+          interactive: false,
+          csp: "none",
+        });
+        for (const [relPath, rawVal] of builtFiles.entries()) {
+          if (relPath.startsWith(".github/") || relPath === ".nojekyll") continue;
+          const ct = relPath.endsWith(".json")
+            ? "application/json"
+            : relPath.endsWith(".svg")
+              ? "image/svg+xml"
+              : relPath.endsWith(".xml")
+                ? "application/xml"
+                : null;
+          if (!ct) continue;
+          staticPayload[relPath] = { content: asUtf8Text(rawVal), contentType: ct };
+        }
+        const uploadRes = await h.requestJson("/api/sites/ada-gazette/static", {
+          method: "PUT",
+          cookie: reg.cookie,
+          body: { files: staticPayload },
+        });
+        assert.equal(uploadRes.status, 200);
 
         const htmlRes = await h.requestText("/u/ada_lovelace/ada-gazette", { headers: { accept: "text/html" } });
         assert.equal(htmlRes.status, 200);
         const csp = htmlRes.headers.get("content-security-policy") || "";
         assert.ok(
           csp.includes("default-src 'self'") &&
-            csp.includes("script-src 'self'") &&
-            !/script-src[^;]*'unsafe-inline'/i.test(csp),
-          `Strict script-src CSP expected, got: ${csp}`,
+            csp.includes("script-src 'none'"),
+          `Strict zero-JS script-src 'none' CSP expected, got: ${csp}`,
         );
         assert.equal(htmlRes.headers.get("x-content-type-options"), "nosniff");
         assert.equal(htmlRes.headers.get("referrer-policy"), "no-referrer");
@@ -946,48 +1096,22 @@ export function registerTests(suite) {
             const overflow = document.documentElement.scrollWidth > window.innerWidth;
             const headerTxt = document.querySelector("header")?.textContent || "";
             const hasDevClutter = /View JSON Snapshot|MCP Endpoint/i.test(headerTxt);
-            const openAudio = document.querySelector("details[open]");
-            const cards = Array.from(document.querySelectorAll("#pub-records-grid article.card, main article.card")).map((c) => c.textContent || "");
-            const hasSearch = Boolean(document.querySelector("input[type='search'], #pub-search, input[placeholder*='search' i]"));
-            const tabs = document.querySelectorAll("[data-filter], [data-room], [data-category], [role='tab']").length;
-            return { overflow, hasDevClutter, hasOpenAudio: Boolean(openAudio), cards, hasSearch, tabs };
+            const cards = Array.from(document.querySelectorAll("#pub-cards article.card, main article.card, .card")).map((c) => c.textContent || "");
+            return { overflow, hasDevClutter, cards };
           });
           assert.equal(initState.overflow, false);
-          assert.equal(initState.hasDevClutter, false, "Track B P2 SSR missing: clean header without dev links");
-          assert.equal(initState.hasOpenAudio, false, "Track B P2 SSR missing: collapsed audio details");
-          assert.equal(initState.hasSearch, true, "Track B P2 SSR missing: instant search input");
-          assert.ok(initState.tabs >= 2, "Track B P2 SSR missing: category tabs");
+          assert.equal(initState.hasDevClutter, false, "Expected clean header without dev links");
+          assert.ok(initState.cards.length >= 1, "Expected static article cards");
           for (const txt of initState.cards) {
-            assert.equal(/##|\[\[|Slug:|published:/i.test(txt), false, `Track B P2 SSR missing: dirty prose card: ${txt}`);
+            assert.equal(/##|\[\[|Slug:|published:/i.test(txt), false, `Dirty prose card: ${txt}`);
           }
-
-          const beforeHref = await page.evaluate(() => window.location.href);
-          const filtered = await page.evaluate(() => {
-            const inp = document.querySelector("input[type='search'], #pub-search, input[placeholder*='search' i]");
-            inp.value = "Five-Phase";
-            inp.dispatchEvent(new Event("input", { bubbles: true }));
-            const visibleCards = Array.from(document.querySelectorAll("#pub-records-grid article.card, main article.card")).filter(
-              (c) => getComputedStyle(c).display !== "none" && !c.hidden,
-            );
-            return {
-              count: visibleCards.length,
-              text: visibleCards.map((c) => c.textContent || "").join(" "),
-            };
-          });
-          assert.equal(await page.evaluate(() => window.location.href), beforeHref);
-          assert.ok(
-            filtered.count >= 1 && filtered.count < initState.cards.length,
-            `Instant search must narrow cards client-side (got ${filtered.count} of ${initState.cards.length})`,
-          );
-          assert.ok(filtered.text.includes("Rulebook Lifecycle Reference"), "Expected Rulebook Lifecycle Reference in filtered results");
-          assert.equal(filtered.text.includes("Hello Racket World"), false, "Expected unrelated cards to be hidden");
 
           await page.goto("/u/ada_lovelace/ada-gazette/p/rulebook-lifecycle");
           const sub = await page.evaluate(() => ({
-            hasBacklinks: /Backlinks\s*\(\s*[2-9]/i.test(document.body.textContent || ""),
-            hasHome: Boolean(document.querySelector("a[href='/u/ada_lovelace/ada-gazette']")),
+            backlinkCount: document.querySelectorAll(".backlinks-list a").length,
+            hasHome: Boolean(document.querySelector("a[href*='index.html'], a[href='/u/ada_lovelace/ada-gazette']")),
           }));
-          assert.equal(sub.hasBacklinks, true);
+          assert.ok(sub.backlinkCount >= 1);
           assert.equal(sub.hasHome, true);
           assert.deepEqual(page.pageErrors, []);
           assert.deepEqual(page.consoleErrors, []);
@@ -1146,11 +1270,23 @@ export function registerTests(suite) {
           includeWorkflows: false,
         }),
       );
-      for (const reqPath of ["index.html", "manifest.webmanifest", "sw.js", "snapshot.json", "world.lsl", "p/page-alpha.html"]) {
+      for (const reqPath of ["manifest.json", ".nojekyll", "snapshot.json", "world.lsl"]) {
         assert.ok(zeroKeyFiles.has(reqPath), `Missing ${reqPath}`);
       }
       assert.equal(zeroKeyFiles.has(".github/workflows/pages.yml"), false);
-      assert.equal(asUtf8Text(zeroKeyFiles.get("index.html")).includes("/u/"), false);
+      const staticHtmlFiles = await renderTalSiteFiles({
+        cli,
+        title: scene.title,
+        subtitle: scene.subtitle,
+        intro: scene.intro,
+        things: scene.allThings || [],
+        routes: blueprint.routes || [],
+        baseSitePath: ".",
+        staticMode: true,
+        interactive: false,
+      });
+      assert.ok(staticHtmlFiles["p/page-alpha.html"]);
+      assert.equal(staticHtmlFiles["index.html"].content.includes("/u/"), false);
 
       const h = edge.createEdgeHarness();
       try {
@@ -1162,13 +1298,31 @@ export function registerTests(suite) {
           lslSource: MINI_WIKI_LSL,
           published: true,
         });
-        const { stepUp: vaultGrant } = await vaultKey(h, reg, "github_pages", TEST_KEY_GH_PAGES, {
-          owner: "ada",
-          repo: "gazette",
-          branch: "gh-pages",
+        const { stepUp: vaultGrant } = await vaultKey(h, reg, "cloudflare_pages", TEST_KEY_CF_PAGES, {
+          accountId: "acct_123",
+          projectName: "gazette",
         });
-        await vaultKey(h, reg, "cloudflare_pages", TEST_KEY_CF_PAGES, { accountId: "acct_123", projectName: "gazette" });
         await vaultKey(h, reg, "neocities", TEST_KEY_NEOCITIES, { sitename: "adagazette" });
+
+        const staticPayloadPerm = { ...staticHtmlFiles };
+        for (const [relPath, rawVal] of zeroKeyFiles.entries()) {
+          if (relPath.startsWith(".github/") || relPath === ".nojekyll") continue;
+          const ct = relPath.endsWith(".json")
+            ? "application/json"
+            : relPath.endsWith(".svg")
+              ? "image/svg+xml"
+              : relPath.endsWith(".xml")
+                ? "application/xml"
+                : null;
+          if (!ct) continue;
+          staticPayloadPerm[relPath] = { content: asUtf8Text(rawVal), contentType: ct };
+        }
+        const uploadPermRes = await h.requestJson("/api/sites/perm-site/static", {
+          method: "PUT",
+          cookie: reg.cookie,
+          body: { files: staticPayloadPerm },
+        });
+        assert.equal(uploadPermRes.status, 200);
 
         const passiveDeny = await h.requestJson("/api/sites/perm-site/deploy/neocities", {
           method: "POST",
@@ -1191,10 +1345,8 @@ export function registerTests(suite) {
         });
         assert.equal(deployGrant.status, 200);
 
-        const ghFiles = [];
         await edge.withMockedFetch(
           async (req) => {
-            if (req.hostname === "api.github.com") return makeGithubMockHandler(ghFiles)(req);
             if (req.hostname === "api.cloudflare.com") {
               return { status: 200, json: { success: true, result: { id: "cf-1", url: "https://gazette.pages.dev" } } };
             }
@@ -1204,13 +1356,13 @@ export function registerTests(suite) {
             return { status: 404, json: { error: "unexpected" } };
           },
           async (ctrl) => {
-            const ghRes = await h.requestJson("/api/sites/perm-site/deploy/github-pages", {
+            const ghRemoved = await h.requestJson("/api/sites/perm-site/deploy/github-pages", {
               method: "POST",
               cookie: deployGrant.combinedCookie,
               headers: deployGrant.grantHeaders,
-              body: { owner: "ada", repo: "gazette", branch: "gh-pages", includeCloudflareWorkflow: true },
+              body: { owner: "ada", repo: "gazette" },
             });
-            assert.ok(ghRes.status === 200 || ghRes.status === 201);
+            assert.equal(ghRemoved.status, 400);
             const cfRes = await h.requestJson("/api/sites/perm-site/deploy/cloudflare-pages", {
               method: "POST",
               cookie: deployGrant.combinedCookie,
@@ -1226,10 +1378,10 @@ export function registerTests(suite) {
             });
             assert.ok(neoRes.status === 200 || neoRes.status === 201);
 
-            ctrl.assertNoSecretsLeaked([TEST_KEY_GH_PAGES, TEST_KEY_CF_PAGES, TEST_KEY_NEOCITIES]);
+            ctrl.assertNoSecretsLeaked([TEST_KEY_CF_PAGES, TEST_KEY_NEOCITIES]);
             const deps = await h.requestJson("/api/sites/perm-site/deployments", { cookie: reg.cookie });
             assert.equal(deps.status, 200);
-            assert.ok((deps.json?.deployments || []).length >= 3);
+            assert.ok((deps.json?.deployments || []).length >= 2);
           },
         );
       } finally {
@@ -1378,7 +1530,7 @@ export function registerTests(suite) {
         assert.equal(badUv.ok, false);
 
         const { stepUp: expiredGrant } = await vaultKey(hSec, ada, "gemini", TEST_KEY_GEMINI);
-        await vaultKey(hSec, ada, "github_pages", TEST_KEY_GH_PAGES, { owner: "ada", repo: "sec", branch: "gh-pages" });
+        await vaultKey(hSec, ada, "cloudflare_pages", TEST_KEY_CF_PAGES, { accountId: "acct_sec", projectName: "sec" });
         const expRes = await hSec.expireStepUpGrants({ userId: ada.user.id });
         assert.equal(expRes.ok, true);
 
@@ -1396,11 +1548,11 @@ export function registerTests(suite) {
           scope: "deploy",
         });
         assert.equal(bobGrant.status, 200);
-        const crossUserDeploy = await hSec.requestJson("/api/sites/sec-site/deploy/github-pages", {
+        const crossUserDeploy = await hSec.requestJson("/api/sites/sec-site/deploy/neocities", {
           method: "POST",
           cookie: bobGrant.combinedCookie,
           headers: bobGrant.grantHeaders,
-          body: { owner: "bob", repo: "sec" },
+          body: { sitename: "bobsec" },
         });
         assert.equal(crossUserDeploy.status, 403);
 
@@ -1447,11 +1599,11 @@ export function registerTests(suite) {
             });
             assert.ok(disallowedModel.status === 400 || disallowedModel.status === 422);
 
-            const ssrfDeploy = await hSec.requestJson("/api/sites/sec-site/deploy/github-pages", {
+            const ssrfDeploy = await hSec.requestJson("/api/sites/sec-site/deploy/cloudflare-pages", {
               method: "POST",
               cookie: deployGrant.combinedCookie,
               headers: deployGrant.grantHeaders,
-              body: { baseUrl: "https://evil.example", owner: "ada", repo: "../evil" },
+              body: { baseUrl: "https://evil.example", accountId: "../evil", projectName: "p1" },
             });
             assert.equal(ssrfDeploy.status, 400);
             assert.equal(ctrl.calls.length, 0, "Anti-SSRF & allowlist rejections must occur before upstream fetch");
@@ -1647,32 +1799,46 @@ export function registerTests(suite) {
         });
         assert.ok(saveRes.status === 200 || saveRes.status === 201);
 
+        const siteJson = await h.requestJson("/api/sites/ai-pub", { cookie: reg.cookie });
+        assert.equal(siteJson.status, 200);
+        const stState = siteJson.json?.site?.state || {};
+        const d1Things = Array.isArray(stState.things) ? stState.things : Object.values(stState.things || {});
+        const talStaticCheck = await renderTalSiteFiles({
+          cli,
+          title: "Gazette Wiki",
+          things: d1Things,
+          routes: stState.rooms || [],
+          baseSitePath: ".",
+          staticMode: true,
+        });
+        assert.ok(talStaticCheck["p/ai-draft-page.html"]);
+        assert.equal(talStaticCheck["p/ai-draft-page.html"].content.includes("/u/"), false);
+
+        const aiStaticFiles = await renderTalSiteFiles({
+          cli,
+          title: "Gazette Wiki",
+          things: d1Things,
+          routes: stState.rooms || [],
+          baseSitePath: "/u/ada_draft/ai-pub",
+          staticMode: false,
+          interactive: true,
+          csp: "self",
+        });
+        const aiUploadRes = await h.requestJson("/api/sites/ai-pub/static", {
+          method: "PUT",
+          cookie: reg.cookie,
+          body: { files: aiStaticFiles },
+        });
+        assert.equal(aiUploadRes.status, 200);
+
         const ssrIndex = await h.requestText("/u/ada_draft/ai-pub", { headers: { accept: "text/html" } });
         assert.equal(ssrIndex.status, 200);
         assert.ok(ssrIndex.text.includes("AI Draft Page"));
-        assert.equal(ssrIndex.text.includes("## AI Draft"), false, "Track B P2 SSR missing: clean excerpt");
+        assert.equal(ssrIndex.text.includes("## AI Draft"), false, "Expected clean excerpt");
 
         const ssrAlpha = await h.requestText("/u/ada_draft/ai-pub/p/page-alpha", { headers: { accept: "text/html" } });
         assert.equal(ssrAlpha.status, 200);
-        assert.match(ssrAlpha.text, /Backlinks\s*\(\s*[1-9]/i);
-
-        const siteJson = await h.requestJson("/api/sites/ai-pub", { cookie: reg.cookie });
-        const bundleMod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
-        const compiler = resolveStaticBundleCompiler(bundleMod);
-        const st = await cli.importStateJs(siteJson.json.site.state);
-        const files = normalizeStaticBundleFiles(
-          await compiler({
-            worldId: "ai-pub",
-            title: "Gazette Wiki",
-            slug: "ai-pub",
-            lslSource: MINI_WIKI_LSL,
-            blueprint: await cli.getBlueprintJs(st),
-            scene: await cli.getSceneJs(st),
-            snapshot: siteJson.json.site.state,
-          }),
-        );
-        assert.ok(files.has("p/ai-draft-page.html"));
-        assert.equal(asUtf8Text(files.get("p/ai-draft-page.html")).includes("/u/"), false);
+        assert.match(ssrAlpha.text, /Incoming Links/i);
       } finally {
         h.close();
       }
@@ -1761,20 +1927,34 @@ export function registerTests(suite) {
         }),
       );
 
-      for (const reqPath of ["index.html", "manifest.webmanifest", "sw.js", "snapshot.json", "world.lsl", "p/page-alpha.html", "p/page-beta.html"]) {
+      for (const reqPath of ["manifest.json", ".nojekyll", "snapshot.json", "world.lsl"]) {
         assert.ok(files.has(reqPath), `Missing ${reqPath}`);
       }
       const assetKey = [...files.keys()].find((k) => k.startsWith("assets/") && k.includes("desk-plate-01"));
       assert.ok(assetKey, "Missing generated asset under assets/");
 
-      const manifest = JSON.parse(asUtf8Text(files.get("manifest.webmanifest")));
+      const manifest = JSON.parse(asUtf8Text(files.get("manifest.json")));
       assert.equal(manifest.start_url, "./");
       assert.equal(manifest.scope, "./");
       for (const icon of manifest.icons || []) {
         assert.ok(icon.src.startsWith("./"), `Expected relative icon src, got ${icon.src}`);
       }
-      const swTxt = asUtf8Text(files.get("sw.js"));
-      assert.equal(/["']\/(?!\/)[^"']*["']/.test(swTxt), false, "sw.js must use relative ./ paths only");
+
+      const talHtmlFiles = await renderTalSiteFiles({
+        cli,
+        title: scene.title,
+        subtitle: scene.subtitle,
+        intro: scene.intro,
+        things: scene.allThings || [],
+        routes: blueprint.routes || [],
+        baseSitePath: ".",
+        staticMode: true,
+        interactive: false,
+      });
+      for (const [k, v] of Object.entries(talHtmlFiles)) {
+        files.set(k, v.content);
+      }
+      assert.ok(files.has("index.html") && files.has("p/page-alpha.html") && files.has("p/page-beta.html"));
 
       await cli.withTempDir("lsl-e2e-static-subpath-", async (dir) => {
         for (const [rel, raw] of files.entries()) {
@@ -1825,7 +2005,7 @@ export function registerTests(suite) {
               `${prefix}/${assetKey}`,
             );
             assert.equal(assetFetch, 200);
-            const manifestFetch = await page.eval(async () => (await fetch("./manifest.webmanifest")).status);
+            const manifestFetch = await page.eval(async () => (await fetch("./manifest.json")).status);
             assert.equal(manifestFetch, 200);
             await page.click("a[href*='page-alpha.html']", { label: "relative subpage link" });
             await page.waitFor(

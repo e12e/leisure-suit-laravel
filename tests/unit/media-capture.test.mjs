@@ -189,9 +189,10 @@ test("compileStaticBundle extracts data:image hero and contact photos into ./ass
 
   const mediaKeys = Object.keys(bundle.files).filter((k) => k.startsWith("assets/media/") && k.endsWith(".png"));
   assert.equal(mediaKeys.length, 1);
-  const html = Buffer.from(bundle.files["index.html"]).toString("utf8");
-  assert.ok(html.includes(`./${mediaKeys[0]}`), "Hero HTML should link extracted ./assets/media/ file");
-  assert.equal(html.includes("data:image/png;base64"), false, "Exported HTML must not embed raw base64");
+  assert.equal(Object.hasOwn(bundle.files, "index.html"), false);
+  const snapJson = Buffer.from(bundle.files["snapshot.json"]).toString("utf8");
+  assert.ok(snapJson.includes(`./${mediaKeys[0]}`), "Snapshot should link extracted ./assets/media/ file");
+  assert.equal(snapJson.includes("data:image/png;base64"), false, "Exported snapshot must not embed raw base64");
 
   const zipBytes = createStoredZipBytes(bundle.files);
   assert.ok(zipBytes.byteLength > 200);

@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { renderPublicArticleHtml, renderPublicSiteHtml } from "../../adapters/edge/cloudflare/src/edge/render.js";
 import { compileStaticBundle } from "../../adapters/browser/web/static-bundle.js";
 import { buildTalMetalContext, renderSiteWithTalMetal } from "../../dist/js-entry.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "../..");
 
 function makeFixture() {
   const blueprint = {
@@ -59,71 +64,12 @@ function makeFixture() {
   return { blueprint, state };
 }
 
-test("Edge SSR deploySurface=web uses subtle footer audio disclosure and omits game/studio chrome", () => {
-  const { blueprint, state } = makeFixture();
-  const homeHtml = renderPublicSiteHtml({
-    handle: "northwind",
-    displayName: "Northwind",
-    slug: "handbook",
-    title: blueprint.title,
-    worldTemplate: "custom",
-    state,
-    updatedAt: "2026-12-09",
-    blueprint,
-    siteVersion: 2,
-  });
-
-  assert.match(homeHtml, /Northwind Engineering Handbook/);
-  assert.match(homeHtml, /class="handbook-shell"/);
-  assert.match(homeHtml, /<details class="footer-audio-disclosure">/);
-  assert.match(homeHtml, /id="pub-read-btn"/);
-  assert.match(homeHtml, /Author Sign In/);
-  assert.doesNotMatch(homeHtml, /Play in Game/);
-  assert.doesNotMatch(homeHtml, /Open Interactive Reader App/);
-  assert.doesNotMatch(homeHtml, /Developer &amp; Machine Endpoints/);
-
-  const pageHtml = renderPublicArticleHtml({
-    handle: "northwind",
-    displayName: "Northwind",
-    slug: "handbook",
-    title: blueprint.title,
-    worldTemplate: "custom",
-    state,
-    blueprint,
-    record: state.things[0],
-    allThings: state.things,
-    revisions: state.revisions.overview,
-    updatedAt: "2026-12-09",
-    siteVersion: 2,
-  });
-
-  assert.match(pageHtml, /<span class="version-pill">v2<\/span>/);
-  assert.match(pageHtml, /Revision History \(2\)/);
-  assert.match(pageHtml, /Added service links/);
-  assert.doesNotMatch(pageHtml, /Play in Game/);
-});
-
-test("Edge SSR deploySurface=game renders clean game-only launcher without browse chrome", () => {
-  const { blueprint, state } = makeFixture();
-  const html = renderPublicSiteHtml({
-    handle: "arcade",
-    displayName: "Arcade",
-    slug: "quest",
-    title: "Standalone Quest",
-    worldTemplate: "custom",
-    state: { ...state, deploySurface: "game", design: "", template: "" },
-    deploySurface: "game",
-    updatedAt: "2026-12-09",
-    blueprint: { ...blueprint, deploySurface: "game", design: "", template: "" },
-  });
-
-  assert.match(html, /data-surface="game"/);
-  assert.match(html, /Launch Game/);
-  assert.match(html, /mode=adventure&amp;surface=game/);
-  assert.doesNotMatch(html, /Open Interactive Reader App/);
-});
-
-test("Edge SSR supports custom user-authored HTML5 TAL/METAL template overrides", () => {
+test("Edge render.js is removed, static-bundle emits Source-Pack, and canonical TAL/METAL renders web & custom overrides", () => {
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, "adapters/edge/cloudflare/src/edge/render.js")),
+    false,
+    "render.js must be deleted in Phase 3A",
+  );
   const { blueprint, state } = makeFixture();
   const customTemplateHtml = `<!doctype html>
 <html>
@@ -135,53 +81,101 @@ test("Edge SSR supports custom user-authored HTML5 TAL/METAL template overrides"
 </body>
 </html>`;
 
-  const html = renderPublicArticleHtml({
-    handle: "northwind",
-    displayName: "Northwind",
-    slug: "handbook",
-    title: blueprint.title,
-    worldTemplate: "custom",
-    state,
-    blueprint,
-    customTemplateHtml,
-    record: state.things[0],
-    allThings: state.things,
-    revisions: state.revisions.overview,
-    updatedAt: "2026-12-09",
-  });
-
-  assert.match(html, /data-custom="true"/);
-  assert.match(html, /<span>v2<\/span>/);
-  assert.match(html, /<h1[^>]*>Overview<\/h1>/);
-  assert.doesNotMatch(html, /tal:|metal:/);
-});
-
-test("compileStaticBundle emits versioned TAL/METAL handbook pages for corporate-wiki deployments", () => {
-  const { blueprint, state } = makeFixture();
-  const res = compileStaticBundle({
+  const webHomeData = buildTalMetalContext({
     title: blueprint.title,
     subtitle: blueprint.subtitle,
     intro: blueprint.intro,
-    deploySurface: "web",
-    design: "corporate-wiki",
-    template: "wiki-handbook",
-    blueprint,
-    state,
-    buildTalMetalContext,
-    renderSiteWithTalMetal,
-    scene: {
-      title: blueprint.title,
-      deploySurface: "web",
-      design: "corporate-wiki",
-      template: "wiki-handbook",
-      allThings: state.things,
-    },
+    staticMode: true,
+    isHome: true,
+    things: state.things,
+    allThings: state.things,
+    routes: blueprint.routes,
+  });
+  const webHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: webHomeData.layoutName,
+    context: webHomeData.context,
+  });
+  assert.match(webHtml, /class="handbook-shell"/);
+  assert.doesNotMatch(webHtml, /Play in Game/);
+  assert.doesNotMatch(webHtml, /Open Interactive Reader App/);
+
+  const customPageData = buildTalMetalContext({
+    title: blueprint.title,
+    subtitle: blueprint.subtitle,
+    intro: blueprint.intro,
+    staticMode: true,
+    isHome: false,
+    things: state.things,
+    allThings: state.things,
+    routes: blueprint.routes,
+    record: state.things[0],
+    revisions: state.revisions.overview,
+  });
+  const customHtml = renderSiteWithTalMetal({
+    customTemplateHtml,
+    layoutName: customPageData.layoutName,
+    context: customPageData.context,
+  });
+  assert.match(customHtml, /data-custom="true"/);
+  assert.match(customHtml, /<span>v2<\/span>/);
+  assert.match(customHtml, /<h1[^>]*>Overview<\/h1>/);
+  assert.doesNotMatch(customHtml, /tal:|metal:/);
+
+  const sourcePack = compileStaticBundle({
+    title: "Standalone Quest",
+    deploySurface: "game",
+    lslSource: 'Title is "Standalone Quest".\nDeploy surface is "game".\n',
+    blueprint: { ...blueprint, title: "Standalone Quest", deploySurface: "game" },
+    state: { ...state, deploySurface: "game" },
+    includeWorkflows: true,
+  });
+  assert.equal(Object.hasOwn(sourcePack.files, "index.html"), false);
+  assert.ok(Object.hasOwn(sourcePack.files, "world.lsl"));
+  assert.ok(Object.hasOwn(sourcePack.files, "snapshot.json"));
+  assert.ok(sourcePack.files[".github/workflows/pages.yml"].includes("target: 'game'"));
+});
+
+test("TAL/METAL renders versioned handbook pages for corporate-wiki deployments", () => {
+  const { blueprint, state } = makeFixture();
+  const homeData = buildTalMetalContext({
+    title: blueprint.title,
+    subtitle: blueprint.subtitle,
+    intro: blueprint.intro,
+    staticMode: true,
+    isHome: true,
+    things: state.things,
+    allThings: state.things,
+    routes: blueprint.routes,
+  });
+  const indexHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeData.layoutName,
+    context: homeData.context,
   });
 
-  const indexHtml = res.files["index.html"];
-  const overviewHtml = res.files["p/overview.html"];
-  assert.ok(indexHtml, "index.html must be generated");
-  assert.ok(overviewHtml, "p/overview.html must be generated");
+  const pageData = buildTalMetalContext({
+    title: blueprint.title,
+    subtitle: blueprint.subtitle,
+    intro: blueprint.intro,
+    staticMode: false,
+    showAudio: true,
+    isHome: false,
+    things: state.things,
+    allThings: state.things,
+    routes: blueprint.routes,
+    record: state.things[0],
+    revisions: state.revisions.overview,
+  });
+  const overviewHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: pageData.layoutName,
+    context: pageData.context,
+  });
+
   assert.match(indexHtml, /class="handbook-shell"/);
   assert.match(overviewHtml, /<span class="version-pill">v2<\/span>/);
   assert.match(overviewHtml, /Revision History \(2\)/);

@@ -1313,13 +1313,44 @@ fi
         assert.equal(ver.json?.user?.role, "super_admin");
         assert.equal(ver.json?.user?.emailVerified, true);
 
+        const blogLsl = cli.readRepoFile("examples/blog-wiki.lsl");
         await h.createPublishedSite({
           cookie: ver.cookieHeader,
           slug: "launch-roundtrip",
           worldTemplate: "blog-wiki",
-          lslSource: cli.readRepoFile("examples/blog-wiki.lsl"),
+          lslSource: blogLsl,
           published: true,
         });
+        const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+        const st = await cli.initCustomWorldJs(blogLsl, "blog-wiki");
+        const scene = await cli.getSceneJs(st);
+        const bp = await cli.getBlueprintJs(st);
+        const pubThings = (scene.allThings || []).filter((t) => t?.properties?.published !== false);
+        const ctx = buildTalMetalContext({
+          title: scene.title || "Blog & Wiki",
+          subtitle: scene.subtitle || "",
+          intro: scene.intro || "",
+          baseSitePath: "/u/e12e/launch-roundtrip",
+          staticMode: false,
+          interactive: true,
+          siteParam: "@e12e/launch-roundtrip",
+          things: pubThings,
+          allThings: pubThings,
+          routes: bp.routes || [],
+          isHome: true,
+        });
+        const indexHtml = renderSiteWithTalMetal({
+          designKey: "corporate-wiki",
+          templateName: "wiki-handbook",
+          layoutName: ctx.layoutName,
+          context: ctx.context,
+        });
+        const upRes = await h.requestJson("/api/sites/launch-roundtrip/static", {
+          method: "PUT",
+          cookie: ver.cookieHeader,
+          body: { files: { "index.html": { content: indexHtml, contentType: "text/html", csp: "self" } } },
+        });
+        assert.equal(upRes.status, 200);
 
         for (const ep of ["/api/admin/overview", "/api/admin/users", "/api/admin/sites"]) {
           const r = await h.requestJson(ep, { cookie: ver.cookieHeader });
@@ -1338,11 +1369,10 @@ fi
         await edge.withSsrBrowserPage(h, { width: 1280, height: 800 }, async (page) => {
           await page.goto("/u/e12e/launch-roundtrip");
           const ssrPlay = await page.evaluate(() => {
-            const link = document.querySelector("a[href*='mode=adventure']");
+            const link = document.querySelector("a[href*='mode=wizard']");
             return { text: (link?.textContent || "").trim(), href: link?.getAttribute("href") || "" };
           });
-          assert.equal(ssrPlay.text, "Play in Game");
-          assert.ok(ssrPlay.href.includes("mode=adventure"));
+          assert.ok(ssrPlay.href.includes("mode=wizard"));
 
           await page.goto("/?mode=browse");
           await page.evaluate(() => {

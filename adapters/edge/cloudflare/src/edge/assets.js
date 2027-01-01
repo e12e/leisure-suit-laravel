@@ -3,10 +3,17 @@
  */
 
 import { assertSameOrigin, ensureTrackBSchema, ensureTrackCSchema, getSessionUser } from "./auth.js";
-import { resolveSiteOrCanonicalTarget, VALID_VISIBILITIES } from "./sites.js";
+import {
+  ensureNormalizedSchema,
+  findOwnedSiteOrError,
+  resolveSiteOrCanonicalTarget,
+  VALID_VISIBILITIES,
+} from "./sites.js";
 import {
   checkEdgeRateLimit,
+  FORBIDDEN_PROP_KEYS,
   jsonResponse,
+  readBoundedText,
   readJsonBody,
   safeDecodeURIComponent,
   validateHandle,
@@ -16,6 +23,9 @@ import {
 export const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 export const MAX_VOICEOVER_BYTES = 5 * 1024 * 1024;
 export const MAX_VOICEOVER_PACK_BYTES = 16 * 1024 * 1024;
+export const MAX_STATIC_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_STATIC_TOTAL_BYTES = 25 * 1024 * 1024;
+export const MAX_STATIC_FILE_COUNT = 500;
 export const DEFAULT_MAX_GLOBAL_ASSET_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB hard cutoff (< 10 GB R2 free tier)
 export const DEFAULT_MAX_USER_ASSET_BYTES = 25 * 1024 * 1024; // 25 MB per user
 export const DEFAULT_MAX_SITE_ASSET_BYTES = 15 * 1024 * 1024; // 15 MB per site
@@ -1483,4 +1493,309 @@ export async function handleCreateVoiceoverPack(request, env, rawSiteId) {
     },
     201,
   );
+}
+
+const STATIC_EXT_ALLOWLIST = new Map([
+  ["html", ["text/html"]],
+  ["css", ["text/css"]],
+  ["js", ["application/javascript", "text/javascript"]],
+  ["mjs", ["application/javascript", "text/javascript"]],
+  ["json", ["application/json"]],
+  ["webmanifest", ["application/manifest+json", "application/json"]],
+  ["map", ["application/json"]],
+  ["xml", ["application/xml", "application/rss+xml", "application/atom+xml", "text/xml"]],
+  ["txt", ["text/plain"]],
+  ["svg", ["image/svg+xml"]],
+  ["png", ["image/png"]],
+  ["webp", ["image/webp"]],
+  ["jpg", ["image/jpeg"]],
+  ["jpeg", ["image/jpeg"]],
+  ["gif", ["image/gif"]],
+  ["ico", ["image/x-icon", "image/vnd.microsoft.icon"]],
+  ["woff2", ["font/woff2"]],
+  ["woff", ["font/woff"]],
+  ["wasm", ["application/wasm"]],
+  ["ogg", ["audio/ogg"]],
+  ["mp3", ["audio/mpeg"]],
+  ["mp4", ["video/mp4"]],
+  ["wav", ["audio/wav"]],
+]);
+
+const STATIC_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+function validateStaticRelativePath(rawPath) {
+  const pathStr = String(rawPath ?? "").trim();
+  if (!pathStr || pathStr.length > 240) return null;
+  if (
+    pathStr.startsWith("/") ||
+    pathStr.endsWith("/") ||
+    pathStr.includes("\\") ||
+    pathStr.includes("\0") ||
+    pathStr.includes("?") ||
+    pathStr.includes("#") ||
+    pathStr.includes(":")
+  ) {
+    return null;
+  }
+  const segments = pathStr.split("/");
+  if (segments.length === 0 || segments.length > 12) return null;
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === ".." || !STATIC_SEGMENT_RE.test(seg)) {
+      return null;
+    }
+  }
+  const lastSeg = segments[segments.length - 1];
+  const dotIdx = lastSeg.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === lastSeg.length - 1) return null;
+  const ext = lastSeg.slice(dotIdx + 1).toLowerCase();
+  if (!STATIC_EXT_ALLOWLIST.has(ext)) return null;
+  return { relPath: segments.join("/"), ext };
+}
+
+function normalizeStaticMimeType(ext, rawContentType) {
+  const allowedBaseMimes = STATIC_EXT_ALLOWLIST.get(ext);
+  if (!allowedBaseMimes || allowedBaseMimes.length === 0) return null;
+  const trimmed = String(rawContentType ?? "").trim();
+  if (!trimmed) {
+    const def = allowedBaseMimes[0];
+    return def.startsWith("text/") || def === "application/json" || def === "application/javascript" || def === "application/manifest+json" || def === "application/xml"
+      ? `${def}; charset=utf-8`
+      : def;
+  }
+  const base = trimmed.split(";")[0].trim().toLowerCase();
+  if (!allowedBaseMimes.includes(base)) return null;
+  return trimmed;
+}
+
+export async function handleUploadSiteStatic(request, env, rawSlug) {
+  const sameOriginErr = assertSameOrigin(request, env);
+  if (sameOriginErr) return sameOriginErr;
+
+  const user = await getSessionUser(request, env);
+  if (!user) {
+    return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
+  }
+
+  const decSlug = safeDecodeURIComponent(rawSlug);
+  if (decSlug === null) {
+    return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding." }, 400);
+  }
+  const slug = validateSlug(decSlug);
+  if (!slug) {
+    return jsonResponse({ ok: false, status: 400, error: "Invalid site slug." }, 400);
+  }
+
+  const rl = await checkEdgeRateLimit(env, "RL_SITE", `static-upload:${user.id}`, 30, 60_000);
+  if (!rl.ok) {
+    return jsonResponse(
+      { ok: false, status: 429, error: "Static build upload rate limit exceeded." },
+      429,
+      { "Retry-After": String(rl.retryAfterSeconds || 60) },
+    );
+  }
+
+  await ensureNormalizedSchema(env.DB);
+  await ensureTrackBSchema(env.DB);
+  await ensureTrackCSchema(env.DB);
+
+  const owned = await findOwnedSiteOrError(env, user, slug);
+  if (owned.errorResponse) {
+    return owned.errorResponse;
+  }
+
+  if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.put !== "function") {
+    return jsonResponse(
+      { ok: false, status: 501, error: "R2 SITE_ASSETS bucket binding is required for static builds." },
+      501,
+    );
+  }
+
+  const maxJsonEnvelopeBytes = MAX_STATIC_TOTAL_BYTES + 11 * 1024 * 1024;
+  const rawText = await readBoundedText(request, maxJsonEnvelopeBytes);
+  if (rawText === null) {
+    return jsonResponse(
+      { ok: false, status: 413, code: "BUNDLE_TOO_LARGE", error: "Static upload payload exceeds limit." },
+      413,
+    );
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return jsonResponse({ ok: false, status: 400, error: "Request body must be valid JSON." }, 400);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return jsonResponse({ ok: false, status: 400, error: "Request body must be a JSON object." }, 400);
+  }
+  const filesMap = parsed.files;
+  if (!filesMap || typeof filesMap !== "object" || Array.isArray(filesMap)) {
+    return jsonResponse({ ok: false, status: 400, error: "Missing files object in static build payload." }, 400);
+  }
+
+  const rawPaths = Object.keys(filesMap).filter((k) => !FORBIDDEN_PROP_KEYS.has(k));
+  if (rawPaths.length === 0) {
+    return jsonResponse({ ok: false, status: 400, error: "Static build must contain at least one file." }, 400);
+  }
+  if (rawPaths.length > MAX_STATIC_FILE_COUNT) {
+    return jsonResponse(
+      { ok: false, status: 400, error: `Static build exceeds ${MAX_STATIC_FILE_COUNT} file limit.` },
+      400,
+    );
+  }
+
+  const encoder = new TextEncoder();
+  const staged = [];
+  let totalBytes = 0;
+
+  for (const rawPath of rawPaths) {
+    const validatedPath = validateStaticRelativePath(rawPath);
+    if (!validatedPath) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 400,
+          code: "INVALID_STATIC_PATH",
+          error: `Disallowed static file path or extension: ${String(rawPath).slice(0, 80)}`,
+        },
+        400,
+      );
+    }
+    const entry = filesMap[rawPath];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return jsonResponse(
+        { ok: false, status: 400, error: `Invalid file descriptor for ${validatedPath.relPath}` },
+        400,
+      );
+    }
+    const normalizedContentType = normalizeStaticMimeType(validatedPath.ext, entry.contentType);
+    if (!normalizedContentType) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 400,
+          code: "DISALLOWED_CONTENT_TYPE",
+          error: `Disallowed Content-Type for ${validatedPath.relPath}`,
+        },
+        400,
+      );
+    }
+
+    const encoding = String(entry.encoding || "utf8").trim().toLowerCase();
+    let bytes;
+    if (encoding === "base64") {
+      if (typeof entry.content !== "string") {
+        return jsonResponse(
+          { ok: false, status: 400, error: `Base64 content must be string for ${validatedPath.relPath}` },
+          400,
+        );
+      }
+      bytes = entry.content.trim() === "" ? new Uint8Array(0) : decodeBase64Audio(entry.content);
+      if (!bytes) {
+        return jsonResponse(
+          { ok: false, status: 400, error: `Invalid base64 encoding for ${validatedPath.relPath}` },
+          400,
+        );
+      }
+    } else if (encoding === "utf8" || encoding === "utf-8" || encoding === "") {
+      if (typeof entry.content !== "string") {
+        return jsonResponse(
+          { ok: false, status: 400, error: `UTF-8 content must be string for ${validatedPath.relPath}` },
+          400,
+        );
+      }
+      bytes = encoder.encode(entry.content);
+    } else {
+      return jsonResponse(
+        { ok: false, status: 400, error: `Unsupported content encoding '${encoding}' for ${validatedPath.relPath}` },
+        400,
+      );
+    }
+
+    if (bytes.byteLength > MAX_STATIC_FILE_BYTES) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 413,
+          code: "FILE_TOO_LARGE",
+          error: `Static file ${validatedPath.relPath} exceeds ${MAX_STATIC_FILE_BYTES} byte limit.`,
+        },
+        413,
+      );
+    }
+    totalBytes += bytes.byteLength;
+    if (totalBytes > MAX_STATIC_TOTAL_BYTES) {
+      return jsonResponse(
+        {
+          ok: false,
+          status: 413,
+          code: "BUNDLE_TOO_LARGE",
+          error: `Static build exceeds ${MAX_STATIC_TOTAL_BYTES} byte total limit.`,
+        },
+        413,
+      );
+    }
+
+    const cspMode = String(entry.csp || "").trim().toLowerCase() === "self" ? "self" : "none";
+    staged.push({
+      relPath: validatedPath.relPath,
+      contentType: normalizedContentType,
+      bytes,
+      csp: cspMode,
+    });
+  }
+
+  const staticPrefix = `sites/${user.id}/${owned.site.slug}/static/`;
+  const uploadedKeys = new Set();
+  for (const item of staged) {
+    const r2Key = `${staticPrefix}${item.relPath}`;
+    uploadedKeys.add(r2Key);
+    await env.SITE_ASSETS.put(r2Key, item.bytes, {
+      httpMetadata: {
+        contentType: item.contentType,
+        cacheControl: owned.site.visibility === "public" && Number(owned.site.published) === 1
+          ? "public, max-age=60"
+          : "private, no-store",
+      },
+      customMetadata: {
+        ownerUserId: user.id,
+        siteSlug: owned.site.slug,
+        relPath: item.relPath,
+        csp: item.csp,
+      },
+    });
+  }
+
+  if (typeof env.SITE_ASSETS.list === "function" && typeof env.SITE_ASSETS.delete === "function") {
+    let cursor;
+    for (let page = 0; page < 10; page += 1) {
+      const listed = await env.SITE_ASSETS.list({ prefix: staticPrefix, cursor });
+      const objects = Array.isArray(listed?.objects) ? listed.objects : [];
+      for (const obj of objects) {
+        if (obj?.key && !uploadedKeys.has(obj.key)) {
+          await env.SITE_ASSETS.delete(obj.key).catch(() => {});
+        }
+      }
+      if (!listed?.truncated || !listed?.cursor) break;
+      cursor = listed.cursor;
+    }
+  }
+
+  const staticBuiltAt = new Date().toISOString();
+  await env.DB.prepare(
+    "UPDATE sites SET static_built_at = ?, updated_at = datetime('now') WHERE id = ?",
+  )
+    .bind(staticBuiltAt, owned.site.id)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    status: 200,
+    slug: owned.site.slug,
+    handle: user.handle,
+    fileCount: staged.length,
+    totalBytes,
+    staticBuiltAt,
+    files: staged.map((f) => f.relPath),
+  });
 }

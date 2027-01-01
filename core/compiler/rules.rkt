@@ -1047,6 +1047,19 @@
           (not (ps-peek-is? ps 'AN 2))
           (not (ps-peek-is? ps 'CARDINAL 2)))
      (parse-design-stmt! ps)]
+    [(and (ps-peek-word-ci? ps 0 "templates")
+          (ps-peek-word-ci? ps 1 "live")
+          (ps-peek-is? ps 'IN 2)
+          (not (ps-peek-is? ps 'IS 1))
+          (not (ps-peek-is? ps 'RELATES 1)))
+     (parse-templates-live-in-stmt! ps)]
+    [(and (ps-peek-word-ci? ps 0 "template")
+          (ps-peek-word-ci? ps 1 "pack")
+          (ps-peek-is? ps 'IS 2)
+          (not (ps-peek-is? ps 'A 3))
+          (not (ps-peek-is? ps 'AN 3))
+          (not (ps-peek-is? ps 'CARDINAL 3)))
+     (parse-template-pack-stmt! ps)]
     [(and (ps-peek-word-ci? ps 0 "template")
           (ps-peek-is? ps 'IS 1)
           (not (ps-peek-is? ps 'A 2))

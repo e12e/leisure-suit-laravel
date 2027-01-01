@@ -42,8 +42,7 @@ function requireDistOrSkip(t, label) {
   return false;
 }
 
-test("Edge Worker integration suite (scripts/test_edge_worker.mjs)", async (t) => {
-  if (!requireDistOrSkip(t, "test_edge_worker.mjs")) return;
+test("Edge Worker integration suite (scripts/test_edge_worker.mjs)", async () => {
   const res = await runNodeScript("scripts/test_edge_worker.mjs");
   assert.equal(res.code, 0, `scripts/test_edge_worker.mjs failed (rc=${res.code}):\n${res.output}`);
 });

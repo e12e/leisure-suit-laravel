@@ -14,7 +14,9 @@
          "../../core/tal-metal.rkt"
          "../../core/tal-context.rkt"
          "../../core/tal-builtins.rkt"
-         "../../core/shop-render.rkt"
+         "../../core/tal-render.rkt"
+         "../../packs/shop/templates.rkt"
+         "../../packs/shop/render.rkt"
          (prefix-in bar: "../../examples/leftys-crud-bar.lsl")
          (prefix-in blog: "../../examples/blog-wiki.lsl")
          (prefix-in linkedin: "../../examples/tiny-linkedin.lsl")
@@ -622,6 +624,8 @@
    [design (js-string (world-spec-design spec))]
    [deploySurface (js-string (or (world-spec-deploy-surface spec) "hybrid"))]
    [template (js-string (or (world-spec-template spec) ""))]
+   [templatesDir (js-string (or (world-spec-templates-dir spec) ""))]
+   [templatePack (js-string (or (world-spec-template-pack spec) ""))]
    [slotOverrides (rkt->js (or (world-spec-slot-overrides spec) (hash)))]
    [layoutBindings (rkt->js (or (world-spec-layout-bindings spec) (hash)))]
    [companionPrompt (js-string (world-spec-companion-prompt spec))]

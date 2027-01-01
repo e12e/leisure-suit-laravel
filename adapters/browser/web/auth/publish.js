@@ -5,18 +5,100 @@
 import { isSafeHttpUrl } from "../modes/helpers.js";
 import { fetchSameOriginJson } from "../transport.js";
 import { compileStaticBundle } from "../static-bundle.js";
+import { buildFallbackDesignHtml } from "../computer-ui.js";
 import {
   SLUG_RE,
   buildFallbackNoticeChildren,
   buildPublicSiteRelativeUrl,
 } from "./webauthn.js";
 import {
+  commitSourcePackToGithub,
+  consumePasswordInputValue,
   deploySite,
   exportStaticArchive,
   listDeployments,
   performStepUp,
 } from "./vault.js";
 import { loadSiteSyncMeta, saveSiteSyncMeta } from "../storage.js";
+
+const LSL_PAGES_REUSABLE_REF =
+  "e12e/leisure-suit-laravel/.github/workflows/lsl-pages.yml@04d987e10bce4554931cf731ba4471851fbbd8652a271179f650692fc0aa43cd";
+
+export function buildSourcePackPagesWorkflowYaml({ target = "web", interactive = false } = {}) {
+  const safeTarget = target === "game" ? "game" : "web";
+  const interactiveLine = safeTarget === "web" && interactive ? "\n      interactive: true" : "";
+  return `name: Deploy LSL Site to GitHub Pages
+
+on:
+  push:
+    branches: [main, gh-pages]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    uses: ${LSL_PAGES_REUSABLE_REF}
+    with:
+      world_file: 'world.lsl'
+      target: '${safeTarget}'${interactiveLine}
+`;
+}
+
+export function buildSourcePackFiles(bundle, opts = {}) {
+  const sourceFiles = bundle?.files instanceof Map ? Object.fromEntries(bundle.files) : bundle?.files || {};
+  const out = {};
+
+  if (typeof sourceFiles["world.lsl"] === "string" && sourceFiles["world.lsl"].trim()) {
+    out["world.lsl"] = sourceFiles["world.lsl"];
+  } else if (typeof opts.lslSource === "string" && opts.lslSource.trim()) {
+    out["world.lsl"] = opts.lslSource;
+  } else {
+    const safeTitle = String(opts.title || "LSL Site").replace(/"/g, "'");
+    out["world.lsl"] = `#lang lsl\nTitle is "${safeTitle}".\n`;
+  }
+
+  if (typeof sourceFiles["snapshot.json"] === "string") {
+    out["snapshot.json"] = sourceFiles["snapshot.json"];
+  } else {
+    out["snapshot.json"] = `${JSON.stringify(opts.snapshot || {}, null, 2)}\n`;
+  }
+
+  if (typeof sourceFiles["manifest.json"] === "string") {
+    out["manifest.json"] = sourceFiles["manifest.json"];
+  } else if (typeof sourceFiles["manifest.webmanifest"] === "string") {
+    out["manifest.json"] = sourceFiles["manifest.webmanifest"];
+  } else if (bundle?.manifest && typeof bundle.manifest === "object") {
+    out["manifest.json"] = `${JSON.stringify(bundle.manifest, null, 2)}\n`;
+  } else {
+    out["manifest.json"] = `${JSON.stringify({ name: opts.title || "LSL Site", start_url: "./" }, null, 2)}\n`;
+  }
+
+  out[".github/workflows/pages.yml"] = buildSourcePackPagesWorkflowYaml({
+    target: opts.deploySurface === "game" ? "game" : "web",
+    interactive: Boolean(opts.interactive),
+  });
+  out[".nojekyll"] = "";
+
+  if (typeof sourceFiles[".github/workflows/deploy-cloudflare.yml"] === "string") {
+    out[".github/workflows/deploy-cloudflare.yml"] = sourceFiles[".github/workflows/deploy-cloudflare.yml"];
+  }
+
+  for (const [relPath, content] of Object.entries(sourceFiles)) {
+    if (relPath.startsWith("assets/")) {
+      out[relPath] = content;
+    }
+  }
+
+  return out;
+}
 
 function isWebsiteStarterSchema(scene, blueprint) {
   const rawModels = Array.isArray(blueprint?.models)
@@ -159,6 +241,8 @@ function createStaticArchiveButton(doc, app, publishState, currentWizardCtx) {
         (typeof publishState?.sponsorUrl === "string" && publishState.sponsorUrl.trim()) ||
         (typeof snapshot?.sponsorUrl === "string" && snapshot.sponsorUrl.trim()) ||
         "",
+      includeWorkflows: true,
+      includeLslSource: true,
       publicOnly:
         presOpts.deploySurface === "web" || presOpts.sitePresentation === "standard-web",
       ...presOpts,
@@ -851,23 +935,73 @@ export function renderWizardPublishSlotView(ctx) {
     const curScene = currentWizardCtx?.scene || app?.getScene?.() || {};
     const curBp = currentWizardCtx?.blueprint || app?.getBlueprint?.() || {};
     const pres = resolvePresentationOptions(publishState, curScene, curBp);
-    const compiled = compileStaticBundle({
-      worldId: currentWizardCtx?.worldId || app?.getWorldId?.() || "preview",
-      slug: publishState.slug || "preview",
-      title: curScene.title || curBp.title || "Site Preview",
-      subtitle: curScene.subtitle || curBp.subtitle || "",
-      intro: curScene.intro || curBp.intro || "",
-      ...pres,
-      customTemplateHtml: publishState.customTemplateHtml || "",
-      renderSiteWithTalMetal: globalThis.__lslTalMetalRenderer,
-      buildTalMetalContext: globalThis.__lslTalMetalContextBuilder,
-      scene: curScene,
-      blueprint: curBp,
-      markdownExcerpt: app?.markdownExcerpt,
-      markdownToc: app?.markdownToc,
-    });
-    const rawHtml = compiled?.files?.["index.html"] || "<p>No preview output available.</p>";
-    const safeSrcdoc = String(rawHtml).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    const talRenderFn =
+      typeof app?.renderSiteWithTalMetal === "function"
+        ? app.renderSiteWithTalMetal
+        : typeof globalThis.__lslTalMetalRenderer === "function"
+          ? globalThis.__lslTalMetalRenderer
+          : null;
+    const talContextFn =
+      typeof app?.buildTalMetalContext === "function"
+        ? app.buildTalMetalContext
+        : typeof globalThis.__lslTalMetalContextBuilder === "function"
+          ? globalThis.__lslTalMetalContextBuilder
+          : null;
+
+    let rawHtml = "";
+    if (typeof talRenderFn === "function") {
+      try {
+        const allThings = Array.isArray(curScene.allThings)
+          ? curScene.allThings
+          : Array.isArray(curScene.things)
+            ? curScene.things
+            : [];
+        const talData =
+          typeof talContextFn === "function"
+            ? talContextFn({
+                title: curScene.title || curBp.title || "Site Preview",
+                subtitle: curScene.subtitle || curBp.subtitle || "",
+                intro: curScene.intro || curBp.intro || "",
+                things: allThings,
+                allThings,
+                routes: Array.isArray(curBp?.routes) ? curBp.routes : [],
+                revisions: [],
+                siteVersion: 1,
+                sponsorUrl: publishState.sponsorUrl || "",
+                slotOverrides: curBp?.slotOverrides || {},
+                layoutBindings: curBp?.layoutBindings || {},
+                staticMode: true,
+                isHome: true,
+              })
+            : null;
+        rawHtml = talRenderFn({
+          templateName: curBp?.template || curScene?.template || "",
+          customTemplateHtml: publishState.customTemplateHtml || "",
+          designKey: pres.design || pres.themePreset || curScene?.design || curBp?.design || "",
+          layoutName: talData?.layoutName || "landing",
+          context: talData?.context || {
+            site: {
+              title: curScene.title || curBp.title || "Site Preview",
+              subtitle: curScene.subtitle || curBp.subtitle || "",
+              intro: curScene.intro || curBp.intro || "",
+            },
+          },
+          slotOverrides: curBp?.slotOverrides || {},
+          layoutBindings: curBp?.layoutBindings || {},
+        });
+      } catch {
+        rawHtml = "";
+      }
+    }
+    if (!rawHtml) {
+      rawHtml = buildFallbackDesignHtml(curScene, {
+        mode: pres.design || pres.themePreset || "modern",
+      });
+    }
+    const safeSrcdoc = String(rawHtml || "<p>No preview output available.</p>").replace(
+      /<script\b[^>]*>[\s\S]*?<\/script>/gi,
+      "",
+    );
     const frame = doc.createElement("iframe");
     frame.id = "wizard-live-preview-iframe";
     frame.className = "wizard-live-preview-frame";
@@ -1116,13 +1250,181 @@ export function renderWizardPublishSlotView(ctx) {
   cfWrap.append(cfCheck, cfLabel);
   cfWrap.hidden = targetSelect.value !== "github-pages";
 
+  const ghDirectPanel = doc.createElement("div");
+  ghDirectPanel.id = "wizard-github-direct-panel";
+  ghDirectPanel.className = "wizard-branding-grid";
+  ghDirectPanel.hidden = targetSelect.value !== "github-pages";
+
+  const addGhInput = (id, labelText, initialVal, placeholder, type, onInput) => {
+    const wrap = doc.createElement("div");
+    wrap.className = "wizard-publish-field";
+    const lbl = doc.createElement("label");
+    lbl.htmlFor = id;
+    lbl.textContent = labelText;
+    const inp = doc.createElement("input");
+    inp.id = id;
+    inp.type = type;
+    inp.autocomplete = "off";
+    inp.spellcheck = false;
+    inp.placeholder = placeholder;
+    if (type !== "password") {
+      inp.value = initialVal || "";
+    }
+    if (onInput) {
+      inp.addEventListener("input", () => onInput(inp.value));
+    }
+    wrap.append(lbl, inp);
+    ghDirectPanel.append(wrap);
+    return inp;
+  };
+
+  const ghOwnerInput = addGhInput(
+    "wizard-github-owner",
+    "GitHub Owner / Org",
+    publishState.githubOwner || "",
+    "e.g. ada",
+    "text",
+    (val) => {
+      publishState.githubOwner = val;
+    },
+  );
+  const ghRepoInput = addGhInput(
+    "wizard-github-repo",
+    "GitHub Repository",
+    publishState.githubRepo || "",
+    "my-lsl-site",
+    "text",
+    (val) => {
+      publishState.githubRepo = val;
+    },
+  );
+  const ghBranchInput = addGhInput(
+    "wizard-github-branch",
+    "Branch",
+    publishState.githubBranch || "main",
+    "main",
+    "text",
+    (val) => {
+      publishState.githubBranch = val;
+    },
+  );
+  const ghPatInput = addGhInput(
+    "wizard-github-pat",
+    "Fine-Grained GitHub PAT (in-memory only)",
+    "",
+    "github_pat_...",
+    "password",
+    null,
+  );
+
   const deployBtn = doc.createElement("button");
   deployBtn.type = "button";
   deployBtn.id = "wizard-deploy-permanent-btn";
   deployBtn.className = "action-btn primary-btn";
   deployBtn.disabled = publishState.busy;
-  deployBtn.textContent = "Deploy Permanently";
+  deployBtn.textContent =
+    targetSelect.value === "github-pages" ? "Commit Source-Pack to GitHub" : "Deploy Permanently";
   deployBtn.addEventListener("click", async () => {
+    const chosenTarget = targetSelect.value;
+    if (chosenTarget === "github-pages") {
+      const ghToken = consumePasswordInputValue(ghPatInput);
+      const owner = String(ghOwnerInput.value || publishState.githubOwner || "").trim();
+      const repo = String(ghRepoInput.value || publishState.githubRepo || "").trim();
+      const branch = String(ghBranchInput.value || publishState.githubBranch || "main").trim() || "main";
+      if (!owner || !repo) {
+        publishState.statusOk = false;
+        publishState.statusText = "Enter GitHub Owner and Repository before committing.";
+        renderWizardPublishSlot();
+        return;
+      }
+      if (!ghToken) {
+        publishState.statusOk = false;
+        publishState.statusText =
+          "Enter a fine-grained GitHub PAT (Contents R/W, Workflows R/W, Pages R/W). Token stays in memory only.";
+        renderWizardPublishSlot();
+        return;
+      }
+      publishState.githubOwner = owner;
+      publishState.githubRepo = repo;
+      publishState.githubBranch = branch;
+      publishState.busy = true;
+      publishState.statusOk = true;
+      publishState.statusText = `Committing Source-Pack directly to ${owner}/${repo}@${branch}...`;
+      renderWizardPublishSlot();
+      try {
+        const transport = app?.getTransport?.();
+        let snapshot = null;
+        if (transport && typeof transport.exportState === "function") {
+          try {
+            snapshot = await transport.exportState();
+          } catch {
+            snapshot = null;
+          }
+        }
+        const scene = app?.getScene?.() || {};
+        const blueprint = app?.getBlueprint?.() || {};
+        const slug =
+          publishState?.slug ||
+          currentWizardCtx?.worldId ||
+          app?.getWorldId?.() ||
+          "lsl-site";
+        const presOpts = resolvePresentationOptions(publishState, scene, blueprint, snapshot);
+        const bundle = compileStaticBundle({
+          worldId: currentWizardCtx?.worldId || app?.getWorldId?.() || slug,
+          slug,
+          title: scene.title || blueprint.title || slug,
+          subtitle: scene.subtitle || blueprint.subtitle || "",
+          intro: scene.intro || blueprint.intro || "",
+          lslSource: snapshot?.lslSource || blueprint.lslSource || "",
+          sponsorUrl:
+            (typeof publishState?.sponsorUrl === "string" && publishState.sponsorUrl.trim()) ||
+            (typeof snapshot?.sponsorUrl === "string" && snapshot.sponsorUrl.trim()) ||
+            "",
+          includeWorkflows: true,
+          includeLslSource: true,
+          includeCloudflareWorkflow: Boolean(publishState.includeCloudflareWorkflow),
+          cloudflareProjectName: repo,
+          publicOnly:
+            presOpts.deploySurface === "web" || presOpts.sitePresentation === "standard-web",
+          ...presOpts,
+          scene,
+          blueprint,
+          snapshot: snapshot || {},
+          markdownExcerpt: app?.markdownExcerpt,
+          markdownToc: app?.markdownToc,
+        });
+        const sourcePackFiles = buildSourcePackFiles(bundle, {
+          title: scene.title || blueprint.title || slug,
+          lslSource: snapshot?.lslSource || blueprint.lslSource || "",
+          snapshot: snapshot || {},
+          deploySurface: presOpts.deploySurface,
+          interactive: presOpts.deploySurface === "hybrid",
+        });
+        const res = await commitSourcePackToGithub({
+          owner,
+          repo,
+          branch,
+          token: ghToken,
+          files: sourcePackFiles,
+          message: `Publish ${slug} LSL source pack`,
+          fetchImpl: ctx.fetchImpl || globalThis.fetch,
+        });
+        if (!res.ok) {
+          publishState.statusOk = false;
+          publishState.statusText = res.error || "Direct GitHub commit failed.";
+          return;
+        }
+        publishState.statusOk = true;
+        publishState.publishedUrl = res.destinationUrl;
+        publishState.statusText = `Committed Source-Pack (${res.fileCount} files) to ${owner}/${repo}@${branch}. Pages build triggered at ${res.destinationUrl}`;
+        app?.announce?.(publishState.statusText);
+      } finally {
+        publishState.busy = false;
+        renderWizardPublishSlot();
+      }
+      return;
+    }
+
     const slug = String(publishState.slug || "").trim().toLowerCase();
     if (!SLUG_RE.test(slug)) {
       publishState.statusOk = false;
@@ -1144,14 +1446,10 @@ export function renderWizardPublishSlotView(ctx) {
         publishState.statusText = step.error || "Passkey step-up failed.";
         return;
       }
-      const chosenTarget = targetSelect.value;
       const res = await deploySite({
         slug,
         target: chosenTarget,
-        config:
-          chosenTarget === "github-pages"
-            ? { includeCloudflareWorkflow: Boolean(publishState.includeCloudflareWorkflow) }
-            : {},
+        config: {},
         grantToken: step.grantToken,
         fetchImpl: ctx.fetchImpl || globalThis.fetch,
       });
@@ -1225,6 +1523,9 @@ export function renderWizardPublishSlotView(ctx) {
 
   deployBar.append(archiveBtn, vaultBtn, targetSelect, cfWrap, deployBtn, historyBtn, forkBtn, patchesBtn);
   parts.push(deployBar);
+  if (targetSelect.value === "github-pages") {
+    parts.push(ghDirectPanel);
+  }
 
   if (Array.isArray(publishState.deployments) && publishState.deployments.length > 0) {
     const histList = doc.createElement("ul");

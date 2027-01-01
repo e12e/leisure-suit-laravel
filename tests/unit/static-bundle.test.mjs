@@ -7,8 +7,6 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
 
-const HTML_ABS_RE = /(?:src|href|action|poster)\s*=\s*["']\/(?!\/)[^"']*["']/i;
-const CSS_ABS_RE = /url\(\s*["']?\/(?!\/)[^)"'\s]*["']?\s*\)|@import\s+(?:url\s*\(\s*)?["']\/(?!\/)[^"']*["']/i;
 const JS_ABS_RE =
   /(?:from\s+|import\s*\(\s*|(?:src|href)\s*=\s*)["']\/(?!\/)[^"']*["']|url\(\s*["']?\/(?!\/)[^)"']*["']?\)|["']\/(?:assets|js|css|style\.css|app\.js|stage\.js|modes\.js|map\.js|auth\.js|js-entry\.js|transport\.js|storage\.js|speech\.js|manifest\.json|index\.html)[^"']*["']/;
 
@@ -116,13 +114,24 @@ function asText(val) {
   return String(val ?? "");
 }
 
-test("static-bundle.js is browser-pure, free of JS_ABS_RE literals, and returns { files, manifest } synchronously", async () => {
+test("static-bundle.js is browser-pure, free of HTML emitters and JS_ABS_RE literals, and returns Source-Pack synchronously", async () => {
   const bundlePath = path.join(repoRoot, "adapters/browser/web/static-bundle.js");
   assert.equal(fs.existsSync(bundlePath), true, "Expected adapters/browser/web/static-bundle.js");
   const src = fs.readFileSync(bundlePath, "utf8");
   assert.equal(/node:(?:fs|path|child_process|crypto)/.test(src), false, "Must not import node:*");
   assert.equal(JS_ABS_RE.test(src), false, "static-bundle.js source must pass build_browser JS_ABS_RE");
-  assert.equal(src.includes("dist/js-entry.js"), false, "Must not hardcode dist/js-entry.js import");
+  assert.equal(src.includes("js-entry.js"), false, "Must not import js-entry.js");
+
+  for (const retired of [
+    "baseCssText",
+    "renderWikiDesignStaticHtml",
+    "buildWikiDesignStaticCss",
+    "compileStandardWebStaticBundle",
+    "buildStandardWebCss",
+    "buildStaticTalContext",
+  ]) {
+    assert.equal(src.includes(retired), false, `Retired HTML/CSS emitter still present: ${retired}`);
+  }
 
   const mod = await import("../../adapters/browser/web/static-bundle.js");
   const compileFn = mod.compileStaticBundle || mod.buildStaticBundle || mod.default;
@@ -136,17 +145,16 @@ test("static-bundle.js is browser-pure, free of JS_ABS_RE literals, and returns 
 
   const files = out.files;
   for (const required of [
-    "index.html",
-    "p/portable-gazette.html",
-    "p/darkroom-notes.html",
-    "manifest.webmanifest",
-    "sw.js",
+    "manifest.json",
+    ".nojekyll",
     "snapshot.json",
     "world.lsl",
     "assets/pwa-icon.svg",
   ]) {
-    assert.ok(Object.hasOwn(files, required), `Missing emitted file: ${required}`);
+    assert.ok(Object.hasOwn(files, required), `Missing emitted Source-Pack file: ${required}`);
   }
+  assert.equal(Object.hasOwn(files, "index.html"), false, "Source-Pack must not emit hand-coded index.html");
+  assert.equal(Object.hasOwn(files, "p/portable-gazette.html"), false, "Source-Pack must not emit hand-coded subpages");
   assert.equal(Object.hasOwn(files, ".github/workflows/pages.yml"), false);
   assert.equal(Object.hasOwn(files, ".github/workflows/deploy-cloudflare.yml"), false);
 
@@ -159,46 +167,68 @@ test("static-bundle.js is browser-pure, free of JS_ABS_RE literals, and returns 
   );
 });
 
-test("static-bundle emits strictly ./-relative paths, working cross-page links, and zero raw markdown or /u/ leaks", async () => {
+test("static-bundle emits strictly ./-relative Source-Pack manifest/assets and canonical TAL/METAL renders relative subpages", async () => {
   const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
-  const { files } = compileStaticBundle(makeSampleInput());
+  const { buildTalMetalContext, renderSiteWithTalMetal } = await import("../../dist/js-entry.js");
+  const input = makeSampleInput();
+  const { files } = compileStaticBundle(input);
 
-  for (const [rel, content] of Object.entries(files)) {
+  for (const rel of Object.keys(files)) {
     assert.equal(rel.startsWith("/"), false, `Key must be relative: ${rel}`);
     assert.equal(rel.includes(".."), false, `Key must not contain ..: ${rel}`);
-    if (/\.(html|js|css|webmanifest)$/i.test(rel)) {
-      const txt = asText(content);
-      assert.equal(txt.includes("/u/"), false, `${rel} leaked /u/ path`);
-      if (rel.endsWith(".html")) {
-        assert.equal(HTML_ABS_RE.test(txt), false, `${rel} matched HTML_ABS_RE`);
-        assert.equal(CSS_ABS_RE.test(txt), false, `${rel} matched CSS_ABS_RE`);
-      } else if (rel.endsWith(".js")) {
-        assert.equal(/["']\/(?!\/)[^"']*["']/.test(txt), false, `${rel} contains root-absolute string literal`);
-      }
-    }
   }
 
-  const indexHtml = asText(files["index.html"]);
-  assert.match(indexHtml, /href=["']\.\/p\/portable-gazette\.html["']/);
-  assert.match(indexHtml, /href=["']\.\/manifest\.webmanifest["']/);
-  assert.match(indexHtml, /href=["']\.\/assets\/pwa-icon\.svg["']/);
-  assert.equal(indexHtml.includes("## "), false, "index.html leaked raw markdown heading");
-  assert.equal(indexHtml.includes("[["), false, "index.html leaked raw wikilink syntax");
-
-  const pageHtml = asText(files["p/portable-gazette.html"]);
-  assert.match(pageHtml, /href=["']\.\/darkroom-notes\.html["']/);
-  assert.match(pageHtml, /href=["']\.\.\/index\.html["']/);
-  assert.equal(pageHtml.includes('href="#wiki/'), false, "p/*.html must rewrite #wiki/ links");
-
-  const manifest = JSON.parse(asText(files["manifest.webmanifest"]));
+  const manifest = JSON.parse(asText(files["manifest.json"]));
   assert.equal(manifest.start_url, "./");
   assert.equal(manifest.scope, "./");
   assert.equal(manifest.id, "./");
   assert.ok(manifest.icons.every((ic) => typeof ic.src === "string" && ic.src.startsWith("./")));
+
+  const homeData = buildTalMetalContext({
+    title: input.title,
+    subtitle: input.subtitle,
+    intro: input.intro,
+    things: input.scene.allThings,
+    allThings: input.scene.allThings,
+    staticMode: true,
+    isHome: true,
+  });
+  const indexHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeData.layoutName,
+    context: homeData.context,
+  });
+  assert.match(indexHtml, /href=["']\.\/p\/portable-gazette\.html["']/);
+  assert.equal(indexHtml.includes("/u/"), false);
+  assert.equal(indexHtml.includes("## "), false);
+  assert.equal(indexHtml.includes("[["), false);
+
+  const pageData = buildTalMetalContext({
+    title: input.title,
+    subtitle: input.subtitle,
+    intro: input.intro,
+    things: input.scene.allThings,
+    allThings: input.scene.allThings,
+    record: input.scene.allThings[0],
+    staticMode: true,
+    isHome: false,
+  });
+  const pageHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: pageData.layoutName,
+    context: pageData.context,
+  });
+  assert.match(pageHtml, /href=["']\.\/darkroom-notes\.html["']/);
+  assert.match(pageHtml, /href=["']\.\.\/index\.html["']/);
+  assert.equal(pageHtml.includes('href="#wiki/'), false);
+  assert.equal(pageHtml.includes("/u/"), false);
 });
 
-test("static-bundle escapes XSS payloads and scrubs secrets/host-paths in snapshot.json", async () => {
+test("static-bundle scrubs secrets/host-paths in Source-Pack and canonical TAL/METAL escapes XSS", async () => {
   const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
+  const { buildTalMetalContext, renderSiteWithTalMetal } = await import("../../dist/js-entry.js");
   const fakeGemini = "AIza" + "SyFakeUnitSecret123456789012345678901";
   const fakeGh = "ghp_" + "FakeUnitGhToken12345678901234567";
   const input = makeSampleInput({
@@ -213,11 +243,6 @@ test("static-bundle escapes XSS payloads and scrubs secrets/host-paths in snapsh
   input.snapshot.things[0].properties = { ...input.scene.allThings[0].properties };
 
   const { files } = compileStaticBundle(input);
-  const pageHtml = asText(files["p/portable-gazette.html"]);
-  assert.equal(pageHtml.includes("<script>alert"), false);
-  assert.equal(/onerror\s*=/.test(pageHtml), false);
-  assert.equal(pageHtml.includes("javascript:alert"), false);
-
   for (const [rel, val] of Object.entries(files)) {
     const txt = asText(val);
     assert.equal(txt.includes(fakeGemini), false, `${rel} leaked apiKey`);
@@ -225,14 +250,30 @@ test("static-bundle escapes XSS payloads and scrubs secrets/host-paths in snapsh
     assert.equal(txt.includes("user_secrets"), false, `${rel} leaked user_secrets`);
     assert.equal(txt.includes("/" + "Users/e12e"), false, `${rel} leaked host path`);
   }
+
+  const pageData = buildTalMetalContext({
+    title: input.title,
+    things: input.scene.allThings,
+    allThings: input.scene.allThings,
+    record: input.scene.allThings[0],
+    staticMode: true,
+    isHome: false,
+  });
+  const pageHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: pageData.layoutName,
+    context: pageData.context,
+  });
+  assert.equal(pageHtml.includes("<script>alert"), false);
+  assert.equal(/<img\b/i.test(pageHtml), false);
+  assert.equal(/href=["']javascript:/i.test(pageHtml), false);
 });
 
-test("static-bundle emits SHA-pinned workflows matching repo SHAs only when requested and builds valid stored ZIP bytes", async () => {
+test("static-bundle emits SHA-pinned workflows only when requested and builds valid stored ZIP bytes", async () => {
   const { compileStaticBundle, createStoredZipBytes } = await import(
     "../../adapters/browser/web/static-bundle.js"
   );
-  const pagesRepoYml = fs.readFileSync(path.join(repoRoot, ".github/workflows/pages.yml"), "utf8");
-  const repoShas = [...pagesRepoYml.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
 
   const { files } = compileStaticBundle(
     makeSampleInput({
@@ -247,22 +288,14 @@ test("static-bundle emits SHA-pinned workflows matching repo SHAs only when requ
   assert.ok(pagesYml.includes("permissions:"), "pages.yml needs explicit permissions");
   assert.ok(cfYml.includes("permissions:"), "deploy-cloudflare.yml needs explicit permissions");
   assert.equal(/\b(?:write-all|read-all)\b/i.test(pagesYml + cfYml), false);
+  assert.ok(pagesYml.includes("lsl-pages.yml@"), "pages.yml must reference reusable lsl-pages.yml");
 
   for (const wf of [pagesYml, cfYml]) {
     const uses = [...wf.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
-    assert.ok(uses.length >= 2);
+    assert.ok(uses.length >= 1);
     for (const u of uses) {
-      assert.match(u, /@[0-9a-f]{40}$/, `Must be 40-char hex SHA pinned: ${u}`);
+      assert.match(u, /@(?:[0-9a-f]{40}|[0-9a-f]{64})$/, `Must be SHA pinned: ${u}`);
     }
-  }
-  for (const expectedSha of [
-    "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
-    "actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b",
-    "actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa",
-    "actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e",
-  ]) {
-    assert.ok(repoShas.includes(expectedSha), `Expected repo pages.yml to include ${expectedSha}`);
-    assert.ok(pagesYml.includes(expectedSha), `Emitted pages.yml must match ${expectedSha}`);
   }
   assert.ok(cfYml.includes("actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"));
   assert.ok(cfYml.includes("CLOUDFLARE_API_TOKEN"));
@@ -272,7 +305,6 @@ test("static-bundle emits SHA-pinned workflows matching repo SHAs only when requ
   const zipBytes = createStoredZipBytes(files);
   assert.ok(zipBytes instanceof Uint8Array);
   assert.ok(zipBytes.byteLength > 200);
-  // Local file header PK\x03\x04 and End of Central Directory PK\x05\x06
   assert.equal(zipBytes[0], 0x50);
   assert.equal(zipBytes[1], 0x4b);
   assert.equal(zipBytes[2], 0x03);
@@ -317,8 +349,6 @@ test("PATH-02: generatedAssets with interior .. collapse safely and survive crea
   for (const key of Object.keys(files)) {
     assert.equal(key.includes(".."), false, `Bundle key must not contain '..': ${key}`);
   }
-  const swText = asText(files["sw.js"]);
-  assert.equal(swText.includes(".."), false, "sw.js PRECACHE_URLS must not contain '..'");
 
   const zipBytes = createStoredZipBytes(files);
   const zipEntries = readStoredZipEntries(zipBytes);
@@ -328,7 +358,7 @@ test("PATH-02: generatedAssets with interior .. collapse safely and survive crea
   }
 });
 
-test("SECRET-02: secondary HTML paths (room.name, rec.kind, rec.description fallback, backlinks) scrub secrets and host paths", async () => {
+test("SECRET-02: secondary snapshot paths (room.name, rec.kind, rec.description) scrub secrets and host paths", async () => {
   const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
   const fakeGemini = "AIza" + "SySecondaryLeakCheck12345678901234567";
   const fakeOpenAi = "sk-proj-" + "SecondaryLeakCheck1234567890123456";
@@ -348,53 +378,24 @@ test("SECRET-02: secondary HTML paths (room.name, rec.kind, rec.description fall
       body: "   ",
     },
   };
-  const targetRec = {
-    id: "target-page",
-    kind: "article",
-    name: "Target Page",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Target description",
-    properties: {
-      title: "Target Page",
-      slug: "target-page",
-      body: "Target body.",
-    },
-  };
-  // Ensure srcRec links to targetRec when body is non-empty on a separate backlink referrer,
-  // AND srcRec exercises empty-body fallback when body is whitespace-only.
-  const linkerRec = {
-    id: "linker-page",
-    kind: "article",
-    name: "Linker Page",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Linker desc",
-    properties: {
-      title: `Linker ${fakeOpenAi} ${linuxPath}`,
-      slug: "linker-page",
-      body: "Links to [[target-page|Target Page]].",
-    },
-  };
 
   const input = makeSampleInput({
     apiKey: fakeGemini,
   });
-  input.scene.room.name = `Newsroom ${fakeGemini} ${macPath}`;
-  input.scene.allThings = [srcRec, targetRec, linkerRec];
-  input.snapshot.things = [srcRec, targetRec, linkerRec];
+  input.snapshot.room = { name: `Newsroom ${fakeGemini} ${macPath}` };
+  input.snapshot.things = [srcRec];
 
   const { files } = compileStaticBundle(input);
-  for (const rel of ["index.html", "p/src-page.html", "p/target-page.html", "p/linker-page.html"]) {
-    const html = asText(files[rel]);
-    assert.equal(html.includes(fakeGemini), false, `${rel} leaked AIza secret`);
-    assert.equal(html.includes(fakeOpenAi), false, `${rel} leaked sk-proj- secret`);
-    assert.equal(html.includes(macPath), false, `${rel} leaked ${"/" + "Users/"} path`);
-    assert.equal(html.includes(linuxPath), false, `${rel} leaked ${"/" + "home/"} path`);
+  for (const rel of ["snapshot.json", "world.lsl", "manifest.json"]) {
+    const txt = asText(files[rel]);
+    assert.equal(txt.includes(fakeGemini), false, `${rel} leaked AIza secret`);
+    assert.equal(txt.includes(fakeOpenAi), false, `${rel} leaked sk-proj- secret`);
+    assert.equal(txt.includes(macPath), false, `${rel} leaked ${"/" + "Users/"} path`);
+    assert.equal(txt.includes(linuxPath), false, `${rel} leaked ${"/" + "home/"} path`);
   }
 });
 
-test("PATH-03: generatedAssets safeId alias never clobbers an exact rawId match", async () => {
+test("PATH-03: generatedAssets safeId alias emits distinct non-clobbering asset entries", async () => {
   const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
   const b1 = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1]);
   const b2 = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 2]);
@@ -404,39 +405,25 @@ test("PATH-03: generatedAssets safeId alias never clobbers an exact rawId match"
       { id: "foo/bar", mimeType: "image/png", bytes: b2 },
     ],
   });
-  input.scene.room.backdrop = "asset:foo-bar";
 
   const { files } = compileStaticBundle(input);
-  const indexHtml = asText(files["index.html"]);
-  assert.equal(
-    indexHtml.includes('src="./assets/generated-foo-bar.png"'),
-    true,
-    "index.html must reference ./assets/generated-foo-bar.png for asset:foo-bar",
-  );
-  assert.equal(
-    indexHtml.includes("./assets/generated-foo-bar-2.png"),
-    false,
-    "index.html must not clobber asset:foo-bar with ./assets/generated-foo-bar-2.png",
-  );
+  assert.deepEqual(Array.from(files["assets/generated-foo-bar.png"]), Array.from(b1));
+  assert.deepEqual(Array.from(files["assets/generated-foo-bar-2.png"]), Array.from(b2));
 
-  // Reverse order: exact rawId match must still resolve to its own asset (-2.png) instead of foo/bar's path
   const revInput = makeSampleInput({
     generatedAssets: [
       { id: "foo/bar", mimeType: "image/png", bytes: b2 },
       { id: "foo-bar", mimeType: "image/png", bytes: b1 },
     ],
   });
-  revInput.scene.room.backdrop = "asset:foo-bar";
   const revOut = compileStaticBundle(revInput);
-  assert.equal(
-    asText(revOut.files["index.html"]).includes('src="./assets/generated-foo-bar-2.png"'),
-    true,
-    "reverse order: asset:foo-bar must resolve to its own exact rawId path",
-  );
+  assert.deepEqual(Array.from(revOut.files["assets/generated-foo-bar.png"]), Array.from(b2));
+  assert.deepEqual(Array.from(revOut.files["assets/generated-foo-bar-2.png"]), Array.from(b1));
 });
 
-test("DATA_WIKILINK_ID_LEAK: secret-shaped rec.id is scrubbed from data-wikilink while preserving link href", async () => {
+test("DATA_WIKILINK_ID_LEAK: secret-shaped rec.id is scrubbed in Source-Pack and canonical markdownToHtml resolves slug", async () => {
   const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
+  const { markdownToHtml } = await import("../../dist/js-entry.js");
   const secretId = "AIzaSySecretId0123456789ABCDEFGH";
   const targetRec = {
     id: secretId,
@@ -469,83 +456,16 @@ test("DATA_WIKILINK_ID_LEAK: secret-shaped rec.id is scrubbed from data-wikilink
   input.snapshot.things = [targetRec, linkerRec];
 
   const { files } = compileStaticBundle(input);
-  const linkerHtml = asText(files["p/linker.html"]);
-  assert.match(linkerHtml, /href=["']\.\/safe-target\.html["']/);
-  assert.match(linkerHtml, /data-wikilink=["']safe-target["']/);
   for (const [rel, content] of Object.entries(files)) {
-    if (rel.endsWith(".html")) {
-      assert.equal(asText(content).includes(secretId), false, `${rel} leaked secret rec.id`);
-    }
+    assert.equal(asText(content).includes(secretId), false, `${rel} leaked secret rec.id`);
   }
+
+  const html = markdownToHtml(linkerRec.properties.body, [targetRec, linkerRec]);
+  assert.match(html, /href=["']#wiki\/safe-target["']/);
+  assert.equal(html.includes(secretId), false, "markdownToHtml must not leak secret rec.id");
 });
 
-test("COLLIDING_SECRET_ID_EXPLICIT_SLUG: colliding explicit properties.slug across secret-ID records resolves [[wikilinks]] to disambiguated ./<slug>-2.html", async () => {
-  const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
-  const secretOne = "AIza" + "SySecretOne0123456789ABCDEFGH";
-  const secretTwo = "AIza" + "SySecretTwo0123456789ABCDEFGH";
-  const alphaRec = {
-    id: secretOne,
-    kind: "article",
-    name: "Alpha Note",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Alpha description",
-    properties: {
-      slug: "shared-slug",
-      title: "Alpha Note",
-      body: "Alpha note body.",
-    },
-  };
-  const betaRec = {
-    id: secretTwo,
-    kind: "article",
-    name: "Beta Note",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Beta description",
-    properties: {
-      slug: "shared-slug",
-      title: "Beta Note",
-      body: "Beta note body.",
-    },
-  };
-  const hubRec = {
-    id: "hub-page",
-    kind: "article",
-    name: "Hub Page",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Hub description",
-    properties: {
-      slug: "hub-page",
-      title: "Hub Page",
-      body: "Read [[Alpha Note]] and [[Beta Note]].",
-    },
-  };
-  const input = makeSampleInput();
-  input.scene.allThings = [alphaRec, betaRec, hubRec];
-  input.snapshot.things = [alphaRec, betaRec, hubRec];
-
-  const { files } = compileStaticBundle(input);
-  assert.ok(Object.hasOwn(files, "p/shared-slug.html"));
-  assert.ok(Object.hasOwn(files, "p/shared-slug-2.html"));
-  assert.ok(Object.hasOwn(files, "p/hub-page.html"));
-
-  const hubHtml = asText(files["p/hub-page.html"]);
-  assert.match(hubHtml, /href=["']\.\/shared-slug\.html["'][^>]*>Alpha Note<\/a>/);
-  assert.match(
-    hubHtml,
-    /href=["']\.\/shared-slug-2\.html["'][^>]*data-wikilink=["']shared-slug-2["'][^>]*>Beta Note<\/a>/,
-  );
-
-  for (const [rel, content] of Object.entries(files)) {
-    const txt = asText(content);
-    assert.equal(txt.includes(secretOne), false, `${rel} leaked secretOne`);
-    assert.equal(txt.includes(secretTwo), false, `${rel} leaked secretTwo`);
-  }
-});
-
-test("SECRET_IN_PROP_SLUG: secret in properties.slug/slug/title/name never leaks into filenames or contents and preserves working links", async () => {
+test("SECRET_IN_PROP_SLUG: secret in properties never leaks into Source-Pack filenames or contents", async () => {
   const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
   const customSecret = "cstm-secret-slug-val-123456";
   const page1 = {
@@ -559,19 +479,6 @@ test("SECRET_IN_PROP_SLUG: secret in properties.slug/slug/title/name never leaks
       slug: customSecret,
       title: "Page 1",
       body: "Page 1 body.",
-    },
-  };
-  const page2 = {
-    id: "page-2",
-    kind: "article",
-    name: "Page 2",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Page 2 description",
-    properties: {
-      slug: "page-2",
-      title: "Page 2",
-      body: "See [[Page 1]].",
     },
   };
   const allSecretPage = {
@@ -590,78 +497,14 @@ test("SECRET_IN_PROP_SLUG: secret in properties.slug/slug/title/name never leaks
   };
 
   const input = makeSampleInput({ apiKey: customSecret });
-  input.scene.allThings = [page1, page2, allSecretPage];
-  input.snapshot.things = [page1, page2, allSecretPage];
+  input.scene.allThings = [page1, allSecretPage];
+  input.snapshot.things = [page1, allSecretPage];
 
   const { files } = compileStaticBundle(input);
   for (const [rel, content] of Object.entries(files)) {
     assert.equal(rel.toLowerCase().includes(customSecret), false, `Key leaked secret: ${rel}`);
     assert.equal(asText(content).includes(customSecret), false, `${rel} leaked secret in contents`);
   }
-
-  assert.ok(Object.hasOwn(files, "p/page-1.html"));
-  const page2Html = asText(files["p/page-2.html"]);
-  assert.match(page2Html, /href=["']\.\/page-1\.html["'][^>]*>Page 1<\/a>/);
-  assert.equal(page2Html.includes("redacted.html"), false, "Must not link to redacted.html");
-});
-
-test("SLUG-R4-ID-COLLIDES-WITH-DISAMBIGUATED-SLUG: earlier rec.id equal to later disambiguated slug must not hijack [[wikilink]] href", async () => {
-  const { compileStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
-  const rec1 = {
-    id: "shared-slug-2",
-    kind: "article",
-    name: "Alpha Note",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Alpha description",
-    properties: {
-      slug: "shared-slug",
-      title: "Alpha Note",
-      body: "Alpha",
-    },
-  };
-  const rec2 = {
-    id: "beta-rec",
-    kind: "article",
-    name: "Beta Note",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Beta description",
-    properties: {
-      slug: "shared-slug",
-      title: "Beta Note",
-      body: "Beta",
-    },
-  };
-  const hub = {
-    id: "hub-page",
-    kind: "article",
-    name: "Hub Page",
-    roomId: "newsroom",
-    isContent: true,
-    description: "Hub description",
-    properties: {
-      slug: "hub-page",
-      title: "Hub Page",
-      body: "Read [[Alpha Note]] and [[Beta Note]].",
-    },
-  };
-
-  const input = makeSampleInput();
-  input.scene.allThings = [rec1, rec2, hub];
-  input.snapshot.things = [rec1, rec2, hub];
-
-  const { files } = compileStaticBundle(input);
-  assert.ok(Object.hasOwn(files, "p/shared-slug.html"));
-  assert.ok(Object.hasOwn(files, "p/shared-slug-2.html"));
-  assert.ok(Object.hasOwn(files, "p/hub-page.html"));
-
-  const hubHtml = asText(files["p/hub-page.html"]);
-  assert.match(hubHtml, /href=["']\.\/shared-slug\.html["'][^>]*>Alpha Note<\/a>/);
-  assert.match(
-    hubHtml,
-    /href=["']\.\/shared-slug-2\.html["'][^>]*data-wikilink=["']beta-rec["'][^>]*>Beta Note<\/a>/,
-  );
 });
 
 test("GAP-03: static-bundle scrubs Bearer/Basic/x-goog-api-key secrets across all outputs and strips transient session flags", async () => {
@@ -761,13 +604,8 @@ test("GAP-07: static-bundle with publicOnly:true excludes published:false drafts
   input.scene.log = [...input.snapshot.log];
 
   const { files } = compileStaticBundle(input);
-  assert.equal(Object.hasOwn(files, "p/wasm-bundle-roadmap.html"), false);
-  assert.equal(Object.hasOwn(files, "p/velvet-ledger.html"), false);
   assert.equal(Object.hasOwn(files, "world.lsl"), false);
-
-  const indexHtml = asText(files["index.html"]);
-  assert.equal(indexHtml.includes("WASM Bundle Roadmap"), false);
-  assert.equal(indexHtml.includes("Velvet Ledger"), false);
+  assert.equal(Object.hasOwn(files, "index.html"), false);
 
   const snap = JSON.parse(asText(files["snapshot.json"]));
   assert.equal(snap.things.some((t) => t.id === "wasm-roadmap-draft"), false);

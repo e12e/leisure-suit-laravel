@@ -282,6 +282,317 @@ export async function generateAiDraft({
   });
 }
 
+function mimeTypeForStaticPath(relPath) {
+  const lower = String(relPath || "").toLowerCase();
+  if (lower.endsWith(".html")) return "text/html";
+  if (lower.endsWith(".css")) return "text/css";
+  if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".json")) return "application/json";
+  if (lower.endsWith(".xml")) return "application/xml";
+  if (lower.endsWith(".txt")) return "text/plain";
+  if (lower.endsWith(".webmanifest")) return "application/manifest+json";
+  return "";
+}
+
+export async function uploadSiteStaticBundle({
+  slug,
+  files,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const cleanSlug = encodeURIComponent(String(slug || "").trim().toLowerCase());
+  if (!cleanSlug) {
+    return { ok: false, status: 400, error: "Site slug is required." };
+  }
+  const entries = files instanceof Map ? Array.from(files.entries()) : Object.entries(files || {});
+  const payloadFiles = {};
+  for (const [rawPath, content] of entries) {
+    const relPath = String(rawPath || "").replace(/^\/+/, "");
+    if (!relPath || relPath.includes("..") || relPath.startsWith(".github/") || relPath.startsWith(".git/")) {
+      continue;
+    }
+    const contentType = mimeTypeForStaticPath(relPath);
+    if (!contentType) continue;
+    if (content instanceof Uint8Array || ArrayBuffer.isView(content)) {
+      const bytes =
+        content instanceof Uint8Array
+          ? content
+          : new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
+      payloadFiles[relPath] = {
+        content: bytesToBase64(bytes),
+        contentType,
+        encoding: "base64",
+      };
+    } else {
+      payloadFiles[relPath] = {
+        content: String(content ?? ""),
+        contentType,
+        encoding: "utf8",
+      };
+    }
+  }
+  if (Object.keys(payloadFiles).length === 0) {
+    return { ok: false, status: 400, error: "No uploadable static files in bundle." };
+  }
+  return fetchJson(`./api/sites/${cleanSlug}/static`, {
+    method: "PUT",
+    body: { files: payloadFiles },
+    fetchImpl,
+  });
+}
+
+const GH_SEGMENT_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const GH_BRANCH_RE = /^[A-Za-z0-9._/-]{1,80}$/;
+
+function scrubTokenText(text, token) {
+  let out = String(text ?? "");
+  if (typeof token === "string" && token.trim()) {
+    const trimmed = token.trim();
+    out = out.split(trimmed).join("[REDACTED]");
+  }
+  return out.replace(/\b(?:gh[pous]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b/g, "[REDACTED]");
+}
+
+async function githubApiJson(url, { method = "GET", token, body = null, fetchImpl = globalThis.fetch } = {}) {
+  if (typeof fetchImpl !== "function") {
+    return { ok: false, status: 0, json: null, error: "Fetch API unavailable." };
+  }
+  const headers = {
+    accept: "application/vnd.github+json",
+    authorization: `Bearer ${token}`,
+    "x-github-api-version": "2022-11-28",
+    ...(body !== null ? { "content-type": "application/json" } : {}),
+  };
+  let res;
+  try {
+    res = await fetchImpl(url, {
+      method,
+      headers,
+      ...(body !== null ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      json: null,
+      error: scrubTokenText(err?.message || "GitHub API request failed.", token),
+    };
+  }
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+  const rawErr = json?.message || (res.ok ? "" : `GitHub HTTP ${res.status}`);
+  return {
+    ok: Boolean(res.ok),
+    status: Number(res.status || 0),
+    json,
+    error: scrubTokenText(rawErr, token),
+  };
+}
+
+export async function commitSourcePackToGithub({
+  owner,
+  repo,
+  branch = "main",
+  token,
+  files,
+  message = "Publish LSL source pack",
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const cleanOwner = String(owner || "").trim();
+  const cleanRepo = String(repo || "").trim();
+  const cleanBranch = String(branch || "main").trim() || "main";
+  const cleanToken = String(token || "").trim();
+
+  if (!GH_SEGMENT_RE.test(cleanOwner) || cleanOwner.includes("..")) {
+    return { ok: false, status: 400, error: "Invalid GitHub owner or organization name." };
+  }
+  if (!GH_SEGMENT_RE.test(cleanRepo) || cleanRepo.includes("..")) {
+    return { ok: false, status: 400, error: "Invalid GitHub repository name." };
+  }
+  if (
+    !GH_BRANCH_RE.test(cleanBranch) ||
+    cleanBranch.includes("..") ||
+    cleanBranch.startsWith("/") ||
+    cleanBranch.endsWith("/")
+  ) {
+    return { ok: false, status: 400, error: "Invalid GitHub branch name." };
+  }
+  if (!cleanToken) {
+    return { ok: false, status: 400, error: "In-memory GitHub personal access token is required." };
+  }
+
+  const rawEntries = files instanceof Map ? Array.from(files.entries()) : Object.entries(files || {});
+  const validEntries = [];
+  for (const [rawPath, rawContent] of rawEntries) {
+    const relPath = String(rawPath || "").replace(/^\/+/, "");
+    if (
+      !relPath ||
+      relPath.includes("..") ||
+      relPath.includes("\\") ||
+      relPath.startsWith(".git/") ||
+      relPath === ".git"
+    ) {
+      return { ok: false, status: 400, error: `Invalid file path in Source-Pack: ${rawPath}` };
+    }
+    validEntries.push([relPath, rawContent]);
+  }
+  if (validEntries.length === 0) {
+    return { ok: false, status: 400, error: "Source-Pack contains no files to commit." };
+  }
+
+  const apiBase = `https://api.github.com/repos/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}`;
+  const encodedRef = cleanBranch.split("/").map(encodeURIComponent).join("/");
+
+  const refRes = await githubApiJson(`${apiBase}/git/ref/heads/${encodedRef}`, {
+    method: "GET",
+    token: cleanToken,
+    fetchImpl,
+  });
+
+  let headSha = null;
+  let baseTreeSha = null;
+  if (refRes.ok && refRes.json?.object?.sha) {
+    headSha = String(refRes.json.object.sha);
+    const commitLookup = await githubApiJson(`${apiBase}/git/commits/${encodeURIComponent(headSha)}`, {
+      method: "GET",
+      token: cleanToken,
+      fetchImpl,
+    });
+    if (commitLookup.ok && commitLookup.json?.tree?.sha) {
+      baseTreeSha = String(commitLookup.json.tree.sha);
+    }
+  } else if (refRes.status && refRes.status !== 404 && refRes.status !== 409) {
+    return { ok: false, status: refRes.status, error: refRes.error || "Could not inspect GitHub branch." };
+  }
+
+  const treeEntries = [];
+  for (const [relPath, content] of validEntries) {
+    const isBinary = content instanceof Uint8Array || ArrayBuffer.isView(content);
+    let blobBody;
+    if (isBinary) {
+      const bytes =
+        content instanceof Uint8Array
+          ? content
+          : new Uint8Array(content.buffer, content.byteOffset, content.byteLength);
+      blobBody = { content: bytesToBase64(bytes), encoding: "base64" };
+    } else {
+      blobBody = { content: String(content ?? ""), encoding: "utf-8" };
+    }
+    const blobRes = await githubApiJson(`${apiBase}/git/blobs`, {
+      method: "POST",
+      token: cleanToken,
+      body: blobBody,
+      fetchImpl,
+    });
+    if (!blobRes.ok || !blobRes.json?.sha) {
+      return {
+        ok: false,
+        status: blobRes.status || 502,
+        error: blobRes.error || `Failed to create GitHub blob for ${relPath}.`,
+      };
+    }
+    treeEntries.push({
+      path: relPath,
+      mode: "100644",
+      type: "blob",
+      sha: blobRes.json.sha,
+    });
+  }
+
+  const treeRes = await githubApiJson(`${apiBase}/git/trees`, {
+    method: "POST",
+    token: cleanToken,
+    body: {
+      ...(baseTreeSha ? { base_tree: baseTreeSha } : {}),
+      tree: treeEntries,
+    },
+    fetchImpl,
+  });
+  if (!treeRes.ok || !treeRes.json?.sha) {
+    return {
+      ok: false,
+      status: treeRes.status || 502,
+      error: treeRes.error || "Failed to create GitHub tree.",
+    };
+  }
+
+  const commitRes = await githubApiJson(`${apiBase}/git/commits`, {
+    method: "POST",
+    token: cleanToken,
+    body: {
+      message: String(message || "Publish LSL source pack"),
+      tree: treeRes.json.sha,
+      ...(headSha ? { parents: [headSha] } : {}),
+    },
+    fetchImpl,
+  });
+  if (!commitRes.ok || !commitRes.json?.sha) {
+    return {
+      ok: false,
+      status: commitRes.status || 502,
+      error: commitRes.error || "Failed to create GitHub commit.",
+    };
+  }
+  const newCommitSha = String(commitRes.json.sha);
+
+  const updateRefRes = headSha
+    ? await githubApiJson(`${apiBase}/git/refs/heads/${encodedRef}`, {
+        method: "PATCH",
+        token: cleanToken,
+        body: { sha: newCommitSha, force: false },
+        fetchImpl,
+      })
+    : await githubApiJson(`${apiBase}/git/refs`, {
+        method: "POST",
+        token: cleanToken,
+        body: { ref: `refs/heads/${cleanBranch}`, sha: newCommitSha },
+        fetchImpl,
+      });
+  if (!updateRefRes.ok) {
+    return {
+      ok: false,
+      status: updateRefRes.status || 502,
+      error: updateRefRes.error || "Failed to update GitHub branch ref.",
+    };
+  }
+
+  let destinationUrl = `https://${cleanOwner}.github.io/${cleanRepo}`;
+  const pagesCreateRes = await githubApiJson(`${apiBase}/pages`, {
+    method: "POST",
+    token: cleanToken,
+    body: { build_type: "workflow" },
+    fetchImpl,
+  });
+  if (pagesCreateRes.ok && typeof pagesCreateRes.json?.html_url === "string" && pagesCreateRes.json.html_url) {
+    destinationUrl = pagesCreateRes.json.html_url;
+  } else {
+    const pagesGetRes = await githubApiJson(`${apiBase}/pages`, {
+      method: "GET",
+      token: cleanToken,
+      fetchImpl,
+    });
+    if (pagesGetRes.ok && typeof pagesGetRes.json?.html_url === "string" && pagesGetRes.json.html_url) {
+      destinationUrl = pagesGetRes.json.html_url;
+    }
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    commitSha: newCommitSha,
+    treeSha: String(treeRes.json.sha),
+    destinationUrl,
+    fileCount: treeEntries.length,
+    branch: cleanBranch,
+  };
+}
+
 export async function deploySite({
   slug,
   target,

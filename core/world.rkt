@@ -116,7 +116,7 @@
                     subtitle default-mode default-scope theme map-title soundtrack status-kinds
                     understand-rules design companion-prompt deploy-surface template
                     slot-overrides layout-bindings transclusions stage-links allow-policies
-                    splash)
+                    splash templates-dir template-pack)
   #:transparent
   #:constructor-name make-world-spec-raw)
 
@@ -138,12 +138,14 @@
                          [transclusions '()]
                          [stage-links '()]
                          [allow-policies '()]
-                         [splash #f])
+                         [splash #f]
+                         [templates-dir ""]
+                         [template-pack ""])
   (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
                        subtitle default-mode default-scope theme map-title soundtrack status-kinds
                        understand-rules design companion-prompt deploy-surface template
                        slot-overrides layout-bindings transclusions stage-links allow-policies
-                       splash))
+                       splash templates-dir template-pack))
 
 ;; ---------------------------------------------------------------------------
 ;; Xanadu Reference Validators & Parsers (Pure Portable #lang racket/base)

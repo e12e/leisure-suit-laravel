@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-import {
-  generateClientMonogramSvg,
-  resolveStandardWebCss,
-  renderStandardWebHomeHtml,
-  renderStandardWebPageHtml,
-} from "../../adapters/edge/cloudflare/src/edge/render-standard-web.js";
 import { buildStaticBundle } from "../../adapters/browser/web/static-bundle.js";
+import { buildTalMetalContext, renderSiteWithTalMetal } from "../../dist/js-entry.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "../..");
 
 const FORBIDDEN_LEAKAGE_PATTERNS = [
   /Leisure Suit Laravel/i,
@@ -173,224 +176,106 @@ function assertNoLeakage(text, label) {
   assert.equal(/@[a-z0-9_]+\/[a-z0-9-]+/i.test(text), false, `${label} leaked @handle/slug`);
 }
 
-test("generateClientMonogramSvg and resolveStandardWebCss sanitize inputs and omit LSL/STATIC branding", () => {
-  const svg = generateClientMonogramSvg("Northwind Studio", "#0f766e");
-  assert.match(svg, /^<svg\s/);
-  assert.match(svg, />NS</);
-  assert.match(svg, /fill="#0f766e"/);
-  assert.equal(/\bLSL\b/i.test(svg), false);
-  assert.equal(/\bSTATIC\b/i.test(svg), false);
-
-  const fallbackSvg = generateClientMonogramSvg("Acme", 'red" onclick="alert(1)');
-  assert.match(fallbackSvg, /fill="#1456b8"/);
-  assert.equal(fallbackSvg.includes("onclick"), false);
-  assert.match(fallbackSvg, />AC</);
-
-  for (const preset of ["clean-business", "editorial", "minimal-studio"]) {
-    const css = resolveStandardWebCss(preset, "#1456b8");
-    assert.ok(css.includes("color-scheme: light dark;"));
-    assert.ok(css.includes(".services-grid"));
-    assert.ok(css.includes("max-inline-size: 65ch"));
-  }
-  const safeCss = resolveStandardWebCss("editorial", "javascript:alert(1)");
-  assert.equal(safeCss.includes("javascript:"), false);
-});
-
-test("renderStandardWebHomeHtml and renderStandardWebPageHtml produce clean white-label HTML with zero leakage", () => {
+test("Edge V8 SSR standard-web module is removed cleanly (AOT build-app + TAL/METAL handle rendering)", () => {
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, "adapters/edge/cloudflare/src/edge/render-standard-web.js")),
+    false,
+    "render-standard-web.js must be deleted in Phase 3A",
+  );
   const { pages, services } = makeClientWorldData();
-  const homeHtml = renderStandardWebHomeHtml({
+  const publicPages = pages.filter((p) => p.properties.published !== false);
+  const homeCtx = buildTalMetalContext({
     title: "Northwind Studio",
     subtitle: "Independent Design & Web Engineering",
     intro: "We design fast, accessible websites and digital products for small teams.",
-    baseSitePath: "/u/northwind/site",
-    pages,
-    services,
-    ctaLabel: "Explore Services",
-    ctaUrl: "/u/northwind/site/p/services",
-    contactEmail: "hello@northwind.example",
-    themePreset: "editorial",
-    brandAccent: "#0f766e",
-    copyrightName: "Northwind Studio LLC",
-    updatedAt: "2026-12-08T00:00:00Z",
+    staticMode: true,
+    isHome: true,
+    things: [...publicPages, ...services.filter((s) => s.properties.published !== false)],
+    allThings: [...publicPages, ...services.filter((s) => s.properties.published !== false)],
+    record: publicPages[1],
   });
-
-  assertNoLeakage(homeHtml, "renderStandardWebHomeHtml");
-  assert.ok(homeHtml.includes('<meta name="description"'));
-  assert.ok(homeHtml.includes('property="og:title"'));
-  assert.ok(homeHtml.includes('property="og:description"'));
-  assert.ok(homeHtml.includes('property="og:type" content="website"'));
-  assert.ok(homeHtml.includes('rel="icon" href="data:image/svg+xml,'));
-  assert.ok(homeHtml.includes('href="/u/northwind/site" aria-current="page"'));
-  assert.ok(homeHtml.includes('href="/u/northwind/site/p/services"'));
-  assert.ok(homeHtml.includes('href="/u/northwind/site/p/about"'));
-  assert.ok(homeHtml.includes('href="/u/northwind/site/p/contact"'));
+  const homeHtml = renderSiteWithTalMetal({
+    designKey: "corporate-page",
+    layoutName: homeCtx.layoutName,
+    context: homeCtx.context,
+  });
+  assertNoLeakage(homeHtml, "TAL/METAL standard-web index.html");
+  assert.ok(homeHtml.includes("Northwind Studio"));
+  assert.ok(homeHtml.includes("Website Design"));
   assert.equal(homeHtml.includes("Unpublished Pricing Notes"), false);
   assert.equal(homeHtml.includes("Unpublished Service"), false);
-  assert.ok(homeHtml.includes("Website Design"));
-  assert.ok(homeHtml.includes("From $2,400"));
-  assert.ok(homeHtml.includes("Performance Audit"));
-  assert.ok(homeHtml.includes("Built for the Open Web"));
-  assert.ok(homeHtml.includes("Northwind Studio LLC"));
-  assert.ok(homeHtml.includes("mailto:hello@northwind.example"));
-
-  // Check nav ordering (Home -> Services -> About -> Contact)
-  const navStart = homeHtml.indexOf("<nav");
-  const navEnd = homeHtml.indexOf("</nav>");
-  const navSection = homeHtml.slice(navStart, navEnd);
-  assert.ok(navSection.indexOf(">Home<") < navSection.indexOf(">Services<"));
-  assert.ok(navSection.indexOf(">Services<") < navSection.indexOf(">About<"));
-  assert.ok(navSection.indexOf(">About<") < navSection.indexOf(">Contact<"));
-
-  // Subpage rendering + rootRelativeLinks mode
-  const servicesPage = pages.find((p) => p.id === "services-overview");
-  const subHtml = renderStandardWebPageHtml({
-    title: "Northwind Studio",
-    pages,
-    page: servicesPage,
-    contactEmail: "hello@northwind.example",
-    themePreset: "clean-business",
-    copyrightName: "Northwind Studio LLC",
-    rootRelativeLinks: true,
-  });
-
-  assertNoLeakage(subHtml, "renderStandardWebPageHtml");
-  assert.ok(subHtml.includes("Studio Services"));
-  assert.ok(subHtml.includes('href="./index.html"'));
-  assert.ok(subHtml.includes('href="./services.html" aria-current="page"'));
-  assert.ok(subHtml.includes('href="./contact.html"'));
-  assert.ok(subHtml.includes('href="./assets/favicon.svg"'));
 });
 
-test("buildStaticBundle with sitePresentation: standard-web emits white-label root files, SEO metadata, CNAME, and omits world.lsl & snapshot.json", () => {
+test("AOT build-app --target web on examples/client-homepage.lsl emits white-label relative HTML, sitemap.xml, feed.xml, robots.txt, and zero JS", { skip: process.env.LSL_CI_NODE_ONLY === "1" }, () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "lsl-client-aot-"));
+  try {
+    const useNodeLauncher = process.platform === "win32";
+    execFileSync(
+      useNodeLauncher ? process.execPath : "sh",
+      [
+        path.join(repoRoot, useNodeLauncher ? "scripts/run-racket.mjs" : "scripts/run-racket.sh"),
+        "racket",
+        path.join(repoRoot, "scripts/build-app.rkt"),
+        "--world",
+        path.join(repoRoot, "examples/client-homepage.lsl"),
+        "--target",
+        "web",
+        "--base-url",
+        "https://northwind.example",
+        "--out",
+        outDir,
+      ],
+      { cwd: repoRoot, encoding: "utf8" },
+    );
+
+    for (const expected of [
+      "index.html",
+      "p/home.html",
+      "p/website-design.html",
+      "robots.txt",
+      "sitemap.xml",
+      "feed.xml",
+      "assets/favicon.svg",
+    ]) {
+      assert.ok(fs.existsSync(path.join(outDir, expected)), `Missing AOT file: ${expected}`);
+    }
+    assert.ok(fs.readFileSync(path.join(outDir, "robots.txt"), "utf8").includes("https://northwind.example/sitemap.xml"));
+    assert.ok(fs.readFileSync(path.join(outDir, "sitemap.xml"), "utf8").includes("https://northwind.example/index.html"));
+    for (const rel of ["index.html", "p/home.html", "p/website-design.html"]) {
+      const html = fs.readFileSync(path.join(outDir, rel), "utf8");
+      assertNoLeakage(html, rel);
+      assert.equal(HTML_ABS_RE.test(html), false, `${rel} must use strictly relative URLs`);
+      assert.equal(CSS_ABS_RE.test(html), false, `${rel} CSS must use strictly relative URLs`);
+      assert.equal(/<script\b/i.test(html), false, `${rel} must be zero-script`);
+    }
+  } finally {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test("buildStaticBundle emits Source-Pack (manifest.json, .nojekyll, snapshot.json, world.lsl) and filters unpublished drafts when publicOnly:true", () => {
   const { pages, services, sitePass } = makeClientWorldData();
   const allThings = [...pages, ...services, sitePass];
 
-  const { files, manifest } = buildStaticBundle({
+  const pubOut = buildStaticBundle({
     title: "Northwind Studio",
-    subtitle: "Independent Design & Web Engineering",
-    intro: "We design fast, accessible websites and digital products for small teams.",
-    sitePresentation: "standard-web",
-    themePreset: "editorial",
-    brandAccent: "#0f766e",
-    ctaLabel: "View Services",
-    ctaUrl: "./services.html",
-    contactEmail: "hello@northwind.example",
-    copyrightName: "Northwind Studio LLC",
-    customDomain: "northwind.example",
-    lslSource: 'Title is "Northwind Studio".\n',
-    scene: {
-      title: "Northwind Studio",
-      allThings,
-    },
-    snapshot: {
-      title: "Northwind Studio",
-      things: allThings,
-    },
-  });
-
-  // Expected files emitted
-  for (const expected of [
-    "index.html",
-    "services.html",
-    "about.html",
-    "contact.html",
-    "robots.txt",
-    "sitemap.xml",
-    "CNAME",
-    "assets/favicon.svg",
-    "assets/pwa-icon.svg",
-    "manifest.webmanifest",
-    "sw.js",
-  ]) {
-    assert.ok(Object.hasOwn(files, expected), `Missing expected file: ${expected}`);
-  }
-
-  // Omitted files in standard-web mode
-  assert.equal(Object.hasOwn(files, "world.lsl"), false, "world.lsl must be omitted");
-  assert.equal(Object.hasOwn(files, "snapshot.json"), false, "snapshot.json must be omitted");
-  assert.equal(Object.hasOwn(files, "internal-draft.html"), false, "unpublished draft must be omitted");
-  assert.equal(
-    Object.keys(files).some((k) => k.startsWith("p/")),
-    false,
-    "standard-web must emit root <slug>.html rather than p/<slug>.html",
-  );
-
-  // Clean monogram SVG without LSL STATIC
-  const faviconSvg = files["assets/favicon.svg"];
-  const pwaSvg = files["assets/pwa-icon.svg"];
-  assert.equal(faviconSvg, pwaSvg);
-  assert.match(faviconSvg, />NS</);
-  assert.equal(/\bLSL\b/i.test(faviconSvg), false);
-  assert.equal(/\bSTATIC\b/i.test(faviconSvg), false);
-
-  // CNAME, robots.txt, sitemap.xml
-  assert.equal(files["CNAME"], "northwind.example\n");
-  assert.ok(files["robots.txt"].includes("Sitemap: https://northwind.example/sitemap.xml"));
-  assert.ok(files["sitemap.xml"].includes("<loc>https://northwind.example/</loc>"));
-  assert.ok(files["sitemap.xml"].includes("<loc>https://northwind.example/services.html</loc>"));
-  assert.ok(files["sitemap.xml"].includes("<loc>https://northwind.example/about.html</loc>"));
-  assert.ok(files["sitemap.xml"].includes("<loc>https://northwind.example/contact.html</loc>"));
-
-  // Check HTML pages for cleanliness, zero Site Pass leakage, zero absolute URLs
-  for (const htmlFile of ["index.html", "services.html", "about.html", "contact.html"]) {
-    const html = files[htmlFile];
-    assertNoLeakage(html, htmlFile);
-    assert.equal(HTML_ABS_RE.test(html), false, `${htmlFile} must use strictly relative URLs`);
-    assert.equal(CSS_ABS_RE.test(html), false, `${htmlFile} CSS must use strictly relative URLs`);
-    assert.equal(html.includes("Site Pass"), false, `${htmlFile} must filter out Site Pass prop`);
-  }
-
-  const indexHtml = files["index.html"];
-  assert.ok(indexHtml.includes('href="./services.html"'));
-  assert.ok(indexHtml.includes("Website Design"));
-  assert.ok(indexHtml.includes("Performance Audit"));
-  assert.ok(indexHtml.includes("Built for the Open Web"));
-  assert.equal(indexHtml.includes("Unpublished Service"), false);
-
-  // Clean manifest
-  assert.equal(manifest.name, "Northwind Studio");
-  assert.equal(manifest.icons[0].src, "./assets/pwa-icon.svg");
-});
-
-test("buildStaticBundle standard-web omits CNAME when customDomain is missing or invalid and preserves legacy mode", () => {
-  const { pages, services, sitePass } = makeClientWorldData();
-  const allThings = [...pages, ...services, sitePass];
-
-  // Invalid customDomain rejected & no CNAME
-  const noDomainOut = buildStaticBundle({
-    title: "Northwind Studio",
-    sitePresentation: "standard-web",
-    customDomain: "https://northwind.example/bad",
+    publicOnly: true,
     scene: { title: "Northwind Studio", allThings },
     snapshot: { title: "Northwind Studio", things: allThings },
   });
-  assert.equal(Object.hasOwn(noDomainOut.files, "CNAME"), false);
-  assert.ok(noDomainOut.files["robots.txt"].includes("Sitemap: ./sitemap.xml"));
-  assert.ok(noDomainOut.files["sitemap.xml"].includes("<loc>./</loc>"));
-  assert.ok(noDomainOut.files["sitemap.xml"].includes("<loc>./services.html</loc>"));
+  assert.ok(Object.hasOwn(pubOut.files, "manifest.json"));
+  assert.ok(Object.hasOwn(pubOut.files, ".nojekyll"));
+  assert.ok(Object.hasOwn(pubOut.files, "snapshot.json"));
+  assert.equal(Object.hasOwn(pubOut.files, "world.lsl"), false);
+  assert.equal(Object.hasOwn(pubOut.files, "index.html"), false);
+  assert.equal(pubOut.files["snapshot.json"].includes("Unpublished Pricing Notes"), false);
 
-  // includeSourceFiles: true restores snapshot.json and world.lsl when explicitly requested
-  const withSrcOut = buildStaticBundle({
-    title: "Northwind Studio",
-    sitePresentation: "standard-web",
-    includeSourceFiles: true,
-    lslSource: 'Title is "Northwind Studio".\n',
-    scene: { title: "Northwind Studio", allThings },
-    snapshot: { title: "Northwind Studio", things: allThings },
-  });
-  assert.ok(Object.hasOwn(withSrcOut.files, "snapshot.json"));
-  assert.ok(Object.hasOwn(withSrcOut.files, "world.lsl"));
-
-  // Legacy default mode unchanged
-  const legacyOut = buildStaticBundle({
+  const srcOut = buildStaticBundle({
     title: "Northwind Studio",
     lslSource: 'Title is "Northwind Studio".\n',
     scene: { title: "Northwind Studio", allThings },
     snapshot: { title: "Northwind Studio", things: allThings },
   });
-  assert.ok(Object.hasOwn(legacyOut.files, "p/home.html"));
-  assert.ok(Object.hasOwn(legacyOut.files, "p/services.html"));
-  assert.ok(Object.hasOwn(legacyOut.files, "snapshot.json"));
-  assert.ok(Object.hasOwn(legacyOut.files, "world.lsl"));
-  assert.ok(legacyOut.files["assets/pwa-icon.svg"].includes("STATIC"));
+  assert.ok(Object.hasOwn(srcOut.files, "snapshot.json"));
+  assert.ok(Object.hasOwn(srcOut.files, "world.lsl"));
 });

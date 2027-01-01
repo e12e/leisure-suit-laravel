@@ -3874,11 +3874,25 @@ async function initApp() {
       if (!loading) {
         loading = (async () => {
           try {
-            const [{ createComputerScreenController }, staticBundleMod] = await Promise.all([
+            const [{ createComputerScreenController }, _staticBundleMod, jsEntryMod] = await Promise.all([
               import("./computer-ui.js"),
               import("./static-bundle.js").catch(() => null),
+              typeof globalThis.__lslTalMetalRenderer === "function" &&
+              typeof globalThis.__lslShopTalRenderer === "function"
+                ? Promise.resolve(null)
+                : import("./js-entry.js").catch(() => null),
             ]);
-            const compileStaticBundle = staticBundleMod?.compileStaticBundle;
+            if (jsEntryMod) {
+              if (typeof jsEntryMod.renderSiteWithTalMetal === "function") {
+                globalThis.__lslTalMetalRenderer = jsEntryMod.renderSiteWithTalMetal;
+              }
+              if (typeof jsEntryMod.buildTalMetalContext === "function") {
+                globalThis.__lslTalMetalContextBuilder = jsEntryMod.buildTalMetalContext;
+              }
+              if (typeof jsEntryMod.renderShopTalPage === "function") {
+                globalThis.__lslShopTalRenderer = jsEntryMod.renderShopTalPage;
+              }
+            }
             instance = createComputerScreenController({
               dialogEl: dom.computerDialog,
               titleEl: dom.computerDialogTitle,
@@ -3925,29 +3939,102 @@ async function initApp() {
               onPreviewPatch: (patch) => previewPatchInSandbox(patch),
               onSearchWorld: (queryText) => appState.transport?.searchWorld?.(queryText),
               renderDesignPreviewHtml: (sceneArg, optsArg = {}) => {
-                if (typeof compileStaticBundle !== "function") return "";
                 const opts =
                   optsArg && typeof optsArg === "object" && Object.keys(optsArg).length > 0
                     ? optsArg
                     : sceneArg || {};
-                const targetScene = optsArg && typeof optsArg === "object" ? sceneArg : opts.scene;
-                const modeDesign =
-                  opts.mode === "vintage-web-1996"
-                    ? "vintage-web-1996"
-                    : opts.mode === "vintage-crt"
-                      ? "vintage-crt"
-                      : opts.design || "";
+                const targetScene =
+                  (optsArg && typeof optsArg === "object" ? sceneArg : opts.scene) || appState.scene || {};
+                const bp = opts.blueprint || appState.blueprint || {};
+                const customTemplateHtml = String(opts.customTemplateHtml || "").trim();
+                const rawMode = String(opts.mode || "").trim();
+                if ((rawMode === "vintage-web-1996" || rawMode === "vintage-crt") && !customTemplateHtml) {
+                  return "";
+                }
+                const modeDesign = String(
+                  opts.design || targetScene.design || bp.design || "",
+                ).trim();
+                const templatePack = String(
+                  opts.templatePack || bp.templatePack || targetScene.templatePack || "",
+                ).trim().toLowerCase();
+                const talRenderFn =
+                  typeof globalThis.__lslTalMetalRenderer === "function"
+                    ? globalThis.__lslTalMetalRenderer
+                    : typeof jsEntryMod?.renderSiteWithTalMetal === "function"
+                      ? jsEntryMod.renderSiteWithTalMetal
+                      : null;
+                const talContextFn =
+                  typeof globalThis.__lslTalMetalContextBuilder === "function"
+                    ? globalThis.__lslTalMetalContextBuilder
+                    : typeof jsEntryMod?.buildTalMetalContext === "function"
+                      ? jsEntryMod.buildTalMetalContext
+                      : null;
+                const shopRenderFn =
+                  typeof globalThis.__lslShopTalRenderer === "function"
+                    ? globalThis.__lslShopTalRenderer
+                    : typeof jsEntryMod?.renderShopTalPage === "function"
+                      ? jsEntryMod.renderShopTalPage
+                      : null;
                 try {
-                  const bundle = compileStaticBundle({
-                    scene: targetScene || appState.scene,
-                    blueprint: opts.blueprint || appState.blueprint,
-                    design: modeDesign,
-                    themePreset: modeDesign,
-                    customTemplateHtml: opts.customTemplateHtml || "",
-                    sitePresentation: opts.sitePresentation || "",
-                  });
-                  const html = bundle?.files?.["index.html"] || "";
-                  return String(html).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+                  let html = "";
+                  if ((templatePack === "shop" || modeDesign === "catalog-store") && !customTemplateHtml && typeof shopRenderFn === "function") {
+                    const siteTitle = targetScene.title || bp.title || "Storefront";
+                    html = shopRenderFn("catalog.html", {
+                      site: {
+                        title: siteTitle,
+                        subtitle: targetScene.subtitle || bp.subtitle || "",
+                        homeHref: "./index.html",
+                        orderHref: "./order.html",
+                        wishlistHref: "./wishlist.html",
+                        accountHref: "./account.html",
+                        architectureHref: "./architecture.html",
+                      },
+                      page: {
+                        docTitle: siteTitle,
+                        title: siteTitle,
+                        intro: targetScene.intro || bp.intro || "",
+                      },
+                    });
+                  } else if (typeof talRenderFn === "function") {
+                    const allThings = Array.isArray(targetScene.allThings)
+                      ? targetScene.allThings
+                      : Array.isArray(targetScene.things)
+                        ? targetScene.things
+                        : [];
+                    const talData =
+                      typeof talContextFn === "function"
+                        ? talContextFn({
+                            title: targetScene.title || bp.title || "Site Preview",
+                            subtitle: targetScene.subtitle || bp.subtitle || "",
+                            intro: targetScene.intro || bp.intro || "",
+                            things: allThings,
+                            allThings,
+                            routes: Array.isArray(bp.routes) ? bp.routes : [],
+                            revisions: [],
+                            siteVersion: 1,
+                            slotOverrides: bp.slotOverrides || {},
+                            layoutBindings: bp.layoutBindings || {},
+                            staticMode: true,
+                            isHome: true,
+                          })
+                        : null;
+                    html = talRenderFn({
+                      templateName: opts.template || bp.template || targetScene.template || "",
+                      customTemplateHtml,
+                      designKey: modeDesign,
+                      layoutName: talData?.layoutName || "landing",
+                      context: talData?.context || {
+                        site: {
+                          title: targetScene.title || bp.title || "Site Preview",
+                          subtitle: targetScene.subtitle || bp.subtitle || "",
+                          intro: targetScene.intro || bp.intro || "",
+                        },
+                      },
+                      slotOverrides: bp.slotOverrides || {},
+                      layoutBindings: bp.layoutBindings || {},
+                    });
+                  }
+                  return String(html || "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
                 } catch {
                   return "";
                 }
@@ -4274,6 +4361,18 @@ window.lslApp = {
   openVoiceoverRecorder: (opts) => appState.mediaCapture?.openVoiceoverRecorder?.(opts),
   openPhotoCapture: (opts) => appState.mediaCapture?.openPhotoCapture?.(opts),
   getMediaCaptureController: () => appState.mediaCapture,
+  renderSiteWithTalMetal: (opts) =>
+    typeof globalThis.__lslTalMetalRenderer === "function"
+      ? globalThis.__lslTalMetalRenderer(opts)
+      : "",
+  buildTalMetalContext: (opts) =>
+    typeof globalThis.__lslTalMetalContextBuilder === "function"
+      ? globalThis.__lslTalMetalContextBuilder(opts)
+      : null,
+  renderShopTalPage: (tpl, ctx, opts) =>
+    typeof globalThis.__lslShopTalRenderer === "function"
+      ? globalThis.__lslShopTalRenderer(tpl, ctx, opts)
+      : "",
   markdownExcerpt: (md, maxLen) =>
     typeof appState.transport?.markdownExcerpt === "function"
       ? appState.transport.markdownExcerpt(md, maxLen)

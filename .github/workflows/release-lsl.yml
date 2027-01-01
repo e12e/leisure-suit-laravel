@@ -1,0 +1,106 @@
+name: Release lsl CLI
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-lsl-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+            arch: x64
+          - os: macos-latest
+            platform: darwin-arm64
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Racket 9.3
+        uses: Bogdanp/setup-racket@8889db76ff6cdc86df8aa09fdd1729cd090b7144 # v1.16
+        with:
+          architecture: ${{ matrix.arch }}
+          distribution: 'full'
+          variant: 'CS'
+          version: '9.3'
+
+      - name: Cache Racket user addon packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/share/racket
+          key: ${{ runner.os }}-racket-cli-pkgs-v1-${{ hashFiles('info.rkt') }}
+
+      - name: Install Racket package dependencies
+        run: |
+          if ! raco pkg show --user | grep -q 'ollama'; then
+            raco pkg install --auto --batch ollama
+          fi
+          if ! raco pkg show --user | grep -q 'html-parsing'; then
+            raco pkg install --auto --batch html-parsing
+          fi
+
+      - name: Link local lsl package
+        run: |
+          if raco pkg show --user | grep -q 'leisure-suit-laravel'; then
+            raco pkg remove --no-setup --batch leisure-suit-laravel
+          fi
+          raco pkg install --link --auto --batch --name leisure-suit-laravel "$GITHUB_WORKSPACE"
+
+      - name: Build and smoke-test standalone lsl CLI
+        run: racket scripts/build-cli.rkt --out dist-cli/lsl
+
+      - name: Package release tarball and SHA256
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p release-assets
+          tar -C dist-cli -czf "release-assets/lsl-${PLATFORM}.tar.gz" lsl
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd release-assets && sha256sum "lsl-${PLATFORM}.tar.gz" > "SHA256SUMS-${PLATFORM}.txt")
+          else
+            (cd release-assets && shasum -a 256 "lsl-${PLATFORM}.tar.gz" > "SHA256SUMS-${PLATFORM}.txt")
+          fi
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lsl-${{ matrix.platform }}
+          path: release-assets/
+          retention-days: 7
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: release-staging
+          merge-multiple: true
+
+      - name: Merge SHA256SUMS
+        run: |
+          cat release-staging/SHA256SUMS-*.txt | sort > release-staging/SHA256SUMS.txt
+          rm -f release-staging/SHA256SUMS-*.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631 # v2.2.2
+        with:
+          generate_release_notes: true
+          files: |
+            release-staging/lsl-*.tar.gz
+            release-staging/SHA256SUMS.txt

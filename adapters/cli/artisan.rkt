@@ -1,6 +1,7 @@
 #lang racket/base
 
-(require racket/cmdline
+(require (for-syntax racket/base racket/path racket/port)
+         racket/cmdline
          racket/file
          racket/path
          racket/port
@@ -10,7 +11,7 @@
          setup/dirs
          json
          db
-         (except-in "../../core/world.rkt" world-spec)
+         "../../core/world.rkt"
          "../../core/actions.rkt"
          "../../core/rulebooks.rkt"
          "../../core/parser.rkt"
@@ -20,26 +21,71 @@
          "../../core/tal-metal.rkt"
          "../../core/tal-context.rkt"
          "../../core/tal-builtins.rkt"
-         "../server/db.rkt"
-         (rename-in "../../examples/leftys-crud-bar.lsl"
-                    [world-spec default-world-spec]))
+         "../../core/tal-render.rkt"
+         "../../packs/shop/templates.rkt"
+         "../../packs/shop/render.rkt"
+         (only-in "../../lang/reader.rkt" resolve-world-templates-dir)
+         "../server/db.rkt")
+
+(define-syntax (include-default-lsl-source stx)
+  (define src (syntax-source stx))
+  (define base-dir
+    (cond
+      [(path? src) (or (path-only src) (current-directory))]
+      [(string? src) (or (path-only (string->path src)) (current-directory))]
+      [else (current-directory)]))
+  (define full-path (build-path base-dir 'up 'up "examples" "leftys-crud-bar.lsl"))
+  (define content
+    (call-with-input-file full-path
+      (lambda (in) (port->string in))))
+  (datum->syntax stx content))
+
+(define default-world-spec
+  (lsl-compile-result-spec (compile-lsl-source (include-default-lsl-source))))
 
 (provide
  format-route-table
- run-artisan)
+ run-artisan
+ default-world-spec
+ extract-world-arg
+ cmd-route-list
+ cmd-migrate
+ cmd-tinker
+ cmd-serve
+ cmd-export
+ cmd-import
+ cmd-format
+ cmd-render-site)
 
 (define default-db-path "lsl-world.sqlite")
 
-(define-runtime-path repo-root "../..")
-(define-runtime-path server-main-path "../server/main.rkt")
+(define-runtime-path artisan-self "artisan.rkt")
+
+(define (detect-repo-root)
+  (define candidates
+    (filter values
+            (list (with-handlers ([exn:fail? (lambda (_) #f)])
+                    (define p (collection-file-path "info.rkt" "lsl" #:fail (lambda (_) #f)))
+                    (and p (path-only p)))
+                  (with-handlers ([exn:fail? (lambda (_) #f)])
+                    (simplify-path (build-path (path-only artisan-self) 'up 'up)))
+                  (with-handlers ([exn:fail? (lambda (_) #f)])
+                    (simple-form-path (current-directory))))))
+  (for/first ([c (in-list candidates)]
+              #:when (and (path? c)
+                          (directory-exists? c)
+                          (file-exists? (build-path c "info.rkt"))
+                          (directory-exists? (build-path c "core"))))
+    c))
 
 (define (resolve-world-path raw-path)
   (unless (and (string? raw-path) (not (string=? (str-trim raw-path) "")))
     (raise-user-error 'artisan "World file path must be a non-empty string."))
   (define cwd-candidate (simple-form-path raw-path))
+  (define repo-root (detect-repo-root))
   (cond
     [(file-exists? cwd-candidate) cwd-candidate]
-    [(relative-path? raw-path)
+    [(and repo-root (relative-path? raw-path))
      (define repo-candidate (simple-form-path (build-path repo-root raw-path)))
      (if (file-exists? repo-candidate)
          repo-candidate
@@ -418,9 +464,13 @@
      (serve-fn #:spec spec #:port port #:db db-path)
      0]
     [else
+     (define repo-root (detect-repo-root))
+     (define server-main-path
+       (and repo-root (simple-form-path (build-path repo-root "adapters" "server" "main.rkt"))))
      (define start-fn
        (with-handlers ([exn:fail? (lambda (_e) #f)])
-         (and (file-exists? server-main-path)
+         (and server-main-path
+              (file-exists? server-main-path)
               (dynamic-require server-main-path 'run-server (lambda () #f)))))
      (cond
        [(procedure? start-fn)
@@ -640,7 +690,61 @@
 ;; TAL/METAL Site HTML Rendering (artisan render:site)
 ;; ---------------------------------------------------------------------------
 
-(define (cmd-render-site args spec out _err)
+(define (artisan-path-prefix? prefix-parts full-parts)
+  (let loop ([ps prefix-parts] [fs full-parts])
+    (cond
+      [(null? ps) #t]
+      [(null? fs) #f]
+      [(equal? (car ps) (car fs)) (loop (cdr ps) (cdr fs))]
+      [else #f])))
+
+(define (artisan-load-world-templates spec world-dir)
+  (define pack-name (string-downcase (string-trim (or (world-spec-template-pack spec) ""))))
+  (define pack-registry (hash "shop" shop-tal-templates))
+  (define pack-templates (resolve-pack-templates pack-name pack-registry))
+  (unless pack-templates
+    (raise-user-error 'render:site "Unknown Template pack: ~s" (world-spec-template-pack spec)))
+  (define base-templates
+    (merge-tal-templates builtin-tal-templates pack-templates))
+  (define raw-tdir (string-trim (or (world-spec-templates-dir spec) "")))
+  (if (string=? raw-tdir "")
+      base-templates
+      (let* ([root-dir (or world-dir (current-directory))]
+             [resolved-dir (resolve-world-templates-dir root-dir raw-tdir)]
+             [real-root (resolve-path (simple-form-path root-dir))]
+             [root-parts (explode-path real-root)])
+        (unless (directory-exists? resolved-dir)
+          (raise-user-error 'render:site "Templates directory not found: ~a" resolved-dir))
+        (define overrides
+          (for/fold ([acc (hash)])
+                    ([p (in-directory resolved-dir)])
+            (when (or (link-exists? p) (file-exists? p))
+              (define real-p (resolve-path (simple-form-path p)))
+              (unless (artisan-path-prefix? root-parts (explode-path real-p))
+                (raise-user-error 'render:site "Symlink escape outside world root rejected: ~a" p)))
+            (if (and (file-exists? p)
+                     (or (equal? (path-get-extension p) #".html")
+                         (equal? (path-get-extension p) #".htm")))
+                (let* ([rel-p (string-join (map path->string (explode-path (find-relative-path resolved-dir p))) "/")]
+                       [base-name (path->string (file-name-from-path p))]
+                       [sxml (parse-html->sxml (file->string p) #:allow-scripts? #f)]
+                       [acc1 (hash-set acc rel-p sxml)])
+                  (if (hash-has-key? acc1 base-name) acc1 (hash-set acc1 base-name sxml)))
+                acc)))
+        (merge-tal-templates base-templates overrides))))
+
+(define (artisan-custom-template-key merged-sxml raw-name)
+  (define k (string-trim (format "~a" (or raw-name ""))))
+  (cond
+    [(string=? k "") #f]
+    [(hash-has-key? merged-sxml k) k]
+    [(hash-has-key? merged-sxml (string-downcase k)) (string-downcase k)]
+    [(not (string-suffix? (string-downcase k) ".html"))
+     (define with-ext (string-append (string-downcase k) ".html"))
+     (and (hash-has-key? merged-sxml with-ext) with-ext)]
+    [else #f]))
+
+(define (cmd-render-site args spec out _err [world-dir #f])
   (define out-dir #f)
   (let loop ([rest args])
     (when (pair? rest)
@@ -653,6 +757,8 @@
          (loop (cddr rest))]
         [else
          (raise-user-error 'render:site "Unknown option for render:site: ~a" a)])))
+  (define pack-name (string-downcase (string-trim (or (world-spec-template-pack spec) ""))))
+  (define merged-templates (artisan-load-world-templates spec world-dir))
   (define st (make-initial-state spec))
   (define pub-things
     (for/list ([th (in-list (world-things-list st))]
@@ -679,14 +785,26 @@
     (define slot-overrides (hash-ref built 'slotOverrides (world-spec-slot-overrides spec)))
     (define layout-bindings (hash-ref built 'layoutBindings (world-spec-layout-bindings spec)))
     (define ctx (hash-ref built 'context (hash)))
-    (define tkey (resolve-template-key (world-spec-template spec)
-                                       (world-spec-design spec)
-                                       lname
-                                       layout-bindings))
-    (define tmpl-sxml (hash-ref builtin-tal-templates tkey (hash-ref builtin-tal-templates "corporate-page.html")))
-    (sxml->html-string (render-tal-metal-sxml tmpl-sxml ctx
-                                              #:templates-sxml builtin-tal-templates
-                                              #:slot-overrides slot-overrides)))
+    (define layout-bound
+      (and (hash? layout-bindings)
+           (or (hash-ref layout-bindings lname #f)
+               (hash-ref layout-bindings (string->symbol lname) #f))))
+    (define custom-key
+      (or (and layout-bound (artisan-custom-template-key merged-templates layout-bound))
+          (artisan-custom-template-key merged-templates (world-spec-template spec))))
+    (define tkey
+      (or custom-key
+          (resolve-template-key (world-spec-template spec)
+                                (world-spec-design spec)
+                                lname
+                                layout-bindings)))
+    (define final-key (if (hash-has-key? merged-templates tkey) tkey "corporate-page.html"))
+    (render-tal-page final-key
+                     ctx
+                     #:templates-sxml merged-templates
+                     #:slot-overrides slot-overrides
+                     #:inline-css (if (string=? pack-name "shop") shop-inline-css #f)
+                     #:allow-scripts? #f))
   (define index-html (render-one #f #t))
   (cond
     [(not out-dir)
@@ -742,6 +860,9 @@
     [else #f]))
 
 (define (run-delegated-script script-rel-path args out err)
+  (define repo-root (detect-repo-root))
+  (unless repo-root
+    (raise-user-error 'artisan "Delegated scripts require a source checkout: ~a" script-rel-path))
   (define script-path (simple-form-path (build-path repo-root script-rel-path)))
   (unless (file-exists? script-path)
     (raise-user-error 'artisan "Delegated script not found: ~a" script-rel-path))
@@ -819,7 +940,9 @@
            [(string=? cmd "export") (cmd-export sub-args active-spec out err)]
            [(string=? cmd "tinker") (cmd-tinker sub-args active-spec out err)]
            [(string=? cmd "serve") (cmd-serve sub-args active-spec out err serve-fn)]
-           [(string=? cmd "render:site") (cmd-render-site sub-args active-spec out err)]
+           [(string=? cmd "render:site")
+            (define wdir (and world-path (path-only (resolve-world-path world-path))))
+            (cmd-render-site sub-args active-spec out err wdir)]
            [else
             (fprintf err "Unknown artisan command: ~a~n" cmd)
             (print-usage err)

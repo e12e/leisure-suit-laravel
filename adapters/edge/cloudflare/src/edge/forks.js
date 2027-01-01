@@ -2,7 +2,6 @@
  * Edge Forking (CoW R2 Media), Xanadu Version-Pinned Transclusion, & Stage-Path Endpoints.
  */
 
-import { exportState, getBlueprint, getSitemap, initWorld, isThingReadable } from "../../../../../dist/js-entry.js";
 import {
   assertSameOrigin,
   ensureTrackBSchema,
@@ -24,12 +23,12 @@ import {
   MAX_STATE_JSON_BYTES,
   VALID_VISIBILITIES,
   createSiteSnapshot,
+  defaultStateForWorld,
   ensureNormalizedSchema,
   filterPublicSiteData,
   formatSiteRow,
   getSiteSpecSource,
   hydrateSiteState,
-  isBundledWorld,
   resolvePublicSiteRow,
   resolveSiteOrCanonicalTarget,
   stripTransientSessionFlags,
@@ -90,7 +89,7 @@ export async function handleForkSite(request, env, rawSiteId) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid JSON body." }, 400);
   }
 
-  const resolved = await resolveSiteOrCanonicalTarget(env, rawSiteId, user);
+  const resolved = await resolveSiteOrCanonicalTarget(env, rawSiteId, user, { allowCanonical: true });
   if (resolved.errorResponse) return resolved.errorResponse;
 
   let sourceSite = null;
@@ -153,17 +152,14 @@ export async function handleForkSite(request, env, rawSiteId) {
     }
   } else {
     const worldId = resolved.worldId;
-    const bp = getBlueprint(worldId);
-    const wrapped = initWorld(worldId);
-    const exported = stripTransientSessionFlags(exportState(wrapped));
     upstreamKind = "canonical";
     parentSiteId = null;
     parentVersion = 1;
     worldTemplate = worldId;
-    baseTitle = `${bp?.title || worldId} (Fork)`;
+    baseTitle = `${worldId} (Fork)`;
     baseSlug = worldId;
-    baseLslSource = typeof bp?.lslSource === "string" ? bp.lslSource : "";
-    baseStateObj = exported;
+    baseLslSource = "";
+    baseStateObj = stripTransientSessionFlags(defaultStateForWorld(worldId));
   }
 
   let visibility = "unlisted";
@@ -455,28 +451,20 @@ export async function handleTranscludeRecord(request, env, rawHandle, rawSlug, r
     );
   }
 
-  let wrapped = null;
   let sitemap = null;
   let blueprint = null;
   let hydratedState = stateObj;
-  if (snapLslSource.trim() || isBundledWorld(siteRow.world_template)) {
+  if (snapLslSource.trim()) {
     const snapSiteRow = { ...siteRow, state_json: JSON.stringify(stateObj) };
     const hydrated = await hydrateSiteState(
       env,
       snapSiteRow,
       null,
-      snapLslSource.trim() ? snapLslSource : null,
+      snapLslSource.trim(),
     );
-    if (hydrated?.wrapped) {
-      wrapped = hydrated.wrapped;
-      hydratedState = hydrated.state || stateObj;
-      sitemap = hydrated.sitemap;
-      blueprint = hydrated.blueprint;
-    } else if (isBundledWorld(siteRow.world_template)) {
-      const bw = initWorld(siteRow.world_template);
-      sitemap = getSitemap(bw);
-      blueprint = getBlueprint(bw);
-    }
+    hydratedState = hydrated?.state || stateObj;
+    sitemap = hydrated?.sitemap || null;
+    blueprint = hydrated?.blueprint || null;
   }
   const lockedRoomIds = new Set(
     [
@@ -487,10 +475,11 @@ export async function handleTranscludeRecord(request, env, rawHandle, rawSlug, r
       .filter((r) => r?.locked === true && r?.id)
       .map((r) => String(r.id)),
   );
-  const filtered = filterPublicSiteData(
-    { wrapped, state: hydratedState, sitemap },
-    { isThingReadable },
-  );
+  const filtered = filterPublicSiteData({
+    wrapped: null,
+    state: hydratedState,
+    sitemap,
+  });
   const things = Array.isArray(filtered?.state?.things) ? filtered.state.things : [];
   const record = things.find(
     (t) =>

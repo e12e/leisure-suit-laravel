@@ -2877,8 +2877,11 @@ function createMockAuthDialog(doc, edgeMetaUrl = "") {
     blueprint: getBlueprint(oregonState),
     snapshot: exportState(oregonState),
   });
-  assert.ok(bundlePreview.files["index.html"].includes("./manifest.webmanifest"));
-  assert.ok(bundlePreview.files["sw.js"].includes("./index.html"));
+  assert.ok(bundlePreview.files["manifest.json"].includes('"start_url": "./"'));
+  assert.ok(bundlePreview.files["world.lsl"].includes("Trail Smoke"));
+  assert.equal(Object.hasOwn(bundlePreview.files, ".nojekyll"), true);
+  assert.equal(Object.hasOwn(bundlePreview.files, "snapshot.json"), true);
+  assert.equal(Object.hasOwn(bundlePreview.files, "index.html"), false);
   const zipBytes = createStoredZipBytes(bundlePreview.files);
   assert.ok(zipBytes instanceof Uint8Array && zipBytes.byteLength > 100);
 }

@@ -12,7 +12,6 @@ import {
   publishSiteAction,
   renderWizardPublishSlotView,
 } from "../../adapters/browser/web/auth/publish.js";
-import { renderPublicArticleHtml, renderPublicSiteHtml } from "../../adapters/edge/cloudflare/src/edge/render.js";
 import { parseStatePayload } from "../../adapters/edge/cloudflare/src/edge/sites.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -565,54 +564,9 @@ test("Studio Target surface selector persists deploySurface and Edge render hono
   const parsed = parseStatePayload({ currentRoom: "home", deploySurface: "game" }, "custom");
   assert.equal(parsed.currentRoom, "home");
   assert.equal(parsed.deploySurface, "game");
-
-  // Verify Edge render.js honors deploySurface on client-homepage and custom worlds
-  const baseArgs = {
-    handle: "e12e",
-    displayName: "e12e",
-    slug: "northwind",
-    title: "Northwind Studio",
-    worldTemplate: "client-homepage",
-    blueprint: { title: "Northwind Studio", intro: "Fast sites", design: "swiss-business" },
-    state: {
-      currentRoom: "home",
-      deploySurface: "game",
-      things: [
-        {
-          id: "home-page",
-          kind: "Page",
-          name: "Home Page",
-          roomId: "home",
-          properties: { slug: "home", title: "Northwind Studio", body: "# Welcome", published: true },
-        },
-      ],
-    },
-    updatedAt: "2026-12-30",
-  };
-  const gameHtml = renderPublicSiteHtml(baseArgs);
-  assert.match(gameHtml, /data-surface="game"/);
-  assert.match(gameHtml, /Launch Game/);
-
-  const webHtml = renderPublicSiteHtml({
-    ...baseArgs,
-    state: { ...baseArgs.state, deploySurface: "web" },
-  });
-  assert.match(webHtml, /Northwind Studio/);
-  assert.doesNotMatch(webHtml, /Play in Game/);
-
-  const hybridHtml = renderPublicSiteHtml({
-    ...baseArgs,
-    worldTemplate: "custom",
-    blueprint: { title: "Lefty Studio", intro: "Hybrid app" },
-    state: { ...baseArgs.state, deploySurface: "hybrid" },
-  });
-  assert.match(hybridHtml, /Play in Game/);
-  assert.match(hybridHtml, /Open Interactive Reader App/);
-
-  const gameArticleHtml = renderPublicArticleHtml({
-    ...baseArgs,
-    record: baseArgs.state.things[0],
-    allThings: baseArgs.state.things,
-  });
-  assert.match(gameArticleHtml, /data-surface="game"/);
+  assert.equal(
+    fs.existsSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/src/edge/render.js")),
+    false,
+    "render.js must be deleted in Phase 3A",
+  );
 });

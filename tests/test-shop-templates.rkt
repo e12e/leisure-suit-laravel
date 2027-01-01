@@ -6,13 +6,13 @@
          racket/runtime-path
          racket/string
          (submod "../lang/tal.rkt" parse-impl)
-         "../core/tal-builtins.rkt"
          "../core/tal-html-parse.rkt"
          "../core/tal-metal.rkt"
-         "../core/shop-render.rkt")
+         "../packs/shop/templates.rkt"
+         "../packs/shop/render.rkt")
 
-(define-runtime-path shop-templates-dir "../adapters/browser/web/templates/shop")
-(define-runtime-path workgroups-css-path "../adapters/browser/web/styles/workgroups.css")
+(define-runtime-path shop-templates-dir "../packs/shop/templates")
+(define-runtime-path workgroups-css-path "../packs/shop/styles/workgroups.css")
 
 (define HTML-ABS-RE
   #px"(?:src|href|action|poster)\\s*=\\s*[\"']/(?!/)[^\"']*[\"']")

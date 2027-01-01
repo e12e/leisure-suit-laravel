@@ -8,13 +8,6 @@
  * - Rejects XML DOCTYPE / ENTITY declarations and bounds response reads to 512 KiB
  */
 
-import {
-  exportState,
-  getBlueprint,
-  getScene,
-  runAction,
-  setSessionContext,
-} from "../../../../../dist/js-entry.js";
 import { assertSameOrigin, getSessionUser } from "./auth.js";
 import {
   checkEdgeRateLimit,
@@ -24,6 +17,8 @@ import {
 } from "./security.js";
 import {
   MAX_STATE_JSON_BYTES,
+  applyStructuredAction,
+  buildPureScene,
   ensureNormalizedSchema,
   findOwnedSiteOrError,
   formatSiteRow,
@@ -1068,10 +1063,7 @@ function pickArticleRoomId(allThings, articleKind, scene) {
 
 async function syncSingleSiteFeeds(env, siteRow, userContext, engineCtx) {
   const hydrateFn = engineCtx?.hydrateSiteState || hydrateSiteState;
-  const runActionFn = engineCtx?.runAction || runAction;
-  const exportStateFn = engineCtx?.exportState || exportState;
-  const getSceneFn = engineCtx?.getScene || getScene;
-  const getBlueprintFn = engineCtx?.getBlueprint || getBlueprint;
+  const exportStateFn = engineCtx?.exportState || ((s) => s);
   const stripFn = engineCtx?.stripTransientSessionFlags || stripTransientSessionFlags;
   const syncTablesFn = engineCtx?.syncNormalizedTables || syncNormalizedTables;
 
@@ -1079,28 +1071,44 @@ async function syncSingleSiteFeeds(env, siteRow, userContext, engineCtx) {
     userContext?.role === "admin" || userContext?.role === "super_admin"
       ? userContext.role
       : "owner";
-  const hydrated = await hydrateFn(
-    env,
-    siteRow,
-    userContext
-      ? { id: userContext.id, handle: userContext.handle || "", role: effectiveRole }
-      : { id: siteRow.owner_user_id, handle: "", role: "owner" },
-  );
+  const effectiveUserCtx = userContext
+    ? { id: userContext.id, handle: userContext.handle || "", role: effectiveRole }
+    : { id: siteRow.owner_user_id, handle: "", role: "owner" };
+  const hydrated = await hydrateFn(env, siteRow, effectiveUserCtx);
 
-  if (!hydrated?.wrapped && runActionFn === runAction) {
+  if (!hydrated?.wrapped && !hydrated?.state) {
     return {
       ok: false,
       status: 400,
-      error: "Unable to initialize compiled site state for RSS sync.",
+      error: "Unable to initialize site state for RSS sync.",
       feedsChecked: 0,
       articlesAdded: 0,
       errors: [],
     };
   }
 
+  const hasEngineRunAction = Boolean(hydrated.wrapped) && typeof engineCtx?.runAction === "function";
+  const runActionFn = hasEngineRunAction
+    ? engineCtx.runAction
+    : (stateObj, verb, direct, indirect, payload) =>
+        applyStructuredAction(
+          stateObj,
+          { verb, direct, indirect, payload },
+          effectiveUserCtx,
+          hydrated.blueprint || null,
+        );
+
   let currentWrapped = hydrated.wrapped || hydrated.state;
-  const scene = hydrated.scene || (hydrated.wrapped ? getSceneFn(hydrated.wrapped) : null);
-  const blueprint = hydrated.blueprint || (hydrated.wrapped ? getBlueprintFn(hydrated.wrapped) : null);
+  const scene =
+    hydrated.scene ||
+    (hydrated.wrapped && typeof engineCtx?.getScene === "function"
+      ? engineCtx.getScene(hydrated.wrapped)
+      : buildPureScene(hydrated.state, hydrated.blueprint || null));
+  const blueprint =
+    hydrated.blueprint ||
+    (hydrated.wrapped && typeof engineCtx?.getBlueprint === "function"
+      ? engineCtx.getBlueprint(hydrated.wrapped)
+      : null);
   const schema = resolveFeedSchema(scene, blueprint);
   const allThings = Array.isArray(scene?.allThings)
     ? scene.allThings

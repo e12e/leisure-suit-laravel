@@ -89,12 +89,15 @@ jobs:
 
       - name: Verify RacketScript core portability, tutorial snippets, and D1 dry-run
         run: |
-          racket scripts/check_racks.rkt core/tracker.rkt core/design.rkt core/lsl-compiler.rkt core/tal-html-parse.rkt core/tal-metal.rkt core/tal-context.rkt core/tal-builtins.rkt core/format.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl examples/client-homepage.lsl examples/webapp-tutorial.lsl examples/nsfw-catalog.lsl examples/corporate-wiki.lsl examples/corporate-site.lsl
+          racket scripts/check_racks.rkt core/tracker.rkt core/design.rkt core/lsl-compiler.rkt core/tal-html-parse.rkt core/tal-metal.rkt core/tal-context.rkt core/tal-builtins.rkt core/tal-render.rkt packs/shop/templates.rkt packs/shop/render.rkt core/format.rkt examples/leftys-crud-bar.lsl examples/blog-wiki.lsl examples/tiny-linkedin.lsl examples/rss-reader.lsl examples/chirper.lsl examples/oregon-trail.lsl examples/where-in-the-world-is-larry.lsl examples/client-homepage.lsl examples/webapp-tutorial.lsl examples/nsfw-catalog.lsl examples/corporate-wiki.lsl examples/corporate-site.lsl
           racket scripts/check-tutorial-snippets.rkt
           racket scripts/apply-d1-schema.rkt --dry-run
 
       - name: Build browser ES6 bundle
         run: racket scripts/build-browser.rkt
+
+      - name: Build static zero-JS /shop storefront into dist/shop
+        run: racket scripts/build-app.rkt --world examples/nsfw-catalog.lsl --target web --out dist/shop
 
       - name: Upload built dist bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -137,7 +140,6 @@ jobs:
       - name: Syntax-check Edge modules and E2E suites
         run: |
           node --check adapters/edge/cloudflare/src/edge/site-delete.js
-          node --check adapters/edge/cloudflare/src/edge/render-feed.js
           node --check tests/e2e/suites/beta-polish-features.e2e.mjs
 
       - name: Run Node 24 smoke, unit, Gherkin, and Edge tests in parallel

@@ -1,5 +1,10 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
 import path from "node:path";
+import * as browser from "../lib/browser-harness.mjs";
 
 const CUSTOM_PRESENTATION_LSL = `#lang lsl
 
@@ -2348,7 +2353,7 @@ The player starts in Hub.
     id: "F23-T1-02",
     feature: 23,
     tier: 1,
-    title: "Static bundle emits required relative files (index, manifest, sw, snapshot, world.lsl, p/*.html, assets)",
+    title: "Static bundle emits required Source-Pack files (manifest.json, .nojekyll, snapshot.json, world.lsl, assets)",
     tags: ["static-bundle", "layout"],
     fn: async ({ assert, cli }) => {
       const mod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
@@ -2356,16 +2361,15 @@ The player starts in Hub.
       assert.assert.equal(typeof compiler, "function");
       const files = normalizeStaticBundleFiles(await compiler(makeSampleBundleInput()));
       for (const reqPath of [
-        "index.html",
-        "manifest.webmanifest",
-        "sw.js",
+        "manifest.json",
+        ".nojekyll",
         "snapshot.json",
         "world.lsl",
-        "p/portable-gazette.html",
-        "p/darkroom-notes.html",
+        "assets/pwa-icon.svg",
       ]) {
-        assert.assert.ok(files.has(reqPath), `Missing required static bundle file '${reqPath}'`);
+        assert.assert.ok(files.has(reqPath), `Missing required Source-Pack file '${reqPath}'`);
       }
+      assert.assert.equal(files.has("index.html"), false, "Source-Pack must not emit hand-coded index.html");
       for (const filePath of files.keys()) {
         assert.assert.equal(filePath.startsWith("/"), false, `Bundle path must be relative, got '${filePath}'`);
         assert.assert.equal(filePath.includes(".."), false, `Bundle path must not contain '..', got '${filePath}'`);
@@ -2377,29 +2381,53 @@ The player starts in Hub.
     id: "F23-T1-03",
     feature: 23,
     tier: 1,
-    title: "Static bundle rewrites #wiki/<slug> links to relative ./p/<slug>.html links without Edge /u/ paths",
+    title: "Canonical TAL/METAL rewrites #wiki/<slug> links to relative ./p/<slug>.html links without Edge /u/ paths",
     tags: ["static-bundle", "links"],
     fn: async ({ assert, cli }) => {
-      const mod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
-      const compiler = resolveStaticBundleCompiler(mod);
-      assert.assert.equal(typeof compiler, "function");
-      const files = normalizeStaticBundleFiles(await compiler(makeSampleBundleInput()));
-      const indexHtml = asUtf8Text(files.get("index.html"));
-      const pageHtml = asUtf8Text(files.get("p/portable-gazette.html"));
+      const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+      const input = makeSampleBundleInput();
+      const homeCtx = buildTalMetalContext({
+        title: input.title,
+        subtitle: input.subtitle,
+        intro: input.intro,
+        things: input.scene.allThings,
+        allThings: input.scene.allThings,
+        staticMode: true,
+        isHome: true,
+      });
+      const indexHtml = renderSiteWithTalMetal({
+        designKey: "corporate-wiki",
+        templateName: "wiki-handbook",
+        layoutName: homeCtx.layoutName,
+        context: homeCtx.context,
+      });
+      const pageCtx = buildTalMetalContext({
+        title: input.title,
+        subtitle: input.subtitle,
+        intro: input.intro,
+        things: input.scene.allThings,
+        allThings: input.scene.allThings,
+        record: input.scene.allThings[0],
+        staticMode: true,
+        isHome: false,
+      });
+      const pageHtml = renderSiteWithTalMetal({
+        designKey: "corporate-wiki",
+        templateName: "wiki-handbook",
+        layoutName: pageCtx.layoutName,
+        context: pageCtx.context,
+      });
       assert.assert.match(
         indexHtml,
         /<a\b[^>]*\bhref\s*=\s*["'](?:\.\/)?p\/portable-gazette\.html["']/i,
         "index.html must contain an <a href> link to ./p/portable-gazette.html",
       );
-      const hasDirectRel = /<a\b[^>]*\bhref\s*=\s*["'](?:\.\/)?darkroom-notes\.html["']/i.test(pageHtml);
-      const hasBaseSubpath =
-        /<base\b[^>]*\bhref\s*=\s*["']\.\.\/["']/i.test(pageHtml) &&
-        /<a\b[^>]*\bhref\s*=\s*["'](?:\.\/)?p\/darkroom-notes\.html["']/i.test(pageHtml);
-      assert.assert.ok(
-        hasDirectRel || hasBaseSubpath,
+      assert.assert.match(
+        pageHtml,
+        /<a\b[^>]*\bhref\s*=\s*["'](?:\.\/)?darkroom-notes\.html["']/i,
         "p/portable-gazette.html must contain an <a href> link to darkroom-notes.html",
       );
-      assert.assert.equal(pageHtml.includes("/u/"), false, "Static bundle must not leak /u/:handle/:slug paths");
+      assert.assert.equal(pageHtml.includes("/u/"), false, "Static output must not leak /u/:handle/:slug paths");
       assert.assert.equal(pageHtml.includes('href="#wiki/'), false, "Static subpage must rewrite #wiki/ links");
     },
   });
@@ -2408,14 +2436,14 @@ The player starts in Hub.
     id: "F23-T1-04",
     feature: 23,
     tier: 1,
-    title: "Emitted manifest.webmanifest uses relative './' start_url, scope, id, and icon paths",
+    title: "Emitted manifest.json uses relative './' start_url, scope, id, and icon paths",
     tags: ["static-bundle", "pwa"],
     fn: async ({ assert, cli }) => {
       const mod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
       const compiler = resolveStaticBundleCompiler(mod);
       assert.assert.equal(typeof compiler, "function");
       const files = normalizeStaticBundleFiles(await compiler(makeSampleBundleInput()));
-      const manifest = JSON.parse(asUtf8Text(files.get("manifest.webmanifest")));
+      const manifest = JSON.parse(asUtf8Text(files.get("manifest.json")));
       assert.assert.equal(manifest.start_url, "./");
       assert.assert.equal(manifest.scope, "./");
       if (manifest.id !== undefined) {
@@ -2441,7 +2469,7 @@ The player starts in Hub.
       const compiler = resolveStaticBundleCompiler(mod);
       const input = makeSampleBundleInput();
       const files = normalizeStaticBundleFiles(await compiler(input));
-      assert.assert.ok(files.size >= 6);
+      assert.assert.ok(files.size >= 5);
       assert.assert.equal(files.has(".github/workflows/pages.yml"), false, "Workflows omitted by default");
     },
   });
@@ -2450,57 +2478,41 @@ The player starts in Hub.
     id: "F23-T2-01",
     feature: 23,
     tier: 2,
-    title: "Zero root-absolute '/...' asset, script, or stylesheet paths in emitted HTML, JS, or CSS",
+    title: "Zero root-absolute '/...' asset, script, or stylesheet paths in Source-Pack and TAL/METAL HTML",
     tags: ["static-bundle", "paths"],
     fn: async ({ assert, cli }) => {
       const mod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
       const compiler = resolveStaticBundleCompiler(mod);
-      const files = normalizeStaticBundleFiles(await compiler(makeSampleBundleInput()));
+      const input = makeSampleBundleInput();
+      const files = normalizeStaticBundleFiles(await compiler(input));
+      const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
       const htmlAbsRe = /(?:src|href|action|poster)\s*=\s*["']\/(?!\/)[^"']*["']/i;
       const cssUrlAbsRe = /url\(\s*["']?\/(?!\/)[^)"'\s]*["']?\s*\)/i;
-      const cssImportAbsRe = /@import\s+(?:url\s*\(\s*)?["']\/(?!\/)[^"']*["']/i;
-      const jsTokenRe = /(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(["'`])((?:\\.|(?!\1)[^\\\n])*)\1/g;
-      const jsAbsPathLiteralRe =
-        /^\/(?!\/)(?:(?:assets|p|u|api)\/|[a-z0-9._-]+\.(?:html|js|mjs|css|json|svg|png|webp|jpg|jpeg|webmanifest|lsl)(?:[?#]|$))/i;
-      const jsAbsCallRe = /(?:fetch|import|add)\s*\(\s*["']\/(?!\/)[^"']*["']|addAll\s*\([^)]*["']\/(?!\/)[^"']*["']/i;
 
       for (const [rel, raw] of files.entries()) {
-        if (!/\.(html|js|mjs|css)$/i.test(rel)) continue;
-        const text = asUtf8Text(raw);
-        if (rel.endsWith(".html")) {
-          assert.assert.equal(htmlAbsRe.test(text), false, `${rel} contains root-absolute HTML asset/link attribute`);
-          assert.assert.equal(cssUrlAbsRe.test(text), false, `${rel} contains root-absolute url(/...) in HTML`);
-        } else if (rel.endsWith(".css")) {
-          const strippedCss = text.replace(/\/\*[\s\S]*?\*\//g, "");
-          assert.assert.equal(cssUrlAbsRe.test(strippedCss), false, `${rel} contains root-absolute CSS url(/...)`);
-          assert.assert.equal(cssImportAbsRe.test(strippedCss), false, `${rel} contains root-absolute CSS @import`);
-        } else {
-          // Scan JS/MJS string literals while ignoring comments
-          let nonComment = "";
-          let lastIdx = 0;
-          jsTokenRe.lastIndex = 0;
-          let m;
-          while ((m = jsTokenRe.exec(text)) !== null) {
-            nonComment += text.slice(lastIdx, m.index);
-            lastIdx = jsTokenRe.lastIndex;
-            if (m[1]) {
-              const lit = m[2];
-              assert.assert.equal(
-                jsAbsPathLiteralRe.test(lit),
-                false,
-                `${rel} contains root-absolute JS asset/route path '${lit}'`,
-              );
-              nonComment += m[0];
-            }
-          }
-          nonComment += text.slice(lastIdx);
-          assert.assert.equal(
-            jsAbsCallRe.test(nonComment),
-            false,
-            `${rel} contains root-absolute fetch/import/cache path`,
-          );
+        assert.assert.equal(rel.startsWith("/"), false);
+        assert.assert.equal(rel.includes(".."), false);
+        if (rel.endsWith(".json")) {
+          const text = asUtf8Text(raw);
+          assert.assert.equal(text.includes('"/assets/'), false, `${rel} contains root-absolute /assets/`);
         }
       }
+
+      const homeCtx = buildTalMetalContext({
+        title: input.title,
+        things: input.scene.allThings,
+        allThings: input.scene.allThings,
+        staticMode: true,
+        isHome: true,
+      });
+      const homeHtml = renderSiteWithTalMetal({
+        designKey: "corporate-wiki",
+        templateName: "wiki-handbook",
+        layoutName: homeCtx.layoutName,
+        context: homeCtx.context,
+      });
+      assert.assert.equal(htmlAbsRe.test(homeHtml), false, "index.html contains root-absolute HTML asset/link attribute");
+      assert.assert.equal(cssUrlAbsRe.test(homeHtml), false, "index.html contains root-absolute url(/...)");
     },
   });
 
@@ -2536,7 +2548,11 @@ The player starts in Hub.
         const usesLines = [...wfTxt.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
         assert.assert.ok(usesLines.length >= 1, `${wfPath} must pin >= 1 action`);
         for (const ref of usesLines) {
-          assert.assert.match(ref, /@[0-9a-f]{40}$/, `${wfPath} action must be 40-char lowercase hex SHA pinned, got ${ref}`);
+          assert.assert.match(
+            ref,
+            /@(?:[0-9a-f]{40}|[0-9a-f]{64})$/,
+            `${wfPath} action must be 40/64-char lowercase hex SHA pinned, got ${ref}`,
+          );
         }
       }
     },
@@ -2603,20 +2619,368 @@ The player starts in Hub.
     id: "F23-T2-05",
     feature: 23,
     tier: 2,
-    title: "XSS payloads inside content titles or bodies are escaped/sanitized in emitted p/<slug>.html",
+    title: "XSS payloads inside content titles or bodies are escaped/sanitized in emitted TAL/METAL HTML",
     tags: ["static-bundle", "security"],
     fn: async ({ assert, cli }) => {
-      const mod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
-      const compiler = resolveStaticBundleCompiler(mod);
+      const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
       const input = makeSampleBundleInput();
       input.scene.allThings[0].properties.title = '<script>alert("xss")</script> Gazette';
       input.scene.allThings[0].properties.body = 'Hello <img src=x onerror="alert(1)"> [bad](javascript:alert(1)).';
-      input.snapshot.things[0].properties = { ...input.scene.allThings[0].properties };
-      const files = normalizeStaticBundleFiles(await compiler(input));
-      const pageHtml = asUtf8Text(files.get("p/portable-gazette.html"));
+      const pageCtx = buildTalMetalContext({
+        title: input.title,
+        things: input.scene.allThings,
+        allThings: input.scene.allThings,
+        record: input.scene.allThings[0],
+        staticMode: true,
+        isHome: false,
+      });
+      const pageHtml = renderSiteWithTalMetal({
+        designKey: "corporate-wiki",
+        templateName: "wiki-handbook",
+        layoutName: pageCtx.layoutName,
+        context: pageCtx.context,
+      });
       assert.assert.equal(pageHtml.includes("<script>alert"), false, "Raw <script> leaked into emitted static HTML");
-      assert.assert.equal(/onerror\s*=/.test(pageHtml), false, "Inline event handler leaked into emitted static HTML");
-      assert.assert.equal(pageHtml.includes("javascript:alert"), false, "javascript: protocol leaked into emitted HTML");
+      assert.assert.equal(/<img\b/i.test(pageHtml), false, "Raw <img> tag leaked into emitted static HTML");
+      assert.assert.equal(/href=["']javascript:/i.test(pageHtml), false, "javascript: protocol leaked into emitted HTML");
+    },
+  });
+
+  // -------------------------------------------------------------------------
+  // No-JS Functional Verification (R5)
+  // -------------------------------------------------------------------------
+
+  async function withNoJsBrowserPage(baseUrl, fn) {
+    const cdpBrowser = await browser.launchCdpBrowser();
+    const ws = new globalThis.WebSocket(cdpBrowser.wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", (e) => reject(new Error(e?.message || "CDP ws open failed")), { once: true });
+    });
+    let nextId = 1;
+    const pending = new Map();
+    const eventWaiters = [];
+    ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && pending.has(msg.id)) {
+        const p = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else p.resolve(msg.result);
+      } else if (msg.method) {
+        for (const w of [...eventWaiters]) {
+          w(msg);
+        }
+      }
+    });
+    const send = (method, params = {}, sessionId = undefined) =>
+      new Promise((resolve, reject) => {
+        const id = nextId++;
+        pending.set(id, { resolve, reject });
+        const frame = { id, method, params };
+        if (sessionId) frame.sessionId = sessionId;
+        ws.send(JSON.stringify(frame));
+      });
+    const waitForLoad = (sessionId, timeoutMs = 8000, label = "navigation") => {
+      let timer = null;
+      let onMsg = null;
+      const promise = new Promise((resolve, reject) => {
+        onMsg = (msg) => {
+          if (msg.sessionId === sessionId && msg.method === "Page.loadEventFired") {
+            clearTimeout(timer);
+            const idx = eventWaiters.indexOf(onMsg);
+            if (idx >= 0) eventWaiters.splice(idx, 1);
+            resolve();
+          }
+        };
+        timer = setTimeout(() => {
+          const idx = eventWaiters.indexOf(onMsg);
+          if (idx >= 0) eventWaiters.splice(idx, 1);
+          reject(new Error(`Timed out waiting for Page.loadEventFired (${label})`));
+        }, timeoutMs);
+        eventWaiters.push(onMsg);
+      });
+      promise.cancel = () => {
+        clearTimeout(timer);
+        const idx = eventWaiters.indexOf(onMsg);
+        if (idx >= 0) eventWaiters.splice(idx, 1);
+      };
+      return promise;
+    };
+
+    try {
+      const { browserContextId } = await send("Target.createBrowserContext", {});
+      const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
+      const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+      await send("Page.enable", {}, sessionId);
+      await send("DOM.enable", {}, sessionId);
+      await send("Emulation.setScriptExecutionDisabled", { value: true }, sessionId);
+
+      const getOuterHtml = async (selector = null) => {
+        const { root } = await send("DOM.getDocument", { depth: -1 }, sessionId);
+        let nodeId = root.nodeId;
+        if (selector) {
+          const q = await send("DOM.querySelector", { nodeId: root.nodeId, selector }, sessionId);
+          nodeId = q.nodeId;
+          if (!nodeId) return "";
+        }
+        const { outerHTML } = await send("DOM.getOuterHTML", { nodeId }, sessionId);
+        return outerHTML || "";
+      };
+
+      const clickSelector = async (selector) => {
+        const { root } = await send("DOM.getDocument", { depth: -1 }, sessionId);
+        const q = await send("DOM.querySelector", { nodeId: root.nodeId, selector }, sessionId);
+        if (!q.nodeId) throw new Error(`No-JS selector not found: ${selector}`);
+        try {
+          await send("DOM.scrollIntoViewIfNeeded", { nodeId: q.nodeId }, sessionId);
+        } catch {}
+        const { model } = await send("DOM.getBoxModel", { nodeId: q.nodeId }, sessionId);
+        const quad = model.content;
+        const cx = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
+        const cy = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: cx, y: cy }, sessionId);
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", x: cx, y: cy, button: "left", clickCount: 1 }, sessionId);
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: cx, y: cy, button: "left", clickCount: 1 }, sessionId);
+      };
+
+      const clickAndNavigate = async (selector) => {
+        const loaded = waitForLoad(sessionId, 8000, selector);
+        try {
+          await clickSelector(selector);
+          await loaded;
+        } catch (err) {
+          loaded.cancel?.();
+          throw err;
+        }
+      };
+
+      const navigate = async (relUrl) => {
+        const target = relUrl.startsWith("http") ? relUrl : `${baseUrl}${relUrl.startsWith("/") ? "" : "/"}${relUrl}`;
+        const loaded = waitForLoad(sessionId, 8000, target);
+        try {
+          await send("Page.navigate", { url: target }, sessionId);
+          await loaded;
+        } catch (err) {
+          loaded.cancel?.();
+          throw err;
+        }
+      };
+
+      const currentUrl = async () => {
+        const hist = await send("Page.getNavigationHistory", {}, sessionId);
+        return hist.entries[hist.currentIndex]?.url || "";
+      };
+
+      await fn({ navigate, getOuterHtml, clickSelector, clickAndNavigate, waitForLoad: () => waitForLoad(sessionId), currentUrl });
+    } finally {
+      try { ws.close(); } catch {}
+      await cdpBrowser.close();
+    }
+  }
+
+  suite.test({
+    id: "F23-T2-06",
+    feature: 23,
+    tier: 2,
+    title: "No-JS browser check: AOT --target web sites (nsfw-catalog, client-homepage, blog-wiki) emit 0 <script> tags and navigate links & <details> cleanly",
+    tags: ["no-js", "aot", "web"],
+    fn: async ({ assert, cli }) => {
+      const racketExe = cli.findRacketExe();
+      const buildAppRkt = path.join(cli.REPO_ROOT, "scripts/build-app.rkt");
+
+      const buildTempWeb = async (worldRel) => {
+        const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "lsl-nojs-web-"));
+        await new Promise((resolve, reject) => {
+          const proc = spawn(racketExe, [buildAppRkt, "--world", path.join(cli.REPO_ROOT, worldRel), "--target", "web", "--out", outDir], {
+            cwd: cli.REPO_ROOT,
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+          let stderr = "";
+          proc.stderr.on("data", (d) => { stderr += d.toString(); });
+          proc.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`build-app failed (${code}): ${stderr}`))));
+        });
+        return outDir;
+      };
+
+      const shopDir = await buildTempWeb("examples/nsfw-catalog.lsl");
+      const clientDir = await buildTempWeb("examples/client-homepage.lsl");
+      const blogDir = await buildTempWeb("examples/blog-wiki.lsl");
+
+      try {
+        for (const dir of [shopDir, clientDir, blogDir]) {
+          const stack = [dir];
+          let htmlCount = 0;
+          while (stack.length > 0) {
+            const cur = stack.pop();
+            for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+              const fp = path.join(cur, ent.name);
+              if (ent.isDirectory()) stack.push(fp);
+              else if (ent.isFile() && ent.name.endsWith(".html")) {
+                htmlCount += 1;
+                const html = fs.readFileSync(fp, "utf8");
+                assert.assert.equal(/<script\b/i.test(html), false, `${fp} must contain zero <script> tags`);
+              }
+            }
+          }
+          assert.assert.ok(htmlCount >= 2, `Expected multiple HTML files in ${dir}`);
+        }
+
+        const serveDir = async (rootDir, testFn) => {
+          const srv = http.createServer((req, res) => {
+            const u = new URL(req.url || "/", "http://127.0.0.1");
+            const rel = u.pathname === "/" ? "/index.html" : u.pathname;
+            const target = path.resolve(rootDir, `.${rel}`);
+            if (!target.startsWith(path.resolve(rootDir)) || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
+              res.writeHead(404);
+              res.end("Not found");
+              return;
+            }
+            const ext = path.extname(target).toLowerCase();
+            res.writeHead(200, { "Content-Type": browser.MIME_TYPES[ext] || "text/html; charset=utf-8" });
+            fs.createReadStream(target).pipe(res);
+          });
+          await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+          const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+          try {
+            await withNoJsBrowserPage(baseUrl, testFn);
+          } finally {
+            srv.closeAllConnections?.();
+            await new Promise((resolve) => srv.close(resolve));
+          }
+        };
+
+        await serveDir(shopDir, async (page) => {
+          await page.navigate("/index.html");
+          const idxHtml = await page.getOuterHtml();
+          assert.assert.ok(idxHtml.includes("NextStar"));
+          await page.clickAndNavigate('a[href^="products/"], a[href^="./products/"]');
+          const cur = await page.currentUrl();
+          assert.assert.ok(cur.includes("/products/"), `Expected product/category navigation, got ${cur}`);
+        });
+
+        await serveDir(clientDir, async (page) => {
+          await page.navigate("/index.html");
+          await page.clickAndNavigate('a[href*=".html"]:not([href="index.html"]):not([href="./index.html"])');
+          const cur = await page.currentUrl();
+          assert.assert.ok(cur.endsWith(".html") && !cur.endsWith("/index.html"), `Expected subpage navigation, got ${cur}`);
+        });
+
+        await serveDir(blogDir, async (page) => {
+          await page.navigate("/p/hello-racket-world.html");
+          const beforeDetails = await page.getOuterHtml("details.revision-history");
+          if (beforeDetails) {
+            await page.clickSelector("details.revision-history > summary");
+            const afterDetails = await page.getOuterHtml("details.revision-history");
+            assert.assert.match(afterDetails, /^<details[^>]*\bopen\b/i, "<details> must toggle open without JS");
+          }
+        });
+      } finally {
+        fs.rmSync(shopDir, { recursive: true, force: true });
+        fs.rmSync(clientDir, { recursive: true, force: true });
+        fs.rmSync(blogDir, { recursive: true, force: true });
+      }
+    },
+  });
+
+  suite.test({
+    id: "F23-T2-07",
+    feature: 23,
+    tier: 2,
+    title: "No-JS browser & HTTP check: native Racket server /shop GET + POST PRG redirects work with JS disabled",
+    tags: ["no-js", "native-server", "shop"],
+    fn: async ({ assert, cli }) => {
+      const port = await new Promise((resolve, reject) => {
+        const s = net.createServer();
+        s.unref();
+        s.once("error", reject);
+        s.listen(0, "127.0.0.1", () => {
+          const p = s.address().port;
+          s.close((err) => (err ? reject(err) : resolve(p)));
+        });
+      });
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lsl-nojs-srv-"));
+      const dbPath = path.join(tmpDir, "shop.sqlite");
+      const racketExe = cli.findRacketExe();
+      const proc = spawn(
+        racketExe,
+        [path.join(cli.REPO_ROOT, "adapters/server/main.rkt"), "--world", path.join(cli.REPO_ROOT, "examples/nsfw-catalog.lsl"), "--port", String(port), "--db", dbPath],
+        { cwd: cli.REPO_ROOT, stdio: ["ignore", "pipe", "pipe"] },
+      );
+      const baseUrl = `http://127.0.0.1:${port}`;
+      try {
+        let serverUp = false;
+        for (let i = 0; i < 80; i += 1) {
+          try {
+            const r = await fetch(`${baseUrl}/shop`);
+            if (r.status === 200) {
+              serverUp = true;
+              break;
+            }
+          } catch {}
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        assert.assert.equal(serverUp, true, `Native Racket server did not become ready at ${baseUrl}/shop`);
+
+        await withNoJsBrowserPage(baseUrl, async (page) => {
+          await page.navigate("/shop");
+          const shopHtml = await page.getOuterHtml();
+          assert.assert.equal(/<script\b/i.test(shopHtml), false, "/shop must have zero <script> tags");
+          await page.clickAndNavigate('a[href^="/shop/products/"]');
+          assert.assert.ok((await page.currentUrl()).includes("/shop/products/"));
+        });
+
+        // Verify POST PRG redirects (/shop/splash/dismiss, /shop/theme, /shop/cart/add/:slug)
+        const splashRes = await fetch(`${baseUrl}/shop/splash/dismiss`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: "returnTo=%2Fshop",
+          redirect: "manual",
+        });
+        assert.assert.equal(splashRes.status, 303);
+        assert.assert.equal(splashRes.headers.get("location"), "/shop");
+
+        const themeRes = await fetch(`${baseUrl}/shop/theme`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: "theme=dark&returnTo=%2Fshop",
+          redirect: "manual",
+        });
+        assert.assert.equal(themeRes.status, 303);
+
+        const addRes = await fetch(`${baseUrl}/shop/cart/add/alpha-001`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: "returnTo=%2Fshop%2Forder",
+          redirect: "manual",
+        });
+        assert.assert.equal(addRes.status, 303);
+        assert.assert.equal(addRes.headers.get("location"), "/shop/order");
+      } finally {
+        try { proc.kill("SIGTERM"); } catch {}
+        await new Promise((r) => proc.once("exit", r) || setTimeout(r, 1000));
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  });
+
+  suite.test({
+    id: "F23-T2-08",
+    feature: 23,
+    tier: 2,
+    title: "No-JS browser check: Studio adapters/browser/web/index.html renders <noscript> fallback notice when JS is disabled",
+    tags: ["no-js", "studio", "noscript"],
+    fn: async ({ assert }) => {
+      const server = await browser.startStaticServer({ rootMode: "overlay" });
+      try {
+        await withNoJsBrowserPage(server.baseUrl, async (page) => {
+          await page.navigate("/index.html");
+          const noscriptHtml = await page.getOuterHtml("noscript");
+          assert.assert.ok(noscriptHtml.includes("require JavaScript enabled"), `Expected <noscript> fallback notice, got: ${noscriptHtml}`);
+        });
+      } finally {
+        await server.close();
+      }
     },
   });
 

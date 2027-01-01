@@ -1,21 +1,13 @@
 /**
  * Permanent Self-Owned Static Deployment Handlers:
- * - POST /api/sites/:slug/deploy/github-pages
  * - POST /api/sites/:slug/deploy/cloudflare-pages
  * - POST /api/sites/:slug/deploy/neocities
  * - GET  /api/sites/:slug/deployments
  *
  * Enforces step-up grants (`deploy`), pre-vault parameter validation, SSRF host allowlisting,
- * R2 asset inclusion, relative-path static-bundle compilation, and secret scrubbing.
+ * pre-built R2 static bundle loading, and secret scrubbing.
  */
 
-import { buildStaticBundle } from "../../../../browser/web/static-bundle.js";
-import {
-  buildTalMetalContext,
-  markdownExcerpt,
-  markdownToc,
-  renderSiteWithTalMetal,
-} from "../../../../../dist/js-entry.js";
 import { assertSameOrigin, ensureTrackCSchema, getSessionUser, requireStepUp } from "./auth.js";
 import {
   assertAllowedUpstreamUrl,
@@ -25,15 +17,12 @@ import {
   readJsonBody,
   scrubBoundedDetail,
 } from "./security.js";
-import { filterPublicSiteData, findOwnedSiteOrError, hydrateSiteState } from "./sites.js";
+import { findOwnedSiteOrError } from "./sites.js";
 import { isMasterKeyConfigured, resolveProviderSecret } from "./vault.js";
 
-const GITHUB_API_BASE = "https://api.github.com";
 const CLOUDFLARE_API_BASE = "https://api.cloudflare.com";
 const NEOCITIES_UPLOAD_URL = "https://neocities.org/api/upload";
 
-const GITHUB_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
-const GITHUB_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const GIT_BRANCH_RE = /^[A-Za-z0-9._/-]{1,80}$/;
 const CF_ACCOUNT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const CF_PROJECT_RE = /^[a-z0-9][a-z0-9-]{0,62}$/i;
@@ -90,19 +79,6 @@ function mimeForPath(relPath) {
   return "application/octet-stream";
 }
 
-function isValidGithubOwner(val) {
-  return typeof val === "string" && GITHUB_OWNER_RE.test(val) && !val.includes("..");
-}
-
-function isValidGithubRepo(val) {
-  return (
-    typeof val === "string" &&
-    GITHUB_REPO_RE.test(val) &&
-    !val.includes("..") &&
-    val !== "."
-  );
-}
-
 function isValidGitBranch(val) {
   return (
     typeof val === "string" &&
@@ -127,24 +103,7 @@ function isValidNeocitiesSite(val) {
 
 function validatePreVaultBodyParams(target, body) {
   if (!body || typeof body !== "object") return null;
-  if (target === "github-pages") {
-    if (body.owner !== undefined && String(body.owner).trim() !== "" && !isValidGithubOwner(String(body.owner).trim())) {
-      return "Invalid GitHub owner.";
-    }
-    if (body.repo !== undefined && String(body.repo).trim() !== "" && !isValidGithubRepo(String(body.repo).trim())) {
-      return "Invalid GitHub repository name.";
-    }
-    if (body.branch !== undefined && String(body.branch).trim() !== "" && !isValidGitBranch(String(body.branch).trim())) {
-      return "Invalid Git branch name.";
-    }
-    if (
-      body.cloudflareProjectName !== undefined &&
-      String(body.cloudflareProjectName).trim() !== "" &&
-      !isValidCfProject(String(body.cloudflareProjectName).trim())
-    ) {
-      return "Invalid Cloudflare project name.";
-    }
-  } else if (target === "cloudflare-pages") {
+  if (target === "cloudflare-pages") {
     if (
       body.accountId !== undefined &&
       String(body.accountId).trim() !== "" &&
@@ -187,56 +146,6 @@ function resolveDeployConfig(target, body, metadata) {
     return mVal || fallback;
   };
 
-  if (target === "github-pages") {
-    const owner = pick("owner");
-    const repo = pick("repo");
-    const branch = pick("branch", "main");
-    const includeWorkflows = body?.includeWorkflows !== false;
-    const includeCloudflareWorkflow = Boolean(body?.includeCloudflareWorkflow);
-    const explicitCfProjectName = pick("cloudflareProjectName", "");
-    if (!isValidGithubOwner(owner)) {
-      return { ok: false, error: "Valid GitHub owner is required." };
-    }
-    if (!isValidGithubRepo(repo)) {
-      return { ok: false, error: "Valid GitHub repo is required." };
-    }
-    if (!isValidGitBranch(branch)) {
-      return { ok: false, error: "Valid Git branch is required." };
-    }
-    let cloudflareProjectName = explicitCfProjectName;
-    if (includeCloudflareWorkflow) {
-      if (explicitCfProjectName) {
-        if (!isValidCfProject(explicitCfProjectName)) {
-          return { ok: false, error: "Invalid Cloudflare project name." };
-        }
-      } else {
-        const sanitizedFallback = repo
-          .toLowerCase()
-          .replace(/[^a-z0-9-]+/g, "-")
-          .replace(/^-+|-+$/g, "")
-          .slice(0, 63)
-          .replace(/-+$/g, "");
-        cloudflareProjectName = sanitizedFallback || "lsl-site";
-        if (!isValidCfProject(cloudflareProjectName)) {
-          return { ok: false, error: "Invalid Cloudflare project name." };
-        }
-      }
-    } else if (explicitCfProjectName && !isValidCfProject(explicitCfProjectName)) {
-      return { ok: false, error: "Invalid Cloudflare project name." };
-    }
-    return {
-      ok: true,
-      config: {
-        owner,
-        repo,
-        branch,
-        includeWorkflows,
-        includeCloudflareWorkflow,
-        cloudflareProjectName,
-      },
-    };
-  }
-
   if (target === "cloudflare-pages") {
     const accountId = pick("accountId");
     const projectName = pick("projectName");
@@ -270,42 +179,39 @@ function resolveDeployConfig(target, body, metadata) {
   return { ok: false, error: "Invalid deployment target." };
 }
 
-const MAX_DEPLOY_ASSETS = 12;
-const MAX_DEPLOY_ASSET_BYTES = 16 * 1024 * 1024;
+const MAX_DEPLOY_STATIC_BYTES = 25 * 1024 * 1024;
 const MAX_DEPLOY_HISTORY_ROWS = 50;
 
-async function loadGeneratedAssetsForSite(env, userId, siteSlug) {
-  const out = [];
-  if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.get !== "function") {
-    return out;
+async function loadStaticBundleFromR2(env, userId, siteSlug) {
+  const files = {};
+  if (!env?.SITE_ASSETS || typeof env.SITE_ASSETS.list !== "function" || typeof env.SITE_ASSETS.get !== "function") {
+    return { ok: false, files };
   }
-  const rowsResult = await env.DB.prepare(
-    "SELECT id, mime_type, byte_size, r2_key FROM site_assets WHERE owner_user_id = ? AND site_slug = ? ORDER BY created_at DESC LIMIT ?",
-  )
-    .bind(userId, siteSlug, MAX_DEPLOY_ASSETS)
-    .all();
-
+  const prefix = `sites/${userId}/${siteSlug}/static/`;
   let totalBytes = 0;
-  for (const row of rowsResult?.results || []) {
-    if (!row?.r2_key || !row?.id) continue;
-    const estSize = Number(row.byte_size || 0);
-    if (totalBytes + estSize > MAX_DEPLOY_ASSET_BYTES) continue;
-    try {
-      const obj = await env.SITE_ASSETS.get(row.r2_key);
-      if (!obj || !obj.body) continue;
-      const bytes = new Uint8Array(await new Response(obj.body).arrayBuffer());
-      if (totalBytes + bytes.byteLength > MAX_DEPLOY_ASSET_BYTES) continue;
+  let cursor;
+
+  for (let page = 0; page < 10; page += 1) {
+    const listed = await env.SITE_ASSETS.list({ prefix, cursor });
+    const objects = Array.isArray(listed?.objects) ? listed.objects : [];
+    for (const obj of objects) {
+      if (!obj?.key || !obj.key.startsWith(prefix)) continue;
+      const relPath = obj.key.slice(prefix.length);
+      if (!relPath || relPath.startsWith("/")) continue;
+      const stored = await env.SITE_ASSETS.get(obj.key);
+      if (!stored || !stored.body) continue;
+      const bytes = new Uint8Array(await new Response(stored.body).arrayBuffer());
+      if (totalBytes + bytes.byteLength > MAX_DEPLOY_STATIC_BYTES) {
+        return { ok: false, files, error: "Pre-built static bundle exceeds 25 MB deployment limit." };
+      }
       totalBytes += bytes.byteLength;
-      out.push({
-        id: row.id,
-        mimeType: row.mime_type || "image/png",
-        bytes,
-      });
-    } catch {
-      // Skip unreadable R2 objects rather than failing unrelated site deploys
+      files[relPath] = bytes;
     }
+    if (!listed?.truncated || !listed?.cursor) break;
+    cursor = listed.cursor;
   }
-  return out;
+
+  return { ok: Object.keys(files).length > 0, files };
 }
 
 async function recordSiteDeployment(
@@ -343,186 +249,6 @@ async function recordSiteDeployment(
     externalRef,
     status,
     detail,
-  };
-}
-
-async function githubFetchJson(url, token, { method = "GET", body = null } = {}) {
-  if (!assertAllowedUpstreamUrl(url)) {
-    throw new Error("Disallowed GitHub upstream host.");
-  }
-  const init = {
-    method,
-    redirect: "manual",
-    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: "application/vnd.github+json",
-      "user-agent": "leisure-suit-laravel-edge",
-      "x-github-api-version": "2022-11-28",
-      ...(body !== null ? { "content-type": "application/json" } : {}),
-    },
-    ...(body !== null ? { body: JSON.stringify(body) } : {}),
-  };
-  const res = await fetch(url, init);
-  if (res.status >= 300 && res.status < 400) {
-    throw new Error(`GitHub API returned unexpected redirect (${res.status}).`);
-  }
-  if (!res.ok) {
-    const detail = await readUpstreamErrorDetail(res, [token]);
-    const err = new Error(`GitHub API (${res.status}): ${detail}`);
-    err.httpStatus = res.status;
-    throw err;
-  }
-  try {
-    return await res.json();
-  } catch {
-    return {};
-  }
-}
-
-async function deployToGithubPages({ files, config, token, siteSlug }) {
-  const { owner, repo, branch } = config;
-  const repoPath = `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-
-  let baseCommitSha = null;
-  let baseTreeSha = null;
-  let refExists = false;
-
-  const refUrl = `${repoPath}/git/ref/heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
-  if (!assertAllowedUpstreamUrl(refUrl)) {
-    throw new Error("Disallowed GitHub upstream host.");
-  }
-  const refRes = await fetch(refUrl, {
-    method: "GET",
-    redirect: "manual",
-    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: "application/vnd.github+json",
-      "user-agent": "leisure-suit-laravel-edge",
-      "x-github-api-version": "2022-11-28",
-    },
-  });
-  if (refRes.status >= 300 && refRes.status < 400) {
-    throw new Error(`GitHub ref lookup returned unexpected redirect (${refRes.status}).`);
-  }
-  if (refRes.ok) {
-    const refData = await refRes.json().catch(() => ({}));
-    baseCommitSha = refData?.object?.sha || null;
-    refExists = Boolean(baseCommitSha);
-    if (baseCommitSha) {
-      const commitUrl = `${repoPath}/git/commits/${encodeURIComponent(baseCommitSha)}`;
-      if (assertAllowedUpstreamUrl(commitUrl)) {
-        const commitRes = await fetch(commitUrl, {
-          method: "GET",
-          redirect: "manual",
-          ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
-          headers: {
-            authorization: `Bearer ${token}`,
-            accept: "application/vnd.github+json",
-            "user-agent": "leisure-suit-laravel-edge",
-            "x-github-api-version": "2022-11-28",
-          },
-        }).catch(() => null);
-        if (commitRes && commitRes.ok) {
-          const commitData = await commitRes.json().catch(() => ({}));
-          baseTreeSha = commitData?.tree?.sha || null;
-        }
-      }
-    }
-  } else if (refRes.status !== 404 && refRes.status !== 409) {
-    const detail = await readUpstreamErrorDetail(refRes, [token]);
-    throw new Error(`GitHub ref lookup failed (${refRes.status}): ${detail}`);
-  }
-
-  const treeEntries = [];
-  for (const [relPath, content] of Object.entries(files)) {
-    const b64 = bytesToBase64(toBytes(content));
-    const blob = await githubFetchJson(`${repoPath}/git/blobs`, token, {
-      method: "POST",
-      body: { content: b64, encoding: "base64" },
-    });
-    if (!blob?.sha) {
-      throw new Error(`GitHub blob creation failed for ${relPath}.`);
-    }
-    treeEntries.push({
-      path: relPath,
-      mode: "100644",
-      type: "blob",
-      sha: blob.sha,
-    });
-  }
-
-  const treeRes = await githubFetchJson(`${repoPath}/git/trees`, token, {
-    method: "POST",
-    body: {
-      ...(baseTreeSha ? { base_tree: baseTreeSha } : {}),
-      tree: treeEntries,
-    },
-  });
-  const newCommit = await githubFetchJson(`${repoPath}/git/commits`, token, {
-    method: "POST",
-    body: {
-      message: `Deploy static LSL site (${siteSlug})`,
-      tree: treeRes.sha,
-      ...(baseCommitSha ? { parents: [baseCommitSha] } : {}),
-    },
-  });
-
-  if (refExists) {
-    await githubFetchJson(
-      `${repoPath}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`,
-      token,
-      {
-        method: "PATCH",
-        body: { sha: newCommit.sha, force: false },
-      },
-    );
-  } else {
-    await githubFetchJson(`${repoPath}/git/refs`, token, {
-      method: "POST",
-      body: { ref: `refs/heads/${branch}`, sha: newCommit.sha },
-    });
-  }
-
-  let destinationUrl = `https://${owner}.github.io/${repo}/`;
-  const pagesUrl = `${repoPath}/pages`;
-  if (!assertAllowedUpstreamUrl(pagesUrl)) {
-    throw new Error("Disallowed GitHub upstream host.");
-  }
-  const pagesRes = await fetch(pagesUrl, {
-    method: "POST",
-    redirect: "manual",
-    ...(AbortSignal?.timeout ? { signal: AbortSignal.timeout(25_000) } : {}),
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: "application/vnd.github+json",
-      "user-agent": "leisure-suit-laravel-edge",
-      "x-github-api-version": "2022-11-28",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      build_type: "workflow",
-      source: { branch, path: "/" },
-    }),
-  });
-  if (pagesRes.status >= 300 && pagesRes.status < 400) {
-    throw new Error(`GitHub Pages enablement returned unexpected redirect (${pagesRes.status}).`);
-  }
-  if (pagesRes.ok) {
-    const pagesData = await pagesRes.json().catch(() => ({}));
-    if (typeof pagesData?.html_url === "string" && pagesData.html_url.startsWith("https://")) {
-      destinationUrl = pagesData.html_url;
-    }
-  } else if (pagesRes.status !== 409 && pagesRes.status !== 422) {
-    const detail = await readUpstreamErrorDetail(pagesRes, [token]);
-    throw new Error(`GitHub Pages enablement failed (${pagesRes.status}): ${detail}`);
-  }
-
-  return {
-    destinationUrl,
-    externalRef: String(newCommit?.sha || ""),
-    detail: `Committed ${Object.keys(files).length} files to ${owner}/${repo}@${branch}`,
   };
 }
 
@@ -647,14 +373,23 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
   if (!stepUp.ok) return stepUp.errorResponse;
 
   const target = String(rawTarget || "").trim().toLowerCase();
+  if (target === "github-pages") {
+    return jsonResponse(
+      {
+        ok: false,
+        status: 400,
+        code: "GITHUB_PAGES_PROXY_REMOVED",
+        error: "Server-proxied GitHub Pages deploy has been removed. Push from your browser or download the static ZIP.",
+      },
+      400,
+    );
+  }
   const dbTarget =
-    target === "github-pages"
-      ? "github_pages"
-      : target === "cloudflare-pages"
-        ? "cloudflare_pages"
-        : target === "neocities"
-          ? "neocities"
-          : null;
+    target === "cloudflare-pages"
+      ? "cloudflare_pages"
+      : target === "neocities"
+        ? "neocities"
+        : null;
   if (!dbTarget) {
     return jsonResponse({ ok: false, status: 400, error: "Invalid deployment target." }, 400);
   }
@@ -707,67 +442,36 @@ export async function handleDeploySite(request, env, rawSlug, rawTarget) {
   }
 
   await ensureTrackCSchema(env.DB);
-  const publicRaw = await hydrateSiteState(env, owned.site, null);
-  const publicHydrated = filterPublicSiteData(publicRaw);
-  const generatedAssets = await loadGeneratedAssetsForSite(env, user.id, owned.site.slug);
-
-  const siteState = publicHydrated.state || {};
-  const explicitPresentation =
-    typeof siteState.sitePresentation === "string" ? siteState.sitePresentation.trim().toLowerCase() : "";
-  const resolvedPresentation =
-    explicitPresentation || (owned.site.world_template === "client-homepage" ? "standard-web" : "");
-
-  const bundle = buildStaticBundle({
-    worldId: owned.site.world_template || owned.site.slug,
-    title: publicHydrated.scene?.title || owned.site.title,
-    subtitle: publicHydrated.scene?.subtitle || "",
-    intro: publicHydrated.scene?.intro || "",
-    slug: owned.site.slug,
-    lslSource: publicHydrated.lslSource || "",
-    blueprint: publicHydrated.blueprint || {},
-    scene: publicHydrated.scene || {},
-    snapshot: siteState,
-    sitemap: publicHydrated.sitemap || null,
-    publicOnly: true,
-    sponsorUrl: siteState.sponsorUrl || "",
-    buildTalMetalContext,
-    renderSiteWithTalMetal,
-    ...(resolvedPresentation ? { sitePresentation: resolvedPresentation } : {}),
-    ...(siteState.themePreset ? { themePreset: siteState.themePreset } : {}),
-    ...(siteState.brandAccent ? { brandAccent: siteState.brandAccent } : {}),
-    ...(siteState.contactEmail ? { contactEmail: siteState.contactEmail } : {}),
-    ...(siteState.ctaLabel ? { ctaLabel: siteState.ctaLabel } : {}),
-    ...(siteState.ctaUrl ? { ctaUrl: siteState.ctaUrl } : {}),
-    ...(siteState.copyrightName ? { copyrightName: siteState.copyrightName } : {}),
-    ...(siteState.heroImageUrl ? { heroImageUrl: siteState.heroImageUrl } : {}),
-    ...(siteState.customDomain ? { customDomain: siteState.customDomain } : {}),
-    generatedAssets,
-    includeWorkflows: target === "github-pages" && resolved.config.includeWorkflows,
-    includeCloudflareWorkflow:
-      target === "github-pages" && resolved.config.includeCloudflareWorkflow,
-    cloudflareProjectName: resolved.config.cloudflareProjectName || owned.site.slug,
-    markdownExcerpt,
-    markdownToc,
-  });
+  const loadedStatic = await loadStaticBundleFromR2(env, user.id, owned.site.slug);
+  if (!loadedStatic.ok) {
+    if (loadedStatic.error) {
+      return jsonResponse(
+        { ok: false, status: 413, code: "BUNDLE_TOO_LARGE", error: loadedStatic.error },
+        413,
+      );
+    }
+    return jsonResponse(
+      {
+        ok: false,
+        status: 412,
+        code: "STATIC_BUILD_REQUIRED",
+        error: "No pre-built static files found in R2. Upload via PUT /api/sites/:slug/static first.",
+      },
+      412,
+    );
+  }
 
   try {
     let outcome;
-    if (target === "github-pages") {
-      outcome = await deployToGithubPages({
-        files: bundle.files,
-        config: resolved.config,
-        token: secret.apiKey,
-        siteSlug: owned.site.slug,
-      });
-    } else if (target === "cloudflare-pages") {
+    if (target === "cloudflare-pages") {
       outcome = await deployToCloudflarePages({
-        files: bundle.files,
+        files: loadedStatic.files,
         config: resolved.config,
         token: secret.apiKey,
       });
     } else {
       outcome = await deployToNeocities({
-        files: bundle.files,
+        files: loadedStatic.files,
         config: resolved.config,
         token: secret.apiKey,
       });

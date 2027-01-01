@@ -78,13 +78,6 @@
     "templates/corporate-shell.html"
     "templates/corporate-page.html"
     "templates/wiki-handbook.html"
-    "templates/shop/shell.html"
-    "templates/shop/catalog.html"
-    "templates/shop/product.html"
-    "templates/shop/order.html"
-    "templates/shop/wishlist.html"
-    "templates/shop/account.html"
-    "templates/shop/architecture.html"
     "visuals.js"
     "mod-parser.js"
     "mod-browser.js"
@@ -104,7 +97,6 @@
     "styles/shop.css"
     "styles/splash.css"
     "styles/tutorial.css"
-    "styles/workgroups.css"
     "manifest.webmanifest"
     "sw.js"
     "sw-precache-manifest.json"
@@ -233,7 +225,7 @@
            (copy-file src-p dst-p #t)])))))
 
 (define (stage-sources repo-root stage-root)
-  (for ([rel (in-list '("core" "lang" "tal" "examples" "adapters/browser" "scripts"))])
+  (for ([rel (in-list '("core" "lang" "tal" "packs" "examples" "adapters/browser" "scripts"))])
     (define src (build-path repo-root rel))
     (when (directory-exists? src)
       (copy-tree! src (build-path stage-root rel) #:ignore? stage-ignore-name?)))
@@ -313,12 +305,15 @@
   (write-bytes (string->bytes/utf-8 exports-json) out)
 
   (define rel-map (make-hash))
-  (for ([rel-dir (in-list '("core" "lang" "tal" "examples"))])
+  (for ([rel-dir (in-list '("core" "lang" "tal" "packs" "examples"))])
     (define base (build-path repo-root rel-dir))
     (for ([p (in-list (walk-files base))])
       (define ext (path-get-extension p))
       (when (and (not (path-has-component? p "compiled"))
-                 (or (equal? ext #".rkt") (equal? ext #".lsl")))
+                 (or (equal? ext #".rkt")
+                     (equal? ext #".lsl")
+                     (equal? ext #".html")
+                     (equal? ext #".css")))
         (hash-set! rel-map (path->posix-relative repo-root p) p))))
 
   (define tpl-dir (build-path repo-root "adapters" "browser" "web" "templates"))
@@ -326,10 +321,6 @@
     (for ([entry (in-list (walk-files tpl-dir))])
       (when (equal? (path-get-extension entry) #".html")
         (hash-set! rel-map (path->posix-relative repo-root entry) entry))))
-
-  (define workgroups-css (build-path repo-root "adapters" "browser" "web" "styles" "workgroups.css"))
-  (when (file-exists? workgroups-css)
-    (hash-set! rel-map (path->posix-relative repo-root workgroups-css) workgroups-css))
 
   (for ([rel-file (in-list '("adapters/browser/entry.rkt"
                              "info.rkt"
@@ -365,6 +356,8 @@
       (define ext (let ([e (path-get-extension file-path)])
                     (if e (bytes->string/utf-8 e) "")))
       (cond
+        [(equal? (car parts) "shop")
+         (void)]
         [(equal? (car parts) "js")
          (when (and (not (member "compiled" parts))
                     (equal? ext ".js"))
@@ -417,8 +410,7 @@
     (define rel (path->posix-relative dist-dir p))
     (define ext (path-get-extension p))
     (cond
-      [(and (equal? ext #".html")
-            (not (string-prefix? rel "templates/shop/")))
+      [(equal? ext #".html")
        (define matches (regexp-match* HTML-ABS-RE (file->string p)))
        (when (pair? matches)
          (error 'build-browser "Root-absolute asset path(s) found in dist/~a: ~a" rel matches))]
@@ -513,9 +505,16 @@
             (displayln expected-digest out))
           #:exists 'truncate/replace)))
 
-  (when (or (directory-exists? dist-dir) (file-exists? dist-dir))
-    (delete-directory/files dist-dir))
-  (make-directory* dist-dir)
+  (cond
+    [(file-exists? dist-dir)
+     (delete-directory/files dist-dir)
+     (make-directory* dist-dir)]
+    [(directory-exists? dist-dir)
+     (for ([entry (in-list (directory-list dist-dir #:build? #f))])
+       (unless (equal? (path->string entry) "shop")
+         (delete-directory/files (build-path dist-dir entry))))]
+    [else
+     (make-directory* dist-dir)])
 
   (copy-tree! js-build-dir
               (build-path dist-dir "js")

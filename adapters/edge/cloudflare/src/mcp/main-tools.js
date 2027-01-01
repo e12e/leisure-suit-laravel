@@ -7,7 +7,18 @@ import {
   DEFAULT_MAX_SITES_PER_USER,
   MAX_LSL_SOURCE_BYTES,
   MAX_STATE_JSON_BYTES,
+  applyStructuredAction,
+  buildPureScene,
+  buildPureSitemap,
+  buildPureVocabulary,
+  defaultStateForWorld,
   filterPublicSiteData,
+  hydrateSiteState,
+  normalizeWorldTemplate,
+  stripTransientSessionFlags,
+  syncNormalizedTables,
+  upsertSiteSpecSource,
+  validateLslSource,
 } from "../edge/sites.js";
 import {
   PROTOCOL_VERSION,
@@ -195,7 +206,8 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
 
   if (msg.method === "resources/list") {
     const resources = [];
-    for (const w of engine.listWorlds()) {
+    const worldsList = typeof engine?.listWorlds === "function" ? engine.listWorlds() : [];
+    for (const w of worldsList) {
       resources.push(
         { uri: `lsl://worlds/${w.id}/spec`, name: `${w.title} (.lsl Spec)`, mimeType: "text/plain" },
         { uri: `lsl://worlds/${w.id}/scene`, name: `${w.title} (Initial Scene JSON)`, mimeType: "application/json" },
@@ -218,11 +230,17 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
     const uri = String(msg.params?.uri || "");
     const worldSpecMatch = uri.match(/^lsl:\/\/worlds\/([^/]+)\/spec$/);
     if (worldSpecMatch) {
+      if (typeof engine?.getBlueprint !== "function") {
+        return mcpJsonResponse(rpcError(id, -32004, `Built-in world specs are unavailable in thin Edge Worker: ${uri}`));
+      }
       const bp = engine.getBlueprint(worldSpecMatch[1]);
       return mcpJsonResponse(rpcResult(id, { contents: [{ uri, mimeType: "text/plain", text: bp?.lslSource || "" }] }));
     }
     const worldSceneMatch = uri.match(/^lsl:\/\/worlds\/([^/]+)\/scene$/);
     if (worldSceneMatch) {
+      if (typeof engine?.initWorld !== "function" || typeof engine?.getScene !== "function") {
+        return mcpJsonResponse(rpcError(id, -32004, `Built-in world scenes are unavailable in thin Edge Worker: ${uri}`));
+      }
       const st = engine.initWorld(worldSceneMatch[1]);
       return mcpJsonResponse(
         rpcResult(id, { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(engine.getScene(st), null, 2) }] }),
@@ -236,7 +254,8 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         .bind(siteMatch[1].toLowerCase(), siteMatch[2].toLowerCase())
         .first();
       if (!row) return mcpJsonResponse(rpcError(id, -32004, `Resource not found: ${uri}`));
-      const rawHydrated = await engine.hydrateSiteState(env, row, null);
+      const hydrateFn = typeof engine?.hydrateSiteState === "function" ? engine.hydrateSiteState : hydrateSiteState;
+      const rawHydrated = await hydrateFn(env, row, null);
       const guestFilter =
         typeof engine?.filterPublicSiteData === "function"
           ? engine.filterPublicSiteData
@@ -266,9 +285,15 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
     const args = msg.params?.arguments && typeof msg.params.arguments === "object" ? msg.params.arguments : {};
 
     if (toolName === "list_worlds") {
-      return mcpJsonResponse(rpcResult(id, toolContent({ worlds: engine.listWorlds() })));
+      const worlds = typeof engine?.listWorlds === "function" ? engine.listWorlds() : [];
+      return mcpJsonResponse(rpcResult(id, toolContent({ worlds })));
     }
     if (toolName === "get_world_scene") {
+      if (typeof engine?.initWorld !== "function") {
+        return mcpJsonResponse(
+          rpcError(id, -32602, "Built-in world runtime removed from Edge Worker; run locally or supply an #lang lsl spec."),
+        );
+      }
       const worldId = String(args.worldId || resolveDefaultWorldId(engine));
       const st = engine.initWorld(worldId);
       return mcpJsonResponse(
@@ -276,6 +301,11 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       );
     }
     if (toolName === "inspect_lsl_spec") {
+      if (typeof engine?.getBlueprint !== "function") {
+        return mcpJsonResponse(
+          rpcError(id, -32602, "Built-in world specs removed from Edge Worker; inspect user sites or run locally."),
+        );
+      }
       const worldId = String(args.worldId || resolveDefaultWorldId(engine));
       return mcpJsonResponse(rpcResult(id, toolContent({ worldId, blueprint: engine.getBlueprint(worldId) })));
     }
@@ -285,7 +315,10 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
       }
       try {
-        const res = engine.compileLsl(lslSource);
+        const res =
+          typeof engine?.compileLsl === "function"
+            ? engine.compileLsl(lslSource)
+            : validateLslSource(lslSource);
         return mcpJsonResponse(rpcResult(id, toolContent(res, !res?.ok)));
       } catch (err) {
         return mcpJsonResponse(
@@ -300,15 +333,34 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       if (customLsl.length > MAX_LSL_SOURCE_BYTES) {
         return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
       }
-      let st;
-      try {
-        st = customLsl
-          ? engine.initCustomWorld(customLsl, "custom")
-          : engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
-      } catch (err) {
-        return mcpJsonResponse(rpcError(id, -32602, err?.message || "Unable to initialize world."));
+      if (typeof engine?.initWorld === "function" && typeof engine?.searchWorld === "function") {
+        let st;
+        try {
+          st = customLsl
+            ? engine.initCustomWorld(customLsl, "custom")
+            : engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+        } catch (err) {
+          return mcpJsonResponse(rpcError(id, -32602, err?.message || "Unable to initialize world."));
+        }
+        const hits = engine.searchWorld(st, query, kind);
+        return mcpJsonResponse(rpcResult(id, toolContent({ query, count: hits.length, hits })));
       }
-      const hits = engine.searchWorld(st, query, kind);
+      if (!customLsl) {
+        return mcpJsonResponse(rpcError(id, -32602, "Provide lslSource for thin Edge Worker search_world."));
+      }
+      const validated = validateLslSource(customLsl);
+      if (!validated.ok) {
+        return mcpJsonResponse(rpcError(id, -32602, validated.errors?.[0]?.message || "Invalid lslSource."));
+      }
+      const qLower = query.trim().toLowerCase();
+      const things = Array.isArray(validated.blueprint?.initialThings) ? validated.blueprint.initialThings : [];
+      const hits = things.filter((t) => {
+        if (!t) return false;
+        if (kind && t.kind !== kind) return false;
+        if (!qLower) return true;
+        const hay = `${t.id || ""} ${t.name || ""} ${t.description || ""} ${JSON.stringify(t.properties || {})}`.toLowerCase();
+        return hay.includes(qLower);
+      });
       return mcpJsonResponse(rpcResult(id, toolContent({ query, count: hits.length, hits })));
     }
     if (toolName === "run_world_command") {
@@ -325,28 +377,61 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
           return mcpJsonResponse(rpcError(id, -32602, "stateSnapshot exceeds 512 KB limit."));
         }
       }
-      let st;
-      try {
-        if (args.stateSnapshot && typeof args.stateSnapshot === "object") {
-          st = engine.importState(args.stateSnapshot, args.worldId || undefined);
-        } else if (typeof args.lslSource === "string" && args.lslSource.trim()) {
-          st = engine.initCustomWorld(args.lslSource, "custom");
-        } else {
-          st = engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+      if (typeof engine?.initWorld === "function" && typeof engine?.runAction === "function") {
+        let st;
+        try {
+          if (args.stateSnapshot && typeof args.stateSnapshot === "object") {
+            st = engine.importState(args.stateSnapshot, args.worldId || undefined);
+          } else if (typeof args.lslSource === "string" && args.lslSource.trim()) {
+            st = engine.initCustomWorld(args.lslSource, "custom");
+          } else {
+            st = engine.initWorld(String(args.worldId || resolveDefaultWorldId(engine)));
+          }
+        } catch (err) {
+          return mcpJsonResponse(rpcError(id, -32602, err?.message || "Unable to load world state."));
         }
-      } catch (err) {
-        return mcpJsonResponse(rpcError(id, -32602, err?.message || "Unable to load world state."));
+        const res =
+          typeof args.command === "string" && args.command.trim()
+            ? engine.runCommand(st, args.command)
+            : engine.runAction(st, String(args.verb || "look"), args.direct ?? false, args.indirect ?? false, args.payload && typeof args.payload === "object" ? args.payload : {});
+        const outState = res?.state ? engine.exportState(res.state) : null;
+        return mcpJsonResponse(
+          rpcResult(
+            id,
+            toolContent(
+              { ok: Boolean(res?.ok), status: Number(res?.status || 200), messages: res?.messages || [], diffs: res?.diffs || [], scene: res?.scene || null, ...(outState ? { stateSnapshot: outState } : {}) },
+              !res?.ok,
+            ),
+          ),
+        );
       }
-      const res =
-        typeof args.command === "string" && args.command.trim()
-          ? engine.runCommand(st, args.command)
-          : engine.runAction(st, String(args.verb || "look"), args.direct ?? false, args.indirect ?? false, args.payload && typeof args.payload === "object" ? args.payload : {});
-      const outState = res?.state ? engine.exportState(res.state) : null;
+      const rawLsl =
+        (typeof args.lslSource === "string" && args.lslSource.trim()) ||
+        (typeof args.stateSnapshot?.lslSource === "string" && args.stateSnapshot.lslSource.trim()) ||
+        "";
+      const bp = rawLsl ? validateLslSource(rawLsl)?.blueprint || null : null;
+      const baseState =
+        args.stateSnapshot && typeof args.stateSnapshot === "object"
+          ? structuredClone(args.stateSnapshot)
+          : defaultStateForWorld(String(args.worldId || "custom"), bp);
+      const res = applyStructuredAction(
+        baseState,
+        {
+          verb: String(args.verb || "look"),
+          direct: args.direct ?? false,
+          indirect: args.indirect ?? false,
+          payload: args.payload && typeof args.payload === "object" ? args.payload : {},
+        },
+        null,
+        bp,
+      );
+      const outState = res?.state ? stripTransientSessionFlags(res.state) : null;
+      const outScene = outState ? buildPureScene(outState, bp) : null;
       return mcpJsonResponse(
         rpcResult(
           id,
           toolContent(
-            { ok: Boolean(res?.ok), status: Number(res?.status || 200), messages: res?.messages || [], diffs: res?.diffs || [], scene: res?.scene || null, ...(outState ? { stateSnapshot: outState } : {}) },
+            { ok: Boolean(res?.ok), status: Number(res?.status || 200), messages: res?.messages || [], diffs: res?.diffs || [], scene: outScene, ...(outState ? { stateSnapshot: outState } : {}) },
             !res?.ok,
           ),
         ),
@@ -384,22 +469,36 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
       if (hasLsl && args.lslSource.length > MAX_LSL_SOURCE_BYTES) {
         return mcpJsonResponse(rpcError(id, -32602, "lslSource exceeds 128 KB limit."));
       }
+      const normFn = typeof engine?.normalizeWorldTemplate === "function" ? engine.normalizeWorldTemplate : normalizeWorldTemplate;
+      const defaultStateFn = typeof engine?.defaultStateForWorld === "function" ? engine.defaultStateForWorld : defaultStateForWorld;
+      const stripFn = typeof engine?.stripTransientSessionFlags === "function" ? engine.stripTransientSessionFlags : stripTransientSessionFlags;
+      const upsertSpecFn = typeof engine?.upsertSiteSpecSource === "function" ? engine.upsertSiteSpecSource : upsertSiteSpecSource;
+      const syncTablesFn = typeof engine?.syncNormalizedTables === "function" ? engine.syncNormalizedTables : syncNormalizedTables;
+
       const worldTemplate =
-        engine.normalizeWorldTemplate(args.worldTemplate) ||
+        normFn(args.worldTemplate) ||
         (hasLsl ? "custom" : resolveDefaultWorldId(engine));
       if (worldTemplate === "custom" && !hasLsl) return mcpJsonResponse(rpcError(id, -32602, "Custom sites require lslSource."));
 
       let compiled = null;
-      let initExport = engine.defaultStateForWorld(worldTemplate);
+      let initExport = defaultStateFn(worldTemplate);
       try {
         if (hasLsl) {
-          compiled = engine.compileLsl(args.lslSource);
+          compiled =
+            typeof engine?.compileLsl === "function"
+              ? engine.compileLsl(args.lslSource)
+              : validateLslSource(args.lslSource);
           if (!compiled?.ok) {
             return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: 422, errors: compiled?.errors || [] }, true)));
           }
-          initExport = engine.stripTransientSessionFlags(engine.exportState(engine.initCustomWorld(args.lslSource, worldTemplate)));
+          initExport =
+            typeof engine?.initCustomWorld === "function" && typeof engine?.exportState === "function"
+              ? stripFn(engine.exportState(engine.initCustomWorld(args.lslSource, worldTemplate)))
+              : stripFn(defaultStateFn(worldTemplate, compiled.blueprint));
+        } else if (typeof engine?.initWorld === "function" && typeof engine?.exportState === "function") {
+          initExport = stripFn(engine.exportState(engine.initWorld(worldTemplate)));
         } else {
-          initExport = engine.stripTransientSessionFlags(engine.exportState(engine.initWorld(worldTemplate)));
+          initExport = stripFn(defaultStateFn(worldTemplate));
         }
       } catch (err) {
         return mcpJsonResponse(rpcError(id, -32602, err?.message || "Invalid #lang lsl specification."));
@@ -418,8 +517,8 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         await env.DB.prepare("UPDATE sites SET title = ?, world_template = ?, state_json = ?, published = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
           .bind(title, worldTemplate, serializedState, published, existing.id)
           .run();
-        if (hasLsl) await engine.upsertSiteSpecSource(env, existing.id, args.lslSource);
-        await engine.syncNormalizedTables?.(env, existing.id, initExport);
+        if (hasLsl) await upsertSpecFn(env, existing.id, args.lslSource);
+        await syncTablesFn(env, existing.id, initExport);
       } else {
         const maxSites = Number.isFinite(Number(env?.MAX_SITES_PER_USER)) && Number(env?.MAX_SITES_PER_USER) > 0
           ? Math.floor(Number(env.MAX_SITES_PER_USER))
@@ -432,8 +531,8 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         await env.DB.prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, version) VALUES (?, ?, ?, ?, ?, ?, ?, 1)")
           .bind(siteId, user.id, slug, title, worldTemplate, serializedState, published)
           .run();
-        if (hasLsl) await engine.upsertSiteSpecSource(env, siteId, args.lslSource);
-        await engine.syncNormalizedTables?.(env, siteId, initExport);
+        if (hasLsl) await upsertSpecFn(env, siteId, args.lslSource);
+        await syncTablesFn(env, siteId, initExport);
       }
 
       return mcpJsonResponse(
@@ -455,16 +554,42 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         authCtx?.user?.role === "admin" || authCtx?.user?.role === "super_admin"
           ? authCtx.user.role
           : "owner";
-      const hydrated = await engine.hydrateSiteState(env, siteRow, {
+      const userCtx = {
         id: authCtx.user.id,
         handle: authCtx.user.handle,
         role: effectiveRole,
-      });
-      if (!hydrated.wrapped) return mcpJsonResponse(rpcError(id, -32603, "Unable to hydrate site runtime."));
-      const execRes =
-        typeof args.command === "string" && args.command.trim()
-          ? engine.runCommand(hydrated.wrapped, args.command)
-          : engine.runAction(hydrated.wrapped, String(args.verb || "look"), args.direct ?? false, args.indirect ?? false, args.payload && typeof args.payload === "object" ? args.payload : {});
+      };
+      const hydrateFn = typeof engine?.hydrateSiteState === "function" ? engine.hydrateSiteState : hydrateSiteState;
+      const stripFn = typeof engine?.stripTransientSessionFlags === "function" ? engine.stripTransientSessionFlags : stripTransientSessionFlags;
+      const syncTablesFn = typeof engine?.syncNormalizedTables === "function" ? engine.syncNormalizedTables : syncNormalizedTables;
+      const hydrated = await hydrateFn(env, siteRow, userCtx);
+
+      let execRes;
+      let outScene = null;
+      if (hydrated.wrapped && typeof engine?.runAction === "function") {
+        execRes =
+          typeof args.command === "string" && args.command.trim()
+            ? engine.runCommand(hydrated.wrapped, args.command)
+            : engine.runAction(hydrated.wrapped, String(args.verb || "look"), args.direct ?? false, args.indirect ?? false, args.payload && typeof args.payload === "object" ? args.payload : {});
+        outScene = execRes?.scene || null;
+      } else {
+        if (typeof args.command === "string" && args.command.trim() && !args.verb) {
+          return mcpJsonResponse(rpcError(id, -32602, "Thin Edge MCP run_site_action requires structured verb/direct/payload."));
+        }
+        execRes = applyStructuredAction(
+          hydrated.state,
+          {
+            verb: String(args.verb || "look"),
+            direct: args.direct ?? false,
+            indirect: args.indirect ?? false,
+            payload: args.payload && typeof args.payload === "object" ? args.payload : {},
+          },
+          userCtx,
+          hydrated.blueprint || null,
+        );
+        outScene = execRes?.state ? buildPureScene(execRes.state, hydrated.blueprint || null) : null;
+      }
+
       const diffs = Array.isArray(execRes?.diffs) ? execRes.diffs : [];
       const verbLower = typeof args.verb === "string" ? args.verb.trim().toLowerCase() : "";
       const isReadOnlyNoDiff =
@@ -472,7 +597,9 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         args.command === undefined &&
         MCP_READ_ONLY_VERBS.has(verbLower);
       if (execRes?.ok && execRes.state && !isReadOnlyNoDiff) {
-        const nextExport = engine.stripTransientSessionFlags(engine.exportState(execRes.state));
+        const nextExport = hydrated.wrapped && typeof engine?.exportState === "function"
+          ? stripFn(engine.exportState(execRes.state))
+          : stripFn(execRes.state);
         const serializedNext = JSON.stringify(nextExport);
         if (serializedNext.length > MAX_STATE_JSON_BYTES) {
           return mcpJsonResponse(rpcError(id, -32602, "Resulting state exceeds 512 KB limit."));
@@ -480,12 +607,12 @@ export async function handleMainMcpRequest(request, env, authCtx, engine) {
         await env.DB.prepare("UPDATE sites SET state_json = ?, version = version + 1, updated_at = datetime('now') WHERE id = ?")
           .bind(serializedNext, siteRow.id)
           .run();
-        await engine.syncNormalizedTables?.(env, siteRow.id, nextExport);
+        await syncTablesFn(env, siteRow.id, nextExport);
       }
       return mcpJsonResponse(
         rpcResult(
           id,
-          toolContent({ ok: Boolean(execRes?.ok), status: Number(execRes?.status || 200), messages: execRes?.messages || [], diffs: execRes?.diffs || [], scene: execRes?.scene || null }, !execRes?.ok),
+          toolContent({ ok: Boolean(execRes?.ok), status: Number(execRes?.status || 200), messages: execRes?.messages || [], diffs: execRes?.diffs || [], scene: outScene }, !execRes?.ok),
         ),
       );
     }

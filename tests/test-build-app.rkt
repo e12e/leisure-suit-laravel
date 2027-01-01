@@ -372,3 +372,39 @@
       (check-equal? (response-code r-env) 403))
     (lambda ()
       (disconnect conn))))
+
+(test-case "build-app --target web honors declarative Template pack is and Templates live in"
+  (with-temp-dir
+    (lambda (td)
+      (define app-dir (build-path td "custom-app"))
+      (define tpl-dir (build-path app-dir "templates"))
+      (make-directory* tpl-dir)
+      (call-with-output-file (build-path tpl-dir "custom-landing.html")
+        (lambda (out)
+          (display "<!doctype html><html><head><title tal:content=\"site/title\">T</title></head><body><main data-custom-tpl=\"yes\"><h1 tal:content=\"site/title\">Title</h1></main></body></html>\n"
+                   out))
+        #:exists 'truncate/replace)
+      (define world-lsl (build-path app-dir "site.lsl"))
+      (call-with-output-file world-lsl
+        (lambda (out)
+          (display
+           (string-append
+            "#lang lsl\n"
+            "Title is \"Custom Pack World\".\n"
+            "Deploy as web only.\n"
+            "Templates live in \"./templates\".\n"
+            "Template is \"custom-landing.html\".\n"
+            "Include \"corporate-site\".\n"
+            "Overview is a Page in Home with title \"Overview\" and slug \"overview\" and body \"Hello\" and published true.\n")
+           out))
+        #:exists 'truncate/replace)
+      (define out-custom (build-path td "out-custom"))
+      (define-values (rc _out err)
+        (run-build-app "--world" (path->string world-lsl)
+                       "--target" "web"
+                       "--out" (path->string out-custom)))
+      (check-equal? rc 0 err)
+      (define idx-html (file->string (build-path out-custom "index.html")))
+      (check-true (string-contains? idx-html "data-custom-tpl=\"yes\""))
+      (check-true (string-contains? idx-html "Custom Pack World"))
+      (check-false (regexp-match? #rx"(?i:<script\\b)" idx-html)))))

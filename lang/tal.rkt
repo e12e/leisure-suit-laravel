@@ -374,23 +374,33 @@
 (require (for-syntax racket/base
                      racket/file
                      racket/path
+                     racket/string
                      syntax/parse
                      (submod "." parse-impl)))
 
 (provide define-tal-template
-         define-css-literal)
+         define-tal-templates-from-dir
+         define-css-literal
+         define-css-bundle)
+
+(begin-for-syntax
+  (define (resolve-stx-base-dir stx)
+    (define src (syntax-source stx))
+    (cond
+      [(path? src) (or (path-only src) (current-directory))]
+      [(string? src) (or (path-only (string->path src)) (current-directory))]
+      [else (current-directory)]))
+
+  (define (html-template-filename? name)
+    (define lc (string-downcase name))
+    (or (string-suffix? lc ".html")
+        (string-suffix? lc ".htm"))))
 
 (define-syntax (define-css-literal stx)
   (syntax-parse stx
     [(_ id:id rel-path:str)
      (define rel (syntax-e #'rel-path))
-     (define src (syntax-source stx))
-     (define base-dir
-       (cond
-         [(path? src) (or (path-only src) (current-directory))]
-         [(string? src) (or (path-only (string->path src)) (current-directory))]
-         [else (current-directory)]))
-     (define full-path (simplify-path (build-path base-dir rel) #f))
+     (define full-path (simplify-path (build-path (resolve-stx-base-dir stx) rel) #f))
      (unless (file-exists? full-path)
        (raise-syntax-error 'define-css-literal
                            (format "CSS file not found: ~a" full-path)
@@ -398,30 +408,61 @@
      (define css-str (file->string full-path))
      #`(define id (quote #,(datum->syntax #'id css-str)))]))
 
+(define-syntax (define-css-bundle stx)
+  (syntax-parse stx
+    [(_ id:id (rel-path:str ...))
+     #'(define-css-bundle id rel-path ...)]
+    [(_ id:id rel-path:str ...)
+     (define base-dir (resolve-stx-base-dir stx))
+     (define parts
+       (for/list ([p-stx (in-list (syntax->list #'(rel-path ...)))])
+         (define rel (syntax-e p-stx))
+         (define full-path (simplify-path (build-path base-dir rel) #f))
+         (unless (file-exists? full-path)
+           (raise-syntax-error 'define-css-bundle
+                               (format "CSS file not found: ~a" full-path)
+                               p-stx))
+         (file->string full-path)))
+     (define bundled (string-join parts "\n"))
+     #`(define id (quote #,(datum->syntax #'id bundled)))]))
+
 (define-syntax (define-tal-template stx)
   (syntax-parse stx
     [(_ id:id rel-path:str)
      (define rel (syntax-e #'rel-path))
-     (define src (syntax-source stx))
-     (define base-dir
-       (cond
-         [(path? src) (or (path-only src) (current-directory))]
-         [(string? src) (or (path-only (string->path src)) (current-directory))]
-         [else (current-directory)]))
-     (define full-path (simplify-path (build-path base-dir rel) #f))
+     (define full-path (simplify-path (build-path (resolve-stx-base-dir stx) rel) #f))
      (unless (file-exists? full-path)
        (raise-syntax-error 'define-tal-template
                            (format "TAL template file not found: ~a" full-path)
                            stx))
      (define html-str (file->string full-path))
-     (define ensure-doctype?
-       (let ([lc (string-downcase rel)])
-         (or (and (>= (string-length lc) 5)
-                  (string=? (substring lc (- (string-length lc) 5)) ".html"))
-             (and (>= (string-length lc) 4)
-                  (string=? (substring lc (- (string-length lc) 4)) ".htm")))))
+     (define ensure-doctype? (html-template-filename? rel))
      (define sxml-datum (parse-tal-html-string->sxml html-str ensure-doctype?))
      #`(define id (quote #,(datum->syntax #'id sxml-datum)))]))
+
+(define-syntax (define-tal-templates-from-dir stx)
+  (syntax-parse stx
+    [(_ id:id rel-dir:str)
+     (define rel (syntax-e #'rel-dir))
+     (define full-dir (simplify-path (build-path (resolve-stx-base-dir stx) rel) #f))
+     (unless (directory-exists? full-dir)
+       (raise-syntax-error 'define-tal-templates-from-dir
+                           (format "TAL template directory not found: ~a" full-dir)
+                           stx))
+     (define entries
+       (sort (for/list ([p (in-list (directory-list full-dir))]
+                        #:when (and (file-exists? (build-path full-dir p))
+                                    (html-template-filename? (path->string p))))
+               (path->string p))
+             string<?))
+     (define kv-args
+       (apply append
+              (for/list ([fname (in-list entries)])
+                (define html-str (file->string (build-path full-dir fname)))
+                (define sxml-datum (parse-tal-html-string->sxml html-str #t))
+                (list (datum->syntax #'id fname)
+                      #`(quote #,(datum->syntax #'id sxml-datum))))))
+     #`(define id (hash #,@kv-args))]))
 
 (module+ reader
   (require racket/port

@@ -71,6 +71,8 @@
  parse-splash-mode-stmt!
  parse-design-stmt!
  parse-template-stmt!
+ parse-templates-live-in-stmt!
+ parse-template-pack-stmt!
  parse-status-shows!
  parse-layout-stmt!
  parse-slot-stmt!
@@ -199,9 +201,49 @@
             (inner (+ k 1))])))))
   acc)
 
+(define (scan-custom-templates-flag tokens)
+  (define at-stmt-start? #t)
+  (define found? #f)
+  (define ts tokens)
+  (run-iterative
+   (lambda () (and (not found?) (pair? ts)))
+   (lambda ()
+     (let inner ([k 0])
+       (when (and (< k 32) (not found?) (pair? ts))
+         (define t0 (car ts))
+         (define t1 (and (pair? (cdr ts)) (cadr ts)))
+         (define t2 (and t1 (pair? (cddr ts)) (caddr ts)))
+         (define t3 (and t2 (pair? (cdddr ts)) (cadddr ts)))
+         (cond
+           [(eq? (tok-type t0) 'DOT)
+            (set! at-stmt-start? #t)
+            (set! ts (cdr ts))
+            (inner (+ k 1))]
+           [(and at-stmt-start?
+                 (eq? (tok-type t0) 'WORD)
+                 (string=? (str-downcase (tok-val t0)) "templates")
+                 t1 (eq? (tok-type t1) 'WORD)
+                 (string=? (str-downcase (tok-val t1)) "live")
+                 t2 (eq? (tok-type t2) 'IN)
+                 t3 (eq? (tok-type t3) 'STRING))
+            (set! found? #t)]
+           [(and at-stmt-start?
+                 (eq? (tok-type t0) 'WORD)
+                 (string=? (str-downcase (tok-val t0)) "template")
+                 t1 (eq? (tok-type t1) 'WORD)
+                 (string=? (str-downcase (tok-val t1)) "pack")
+                 t2 (eq? (tok-type t2) 'IS)
+                 t3 (eq? (tok-type t3) 'STRING))
+            (set! found? #t)]
+           [else
+            (set! at-stmt-start? #f)
+            (set! ts (cdr ts))
+            (inner (+ k 1))])))))
+  found?)
+
 ;; Parser state vector:
 ;; #(cur tokens add-err! seen-includes in-rule-expr? in-rule-target?
-;;   in-clamp-target? in-to-body? to-param-syms known-to-phrase-seqs)
+;;   in-clamp-target? in-to-body? to-param-syms known-to-phrase-seqs has-custom-templates?)
 (define (make-pstate tokens add-err!)
   (vector tokens
           tokens
@@ -212,7 +254,8 @@
           #f
           #f
           '()
-          (scan-phrase-names-in-tokens tokens '())))
+          (scan-phrase-names-in-tokens tokens '())
+          (scan-custom-templates-flag tokens)))
 
 (define (ps-cur ps) (vector-ref ps 0))
 (define (ps-set-cur! ps v) (vector-set! ps 0 v))
@@ -231,6 +274,7 @@
 (define (ps-to-param-syms ps) (vector-ref ps 8))
 (define (ps-set-to-param-syms! ps v) (vector-set! ps 8 v))
 (define (ps-known-to-phrase-seqs ps) (vector-ref ps 9))
+(define (ps-has-custom-templates? ps) (vector-ref ps 10))
 
 (define (ps-peek ps [offset 0])
   (let loop ([ts (ps-cur ps)] [n offset])
@@ -516,13 +560,62 @@
                                           (str-join canonical-design-keys ", ")
                                           ").")))))))
 
+(define (safe-custom-template-name? raw-t)
+  (define trimmed (str-trim raw-t))
+  (and (> (string-length trimmed) 0)
+       (not (bounded-find-char trimmed #\\ 0))
+       (not (bounded-find-char trimmed #\: 0))
+       (not (str-contains? trimmed ".."))
+       (not (str-prefix? trimmed "/"))))
+
+(define (safe-relative-templates-dir? raw-d)
+  (define trimmed (str-trim raw-d))
+  (and (> (string-length trimmed) 0)
+       (not (bounded-find-char trimmed #\\ 0))
+       (not (bounded-find-char trimmed #\: 0))
+       (not (str-prefix? trimmed "/"))
+       (not (member ".." (str-split-char trimmed #\/)))
+       (not (str-contains? trimmed ".."))))
+
+(define (parse-templates-live-in-stmt! ps)
+  (define st-tok (ps-consume! ps)) ; Templates
+  (ps-consume! ps)                 ; live
+  (and (ps-expect! ps 'IN "Expected 'in' after 'Templates live'.")
+       (let ([s (ps-expect! ps 'STRING "Expected quoted directory path after 'Templates live in'.")])
+         (and s
+              (let ([dir-str (str-trim (tok-val s))])
+                (and (or (safe-relative-templates-dir? dir-str)
+                         (ps-fail-at ps s
+                                     "Templates live in path must be a safe relative directory without '..' or absolute prefixes."))
+                     (ps-expect! ps 'DOT "Expected '.' after Templates live in statement.")
+                     (list 'templates-live-in-stmt st-tok dir-str)))))))
+
+(define (parse-template-pack-stmt! ps)
+  (define st-tok (ps-consume! ps)) ; Template
+  (ps-consume! ps)                 ; pack
+  (and (ps-expect! ps 'IS "Expected 'is' after 'Template pack'.")
+       (let ([s (ps-expect! ps 'STRING "Expected quoted pack name after 'Template pack is'.")])
+         (and s
+              (let ([pack-str (str-downcase (str-trim (tok-val s)))])
+                (and (or (and (> (string-length pack-str) 0)
+                              (not (bounded-find-char pack-str #\/ 0))
+                              (not (bounded-find-char pack-str #\\ 0))
+                              (not (bounded-find-char pack-str #\: 0))
+                              (not (str-contains? pack-str "..")))
+                         (ps-fail-at ps s
+                                     "Template pack name must be a non-empty pack identifier."))
+                     (ps-expect! ps 'DOT "Expected '.' after Template pack statement.")
+                     (list 'template-pack-stmt st-tok pack-str)))))))
+
 (define (parse-template-stmt! ps)
   (let ([parsed (parse-string-stmt! ps 'template-stmt "Template")])
     (and parsed
          (let* ([st-tok (list-ref parsed 1)]
                 [raw-t (list-ref parsed 2)]
                 [norm-t (str-downcase (str-trim raw-t))])
-           (if (member norm-t registered-builtin-templates)
+           (if (or (member norm-t registered-builtin-templates)
+                   (and (ps-has-custom-templates? ps)
+                        (safe-custom-template-name? raw-t)))
                (list 'template-stmt st-tok norm-t)
                (ps-fail-at ps st-tok
                            (string-append "Unknown template \"" raw-t
@@ -562,6 +655,8 @@
                   (and (or (not (string=? lname ""))
                            (ps-fail-at ps ltok "Layout name cannot be empty."))
                        (or (member tname registered-builtin-templates)
+                           (and (ps-has-custom-templates? ps)
+                                (safe-custom-template-name? (tok-val ttok)))
                            (ps-fail-at ps ttok
                                        (string-append "Unknown template \"" (tok-val ttok)
                                                       "\" (expected one of: "

@@ -98,6 +98,7 @@ test(
           compatibilityDate,
           compatibilityFlags,
           d1Databases: ["DB"],
+          r2Buckets: ["SITE_ASSETS"],
           bindings: {
             WEBAUTHN_RP_ID: "lsl.updraft.work",
             WEBAUTHN_ORIGIN: "https://lsl.updraft.work",
@@ -118,6 +119,7 @@ test(
           compatibilityDate,
           compatibilityFlags,
           d1Databases: ["DB"],
+          r2Buckets: ["SITE_ASSETS"],
           bindings: {
             WEBAUTHN_RP_ID: "lsl.updraft.work",
             WEBAUTHN_ORIGIN: "https://lsl.updraft.work",
@@ -197,100 +199,107 @@ test(
       assert.equal(redirJson.code, "EMAIL_DELIVERY_FAILED");
       assert.match(redirJson.error, /unexpected redirect \(302\)/i);
 
-      // Zero-JS /shop/* SSR, splash cookie flow, PRG cart/checkout, and WAF inside workerd
-      const shopHome = await mfOk.dispatchFetch("https://lsl.updraft.work/shop");
-      assert.equal(shopHome.status, 200);
-      const shopCsp = shopHome.headers.get("content-security-policy") || "";
-      assert.match(shopCsp, /script-src 'none'/);
-      assert.match(shopCsp, /worker-src 'none'/);
-      const shopHtml = await shopHome.text();
-      assert.doesNotMatch(shopHtml, /<script\b/i);
-      assert.doesNotMatch(shopHtml, /<[^>]*\son[a-z]+\s*=/i);
-      assert.match(shopHtml, /Canvas Zipper Tool Bag/);
-      assert.match(shopHtml, /class="wfw-panel wfw-splash"/);
-
-      const dismissRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/splash/dismiss", {
-        method: "POST",
-        redirect: "manual",
-        headers: {
-          origin: "https://lsl.updraft.work",
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: "returnTo=%2Fshop",
-      });
-      assert.equal(dismissRes.status, 303);
-      const splashCookie = dismissRes.headers.get("set-cookie").split(";")[0];
-      assert.equal(splashCookie, "lsl_shop_splash_seen=1");
-
-      const shopNoSplash = await mfOk.dispatchFetch("https://lsl.updraft.work/shop", {
-        headers: { cookie: splashCookie },
-      });
-      const shopNoSplashHtml = await shopNoSplash.text();
-      assert.equal(shopNoSplashHtml.includes('class="wfw-panel wfw-splash"'), false);
-      assert.match(shopNoSplashHtml, /Reset Intro/);
-
-      const addCartRes = await mfOk.dispatchFetch(
-        "https://lsl.updraft.work/shop/cart/add/canvas-zipper-tool-bag",
-        {
-          method: "POST",
-          redirect: "manual",
-          headers: {
-            origin: "https://lsl.updraft.work",
-            "content-type": "application/x-www-form-urlencoded",
-          },
-          body: "qty=2&returnTo=%2Fshop%2Forder",
-        },
+      // Phase 3A: /shop is AOT static ASSETS (not Worker SSR); Worker serves thin D1/R2/WAF inside workerd
+      assert.equal(EDGE_CONFIG_TS.includes('"/shop"'), false, "runWorkerFirst must omit /shop");
+      assert.equal(EDGE_CONFIG_TS.includes('"/shop/*"'), false, "runWorkerFirst must omit /shop/*");
+      assert.equal(
+        fs.existsSync(path.join(EDGE_DIR, "src/edge/shop-ssr.js")),
+        false,
+        "shop-ssr.js must be deleted",
       );
-      assert.equal(addCartRes.status, 303);
-      assert.equal(addCartRes.headers.get("location"), "/shop/order");
-      const cartCookie = addCartRes.headers
-        .getSetCookie()
-        .find((c) => c.startsWith("lsl_shop_cart="))
-        .split(";")[0];
 
-      const orderRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/order", {
-        headers: { cookie: cartCookie },
-      });
-      assert.equal(orderRes.status, 200);
-      const orderHtml = await orderRes.text();
-      assert.doesNotMatch(orderHtml, /<script\b/i);
-      assert.match(orderHtml, /Canvas Zipper Tool Bag/);
-      assert.match(orderHtml, /\$29\.98/);
-
-      const checkoutRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/checkout", {
-        method: "POST",
-        redirect: "manual",
-        headers: {
-          origin: "https://lsl.updraft.work",
-          cookie: cartCookie,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: "costCenter=WORKGROUP-TEST",
-      });
-      assert.equal(checkoutRes.status, 303);
-      assert.equal(checkoutRes.headers.get("location"), "/shop/order-history");
-      const ordersCookie = checkoutRes.headers
-        .getSetCookie()
-        .find((c) => c.startsWith("lsl_shop_orders="))
-        .split(";")[0];
-
-      const historyRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/order-history", {
-        headers: { cookie: ordersCookie },
-      });
-      assert.equal(historyRes.status, 200);
-      const historyHtml = await historyRes.text();
-      assert.doesNotMatch(historyHtml, /<script\b/i);
-      assert.match(historyHtml, /PO-\d{14}-[A-F0-9]{6}/);
-      assert.match(historyHtml, /WORKGROUP-TEST/);
-
-      const tamperedRes = await mfOk.dispatchFetch("https://lsl.updraft.work/shop/order", {
-        headers: { cookie: "lsl_shop_cart=v1.eyJpdGVtcyI6W3sicCI6MSwicSI6MX1dfQ.tamperedsig" },
-      });
-      assert.equal(tamperedRes.status, 200);
-      assert.match(await tamperedRes.text(), /Your workgroup requisition cart is empty/);
+      const distShopIndex = path.join(REPO_ROOT, "dist/shop/index.html");
+      if (fs.existsSync(distShopIndex)) {
+        const shopHtml = fs.readFileSync(distShopIndex, "utf8");
+        assert.doesNotMatch(shopHtml, /<script\b/i);
+        assert.doesNotMatch(shopHtml, /<[^>]*\son[a-z]+\s*=/i);
+        assert.match(shopHtml, /Canvas Zipper Tool Bag/);
+      }
 
       const envProbeRes = await mfOk.dispatchFetch("https://lsl.updraft.work/.env");
       assert.equal(envProbeRes.status, 403);
+
+      // Seed D1 user + sites + R2 static files inside workerd and verify thin Worker serving, private Passkey gate, and RSS
+      const r2 = await mfOk.getR2Bucket("SITE_ASSETS");
+      await dbOk
+        .prepare("INSERT INTO users (id, handle, display_name, passkey_user_id) VALUES (?, ?, ?, ?)")
+        .bind("u1", "ada", "Ada Lovelace", "puid-workerd-1")
+        .run();
+      await dbOk
+        .prepare(
+          "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, visibility) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          "s-pub",
+          "u1",
+          "workshop",
+          "Ada Workshop",
+          "custom",
+          JSON.stringify({
+            currentRoom: "desk",
+            things: [
+              {
+                id: "note-1",
+                kind: "post",
+                name: "Note 1",
+                properties: { title: "Hello Static", slug: "hello-static", body: "Built ahead of time.", published: true },
+              },
+            ],
+          }),
+          1,
+          "public",
+        )
+        .run();
+      await dbOk
+        .prepare(
+          "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, visibility) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind("s-priv", "u1", "vault-notes", "Private Vault", "custom", JSON.stringify({ currentRoom: "vault", things: [] }), 1, "private")
+        .run();
+      await dbOk
+        .prepare(
+          "INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published, visibility) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind("s-unbuilt", "u1", "draft-site", "Unbuilt Site", "custom", JSON.stringify({ currentRoom: "desk", things: [] }), 1, "public")
+        .run();
+
+      await r2.put("sites/u1/workshop/static/index.html", "<!doctype html><html><body><h1>Ada Static Home</h1></body></html>", {
+        httpMetadata: { contentType: "text/html; charset=utf-8" },
+        customMetadata: { csp: "none" },
+      });
+      await r2.put("sites/u1/workshop/static/p/hello-static.html", "<!doctype html><html><body><article>Hello Static</article></body></html>", {
+        httpMetadata: { contentType: "text/html; charset=utf-8" },
+        customMetadata: { csp: "none" },
+      });
+      await r2.put("sites/u1/vault-notes/static/index.html", "<!doctype html><html><body>Secret</body></html>", {
+        httpMetadata: { contentType: "text/html; charset=utf-8" },
+        customMetadata: { csp: "none" },
+      });
+
+      const pubHome = await mfOk.dispatchFetch("https://lsl.updraft.work/u/ada/workshop");
+      assert.equal(pubHome.status, 200);
+      assert.match(pubHome.headers.get("content-security-policy") || "", /script-src 'none'/);
+      assert.equal(pubHome.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(pubHome.headers.get("cache-control"), "public, max-age=60");
+      assert.match(await pubHome.text(), /Ada Static Home/);
+
+      const pubArticle = await mfOk.dispatchFetch("https://lsl.updraft.work/u/ada/workshop/p/hello-static");
+      assert.equal(pubArticle.status, 200);
+      assert.match(await pubArticle.text(), /Hello Static/);
+
+      const pubFeed = await mfOk.dispatchFetch("https://lsl.updraft.work/u/ada/workshop/feed.xml");
+      assert.equal(pubFeed.status, 200);
+      assert.match(pubFeed.headers.get("content-type") || "", /application\/rss\+xml/i);
+      assert.match(await pubFeed.text(), /<title>Hello Static<\/title>/);
+
+      const privGate = await mfOk.dispatchFetch("https://lsl.updraft.work/u/ada/vault-notes");
+      assert.equal(privGate.status, 401);
+      assert.equal(privGate.headers.get("cache-control"), "private, no-store");
+
+      const unbuiltRes = await mfOk.dispatchFetch("https://lsl.updraft.work/u/ada/draft-site");
+      assert.equal(unbuiltRes.status, 404);
+      const unbuiltJson = await unbuiltRes.json();
+      assert.equal(unbuiltJson.code, "STATIC_NOT_BUILT");
     } finally {
       await mfOk?.dispose?.();
       await mfRedirect?.dispose?.();

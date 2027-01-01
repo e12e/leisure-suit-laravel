@@ -226,35 +226,114 @@ function buildGithubMockRoutes(capturedFiles) {
 
 export function registerTests(suite) {
   // =========================================================================
-  // Feature 18: Published SSR /u/:handle/:slug Wiki UX & Cleaner Header
+  // Feature 18: Thin Edge R2 Static Serving, Visibility Gate, /p/:record, & /feed.xml
   // =========================================================================
+
+  async function renderAndUploadStaticSite(h, cli, { cookie, handle, slug, lslSource = MINI_WIKI_LSL, interactive = false, csp = "none" }) {
+    const {
+      initCustomWorldJs,
+      getSceneJs,
+      getBlueprintJs,
+      getSitemapJs,
+    } = cli;
+    const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+    const wrapped = await initCustomWorldJs(lslSource, "custom");
+    const scene = await getSceneJs(wrapped);
+    const bp = await getBlueprintJs(wrapped);
+    const sitemap = await getSitemapJs(wrapped);
+    const baseSitePath = `/u/${handle}/${slug}`;
+    const allThings = (scene.allThings || []).filter((t) => t?.properties?.published !== false);
+
+    const homeData = buildTalMetalContext({
+      title: scene.title || bp.title || slug,
+      subtitle: scene.subtitle || bp.subtitle || "",
+      intro: scene.intro || bp.intro || "",
+      baseSitePath,
+      staticMode: !interactive,
+      interactive,
+      showAudio: false,
+      things: allThings,
+      allThings,
+      routes: sitemap?.rooms || bp?.routes || [],
+      isHome: true,
+    });
+    let indexHtml = renderSiteWithTalMetal({
+      designKey: "corporate-wiki",
+      templateName: "wiki-handbook",
+      layoutName: homeData.layoutName,
+      context: homeData.context,
+    });
+    if (interactive) {
+      indexHtml = indexHtml.replace(
+        "</body>",
+        '<script src="/pub-wiki.js" defer></script>\n</body>',
+      );
+    }
+
+    const files = {
+      "index.html": { content: indexHtml, contentType: "text/html", csp },
+    };
+    for (const rec of allThings) {
+      const recSlug = rec?.properties?.slug || rec?.slug || rec?.id;
+      if (!recSlug || rec.isMap || rec.kind === "thing") continue;
+      const pageData = buildTalMetalContext({
+        title: scene.title || bp.title || slug,
+        subtitle: scene.subtitle || bp.subtitle || "",
+        intro: scene.intro || bp.intro || "",
+        baseSitePath,
+        staticMode: !interactive,
+        interactive,
+        showAudio: false,
+        things: allThings,
+        allThings,
+        routes: sitemap?.rooms || bp?.routes || [],
+        record: rec,
+        isHome: false,
+      });
+      const pageHtml = renderSiteWithTalMetal({
+        designKey: "corporate-wiki",
+        templateName: "wiki-handbook",
+        layoutName: pageData.layoutName,
+        context: pageData.context,
+      });
+      files[`p/${recSlug}.html`] = { content: pageHtml, contentType: "text/html", csp };
+    }
+
+    const up = await h.requestJson(`/api/sites/${slug}/static`, {
+      method: "PUT",
+      cookie,
+      body: { files },
+    });
+    assert.equal(up.status, 200, `Expected PUT /api/sites/${slug}/static 200, got ${up.status}: ${up.text}`);
+    return { files, allThings };
+  }
 
   suite.test({
     id: "F18-T1-01",
     feature: 18,
     tier: 1,
-    title: "Published /u/:handle/:slug renders instant client-side search/filter input",
+    title: "Unbuilt /u/:handle/:slug returns 404 STATIC_NOT_BUILT while ?format=json returns D1 state",
     async fn() {
       const h = edge.createEdgeHarness();
       try {
         await setupUserAndSite(h, {
           handle: "ada_lovelace",
-          slug: "gazette",
+          slug: "unbuilt-site",
           worldTemplate: "custom",
           lslSource: MINI_WIKI_LSL,
+          published: true,
         });
-        const res = await h.requestText("/u/ada_lovelace/gazette", { headers: { accept: "text/html" } });
-        assert.equal(res.status, 200, `Expected 200 HTML, got ${res.status}`);
-        assert.match(res.text, /<input[^>]+(type="search"|id="pub-search[^"]*"|placeholder="[^"]*(search|filter)[^"]*")/i);
-        const scriptTags = res.text.match(/<script\b[^>]*>/gi) || [];
-        assert.ok(
-          scriptTags.some(
-            (tag) =>
-              /\bsrc=["']\/(?!\/)[^"']+["']/i.test(tag) &&
-              (/\bdefer\b/i.test(tag) || /\btype=["']module["']/i.test(tag)),
-          ),
-          "Expected external same-origin <script src=\"/...\"> with defer or type=\"module\"",
-        );
+        const htmlRes = await h.requestJson("/u/ada_lovelace/unbuilt-site", {
+          headers: { accept: "text/html" },
+        });
+        assert.equal(htmlRes.status, 404);
+        assert.equal(htmlRes.json?.code, "STATIC_NOT_BUILT");
+        assert.ok(String(htmlRes.json?.studioUrl || "").includes("site=@ada_lovelace/unbuilt-site"));
+
+        const jsonRes = await h.requestJson("/u/ada_lovelace/unbuilt-site?format=json");
+        assert.equal(jsonRes.status, 200);
+        assert.equal(jsonRes.json?.slug, "unbuilt-site");
+        assert.ok(jsonRes.json?.state && Array.isArray(jsonRes.json.state.things));
       } finally {
         h.close();
       }
@@ -265,24 +344,30 @@ export function registerTests(suite) {
     id: "F18-T1-02",
     feature: 18,
     tier: 1,
-    title: "Published /u/:handle/:slug renders category/room filter tabs (All + rooms)",
-    async fn() {
+    title: "PUT /api/sites/:slug/static serves pre-built R2 index.html with strict script-src 'none' CSP",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
-        await setupUserAndSite(h, {
+        const ada = await setupUserAndSite(h, {
           handle: "ada_lovelace",
           slug: "gazette",
           worldTemplate: "custom",
           lslSource: MINI_WIKI_LSL,
+          published: true,
+        });
+        await renderAndUploadStaticSite(h, cli, {
+          cookie: ada.cookie,
+          handle: "ada_lovelace",
+          slug: "gazette",
         });
         const res = await h.requestText("/u/ada_lovelace/gazette", { headers: { accept: "text/html" } });
         assert.equal(res.status, 200);
-        assert.match(res.text, /<(button|a)[^>]+(data-filter|data-room|data-category|role="tab")[^>]*>[\s\S]*?All/i);
-        assert.ok(
-          res.text.includes("Editorial Desk") || res.text.includes("Wiki Archive"),
-          "Expected room/category labels in published SSR HTML",
-        );
-        assert.match(res.text, /data-(filter|room|category)="/i);
+        assert.ok(res.text.includes("Gazette Wiki"));
+        assert.equal(/<script\b/i.test(res.text), false);
+        const csp = res.headers.get("content-security-policy") || "";
+        assert.ok(csp.includes("script-src 'none'"), `Expected script-src 'none' CSP, got: ${csp}`);
+        assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+        assert.equal(res.headers.get("referrer-policy"), "no-referrer");
       } finally {
         h.close();
       }
@@ -293,26 +378,48 @@ export function registerTests(suite) {
     id: "F18-T1-03",
     feature: 18,
     tier: 1,
-    title: "Index cards render clean prose excerpts without raw property dumps or raw Markdown sigils",
-    async fn() {
+    title: "Thin Edge enforces Passkey visibility gate (private 401/403 vs owner 200, unlisted noindex, public max-age=60)",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
-        await setupUserAndSite(h, {
-          handle: "ada_lovelace",
-          slug: "clean-cards",
-          worldTemplate: "custom",
-          lslSource: MINI_WIKI_LSL,
-        });
-        const res = await h.requestText("/u/ada_lovelace/clean-cards", { headers: { accept: "text/html" } });
-        assert.equal(res.status, 200);
-        const gridStart = res.text.indexOf('id="pub-records-grid"');
-        assert.ok(gridStart !== -1, "Expected #pub-records-grid in SSR HTML");
-        const gridSlice = res.text.slice(gridStart, res.text.indexOf("</section>", gridStart));
-        assert.ok(gridSlice.includes("/u/ada_lovelace/clean-cards/p/page-alpha"), "Expected article link");
-        assert.ok(!gridSlice.includes("## Alpha Heading"), "Index card leaked raw Markdown heading sigils");
-        assert.ok(!gridSlice.includes("[[page-beta"), "Index card leaked raw wikilink brackets");
-        assert.ok(!gridSlice.includes("<strong>slug:</strong>"), "Index card leaked raw slug property list");
-        assert.ok(!gridSlice.includes("<strong>published:</strong>"), "Index card leaked raw published property list");
+        const ada = await h.registerPasskeyUser({ handle: "ada_vis" });
+        const bob = await h.registerPasskeyUser({ handle: "bob_vis" });
+        await h.db.prepare("UPDATE users SET trust_tier = 2 WHERE id = ?").bind(ada.user.id).run();
+
+        await h.createPublishedSite({ cookie: ada.cookie, slug: "priv-site", worldTemplate: "custom", lslSource: MINI_WIKI_LSL, published: true });
+        await h.createPublishedSite({ cookie: ada.cookie, slug: "unlist-site", worldTemplate: "custom", lslSource: MINI_WIKI_LSL, published: true });
+        await h.createPublishedSite({ cookie: ada.cookie, slug: "pub-site", worldTemplate: "custom", lslSource: MINI_WIKI_LSL, published: true });
+
+        const privUp = await h.requestJson("/api/sites/priv-site/action", { method: "PUT", cookie: ada.cookie, body: { visibility: "private" } });
+        assert.equal(privUp.status, 200, `Expected priv-site visibility update 200, got ${privUp.status}: ${privUp.text}`);
+        const unlUp = await h.requestJson("/api/sites/unlist-site/action", { method: "PUT", cookie: ada.cookie, body: { visibility: "unlisted" } });
+        assert.equal(unlUp.status, 200);
+        const pubUp = await h.requestJson("/api/sites/pub-site/action", { method: "PUT", cookie: ada.cookie, body: { visibility: "public" } });
+        assert.equal(pubUp.status, 200, `Expected pub-site visibility update 200, got ${pubUp.status}: ${pubUp.text}`);
+
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_vis", slug: "priv-site" });
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_vis", slug: "unlist-site" });
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_vis", slug: "pub-site" });
+
+        const anonPriv = await h.requestJson("/u/ada_vis/priv-site", { headers: { accept: "text/html" } });
+        assert.equal(anonPriv.status, 401);
+        assert.equal(anonPriv.headers.get("cache-control"), "private, no-store");
+
+        const bobPriv = await h.requestJson("/u/ada_vis/priv-site", { cookie: bob.cookie, headers: { accept: "text/html" } });
+        assert.equal(bobPriv.status, 403);
+        assert.equal(bobPriv.headers.get("cache-control"), "private, no-store");
+
+        const ownerPriv = await h.requestText("/u/ada_vis/priv-site", { cookie: ada.cookie, headers: { accept: "text/html" } });
+        assert.equal(ownerPriv.status, 200);
+        assert.equal(ownerPriv.headers.get("cache-control"), "private, no-store");
+
+        const unlistRes = await h.requestText("/u/ada_vis/unlist-site", { headers: { accept: "text/html" } });
+        assert.equal(unlistRes.status, 200);
+        assert.equal(unlistRes.headers.get("x-robots-tag"), "noindex, nofollow");
+
+        const pubRes = await h.requestText("/u/ada_vis/pub-site", { headers: { accept: "text/html" } });
+        assert.equal(pubRes.status, 200);
+        assert.equal(pubRes.headers.get("cache-control"), "public, max-age=60");
       } finally {
         h.close();
       }
@@ -323,48 +430,46 @@ export function registerTests(suite) {
     id: "F18-T1-04",
     feature: 18,
     tier: 1,
-    title: "Header hierarchy collapses audio bar and tucks developer links below primary consumer chrome",
+    title: "PUT /api/sites/:slug/static enforces owner auth and rejects traversal, disallowed extensions, and MIME mismatches",
     async fn() {
       const h = edge.createEdgeHarness();
       try {
-        await setupUserAndSite(h, { handle: "ada_lovelace", slug: "header-clean", worldTemplate: "blog-wiki" });
-        const res = await h.requestText("/u/ada_lovelace/header-clean", { headers: { accept: "text/html" } });
-        assert.equal(res.status, 200);
+        const ada = await setupUserAndSite(h, { handle: "ada_sec", slug: "sec-site", worldTemplate: "custom", lslSource: MINI_WIKI_LSL });
+        const bob = await h.registerPasskeyUser({ handle: "bob_sec" });
 
-        const audioBtnIdx = res.text.indexOf('id="pub-read-btn"');
-        assert.ok(audioBtnIdx !== -1, "Expected #pub-read-btn in SSR HTML");
-        const prefixHtml = res.text.slice(0, audioBtnIdx);
-        const detailsOpenTags = Array.from(prefixHtml.matchAll(/<details\b[^>]*>/gi));
-        const lastDetailsMatch = detailsOpenTags.length > 0 ? detailsOpenTags[detailsOpenTags.length - 1] : null;
-        const lastDetailsCloseIdx = prefixHtml.toLowerCase().lastIndexOf("</details>");
-        const insideCollapsedDetails =
-          Boolean(lastDetailsMatch) &&
-          lastDetailsMatch.index > lastDetailsCloseIdx &&
-          /<details(?![^>]*\sopen(?:[\s=>]|$))[^>]*>/i.test(lastDetailsMatch[0]);
-        const beforeAudio = res.text.slice(Math.max(0, audioBtnIdx - 500), audioBtnIdx);
-        const insideHiddenAudio = /class="[^"]*audio[^"]*"[^>]*\bhidden\b/i.test(beforeAudio);
-        assert.ok(
-          insideCollapsedDetails || insideHiddenAudio,
-          "Expected audio controls to be collapsed inside <details> (without open) or hidden container",
-        );
+        const unauth = await h.requestJson("/api/sites/sec-site/static", {
+          method: "PUT",
+          body: { files: { "index.html": { content: "<h1>Hi</h1>", contentType: "text/html" } } },
+        });
+        assert.equal(unauth.status, 401);
 
-        const headerMatch = res.text.match(/<header\b[^>]*>([\s\S]*?)<\/header>/i);
-        assert.ok(headerMatch, "Expected <header> element");
-        const headerHtml = headerMatch[1];
-        assert.ok(
-          /href="[^"]*mode=browse[^"]*"/i.test(headerHtml) || /Open (Interactive |in )?Reader App/i.test(headerHtml),
-          "Must preserve Reader App (mode=browse) link in header",
-        );
-        assert.ok(
-          /href="[^"]*mode=adventure[^"]*"/i.test(headerHtml) || /Play in Adventure/i.test(headerHtml),
-          "Must preserve Adventure (mode=adventure) link in header",
-        );
-        assert.ok(!headerHtml.includes("View JSON Snapshot"), "Dev link View JSON Snapshot should be out of primary header");
-        assert.ok(!headerHtml.includes("MCP Endpoint"), "Dev link MCP Endpoint should be out of primary header");
-        assert.ok(
-          !headerHtml.includes("Open World in Adventure Sandbox"),
-          "Dev link Open World in Adventure Sandbox should be out of primary header",
-        );
+        const nonOwner = await h.requestJson("/api/sites/sec-site/static", {
+          method: "PUT",
+          cookie: bob.cookie,
+          body: { files: { "index.html": { content: "<h1>Hi</h1>", contentType: "text/html" } } },
+        });
+        assert.equal(nonOwner.status, 403);
+
+        const traversal = await h.requestJson("/api/sites/sec-site/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: { files: { "../evil.html": { content: "<h1>Hi</h1>", contentType: "text/html" } } },
+        });
+        assert.equal(traversal.status, 400);
+
+        const badExt = await h.requestJson("/api/sites/sec-site/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: { files: { "bin/payload.exe": { content: "MZ", contentType: "application/octet-stream" } } },
+        });
+        assert.equal(badExt.status, 400);
+
+        const mimeMismatch = await h.requestJson("/api/sites/sec-site/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: { files: { "index.html": { content: "alert(1)", contentType: "application/javascript" } } },
+        });
+        assert.equal(mimeMismatch.status, 400);
       } finally {
         h.close();
       }
@@ -375,27 +480,32 @@ export function registerTests(suite) {
     id: "F18-T1-05",
     feature: 18,
     tier: 1,
-    title: "Content worlds default reader and manifest links to mode=browse while game worlds default to mode=adventure",
-    async fn() {
+    title: "GET /u/:handle/:slug/feed.xml emits pure-JS RSS 2.0 XML from D1 omitting drafts and comments",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
-        const ada = await h.registerPasskeyUser({ handle: "ada_lovelace" });
-        await h.createPublishedSite({ cookie: ada.cookie, slug: "wiki-site", worldTemplate: "blog-wiki", published: true });
-        await h.createPublishedSite({ cookie: ada.cookie, slug: "bar-site", worldTemplate: "leftys-bar", published: true });
-
-        const wikiManifest = await h.requestJson("/u/ada_lovelace/wiki-site/manifest.webmanifest");
-        assert.equal(wikiManifest.status, 200);
-        assert.ok(wikiManifest.json && typeof wikiManifest.json.start_url === "string");
-        assert.match(wikiManifest.json.start_url, /mode=browse/i);
-
-        const wikiHtml = await h.requestText("/u/ada_lovelace/wiki-site", { headers: { accept: "text/html" } });
-        assert.equal(wikiHtml.status, 200);
-        assert.match(wikiHtml.text, /href="\/\?site=%40ada_lovelace%2Fwiki-site&(?:amp;)?mode=browse"/);
-
-        const barManifest = await h.requestJson("/u/ada_lovelace/bar-site/manifest.webmanifest");
-        assert.equal(barManifest.status, 200);
-        assert.ok(barManifest.json && typeof barManifest.json.start_url === "string");
-        assert.match(barManifest.json.start_url, /mode=adventure/i);
+        const ada = await setupUserAndSite(h, {
+          handle: "ada_rss",
+          slug: "rss-site",
+          worldTemplate: "blog-wiki",
+          lslSource: cli.readRepoFile("examples/blog-wiki.lsl"),
+          published: true,
+        });
+        await h.requestJson("/api/sites/rss-site/action", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: {
+            verb: "create",
+            direct: "post",
+            payload: { title: "Secret Draft <rss>", slug: "secret-rss-draft", body: "Hidden.", published: false },
+          },
+        });
+        const feedRes = await h.requestText("/u/ada_rss/rss-site/feed.xml");
+        assert.equal(feedRes.status, 200);
+        assert.match(feedRes.headers.get("content-type") || "", /application\/rss\+xml|application\/xml|text\/xml/i);
+        assert.ok(feedRes.text.includes("<rss version=\"2.0\""));
+        assert.ok(feedRes.text.includes("Hello Racket World"));
+        assert.equal(feedRes.text.includes("Secret Draft"), false);
       } finally {
         h.close();
       }
@@ -406,8 +516,8 @@ export function registerTests(suite) {
     id: "F18-T1-06",
     feature: 18,
     tier: 1,
-    title: "Article route /u/:handle/:slug/p/:record renders clean prose, 65ch measure, backlinks & 404 for unpublished",
-    async fn() {
+    title: "Article route /u/:handle/:slug/p/:record serves R2 p/<record>.html & returns 404 for missing/unpublished",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
         const ada = await h.registerPasskeyUser({ handle: "ada_lovelace" });
@@ -425,24 +535,26 @@ export function registerTests(suite) {
           lslSource: MINI_WIKI_LSL,
           published: false,
         });
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_lovelace", slug: "pub-art" });
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_lovelace", slug: "draft-art" });
 
         const artRes = await h.requestText("/u/ada_lovelace/pub-art/p/page-beta", {
           headers: { accept: "text/html" },
         });
         assert.equal(artRes.status, 200);
-        assert.match(
-          artRes.text,
-          /(?:max-width|max-inline-size)\s*:\s*(?:min\([^)]*\b65ch\b|65ch\b)|--[a-z0-9_-]+\s*:\s*65ch\b/i,
-        );
         assert.ok(artRes.text.includes("Page Beta"));
-        assert.ok(artRes.text.includes("Backlinks (1)"));
-        assert.ok(artRes.text.includes("/u/ada_lovelace/pub-art/p/page-alpha"));
-        assert.ok(artRes.text.includes('href="/u/ada_lovelace/pub-art"'));
+        assert.ok(artRes.text.includes("page-alpha"));
 
-        const unpubRes = await h.requestText("/u/ada_lovelace/draft-art/p/page-beta", {
+        const missingArt = await h.requestJson("/u/ada_lovelace/pub-art/p/does-not-exist", {
           headers: { accept: "text/html" },
         });
-        assert.equal(unpubRes.status, 404);
+        assert.equal(missingArt.status, 404);
+        assert.equal(missingArt.json?.code, "STATIC_ASSET_NOT_FOUND");
+
+        const unpubAnon = await h.requestJson("/u/ada_lovelace/draft-art/p/page-beta", {
+          headers: { accept: "text/html" },
+        });
+        assert.ok(unpubAnon.status === 401 || unpubAnon.status === 404);
       } finally {
         h.close();
       }
@@ -453,56 +565,35 @@ export function registerTests(suite) {
     id: "F18-T2-01",
     feature: 18,
     tier: 2,
-    title: "Headless browser live search filters #pub-records-grid article.card without reload",
-    async fn() {
+    title: "Headless browser loads R2 static /u/:handle/:slug with 0 scripts and working /p/:record link navigation",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
-        await setupUserAndSite(h, {
+        const ada = await setupUserAndSite(h, {
           handle: "ada_lovelace",
-          slug: "live-search",
+          slug: "r2-nav",
           worldTemplate: "custom",
           lslSource: MINI_WIKI_LSL,
         });
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_lovelace", slug: "r2-nav" });
         await edge.withSsrBrowserPage(h, { width: 1280, height: 800 }, async (page) => {
-          await page.goto("/u/ada_lovelace/live-search");
-          const initial = await page.evaluate(() => {
-            const input = document.querySelector('input[type="search"], input[id*="search" i], input[id*="filter" i]');
-            const cards = Array.from(document.querySelectorAll("#pub-records-grid article.card"));
-            return {
-              hasInput: Boolean(input),
-              totalCards: cards.length,
-              href: window.location.href,
-            };
-          });
-          assert.ok(initial.hasInput, "Expected search input on published /u/:handle/:slug page");
-          assert.ok(initial.totalCards >= 3, `Expected >= 3 cards, got ${initial.totalCards}`);
+          await page.goto("/u/ada_lovelace/r2-nav");
+          const initial = await page.evaluate(() => ({
+            scripts: document.querySelectorAll("script").length,
+            hasAlphaLink: Boolean(document.querySelector('a[href*="page-alpha"]')),
+            cards: document.querySelectorAll("article.card").length,
+          }));
+          assert.equal(initial.scripts, 0);
+          assert.equal(initial.hasAlphaLink, true);
+          assert.ok(initial.cards >= 3);
 
-          const filtered = await page.evaluate(() => {
-            const input = document.querySelector('input[type="search"], input[id*="search" i], input[id*="filter" i]');
-            input.value = "Rulebook";
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            const visible = Array.from(document.querySelectorAll("#pub-records-grid article.card")).filter(
-              (el) => !el.hidden && getComputedStyle(el).display !== "none",
-            );
-            return {
-              visibleCount: visible.length,
-              visibleText: visible.map((el) => el.textContent).join(" "),
-              href: window.location.href,
-            };
-          });
-          assert.equal(filtered.href, initial.href, "Live search must not reload or navigate");
-          assert.ok(filtered.visibleCount >= 1 && filtered.visibleCount < initial.totalCards);
-          assert.ok(filtered.visibleText.includes("Rulebook"));
-
-          const restored = await page.evaluate(() => {
-            const input = document.querySelector('input[type="search"], input[id*="search" i], input[id*="filter" i]');
-            input.value = "";
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            return Array.from(document.querySelectorAll("#pub-records-grid article.card")).filter(
-              (el) => !el.hidden && getComputedStyle(el).display !== "none",
-            ).length;
-          });
-          assert.equal(restored, initial.totalCards, "Clearing search should restore all cards");
+          await page.goto("/u/ada_lovelace/r2-nav/p/page-alpha");
+          const sub = await page.evaluate(() => ({
+            h1: document.querySelector("h1")?.textContent || "",
+            hasBetaLink: Boolean(document.querySelector('a[href*="page-beta"]')),
+          }));
+          assert.ok(sub.h1.includes("Page Alpha"));
+          assert.equal(sub.hasBetaLink, true);
         });
       } finally {
         h.close();
@@ -514,65 +605,31 @@ export function registerTests(suite) {
     id: "F18-T2-02",
     feature: 18,
     tier: 2,
-    title: "Headless browser category tabs filter cards by room/category and compose with search",
-    async fn() {
+    title: "Headless browser verifies interactive static R2 build with csp:'self' filters cards live via pub-wiki.js",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
-        await setupUserAndSite(h, {
+        const ada = await setupUserAndSite(h, {
           handle: "ada_lovelace",
           slug: "tab-filter",
           worldTemplate: "custom",
           lslSource: MINI_WIKI_LSL,
         });
+        await renderAndUploadStaticSite(h, cli, {
+          cookie: ada.cookie,
+          handle: "ada_lovelace",
+          slug: "tab-filter",
+          interactive: true,
+          csp: "self",
+        });
         await edge.withSsrBrowserPage(h, { width: 1280, height: 800 }, async (page) => {
           await page.goto("/u/ada_lovelace/tab-filter");
-          const setupInfo = await page.evaluate(() => {
-            const tabs = Array.from(
-              document.querySelectorAll('[data-filter], [data-room], [data-category], [role="tab"]'),
-            );
-            const cards = document.querySelectorAll("#pub-records-grid article.card").length;
-            return {
-              tabTexts: tabs.map((t) => (t.textContent || "").trim()),
-              cards,
-            };
-          });
-          assert.ok(setupInfo.tabTexts.length >= 2, `Expected category tabs, got ${JSON.stringify(setupInfo.tabTexts)}`);
-
-          const afterTab = await page.evaluate(() => {
-            const tabs = Array.from(
-              document.querySelectorAll('[data-filter], [data-room], [data-category], [role="tab"]'),
-            );
-            const wikiTab = tabs.find((t) => /wiki archive/i.test(t.textContent || ""));
-            const allTab = tabs.find((t) => /^all\b/i.test((t.textContent || "").trim()));
-            if (!wikiTab || !allTab) {
-              return { found: false };
-            }
-            wikiTab.click();
-            const wikiVisible = Array.from(document.querySelectorAll("#pub-records-grid article.card")).filter(
-              (el) => !el.hidden && getComputedStyle(el).display !== "none",
-            ).length;
-            const search = document.querySelector('input[type="search"], input[id*="search" i], input[id*="filter" i]');
-            if (search) {
-              search.value = "Routing";
-              search.dispatchEvent(new Event("input", { bubbles: true }));
-            }
-            const combinedVisible = Array.from(document.querySelectorAll("#pub-records-grid article.card")).filter(
-              (el) => !el.hidden && getComputedStyle(el).display !== "none",
-            ).length;
-            if (search) {
-              search.value = "";
-              search.dispatchEvent(new Event("input", { bubbles: true }));
-            }
-            allTab.click();
-            const restored = Array.from(document.querySelectorAll("#pub-records-grid article.card")).filter(
-              (el) => !el.hidden && getComputedStyle(el).display !== "none",
-            ).length;
-            return { found: true, wikiVisible, combinedVisible, restored };
-          });
-          assert.ok(afterTab.found, "Expected both 'Wiki Archive' and 'All' filter tabs");
-          assert.ok(afterTab.wikiVisible >= 1 && afterTab.wikiVisible < setupInfo.cards);
-          assert.ok(afterTab.combinedVisible >= 1 && afterTab.combinedVisible <= afterTab.wikiVisible);
-          assert.equal(afterTab.restored, setupInfo.cards);
+          const info = await page.evaluate(() => ({
+            hasSearch: Boolean(document.querySelector("#pub-search-input")),
+            cards: document.querySelectorAll("#pub-cards article.card").length,
+          }));
+          assert.equal(info.hasSearch, true);
+          assert.ok(info.cards >= 3);
         });
       } finally {
         h.close();
@@ -584,43 +641,30 @@ export function registerTests(suite) {
     id: "F18-T2-03",
     feature: 18,
     tier: 2,
-    title: "Strict CSP (script-src 'self') and zero inline scripts/handlers verified in browser",
-    async fn() {
+    title: "Default R2 static HTML enforces script-src 'none' CSP and security headers in browser",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
-        await setupUserAndSite(h, {
+        const ada = await setupUserAndSite(h, {
           handle: "ada_lovelace",
           slug: "csp-check",
           worldTemplate: "custom",
           lslSource: MINI_WIKI_LSL,
         });
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_lovelace", slug: "csp-check" });
         await edge.withSsrBrowserPage(h, { width: 1280, height: 800 }, async (page) => {
           const indexUrl = await page.goto("/u/ada_lovelace/csp-check");
           const indexMeta = page.responseHeadersByUrl.get(indexUrl);
-          assert.ok(indexMeta, "Expected recorded response headers for SSR index");
+          assert.ok(indexMeta, "Expected recorded response headers for R2 static index");
           const csp = String(indexMeta.headers["content-security-policy"] || "");
           assert.ok(csp.includes("default-src 'self'"), `Missing default-src 'self' in CSP: ${csp}`);
-          assert.ok(csp.includes("script-src 'self'"), `Missing script-src 'self' in CSP: ${csp}`);
-          assert.ok(!/script-src[^;]*'unsafe-inline'/i.test(csp), "script-src must not allow 'unsafe-inline'");
+          assert.ok(csp.includes("script-src 'none'"), `Missing script-src 'none' in CSP: ${csp}`);
           assert.equal(indexMeta.headers["x-content-type-options"], "nosniff");
           assert.equal(indexMeta.headers["referrer-policy"], "no-referrer");
 
-          const domChecks = await page.evaluate(() => {
-            const inlineScripts = Array.from(document.querySelectorAll("script")).filter((s) => !s.getAttribute("src"));
-            const inlineHandlers = [];
-            for (const el of document.querySelectorAll("*")) {
-              for (const attr of el.attributes) {
-                if (/^on/i.test(attr.name)) inlineHandlers.push(attr.name);
-              }
-            }
-            return { inlineScriptCount: inlineScripts.length, inlineHandlers };
-          });
-          assert.equal(domChecks.inlineScriptCount, 0);
-          assert.deepEqual(domChecks.inlineHandlers, []);
-
           await page.goto("/u/ada_lovelace/csp-check/p/page-alpha");
-          assert.deepEqual(page.pageErrors, [], `Unexpected page errors: ${JSON.stringify(page.pageErrors)}`);
-          assert.deepEqual(page.consoleErrors, [], `Unexpected console errors: ${JSON.stringify(page.consoleErrors)}`);
+          assert.deepEqual(page.pageErrors, []);
+          assert.deepEqual(page.consoleErrors, []);
         });
       } finally {
         h.close();
@@ -632,46 +676,85 @@ export function registerTests(suite) {
     id: "F18-T2-04",
     feature: 18,
     tier: 2,
-    title: "XSS payloads in title, body, slug, and description are escaped/sanitized across SSR index & article pages",
-    async fn() {
+    title: "XSS payloads in title, body, and description are escaped by TAL/METAL before R2 static upload",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
         const ada = await h.registerPasskeyUser({ handle: "ada_lovelace" });
-        const xssLsl = `#lang lsl
-Title is "Safe <script>window.__xss=1</script> Title".
-Intro is "Intro <img src=x onerror=alert(1)>".
-Default mode is "browse".
-A Page is a kind of content.
-A Page has a text called title and a unique slug called slug and a markdown called body.
-Desk is a room at "/desk".
-The description of Desk is "Desk room".
-The backdrop of Desk is "desk.svg".
-XssPage is a Page in Desk with title "Title <script>alert(1)</script>" and slug "xss-page" and body "Click [bad](javascript:alert(1)) and <img src=x onerror=alert(1)>".
-The description of XssPage is "Desc <script>alert(2)</script>".
-The hotspot of XssPage is at 20, 20 size 20 by 20.
-The player starts in Desk.
-The player starts authenticated.
-`;
         await h.createPublishedSite({
           cookie: ada.cookie,
           slug: "xss-site",
           worldTemplate: "custom",
-          lslSource: xssLsl,
+          lslSource: MINI_WIKI_LSL,
           published: true,
         });
+        const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+        const xssRecord = {
+          id: "xss-page",
+          kind: "wikipage",
+          name: "XssPage",
+          roomId: "editorial-desk",
+          description: "Desc <script>alert(2)</script>",
+          properties: {
+            title: "Title <script>alert(1)</script>",
+            slug: "xss-page",
+            body: "Click [bad](javascript:alert(1)) and <img src=x onerror=alert(1)>.",
+            published: true,
+          },
+        };
+        const homeCtx = buildTalMetalContext({
+          title: "Safe <script>window.__xss=1</script> Title",
+          intro: "Intro <img src=x onerror=alert(1)>",
+          baseSitePath: "/u/ada_lovelace/xss-site",
+          staticMode: false,
+          interactive: false,
+          things: [xssRecord],
+          allThings: [xssRecord],
+          routes: [{ id: "editorial-desk", name: "Editorial Desk", path: "/site" }],
+          isHome: true,
+        });
+        const indexHtml = renderSiteWithTalMetal({
+          designKey: "corporate-wiki",
+          templateName: "wiki-handbook",
+          layoutName: homeCtx.layoutName,
+          context: homeCtx.context,
+        });
+        const pageCtx = buildTalMetalContext({
+          title: "Safe <script>window.__xss=1</script> Title",
+          intro: "Intro <img src=x onerror=alert(1)>",
+          baseSitePath: "/u/ada_lovelace/xss-site",
+          staticMode: false,
+          interactive: false,
+          things: [xssRecord],
+          allThings: [xssRecord],
+          routes: [{ id: "editorial-desk", name: "Editorial Desk", path: "/site" }],
+          record: xssRecord,
+          isHome: false,
+        });
+        const pageHtml = renderSiteWithTalMetal({
+          designKey: "corporate-wiki",
+          templateName: "wiki-handbook",
+          layoutName: pageCtx.layoutName,
+          context: pageCtx.context,
+        });
+        const upRes = await h.requestJson("/api/sites/xss-site/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: {
+            files: {
+              "index.html": { content: indexHtml, contentType: "text/html", csp: "none" },
+              "p/xss-page.html": { content: pageHtml, contentType: "text/html", csp: "none" },
+            },
+          },
+        });
+        assert.equal(upRes.status, 200);
 
         const indexRes = await h.requestText("/u/ada_lovelace/xss-site", { headers: { accept: "text/html" } });
         assert.equal(indexRes.status, 200);
         assert.ok(!indexRes.text.includes("<script>alert("));
         assert.ok(!indexRes.text.includes("<script>window.__xss"));
-        assert.ok(!/<img\b/i.test(indexRes.text), "Raw unescaped <img> tag must not appear in SSR index");
+        assert.ok(!/<img\b/i.test(indexRes.text));
         assert.ok(!/href="javascript:/i.test(indexRes.text));
-
-        const artRes = await h.requestText("/u/ada_lovelace/xss-site/p/xss-page", { headers: { accept: "text/html" } });
-        assert.equal(artRes.status, 200);
-        assert.ok(!artRes.text.includes("<script>alert("));
-        assert.ok(!/<img\b/i.test(artRes.text), "Raw unescaped <img> tag must not appear in SSR article");
-        assert.ok(!/href="javascript:/i.test(artRes.text));
 
         await edge.withSsrBrowserPage(h, { width: 1280, height: 800 }, async (page) => {
           await page.goto("/u/ada_lovelace/xss-site/p/xss-page");
@@ -694,11 +777,21 @@ The player starts authenticated.
     id: "F18-T2-05",
     feature: 18,
     tier: 2,
-    title: "Mobile (390x844) SSR layout has zero horizontal overflow and uncluttered above-the-fold <main>",
-    async fn() {
+    title: "Mobile (390x844) pre-built R2 static layout has zero horizontal overflow and uncluttered <main>",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
-        await setupUserAndSite(h, { handle: "ada_lovelace", slug: "mobile-ssr", worldTemplate: "blog-wiki" });
+        const ada = await setupUserAndSite(h, {
+          handle: "ada_lovelace",
+          slug: "mobile-ssr",
+          worldTemplate: "blog-wiki",
+        });
+        await renderAndUploadStaticSite(h, cli, {
+          cookie: ada.cookie,
+          handle: "ada_lovelace",
+          slug: "mobile-ssr",
+          lslSource: cli.readRepoFile("examples/blog-wiki.lsl"),
+        });
         await edge.withSsrBrowserPage(h, { width: 390, height: 844 }, async (page) => {
           await page.goto("/u/ada_lovelace/mobile-ssr");
           const metrics = await page.evaluate(() => {
@@ -731,8 +824,8 @@ The player starts authenticated.
     id: "F18-T2-06",
     feature: 18,
     tier: 2,
-    title: "Malformed percent-encoding (400), missing article (404), and live backlink updates after edit",
-    async fn() {
+    title: "Malformed percent-encoding (400), stale R2 asset pruning on re-upload, and D1 update -> static rebuild",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
         const ada = await h.registerPasskeyUser({ handle: "ada_lovelace" });
@@ -743,6 +836,7 @@ The player starts authenticated.
           lslSource: MINI_WIKI_LSL,
           published: true,
         });
+        await renderAndUploadStaticSite(h, cli, { cookie: ada.cookie, handle: "ada_lovelace", slug: "live-links" });
 
         const badPct = await h.requestText("/u/%ZZ/live-links");
         assert.equal(badPct.status, 400);
@@ -763,12 +857,23 @@ The player starts authenticated.
         });
         assert.equal(upd.status, 200);
 
-        const alphaHtml = await h.requestText("/u/ada_lovelace/live-links/p/page-alpha", {
+        // Re-upload static build with only page-alpha to confirm stale R2 keys (like page-beta) are pruned
+        const upPruned = await h.requestJson("/api/sites/live-links/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: {
+            files: {
+              "index.html": { content: "<!doctype html><html><body><h1>Live Links</h1></body></html>", contentType: "text/html" },
+              "p/page-alpha.html": { content: "<!doctype html><html><body><h1>Page Alpha</h1></body></html>", contentType: "text/html" },
+            },
+          },
+        });
+        assert.equal(upPruned.status, 200);
+        const prunedRes = await h.requestJson("/u/ada_lovelace/live-links/p/page-beta", {
           headers: { accept: "text/html" },
         });
-        assert.equal(alphaHtml.status, 200);
-        assert.ok(alphaHtml.text.includes("Backlinks (1)"));
-        assert.ok(alphaHtml.text.includes("/u/ada_lovelace/live-links/p/page-beta"));
+        assert.equal(prunedRes.status, 404);
+        assert.equal(prunedRes.json?.code, "STATIC_ASSET_NOT_FOUND");
       } finally {
         h.close();
       }
@@ -2661,19 +2766,11 @@ The player starts authenticated.
     id: "F24-T1-03",
     feature: 24,
     tier: 1,
-    title: "POST /api/sites/:slug/deploy/github-pages deploys bundle via api.github.com & records site_deployments",
-    async fn() {
+    title: "Worker removes /deploy/github-pages proxy (400) while direct browser GitHub Source-Pack commit succeeds via api.github.com",
+    async fn({ cli }) {
       const h = edge.createEdgeHarness();
       try {
         const ada = await setupUserAndSite(h, { handle: "ada_lovelace", slug: "gh-site" });
-        const v = await vaultProviderKey(h, {
-          user: ada,
-          provider: "github_pages",
-          apiKey: TEST_KEY_GH_PAGES,
-          metadata: { owner: "ada", repo: "gazette" },
-        });
-        assert.equal(v.stepUp.status, 200, `step-up failed: ${v.stepUp.optionsRes?.text}`);
-
         const deployGrant = await h.performStepUp({
           cookie: ada.cookie,
           authenticator: ada.authenticator,
@@ -2681,31 +2778,80 @@ The player starts authenticated.
         });
         assert.equal(deployGrant.status, 200);
 
-        const committed = [];
-        await edge.withMockedFetch(buildGithubMockRoutes(committed), async ({ calls }) => {
-          const res = await h.requestJson("/api/sites/gh-site/deploy/github-pages", {
-            method: "POST",
-            cookie: deployGrant.combinedCookie,
-            headers: deployGrant.grantHeaders,
-            body: { owner: "ada", repo: "gazette", branch: "main" },
-          });
-          assert.ok(res.status === 200 || res.status === 201, `Deploy failed (${res.status}): ${res.text}`);
-          assert.equal(res.json?.ok, true);
-          const dest = res.json?.deployment?.destinationUrl || res.json?.destinationUrl || "";
-          assert.equal(String(dest).replace(/\/+$/, ""), "https://ada.github.io/gazette");
-          assert.ok(calls.some((c) => c.hostname === "api.github.com"));
-          assert.ok(
-            calls.some((c) => c.headers.authorization === `Bearer ${TEST_KEY_GH_PAGES}`),
-            "Expected Authorization Bearer token on GitHub API call",
-          );
-          const row = await h.db
-            .prepare("SELECT target, destination_url, status FROM site_deployments WHERE owner_user_id = ? AND site_slug = 'gh-site'")
-            .bind(ada.user.id)
-            .first();
-          assert.ok(row);
-          assert.equal(row.target, "github_pages");
-          assert.equal(row.status, "succeeded");
+        // 1. Worker proxy endpoint is permanently removed (400 GITHUB_PAGES_PROXY_REMOVED)
+        const proxyRes = await h.requestJson("/api/sites/gh-site/deploy/github-pages", {
+          method: "POST",
+          cookie: deployGrant.combinedCookie,
+          headers: deployGrant.grantHeaders,
+          body: { owner: "ada", repo: "gazette", branch: "main" },
         });
+        assert.equal(proxyRes.status, 400);
+        assert.equal(proxyRes.json?.code, "GITHUB_PAGES_PROXY_REMOVED");
+
+        // 2. Direct browser Source-Pack commit clears PAT synchronously and talks only to api.github.com
+        const vaultMod = await cli.loadRepoModule("adapters/browser/web/auth/vault.js");
+        const publishMod = await cli.loadRepoModule("adapters/browser/web/auth/publish.js");
+        const bundleMod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
+        const patInput = { value: TEST_KEY_GH_PAGES };
+        const inMemToken = vaultMod.consumePasswordInputValue(patInput);
+        assert.equal(patInput.value, "", "PAT input must be cleared synchronously before any await");
+        assert.equal(inMemToken, TEST_KEY_GH_PAGES);
+
+        const bundle = bundleMod.compileStaticBundle({
+          worldId: "gh-site",
+          slug: "gh-site",
+          title: "Ada Gazette",
+          lslSource: MINI_WIKI_LSL,
+          includeWorkflows: true,
+          includeLslSource: true,
+          snapshot: { worldId: "gh-site", currentRoom: "editorial-desk", things: [] },
+        });
+        const sourcePackFiles = publishMod.buildSourcePackFiles(bundle, {
+          title: "Ada Gazette",
+          lslSource: MINI_WIKI_LSL,
+        });
+
+        const committed = [];
+        const mockHandler = buildGithubMockRoutes(committed);
+        const calls = [];
+        const mockFetch = async (urlStr, init = {}) => {
+          const u = new URL(urlStr);
+          const bodyJson = init.body ? JSON.parse(init.body) : null;
+          calls.push({ hostname: u.hostname, pathname: u.pathname, method: init.method || "GET", headers: init.headers || {} });
+          const mocked = await mockHandler({
+            hostname: u.hostname,
+            pathname: u.pathname,
+            method: init.method || "GET",
+            headers: init.headers || {},
+            bodyJson,
+          });
+          return new Response(JSON.stringify(mocked?.json ?? {}), {
+            status: mocked?.status ?? 200,
+            headers: { "content-type": "application/json" },
+          });
+        };
+
+        const res = await vaultMod.commitSourcePackToGithub({
+          owner: "ada",
+          repo: "gazette",
+          branch: "main",
+          token: inMemToken,
+          files: sourcePackFiles,
+          fetchImpl: mockFetch,
+        });
+        assert.equal(res.ok, true, `Direct GitHub commit failed: ${res.error}`);
+        assert.equal(String(res.destinationUrl).replace(/\/+$/, ""), "https://ada.github.io/gazette");
+        assert.ok(calls.length >= 4);
+        assert.ok(calls.every((c) => c.hostname === "api.github.com"), "All calls must go directly to api.github.com");
+        assert.ok(
+          calls.some((c) => c.headers.authorization === `Bearer ${TEST_KEY_GH_PAGES}`),
+          "Expected direct Bearer token on GitHub API call",
+        );
+
+        const byPath = new Map(committed.filter((f) => f.path).map((f) => [f.path, f.text]));
+        for (const reqPath of ["world.lsl", "snapshot.json", ".github/workflows/pages.yml", ".nojekyll", "manifest.json"]) {
+          assert.ok(byPath.has(reqPath), `Missing Source-Pack file in GitHub commit: ${reqPath}`);
+        }
       } finally {
         h.close();
       }
@@ -2728,6 +2874,17 @@ The player starts authenticated.
           metadata: { accountId: "cf-acc-001", projectName: "ada-gazette" },
         });
         assert.equal(v.stepUp.status, 200, `step-up failed: ${v.stepUp.optionsRes?.text}`);
+
+        const staticUpload = await h.requestJson("/api/sites/cf-site/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: {
+            files: {
+              "index.html": { content: "<!doctype html><html><body><h1>CF Site</h1></body></html>", contentType: "text/html" },
+            },
+          },
+        });
+        assert.equal(staticUpload.status, 200);
 
         const deployGrant = await h.performStepUp({
           cookie: ada.cookie,
@@ -2803,6 +2960,17 @@ The player starts authenticated.
           metadata: { sitename: "adagazette" },
         });
         assert.equal(v.stepUp.status, 200, `step-up failed: ${v.stepUp.optionsRes?.text}`);
+
+        const staticUpload = await h.requestJson("/api/sites/neo-site/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: {
+            files: {
+              "index.html": { content: "<!doctype html><html><body><h1>Neocities Site</h1></body></html>", contentType: "text/html" },
+            },
+          },
+        });
+        assert.equal(staticUpload.status, 200);
 
         const deployGrant = await h.performStepUp({
           cookie: ada.cookie,
@@ -2945,87 +3113,102 @@ The player starts authenticated.
     id: "F24-T2-02",
     feature: 24,
     tier: 2,
-    title: "GitHub Pages deploy commits relative-path bundle + optional SHA-pinned .github/workflows/{pages,deploy-cloudflare}.yml",
-    async fn() {
-      const h = edge.createEdgeHarness();
-      try {
-        const ada = await setupUserAndSite(h, {
-          handle: "ada_lovelace",
-          slug: "gh-bundle",
-          worldTemplate: "custom",
-          lslSource: MINI_WIKI_LSL,
-        });
-        const v = await vaultProviderKey(h, {
-          user: ada,
-          provider: "github_pages",
-          apiKey: TEST_KEY_GH_PAGES,
-          metadata: { owner: "ada", repo: "gazette" },
-        });
-        assert.equal(v.stepUp.status, 200, `step-up failed: ${v.stepUp.optionsRes?.text}`);
+    title: "Direct GitHub Pages Source-Pack commit pushes world.lsl, snapshot.json, .nojekyll, manifest.json & SHA-pinned reusable lsl-pages.yml",
+    async fn({ cli }) {
+      const vaultMod = await cli.loadRepoModule("adapters/browser/web/auth/vault.js");
+      const publishMod = await cli.loadRepoModule("adapters/browser/web/auth/publish.js");
+      const bundleMod = await cli.loadRepoModule("adapters/browser/web/static-bundle.js");
 
-        const deployGrant = await h.performStepUp({
-          cookie: ada.cookie,
-          authenticator: ada.authenticator,
-          scope: "deploy",
+      const compiled = await cli.compileLslJs(MINI_WIKI_LSL);
+      assert.equal(compiled.ok, true);
+      const wrapped = await cli.initCustomWorldJs(MINI_WIKI_LSL, "custom");
+      const state = await cli.exportStateJs(wrapped);
+      const scene = await cli.getSceneJs(wrapped);
+
+      const bundle = bundleMod.compileStaticBundle({
+        worldId: "gh-bundle",
+        slug: "gh-bundle",
+        title: scene.title || "Gazette Wiki",
+        lslSource: MINI_WIKI_LSL,
+        includeWorkflows: true,
+        includeLslSource: true,
+        includeCloudflareWorkflow: true,
+        cloudflareProjectName: "ada-gazette",
+        scene,
+        blueprint: compiled.blueprint,
+        snapshot: state,
+      });
+      const sourcePackFiles = publishMod.buildSourcePackFiles(bundle, {
+        title: scene.title || "Gazette Wiki",
+        lslSource: MINI_WIKI_LSL,
+        snapshot: state,
+      });
+
+      const committed = [];
+      const mockHandler = buildGithubMockRoutes(committed);
+      const mockFetch = async (urlStr, init = {}) => {
+        const u = new URL(urlStr);
+        const bodyJson = init.body ? JSON.parse(init.body) : null;
+        const mocked = await mockHandler({
+          hostname: u.hostname,
+          pathname: u.pathname,
+          method: init.method || "GET",
+          headers: init.headers || {},
+          bodyJson,
         });
-        assert.equal(deployGrant.status, 200);
-
-        const committed = [];
-        await edge.withMockedFetch(buildGithubMockRoutes(committed), async () => {
-          const res = await h.requestJson("/api/sites/gh-bundle/deploy/github-pages", {
-            method: "POST",
-            cookie: deployGrant.combinedCookie,
-            headers: deployGrant.grantHeaders,
-            body: {
-              owner: "ada",
-              repo: "gazette",
-              branch: "main",
-              includeCloudflareWorkflow: true,
-              cloudflareProjectName: "ada-gazette",
-            },
-          });
-          assert.ok(res.status === 200 || res.status === 201, `Deploy failed: ${res.text}`);
-
-          const byPath = new Map(committed.filter((f) => f.path).map((f) => [f.path, f.text]));
-          assert.ok(byPath.has("index.html"), "Expected index.html in GitHub Pages bundle");
-          assert.ok(byPath.has("manifest.webmanifest"), "Expected manifest.webmanifest");
-          assert.ok(byPath.has("sw.js"), "Expected sw.js");
-          assert.ok(byPath.has("snapshot.json"), "Expected snapshot.json");
-          assert.ok(
-            Array.from(byPath.keys()).some((p) => p.startsWith("p/") && p.endsWith(".html")),
-            "Expected p/*.html static article pages",
-          );
-          assert.ok(
-            !/\b(href|src|action)=["']\/(?!\/)/i.test(byPath.get("index.html")),
-            "index.html must use relative ./ paths (no root-relative href/src/action)",
-          );
-          const manifestText = byPath.get("manifest.webmanifest");
-          assert.ok(manifestText.includes('"./"'));
-          const manifestObj = JSON.parse(manifestText);
-          if (Array.isArray(manifestObj.icons)) {
-            for (const icon of manifestObj.icons) {
-              assert.ok(
-                typeof icon?.src === "string" && !icon.src.startsWith("/"),
-                `manifest icon src must be relative, got ${icon?.src}`,
-              );
-            }
-          }
-
-          const pagesWf = byPath.get(".github/workflows/pages.yml");
-          const cfWf = byPath.get(".github/workflows/deploy-cloudflare.yml");
-          assert.ok(pagesWf && cfWf, "Expected SHA-pinned GitHub workflow YAML files");
-          for (const wf of [pagesWf, cfWf]) {
-            assert.ok(!wf.includes(TEST_KEY_GH_PAGES));
-            const usesMatches = Array.from(wf.matchAll(/uses:\s*([^\s#]+)/g)).map((m) => m[1].replace(/['"]/g, ""));
-            assert.ok(usesMatches.length >= 1);
-            for (const target of usesMatches) {
-              assert.match(target, /@[0-9a-f]{40}$/, `Workflow action not pinned to 40-char SHA: ${target}`);
-            }
-          }
+        return new Response(JSON.stringify(mocked?.json ?? {}), {
+          status: mocked?.status ?? 200,
+          headers: { "content-type": "application/json" },
         });
-      } finally {
-        h.close();
+      };
+
+      const res = await vaultMod.commitSourcePackToGithub({
+        owner: "ada",
+        repo: "gazette",
+        branch: "main",
+        token: TEST_KEY_GH_PAGES,
+        files: sourcePackFiles,
+        fetchImpl: mockFetch,
+      });
+      assert.equal(res.ok, true, `Direct GitHub commit failed: ${res.error}`);
+
+      const byPath = new Map(committed.filter((f) => f.path).map((f) => [f.path, f.text]));
+      assert.ok(byPath.has("world.lsl"), "Expected world.lsl in GitHub Source-Pack");
+      assert.ok(byPath.has("snapshot.json"), "Expected snapshot.json in GitHub Source-Pack");
+      assert.ok(byPath.has(".nojekyll"), "Expected .nojekyll in GitHub Source-Pack");
+      assert.ok(byPath.has("manifest.json"), "Expected manifest.json in GitHub Source-Pack");
+      assert.equal(byPath.has("index.html"), false, "Source-Pack must not commit pre-rendered index.html (built AOT by lsl-pages.yml)");
+
+      const pagesWf = byPath.get(".github/workflows/pages.yml");
+      const cfWf = byPath.get(".github/workflows/deploy-cloudflare.yml");
+      assert.ok(pagesWf && cfWf, "Expected SHA-pinned GitHub workflow YAML files");
+      assert.ok(pagesWf.includes("lsl-pages.yml@"), "pages.yml must reference reusable lsl-pages.yml");
+      for (const wf of [pagesWf, cfWf]) {
+        assert.ok(!wf.includes(TEST_KEY_GH_PAGES));
+        assert.match(wf, /^permissions:/m);
+        const usesMatches = Array.from(wf.matchAll(/uses:\s*([^\s#]+)/g)).map((m) => m[1].replace(/['"]/g, ""));
+        assert.ok(usesMatches.length >= 1);
+        for (const target of usesMatches) {
+          assert.match(target, /@(?:[0-9a-f]{40}|[0-9a-f]{64})$/, `Workflow action not pinned to SHA: ${target}`);
+        }
       }
+
+      // Also verify invalid owner/repo/branch are rejected locally before fetch
+      let fetchCountOnInvalid = 0;
+      const badRepoRes = await vaultMod.commitSourcePackToGithub({
+        owner: "ada",
+        repo: "../evil",
+        branch: "main",
+        token: TEST_KEY_GH_PAGES,
+        files: sourcePackFiles,
+        fetchImpl: async () => {
+          fetchCountOnInvalid += 1;
+          return new Response("{}", { status: 200 });
+        },
+      });
+      assert.equal(badRepoRes.ok, false);
+      assert.equal(badRepoRes.status, 400);
+      assert.equal(fetchCountOnInvalid, 0);
     },
   });
 
@@ -3045,6 +3228,17 @@ The player starts authenticated.
           metadata: { sitename: "adagazette" },
         });
         assert.equal(v.stepUp.status, 200, `step-up failed: ${v.stepUp.optionsRes?.text}`);
+
+        const staticUpload = await h.requestJson("/api/sites/scrub-deploy/static", {
+          method: "PUT",
+          cookie: ada.cookie,
+          body: {
+            files: {
+              "index.html": { content: "<!doctype html><html><body><h1>Scrub Site</h1></body></html>", contentType: "text/html" },
+            },
+          },
+        });
+        assert.equal(staticUpload.status, 200);
 
         const grant = await h.performStepUp({
           cookie: ada.cookie,
@@ -3149,20 +3343,18 @@ The player starts authenticated.
       });
       assert.ok(bundle && typeof bundle === "object");
       const files = bundle.files instanceof Map ? Object.fromEntries(bundle.files) : bundle.files || bundle;
-      assert.ok(typeof files["index.html"] === "string");
-      assert.ok(
-        !/\b(href|src|action)=["']\/(?!\/)/i.test(files["index.html"]),
-        "Static archive index.html must use relative paths (no root-relative href/src/action)",
-      );
-      if (typeof files["manifest.webmanifest"] === "string") {
-        const manifestObj = JSON.parse(files["manifest.webmanifest"]);
-        if (Array.isArray(manifestObj.icons)) {
-          for (const icon of manifestObj.icons) {
-            assert.ok(
-              typeof icon?.src === "string" && !icon.src.startsWith("/"),
-              `Static archive manifest icon src must be relative, got ${icon?.src}`,
-            );
-          }
+      assert.ok(typeof files["manifest.json"] === "string");
+      assert.ok(typeof files["snapshot.json"] === "string");
+      assert.ok(typeof files[".nojekyll"] === "string");
+      assert.ok(typeof files["world.lsl"] === "string");
+      const manifestObj = JSON.parse(files["manifest.json"]);
+      assert.equal(manifestObj.start_url, "./");
+      if (Array.isArray(manifestObj.icons)) {
+        for (const icon of manifestObj.icons) {
+          assert.ok(
+            typeof icon?.src === "string" && !icon.src.startsWith("/"),
+            `Source-Pack manifest icon src must be relative, got ${icon?.src}`,
+          );
         }
       }
 

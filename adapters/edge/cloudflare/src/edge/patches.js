@@ -4,16 +4,6 @@
  */
 
 import {
-  compileLsl,
-  exportState,
-  getBlueprint,
-  getScene,
-  importState,
-  initCustomWorld,
-  initWorld,
-  listWorlds,
-} from "../../../../../dist/js-entry.js";
-import {
   assertSameOrigin,
   ensureTrackBSchema,
   ensureTrackCSchema,
@@ -38,15 +28,17 @@ import {
 import {
   MAX_LSL_SOURCE_BYTES,
   MAX_STATE_JSON_BYTES,
+  buildPureScene,
   createSiteSnapshot,
+  defaultStateForWorld,
   ensureNormalizedSchema,
   getSiteSpecSource,
-  isBundledWorld,
   parseStatePayload,
   resolveSiteOrCanonicalTarget,
   stripTransientSessionFlags,
   syncNormalizedTables,
   upsertSiteSpecSource,
+  validateLslSource,
 } from "./sites.js";
 
 export const VALID_PATCH_KINDS = new Set([
@@ -76,15 +68,6 @@ const DANGEROUS_SOURCE_PATTERNS = [
 ];
 
 function canonicalWorldTargetFile(worldId) {
-  const worlds = listWorlds();
-  const meta = Array.isArray(worlds) ? worlds.find((w) => w?.id === worldId) : null;
-  if (typeof meta?.exampleFile === "string" && meta.exampleFile.trim()) {
-    return meta.exampleFile.trim();
-  }
-  const bp = isBundledWorld(worldId) ? getBlueprint(worldId) : null;
-  if (typeof bp?.exampleFile === "string" && bp.exampleFile.trim()) {
-    return bp.exampleFile.trim();
-  }
   return `examples/${worldId}.lsl`;
 }
 
@@ -221,17 +204,14 @@ function buildGitPrExport(target, patchRow, gateChecks = null) {
 async function loadTargetBaseState(env, target) {
   if (target.kind === "canonical") {
     const worldId = target.worldId;
-    const bp = getBlueprint(worldId);
-    const wrapped = initWorld(worldId);
-    const stateObj = stripTransientSessionFlags(exportState(wrapped));
-    const lslSource = typeof bp?.lslSource === "string" ? bp.lslSource : "";
+    const stateObj = stripTransientSessionFlags(defaultStateForWorld(worldId));
     return {
       version: 1,
       snapshotId: "",
       worldTemplate: worldId,
-      lslSource,
+      lslSource: "",
       stateObj,
-      blueprint: bp,
+      blueprint: null,
     };
   }
 
@@ -260,10 +240,8 @@ async function loadTargetBaseState(env, target) {
     "";
   let blueprint = null;
   if (lslSource.trim()) {
-    const compiled = compileLsl(lslSource);
+    const compiled = validateLslSource(lslSource);
     if (compiled?.ok) blueprint = compiled.blueprint;
-  } else if (isBundledWorld(site.world_template)) {
-    blueprint = getBlueprint(site.world_template);
   }
   return {
     version: Math.max(Number(latestSnap?.version ?? 0), Number(site.version ?? 1)),
@@ -440,11 +418,11 @@ async function runPreMergeSecurityGate(env, target, patchRow, base, candidate) {
   }
   if (candidateLsl.trim()) {
     try {
-      compiledCandidate = compileLsl(candidateLsl);
+      compiledCandidate = validateLslSource(candidateLsl);
       if (!compiledCandidate?.ok) {
         const errs = Array.isArray(compiledCandidate?.errors) ? compiledCandidate.errors : [];
         checks.compile_and_budget.errors.push(
-          errs[0] ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}` : "LSL compilation failed.",
+          errs[0] ? `Line ${errs[0].line}:${errs[0].column} ${errs[0].message}` : "LSL validation failed.",
         );
       } else {
         const bp = compiledCandidate.blueprint || {};
@@ -456,7 +434,7 @@ async function runPreMergeSecurityGate(env, target, patchRow, base, candidate) {
         }
       }
     } catch (err) {
-      checks.compile_and_budget.errors.push(err?.message || "LSL compilation threw.");
+      checks.compile_and_budget.errors.push(err?.message || "LSL validation threw.");
     }
   }
   if (Array.isArray(candidate.stateObj?.things) && candidate.stateObj.things.length > MAX_PATCH_THINGS) {
@@ -537,7 +515,10 @@ async function runPreMergeSecurityGate(env, target, patchRow, base, candidate) {
 
   const baseSurface = String(base.stateObj?.deploySurface || base.blueprint?.deploySurface || "").trim().toLowerCase();
   const candSurface = String(
-    candidate.stateObj?.deploySurface || compiledCandidate?.blueprint?.deploySurface || "",
+    (patchRow.patch_kind === "lsl_diff" ? compiledCandidate?.blueprint?.deploySurface : null) ||
+      candidate.stateObj?.deploySurface ||
+      compiledCandidate?.blueprint?.deploySurface ||
+      "",
   ).trim().toLowerCase();
   if (candSurface && candSurface !== baseSurface) {
     checks.static_policy_diff.errors.push(
@@ -658,40 +639,17 @@ async function runPreMergeSecurityGate(env, target, patchRow, base, candidate) {
   // 5. isolated_sandbox_preview
   if (checks.compile_and_budget.ok) {
     try {
-      const wid = base.worldTemplate === "custom" ? "custom" : base.worldTemplate || "custom";
-      let previewWrapped;
-      if (candidateLsl.trim()) {
-        previewWrapped = initCustomWorld(candidateLsl, wid);
-        if (Array.isArray(candidate.stateObj?.things) && candidate.stateObj.things.length > 0 && patchRow.patch_kind === "record_upsert") {
-          const mergedImport = {
-            ...candidate.stateObj,
-            lslSource: candidateLsl,
-            worldId: wid,
-          };
-          previewWrapped = importState(mergedImport, wid);
-        }
-      } else if (isBundledWorld(wid)) {
-        previewWrapped = initWorld(wid);
-      } else {
-        previewWrapped = null;
-      }
-      if (previewWrapped) {
-        const previewScene = getScene(previewWrapped);
-        const previewBp = getBlueprint(previewWrapped);
-        checks.isolated_sandbox_preview.entryRoom = previewScene?.room?.id || previewBp?.initialRoom || "lobby";
-        checks.isolated_sandbox_preview.thingCount = Array.isArray(candidate.stateObj?.things)
-          ? candidate.stateObj.things.length
-          : 0;
-        checks.isolated_sandbox_preview.ruleCount = Array.isArray(previewBp?.rules)
-          ? previewBp.rules.length
-          : 0;
-      } else {
-        checks.isolated_sandbox_preview.entryRoom = candidate.stateObj?.currentRoom || "lobby";
-        checks.isolated_sandbox_preview.thingCount = Array.isArray(candidate.stateObj?.things)
-          ? candidate.stateObj.things.length
-          : 0;
-        checks.isolated_sandbox_preview.ruleCount = 0;
-      }
+      const previewBp = compiledCandidate?.blueprint || base.blueprint || null;
+      const previewState = candidate.stateObj || defaultStateForWorld(base.worldTemplate || "custom", previewBp);
+      const previewScene = buildPureScene(previewState, previewBp);
+      checks.isolated_sandbox_preview.entryRoom =
+        previewScene?.room?.id || previewBp?.initialRoom || previewState?.currentRoom || "lobby";
+      checks.isolated_sandbox_preview.thingCount = Array.isArray(previewState?.things)
+        ? previewState.things.length
+        : 0;
+      checks.isolated_sandbox_preview.ruleCount = Array.isArray(previewBp?.rules)
+        ? previewBp.rules.length
+        : 0;
       checks.isolated_sandbox_preview.ok = true;
     } catch (err) {
       checks.isolated_sandbox_preview.errors.push(
@@ -729,7 +687,7 @@ export async function handleCreatePatch(request, env, rawTargetId) {
     );
   }
 
-  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user);
+  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user, { allowCanonical: true });
   if (resolved.errorResponse) return resolved.errorResponse;
   if (resolved.kind === "site") {
     if (resolved.site.quarantined_at) {
@@ -882,7 +840,7 @@ export async function handleListPatches(request, env, rawTargetId) {
     return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
   }
 
-  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user);
+  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user, { allowCanonical: true });
   if (resolved.errorResponse) return resolved.errorResponse;
 
   const isAdmin = user.role === "admin" || user.role === "super_admin";
@@ -944,7 +902,7 @@ export async function handleExportPatch(request, env, rawTargetId, rawPatchId) {
     return jsonResponse({ ok: false, status: 401, error: "Authentication required." }, 401);
   }
 
-  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user);
+  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user, { allowCanonical: true });
   if (resolved.errorResponse) return resolved.errorResponse;
 
   const patchRow = await env.DB.prepare(
@@ -987,7 +945,7 @@ export async function handleMergePatch(request, env, rawTargetId, rawPatchId) {
   const originErr = assertSameOrigin(request, env);
   if (originErr) return originErr;
 
-  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user);
+  const resolved = await resolveSiteOrCanonicalTarget(env, rawTargetId, user, { allowCanonical: true });
   if (resolved.errorResponse) return resolved.errorResponse;
 
   const isAdmin = user.role === "admin" || user.role === "super_admin";
@@ -1098,8 +1056,10 @@ export async function handleMergePatch(request, env, rawTargetId, rawPatchId) {
   if (patchRow.patch_kind === "lsl_diff" && candidate.lslSource && candidate.lslSource.trim()) {
     try {
       const wid = base.worldTemplate === "custom" ? "custom" : base.worldTemplate || "custom";
-      const reinit = initCustomWorld(candidate.lslSource, wid);
-      const compiledState = stripTransientSessionFlags(exportState(reinit));
+      const validated = validateLslSource(candidate.lslSource);
+      const compiledState = stripTransientSessionFlags(
+        defaultStateForWorld(wid, validated?.ok ? validated.blueprint : null),
+      );
       const compiledIds = new Set(
         (Array.isArray(compiledState.things) ? compiledState.things : []).map((t) => t?.id),
       );

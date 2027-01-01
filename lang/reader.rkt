@@ -5,12 +5,62 @@
 ;; literal constructor forms (zero runtime macro or brag dependency).
 
 (require racket/port
+         racket/path
          syntax/strip-context
          "../core/world.rkt"
          "../core/lsl-compiler.rkt")
 
-(provide (rename-out [lsl-read read]
+(provide resolve-world-templates-dir
+         (rename-out [lsl-read read]
                      [lsl-read-syntax read-syntax]))
+
+(define (path-prefix-parts? prefix-parts full-parts)
+  (let loop ([ps prefix-parts] [fs full-parts])
+    (cond
+      [(null? ps) #t]
+      [(null? fs) #f]
+      [(equal? (car ps) (car fs)) (loop (cdr ps) (cdr fs))]
+      [else #f])))
+
+(define (validate-safe-relative-templates-dir raw-dir)
+  (define trimmed (str-trim raw-dir))
+  (when (or (string=? trimmed "")
+            (bounded-find-char trimmed #\nul 0)
+            (str-contains? trimmed "\\")
+            (str-contains? trimmed ":")
+            (str-prefix? trimmed "/")
+            (member ".." (str-split-char trimmed #\/))
+            (str-contains? trimmed ".."))
+    (error 'lsl-reader "Unsafe Templates live in path (traversal/absolute path rejected): ~a" raw-dir))
+  (define p (string->path trimmed))
+  (when (or (absolute-path? p)
+            (memq 'up (explode-path p)))
+    (error 'lsl-reader "Unsafe Templates live in path (traversal/absolute path rejected): ~a" raw-dir))
+  trimmed)
+
+(define (resolve-world-templates-dir world-root-dir raw-dir)
+  (define clean-rel (validate-safe-relative-templates-dir raw-dir))
+  (define base-root (simple-form-path world-root-dir))
+  (define real-root (if (directory-exists? base-root)
+                        (resolve-path base-root)
+                        base-root))
+  (define root-parts (explode-path real-root))
+  (define cur-path base-root)
+  (for ([seg (in-list (explode-path (string->path clean-rel)))])
+    (cond
+      [(eq? seg 'same) (void)]
+      [(eq? seg 'up)
+       (error 'lsl-reader "Path traversal rejected in Templates live in: ~a" raw-dir)]
+      [else
+       (set! cur-path (build-path cur-path seg))
+       (when (or (link-exists? cur-path) (directory-exists? cur-path) (file-exists? cur-path))
+         (define resolved-seg (resolve-path (simple-form-path cur-path)))
+         (unless (path-prefix-parts? root-parts (explode-path resolved-seg))
+           (error 'lsl-reader "Symlink escape outside world root rejected in Templates live in: ~a" raw-dir)))]))
+  (define final-dir (simple-form-path cur-path))
+  (when (and (file-exists? final-dir) (not (directory-exists? final-dir)))
+    (error 'lsl-reader "Templates live in target is not a directory: ~a" raw-dir))
+  final-dir)
 
 (define (value->ctor-datum v)
   (cond
@@ -121,7 +171,9 @@
                        ,(value->ctor-datum (world-spec-transclusions v))
                        ,(value->ctor-datum (world-spec-stage-links v))
                        ,(value->ctor-datum (world-spec-allow-policies v))
-                       ,(value->ctor-datum (world-spec-splash v)))]
+                       ,(value->ctor-datum (world-spec-splash v))
+                       ,(value->ctor-datum (world-spec-templates-dir v))
+                       ,(value->ctor-datum (world-spec-template-pack v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)
@@ -171,6 +223,21 @@
              (lsl-compile-error-message err))
      loc-stx))
   (define spec (lsl-compile-result-spec res))
+  (define raw-tdir (str-trim (world-spec-templates-dir spec)))
+  (when (not (string=? raw-tdir ""))
+    (with-handlers ([exn:fail?
+                     (lambda (e)
+                       (define loc-stx (datum->syntax #f src (list src (or start-line 1) (or start-col 1) #f #f)))
+                       (raise-syntax-error 'lsl (exn-message e) loc-stx))])
+      (validate-safe-relative-templates-dir raw-tdir)
+      (define src-path
+        (cond
+          [(path? src) src]
+          [(and (string? src) (not (string=? src "")) (file-exists? src)) (string->path src)]
+          [else #f]))
+      (when src-path
+        (define world-root (or (path-only src-path) (current-directory)))
+        (resolve-world-templates-dir world-root raw-tdir))))
   (define spec-datum (value->ctor-datum spec))
   (strip-context
    #`(module lsl-world racket/base

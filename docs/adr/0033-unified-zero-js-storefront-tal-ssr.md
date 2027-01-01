@@ -1,9 +1,9 @@
 # ADR 0033: Unified Zero-JS Storefront and TAL/METAL SSR Pipeline
 
-- **Status:** Accepted
+- **Status:** Accepted (Superseded in part by [ADR 0034](0034-thin-edge-source-packs-and-aot-static-cli.md))
 - **Date:** 2026-12-31
 - **Extends:** ADR 0026, ADR 0032
-- **Related:** ADR 0017, ADR 0025, ADR 0029
+- **Related:** ADR 0017, ADR 0025, ADR 0029, ADR 0034
 
 ## 1. Context
 

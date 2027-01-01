@@ -170,6 +170,11 @@ export function resolveBrowseArchetype(
   )
     .trim()
     .toLowerCase();
+  const effectiveTemplatePack = String(
+    opts.templatePack || scene?.templatePack || blueprint?.templatePack || "",
+  )
+    .trim()
+    .toLowerCase();
   const sitePresentation = String(
     scene?.designPreset?.sitePresentation ||
       blueprint?.designPreset?.sitePresentation ||
@@ -186,6 +191,7 @@ export function resolveBrowseArchetype(
 
   if (
     catalogPackUrl ||
+    effectiveTemplatePack === "shop" ||
     effectiveDesign === "catalog-store" ||
     effectiveDesign === "workgroups-catalog" ||
     effectiveDesign === "storefront" ||

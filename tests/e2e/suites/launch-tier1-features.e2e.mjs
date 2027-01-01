@@ -7,6 +7,72 @@ import path from "node:path";
 import * as browser from "../lib/browser-harness.mjs";
 import * as edge from "../lib/edge-harness.mjs";
 
+async function uploadStaticSiteFromLsl(h, cli, { cookie, handle, slug, lslSource, worldTemplate = "custom", interactive = true, showAudio = false, csp = "self" }) {
+  const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+  const st = await cli.initCustomWorldJs(lslSource, worldTemplate);
+  const scene = await cli.getSceneJs(st);
+  const bp = await cli.getBlueprintJs(st);
+  const baseSitePath = `/u/${handle}/${slug}`;
+  const siteParam = `@${handle}/${slug}`;
+  const pubThings = (scene.allThings || []).filter((t) => t?.properties?.published !== false);
+  const extraScripts = showAudio
+    ? '<script src="/pub-wiki.js" defer></script>\n<script src="/pub-audio.js" defer></script>'
+    : interactive
+      ? '<script src="/pub-wiki.js" defer></script>'
+      : "";
+  const homeCtx = buildTalMetalContext({
+    title: scene.title || slug,
+    subtitle: scene.subtitle || "",
+    intro: scene.intro || "",
+    baseSitePath,
+    staticMode: false,
+    interactive,
+    showAudio,
+    siteParam,
+    things: pubThings,
+    allThings: pubThings,
+    routes: bp.routes || [],
+    isHome: true,
+  });
+  let indexHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeCtx.layoutName,
+    context: homeCtx.context,
+  });
+  if (extraScripts) indexHtml = indexHtml.replace("</body>", `${extraScripts}\n</body>`);
+  const files = { "index.html": { content: indexHtml, contentType: "text/html", csp } };
+  for (const rec of pubThings) {
+    const recSlug = rec?.properties?.slug || rec?.slug || rec?.id;
+    if (!recSlug || rec.isMap || rec.kind === "thing") continue;
+    const pCtx = buildTalMetalContext({
+      title: scene.title || slug,
+      subtitle: scene.subtitle || "",
+      intro: scene.intro || "",
+      baseSitePath,
+      staticMode: false,
+      interactive,
+      showAudio,
+      siteParam,
+      things: pubThings,
+      allThings: pubThings,
+      routes: bp.routes || [],
+      record: rec,
+      isHome: false,
+    });
+    let pageHtml = renderSiteWithTalMetal({
+      designKey: "corporate-wiki",
+      templateName: "wiki-handbook",
+      layoutName: pCtx.layoutName,
+      context: pCtx.context,
+    });
+    if (extraScripts) pageHtml = pageHtml.replace("</body>", `${extraScripts}\n</body>`);
+    files[`p/${recSlug}.html`] = { content: pageHtml, contentType: "text/html", csp };
+  }
+  const upRes = await h.requestJson(`/api/sites/${slug}/static`, { method: "PUT", cookie, body: { files } });
+  assert.equal(upRes.status, 200);
+}
+
 const TEST_KEY_GEMINI = "lsl-test-gemini-secret-0000000000009x2a";
 
 const TELEPORT_WORLD_LSL = `#lang lsl
@@ -2116,9 +2182,9 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F13-05",
     feature: 13,
     tier: 1,
-    title: "Published Edge SSR index and article pages render Play in Game linking to mode=adventure",
-    tags: ["edge", "ssr", "modes"],
-    fn: async () => {
+    title: "Published Edge static index and article pages link into Studio mode=wizard and omit legacy mode labels",
+    tags: ["edge", "static", "modes"],
+    fn: async ({ cli }) => {
       const h = edge.createEdgeHarness();
       try {
         const ada = await h.registerPasskeyUser({ handle: "ada_modes" });
@@ -2129,15 +2195,25 @@ export function registerTests(suite) {
           lslSource: WEB_TELEPORT_WORLD_LSL,
           published: true,
         });
+        await uploadStaticSiteFromLsl(h, cli, {
+          cookie: ada.cookie,
+          handle: "ada_modes",
+          slug: "mode-site",
+          lslSource: WEB_TELEPORT_WORLD_LSL,
+          interactive: true,
+          csp: "self",
+        });
         const idx = await h.requestText("/u/ada_modes/mode-site", { headers: { accept: "text/html" } });
         assert.equal(idx.status, 200);
-        assert.match(idx.text, /<a[^>]+mode=adventure[^>]*>\s*Play in Game\s*<\/a>/i);
+        assert.match(idx.text, /href="[^"]*mode=wizard[^"]*"/i);
+        assert.equal(idx.text.includes("Play in Adventure"), false);
 
         const art = await h.requestText("/u/ada_modes/mode-site/p/portal-links", {
           headers: { accept: "text/html" },
         });
         assert.equal(art.status, 200);
-        assert.match(art.text, /<a[^>]+mode=adventure[^>]*>\s*Play in Game\s*<\/a>/i);
+        assert.match(art.text, /href="[^"]*mode=wizard[^"]*"/i);
+        assert.equal(art.text.includes("Play in Adventure"), false);
       } finally {
         h.close();
       }
@@ -2486,9 +2562,9 @@ export function registerTests(suite) {
     id: "LAUNCH-T1-F15-05",
     feature: 15,
     tier: 1,
-    title: "Published SSR pub-audio.js supports voice selection, sanitization, and chunked reading",
-    tags: ["edge", "ssr", "speech"],
-    fn: async () => {
+    title: "Published static pub-audio.js supports voice selection, sanitization, and chunked reading",
+    tags: ["edge", "static", "speech"],
+    fn: async ({ cli }) => {
       const h = edge.createEdgeHarness();
       try {
         const ada = await h.registerPasskeyUser({ handle: "ada_audio" });
@@ -2499,14 +2575,23 @@ export function registerTests(suite) {
           lslSource: WEB_TELEPORT_WORLD_LSL,
           published: true,
         });
+        await uploadStaticSiteFromLsl(h, cli, {
+          cookie: ada.cookie,
+          handle: "ada_audio",
+          slug: "audio-site",
+          lslSource: WEB_TELEPORT_WORLD_LSL,
+          interactive: true,
+          showAudio: true,
+          csp: "self",
+        });
         await edge.withSsrBrowserServer(h, async ({ baseUrl }) => {
           const session = await browser.launchCdpBrowser();
           try {
             const page = await session.openPage({ baseUrl, viewport: "desktop" });
             try {
               await page.goto(`${baseUrl}/u/ada_audio/audio-site`, { waitForApp: false });
-              await page.click("details.pub-audio-drawer > summary");
-              await page.waitFor(() => Boolean(document.querySelector("details.pub-audio-drawer")?.open), {
+              await page.click("details.footer-audio-disclosure > summary");
+              await page.waitFor(() => Boolean(document.querySelector("details.footer-audio-disclosure")?.open), {
                 label: "pub-audio drawer open",
               });
               await page.waitFor(() => Boolean(window.__lslPubAudio), { label: "__lslPubAudio ready" });

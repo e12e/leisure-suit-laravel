@@ -4,22 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  isWikiOrVintageDesign,
-  resolveDesignKey,
-  worldAllowsAnonymousWrite,
-  renderWikiDesignHomeHtml,
-  renderWikiDesignPageHtml,
-} from "../../adapters/edge/cloudflare/src/edge/render-wiki-design.js";
-import {
-  resolveStandardWebPreset,
-  resolveStandardWebCss,
-  checkBrandContrast,
-  evaluateClientSiteReadiness,
-  buildStandardWebPreviewHtml,
-  renderStandardWebHomeHtml,
-} from "../../adapters/edge/cloudflare/src/edge/render-standard-web.js";
+import { worldAllowsAnonymousWrite } from "../../adapters/edge/cloudflare/src/edge/sites.js";
 import { compileStaticBundle } from "../../adapters/browser/web/static-bundle.js";
+import { buildTalMetalContext, renderSiteWithTalMetal } from "../../dist/js-entry.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
@@ -80,20 +67,17 @@ function makeSampleWikiData() {
   return { rooms, pages, revisions };
 }
 
-test("resolveDesignKey and isWikiOrVintageDesign handle all 9 presets and legacy aliases", () => {
-  for (const k of ["wikipedia", "dokuwiki", "c2wiki", "vintage-web-1996", "vintage-crt"]) {
-    assert.equal(resolveDesignKey(k), k);
-    assert.equal(isWikiOrVintageDesign(k), true);
-  }
-  assert.equal(resolveDesignKey("Wikipedia"), "wikipedia");
-  assert.equal(resolveDesignKey("clean-business"), "swiss-business");
-  assert.equal(resolveDesignKey("editorial"), "classic-editorial");
-  for (const bk of ["swiss-business", "classic-editorial", "warm-craft", "minimal-studio"]) {
-    assert.equal(resolveDesignKey(bk), bk);
-    assert.equal(isWikiOrVintageDesign(bk), false);
-  }
-  assert.equal(resolveDesignKey("unknown-design"), "");
-  assert.equal(isWikiOrVintageDesign("unknown-design"), false);
+test("Edge V8 SSR wiki/standard-web modules are removed cleanly", () => {
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, "adapters/edge/cloudflare/src/edge/render-wiki-design.js")),
+    false,
+    "render-wiki-design.js must be deleted in Phase 3A",
+  );
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, "adapters/edge/cloudflare/src/edge/render-standard-web.js")),
+    false,
+    "render-standard-web.js must be deleted in Phase 3A",
+  );
 });
 
 test("worldAllowsAnonymousWrite detects anonymous write policies generically from rules and allowPolicies", () => {
@@ -203,208 +187,63 @@ test("worldAllowsAnonymousWrite detects anonymous write policies generically fro
   );
 });
 
-test("renderWikiDesignHomeHtml and renderWikiDesignPageHtml render all 5 wiki & vintage layouts cleanly", () => {
+test("TAL/METAL renders zero-script white-label wiki/page templates cleanly", () => {
   const { rooms, pages, revisions } = makeSampleWikiData();
-  const baseOpts = {
+  const publicPages = pages.filter((p) => p.properties.published !== false);
+  const homeCtx = buildTalMetalContext({
     title: "Field Notes Wiki",
-    subtitle: "Portable Hypertext Archive",
-    intro: "Engineering architecture notes.",
-    baseSitePath: "/u/ada/field-notes",
-    pages,
-    rooms,
-    page: pages[0],
+    subtitle: "Engineering Notes",
+    staticMode: true,
+    isHome: true,
+    things: publicPages,
+    allThings: publicPages,
+    routes: rooms,
+  });
+  const homeHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: homeCtx.layoutName,
+    context: homeCtx.context,
+  });
+  assert.equal(/<script\b/i.test(homeHtml), false, "TAL/METAL static output must be zero-script");
+  assert.equal(homeHtml.includes("Leisure Suit Laravel"), false);
+  assert.equal(homeHtml.includes("Secret Unpublished Note"), false);
+
+  const pageCtx = buildTalMetalContext({
+    title: "Field Notes Wiki",
+    subtitle: "Engineering Notes",
+    staticMode: true,
+    isHome: false,
+    things: publicPages,
+    allThings: publicPages,
+    routes: rooms,
+    record: publicPages[0],
     revisions,
-    allowAnonymousWrite: true,
-    updatedAt: "2026-12-08T12:00:00Z",
-  };
-
-  // 1. wikipedia
-  const wpHtml = renderWikiDesignPageHtml({ ...baseOpts, design: "wikipedia" });
-  assert.ok(wpHtml.includes("wp-sidebar-drawer"));
-  assert.ok(wpHtml.includes("wp-toc"));
-  assert.ok(wpHtml.includes("wp-tabs"));
-  assert.ok(wpHtml.includes("wp-infobox"));
-  assert.ok(wpHtml.includes("Ada Lovelace"));
-  assert.ok(wpHtml.includes("Read"));
-  assert.ok(wpHtml.includes("Edit"));
-  assert.ok(wpHtml.includes("History (2)"));
-  assert.ok(wpHtml.includes('href="/u/ada/field-notes/p/architecture-notes"'));
-  assert.ok(wpHtml.includes("wikilink-missing"));
-  assert.equal(wpHtml.includes("Secret Unpublished Note"), false);
-
-  // 2. dokuwiki
-  const dwHtml = renderWikiDesignPageHtml({ ...baseOpts, design: "dokuwiki" });
-  assert.ok(dwHtml.includes("dw-breadcrumbs"));
-  assert.ok(dwHtml.includes("dw-sidebar"));
-  assert.ok(dwHtml.includes("dw-toc"));
-  assert.ok(dwHtml.includes("?do=diff&amp;rev="));
-  assert.ok(dwHtml.includes("Home Section"));
-
-  // 3. c2wiki
-  const c2Html = renderWikiDesignPageHtml({ ...baseOpts, design: "c2wiki" });
-  assert.ok(c2Html.includes("c2-title"));
-  assert.ok(c2Html.includes('href="#backlinks"'));
-  assert.ok(c2Html.includes("<hr />"));
-  assert.ok(c2Html.includes("EditText"));
-  assert.ok(c2Html.includes("RecentChanges"));
-
-  // 4. vintage-web-1996
-  const v96Html = renderWikiDesignHomeHtml({ ...baseOpts, design: "vintage-web-1996" });
-  assert.ok(v96Html.includes("v96-browser"));
-  assert.ok(v96Html.includes("v96-layout-table"));
-  assert.ok(v96Html.includes("Netscape"));
-  assert.ok(v96Html.includes("#0000ee"));
-
-  // 5. vintage-crt (Thinking Machines Page 10 green-phosphor split-pane)
-  const crtHtml = renderWikiDesignPageHtml({ ...baseOpts, design: "vintage-crt" });
-  assert.ok(crtHtml.includes("#33ff66"));
-  assert.ok(crtHtml.includes("#051107"));
-  assert.ok(crtHtml.includes("crt-doc-pane"));
-  assert.ok(crtHtml.includes("crt-index-pane"));
-  assert.ok(crtHtml.includes("Whole-Document List"));
-  for (const btn of ["Top", "+Page", "-Page", "+Half", "-Half", "Search"]) {
-    assert.ok(crtHtml.includes(`>${btn}<`), `Missing CRT button: ${btn}`);
-  }
+  });
+  const pageHtml = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    templateName: "wiki-handbook",
+    layoutName: pageCtx.layoutName,
+    context: pageCtx.context,
+  });
+  assert.ok(pageHtml.includes("Welcome"));
+  assert.ok(pageHtml.includes("./architecture-notes.html"));
 });
 
-test("Client Website Studio presets, WCAG AA contrast check, readiness evaluator, and zero-script srcdoc preview", () => {
-  assert.equal(resolveStandardWebPreset("clean-business"), "swiss-business");
-  assert.equal(resolveStandardWebPreset("editorial"), "classic-editorial");
-  assert.equal(resolveStandardWebPreset("warm-craft"), "warm-craft");
-  assert.equal(resolveStandardWebPreset("minimal-studio"), "minimal-studio");
-
-  for (const p of ["swiss-business", "classic-editorial", "warm-craft", "minimal-studio"]) {
-    const css = resolveStandardWebCss(p);
-    assert.ok(css.includes(".proof-grid"));
-    assert.ok(css.includes(".faq-list"));
-    assert.ok(css.includes(".contact-band"));
-    assert.ok(css.includes(".footer-grid"));
-  }
-
-  // Contrast checks
-  const good = checkBrandContrast("#1d4ed8", "#ffffff");
-  assert.equal(good.valid, true);
-  assert.equal(good.aaNormal, true);
-  assert.ok(good.ratio >= 4.5);
-
-  const poor = checkBrandContrast("#94a3b8", "#ffffff");
-  assert.equal(poor.valid, true);
-  assert.equal(poor.aaNormal, false);
-  assert.ok(poor.warning.includes("WCAG AA 4.5:1"));
-
-  const badHex = checkBrandContrast("not-a-hex");
-  assert.equal(badHex.valid, false);
-
-  // Readiness evaluator
-  const readinessOk = evaluateClientSiteReadiness({
-    title: "Northwind Studio",
-    subtitle: "Web Engineering",
-    pages: [{ id: "home", properties: { title: "Home", slug: "home", published: true } }],
-    services: [{ id: "svc1", properties: { title: "Design", published: true } }],
-    contactEmail: "hello@northwind.example",
-    brandAccent: "#1d4ed8",
-    heroImageUrl: "./assets/starters/studio-desk.webp",
-  });
-  assert.equal(readinessOk.ready, true);
-  assert.equal(readinessOk.warnings.length, 0);
-
-  const readinessWarn = evaluateClientSiteReadiness({
-    title: "Northwind Studio",
-    pages: [{ id: "home", properties: { title: "Home", slug: "home", published: true } }],
-    brandAccent: "#cccccc",
-  });
-  assert.equal(readinessWarn.ready, true);
-  assert.ok(readinessWarn.warnings.some((w) => w.includes("WCAG AA")));
-
-  // Structured Proof / FAQ / Contact / Footer + srcdoc preview
-  const pages = [
-    {
-      id: "home-page",
-      kind: "page",
-      properties: { title: "Home", slug: "home", body: "Welcome.", published: true },
-    },
-    {
-      id: "about-page",
-      kind: "page",
-      properties: { title: "About", slug: "about", body: "About us.", published: true },
-    },
-  ];
-  const services = [
-    {
-      id: "svc1",
-      kind: "service",
-      properties: { title: "Design", summary: "Fast sites.", "price-note": "$2,400", published: true },
-    },
-    {
-      id: "proof1",
-      kind: "proof",
-      properties: { quote: "Shipped on time.", author: "Maya Lin", role: "Founder", published: true },
-    },
-    {
-      id: "faq1",
-      kind: "faq",
-      properties: { question: "How long?", answer: "Three weeks.", published: true },
-    },
-    {
-      id: "contact1",
-      kind: "contactinfo",
-      properties: {
-        email: "hello@northwind.example",
-        hours: "Mon-Fri 9:00-17:00",
-        location: "Portland, OR",
-        published: true,
-      },
-    },
-  ];
-  const homeHtml = renderStandardWebHomeHtml({
-    title: "Northwind Studio",
-    pages,
-    services,
-    themePreset: "warm-craft",
-  });
-  assert.ok(homeHtml.includes("Shipped on time."));
-  assert.ok(homeHtml.includes("Maya Lin, Founder"));
-  assert.ok(homeHtml.includes("How long?"));
-  assert.ok(homeHtml.includes("Three weeks."));
-  assert.ok(homeHtml.includes("Mon-Fri 9:00-17:00"));
-  assert.ok(homeHtml.includes("Portland, OR"));
-  assert.ok(homeHtml.includes("mailto:hello@northwind.example"));
-
-  const previewHtml = buildStandardWebPreviewHtml({
-    title: "Northwind Studio",
-    pages,
-    services,
-    themePreset: "swiss-business",
-  });
-  assert.equal(/<script\b/i.test(previewHtml), false, "Preview srcdoc must be zero-script");
-  assert.ok(previewHtml.includes("Northwind Studio"));
-  const subPreview = buildStandardWebPreviewHtml({
-    title: "Northwind Studio",
-    pages,
-    pageSlug: "about",
-  });
-  assert.ok(subPreview.includes("About us."));
-});
-
-test("static-bundle emits white-label bundles for all 5 wiki/vintage presets", () => {
+test("static-bundle emits publicOnly Source-Pack omitting world.lsl and unpublished drafts", () => {
   const { pages } = makeSampleWikiData();
-  for (const design of ["wikipedia", "dokuwiki", "c2wiki", "vintage-web-1996", "vintage-crt"]) {
-    const out = compileStaticBundle({
-      title: "Field Notes Wiki",
-      subtitle: "Engineering Notes",
-      design,
-      whiteLabel: true,
-      scene: { title: "Field Notes Wiki", allThings: pages },
-      snapshot: { title: "Field Notes Wiki", things: pages },
-    });
-    assert.ok(Object.hasOwn(out.files, "index.html"));
-    assert.ok(Object.hasOwn(out.files, "p/welcome.html"));
-    assert.ok(Object.hasOwn(out.files, "p/architecture-notes.html"));
-    assert.equal(Object.hasOwn(out.files, "world.lsl"), false, `${design} whiteLabel must omit world.lsl`);
-    assert.equal(Object.hasOwn(out.files, "snapshot.json"), false, `${design} whiteLabel must omit snapshot.json`);
-    assert.equal(/\bSTATIC\b/.test(out.files["assets/pwa-icon.svg"]), false);
-    assert.equal(out.files["index.html"].includes("Leisure Suit Laravel"), false);
-  }
+  const out = compileStaticBundle({
+    title: "Field Notes Wiki",
+    subtitle: "Engineering Notes",
+    publicOnly: true,
+    scene: { title: "Field Notes Wiki", allThings: pages },
+    snapshot: { title: "Field Notes Wiki", things: pages },
+  });
+  assert.ok(Object.hasOwn(out.files, "manifest.json"));
+  assert.ok(Object.hasOwn(out.files, "snapshot.json"));
+  assert.equal(Object.hasOwn(out.files, "world.lsl"), false, "publicOnly must omit world.lsl");
+  assert.equal(Object.hasOwn(out.files, "index.html"), false, "Source-Pack must not emit index.html");
+  assert.equal(out.files["snapshot.json"].includes("Secret Unpublished Note"), false);
 });
 
 test("Magpie Anti-Slop CSS cleanup removes indigo dark neutrals, 4px cyan stripes, and noir radial-gradient blobs", () => {

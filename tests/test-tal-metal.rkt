@@ -14,6 +14,7 @@
          "../core/tal-metal.rkt"
          "../core/tal-context.rkt"
          "../core/tal-builtins.rkt"
+         "../core/tal-render.rkt"
          "../core/format.rkt"
          "../core/world.rkt"
          (only-in "../examples/corporate-wiki.lsl" [world-spec corp-wiki-spec])
@@ -200,3 +201,21 @@
                                     "href=\"./runtime-topology.html\"")))
     (lambda ()
       (delete-directory/files tmp-dir))))
+
+(test-case "core/tal-render.rkt renders generic builtin-tal-templates via render-tal-page"
+  (check-equal? (hash-count builtin-tal-templates) 3)
+  (define page-html
+    (render-tal-page
+     "corporate-page"
+     (hasheq 'site (hasheq 'title "Northwind" 'subtitle "Engineering" 'homeHref "./index.html")
+             'nav (hasheq 'primary '() 'sections '())
+             'page (hasheq 'docTitle "Home — Northwind"
+                           'title "Home"
+                           'bodyHtml "<p>Built cleanly.</p>"
+                           'showSearch #f
+                           'hasCards #f
+                           'cards '())
+             'xfa (hasheq 'signIn "" 'edit "" 'sponsor "" 'sponsorLabel ""))))
+  (check-true (string-prefix? (string-downcase page-html) "<!doctype html>"))
+  (check-true (string-contains? page-html "<p>Built cleanly.</p>"))
+  (check-false (string-contains? (string-downcase page-html) "<script")))

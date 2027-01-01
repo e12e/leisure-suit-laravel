@@ -1136,12 +1136,33 @@ test("GAP-04: Edge MCP, Public Site JSON, and SSR hide unpublished drafts and lo
       .run();
 
     const barState = exportState(initWorld("leftys-bar"));
+    const barLslSource = fs.readFileSync(path.join(REPO_ROOT, "examples/leftys-crud-bar.lsl"), "utf8");
     await db
       .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-bar', ?, 'leftys', 'Leftys Bar', 'leftys-bar', ?, 1)")
       .bind(alice.userId, JSON.stringify(barState))
       .run();
+    await db
+      .prepare("INSERT INTO site_specs (site_id, lsl_source) VALUES ('site-bar', ?)")
+      .bind(barLslSource)
+      .run();
 
-    const env = { DB: db };
+    const r2Objects = new Map();
+    const r2 = {
+      async put(key, val, opts = {}) {
+        const bytes = val instanceof Uint8Array ? new Uint8Array(val) : new TextEncoder().encode(String(val ?? ""));
+        r2Objects.set(key, { key, bytes, httpMetadata: opts.httpMetadata || {}, customMetadata: opts.customMetadata || {} });
+      },
+      async get(key) {
+        const e = r2Objects.get(key);
+        if (!e) return null;
+        return { key: e.key, size: e.bytes.byteLength, httpMetadata: e.httpMetadata, customMetadata: e.customMetadata, body: new ReadableStream({ start(c) { c.enqueue(e.bytes); c.close(); } }) };
+      },
+      async list({ prefix = "" } = {}) {
+        return { objects: [...r2Objects.values()].filter((o) => o.key.startsWith(prefix)).map((o) => ({ key: o.key, size: o.bytes.byteLength })), truncated: false };
+      },
+      async delete(key) { r2Objects.delete(key); },
+    };
+    const env = { DB: db, SITE_ASSETS: r2, WEBAUTHN_ORIGIN: "https://example.test" };
 
     // Guest site MCP list_records + scene + backlinks + revisions + search hide wasm-roadmap-draft
     const listRecRes = await worker.fetch(
@@ -1230,6 +1251,20 @@ test("GAP-04: Edge MCP, Public Site JSON, and SSR hide unpublished drafts and lo
       env,
     );
     assert.equal(pubAct.status, 200);
+    const uploadStaticRes = await worker.fetch(
+      new Request("https://example.test/api/sites/my-blog/static", {
+        method: "PUT",
+        headers: { cookie: alice.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({
+          files: {
+            "index.html": { content: "<!doctype html><html><body><h1>Blog &amp; Wiki</h1></body></html>", contentType: "text/html" },
+            "p/wasm-bundle-roadmap.html": { content: "<!doctype html><html><body><h1>WASM Bundle Roadmap</h1></body></html>", contentType: "text/html" },
+          },
+        }),
+      }),
+      env,
+    );
+    assert.equal(uploadStaticRes.status, 200);
     const pubArticleLive = await worker.fetch(new Request("https://example.test/u/alice/my-blog/p/wasm-bundle-roadmap"), env);
     assert.equal(pubArticleLive.status, 200);
   } finally {
@@ -1239,7 +1274,17 @@ test("GAP-04: Edge MCP, Public Site JSON, and SSR hide unpublished drafts and lo
 
 test("GAP-07: Edge static deploy excludes unpublished drafts and locked-room records from uploaded bundle", async () => {
   const { default: worker } = await import("../../adapters/edge/cloudflare/src/worker.js");
-  const { initWorld, exportState } = await import("../../dist/js-entry.js");
+  const { buildStaticBundle } = await import("../../adapters/browser/web/static-bundle.js");
+  const { filterPublicSiteData } = await import("../../adapters/edge/cloudflare/src/edge/sites.js");
+  const {
+    initWorld,
+    exportState,
+    getBlueprint,
+    getScene,
+    getSitemap,
+    buildTalMetalContext,
+    renderSiteWithTalMetal,
+  } = await import("../../dist/js-entry.js");
   const schemaSql = fs.readFileSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/schema.sql"), "utf8");
   const db = createSimpleD1(schemaSql);
 
@@ -1275,17 +1320,114 @@ test("GAP-07: Edge static deploy excludes unpublished drafts and locked-room rec
       sessionToken: "tok-alice-dep",
     });
 
-    const blogState = exportState(initWorld("blog-wiki"));
+    const blogWrapped = initWorld("blog-wiki");
+    const blogState = exportState(blogWrapped);
     await db
       .prepare("INSERT INTO sites (id, owner_user_id, slug, title, world_template, state_json, published) VALUES ('site-blog-dep', ?, 'ada-blog', 'Ada Blog', 'blog-wiki', ?, 1)")
       .bind(alice.userId, JSON.stringify(blogState))
       .run();
 
+    const r2Objects = new Map();
+    const r2 = {
+      async put(key, val, opts = {}) {
+        const bytes = val instanceof Uint8Array ? new Uint8Array(val) : new TextEncoder().encode(String(val ?? ""));
+        r2Objects.set(key, { key, bytes, httpMetadata: opts.httpMetadata || {}, customMetadata: opts.customMetadata || {} });
+      },
+      async get(key) {
+        const e = r2Objects.get(key);
+        if (!e) return null;
+        return { key: e.key, size: e.bytes.byteLength, httpMetadata: e.httpMetadata, customMetadata: e.customMetadata, body: new ReadableStream({ start(c) { c.enqueue(e.bytes); c.close(); } }) };
+      },
+      async list({ prefix = "" } = {}) {
+        return { objects: [...r2Objects.values()].filter((o) => o.key.startsWith(prefix)).map((o) => ({ key: o.key, size: o.bytes.byteLength })), truncated: false };
+      },
+      async delete(key) { r2Objects.delete(key); },
+    };
+
     const env = {
       DB: db,
+      SITE_ASSETS: r2,
       WEBAUTHN_ORIGIN: "https://example.test",
       BYOK_MASTER_KEY: TEST_MASTER_KEY,
     };
+
+    const publicFiltered = filterPublicSiteData({
+      state: blogState,
+      scene: getScene(blogWrapped),
+      sitemap: getSitemap(blogWrapped),
+    });
+    const bundle = buildStaticBundle({
+      worldId: "blog-wiki",
+      title: "Ada Blog",
+      slug: "ada-blog",
+      blueprint: getBlueprint("blog-wiki"),
+      scene: publicFiltered.scene,
+      snapshot: publicFiltered.state,
+      sitemap: getSitemap(blogWrapped),
+      publicOnly: true,
+    });
+    assert.equal(Object.hasOwn(bundle.files, "world.lsl"), false);
+    const homeCtx = buildTalMetalContext({
+      title: "Ada Blog",
+      staticMode: true,
+      isHome: true,
+      things: publicFiltered.scene.allThings,
+      allThings: publicFiltered.scene.allThings,
+      routes: getSitemap(blogWrapped)?.rooms || [],
+    });
+    const indexHtml = renderSiteWithTalMetal({
+      designKey: "corporate-wiki",
+      templateName: "wiki-handbook",
+      layoutName: homeCtx.layoutName,
+      context: homeCtx.context,
+    });
+    const helloRec = publicFiltered.scene.allThings.find(
+      (t) => t?.properties?.slug === "hello-racket-world",
+    );
+    assert.ok(helloRec, "Expected public hello-racket-world record");
+    const helloCtx = buildTalMetalContext({
+      title: "Ada Blog",
+      staticMode: true,
+      isHome: false,
+      things: publicFiltered.scene.allThings,
+      allThings: publicFiltered.scene.allThings,
+      routes: getSitemap(blogWrapped)?.rooms || [],
+      record: helloRec,
+    });
+    const helloHtml = renderSiteWithTalMetal({
+      designKey: "corporate-wiki",
+      templateName: "wiki-handbook",
+      layoutName: helloCtx.layoutName,
+      context: helloCtx.context,
+    });
+    const staticPayloadFiles = {
+      "index.html": { content: indexHtml, contentType: "text/html" },
+      "p/hello-racket-world.html": { content: helloHtml, contentType: "text/html" },
+    };
+    for (const [relPath, val] of Object.entries(bundle.files)) {
+      if (relPath.startsWith(".github/") || relPath === ".nojekyll") continue;
+      if (typeof val === "string") {
+        const ct = relPath.endsWith(".html")
+          ? "text/html"
+          : relPath.endsWith(".json") || relPath.endsWith(".webmanifest")
+            ? "application/json"
+            : relPath.endsWith(".svg")
+              ? "image/svg+xml"
+              : relPath.endsWith(".xml")
+                ? "application/xml"
+                : "application/javascript";
+        staticPayloadFiles[relPath] = { content: val, contentType: ct };
+      }
+    }
+    const uploadStaticRes = await worker.fetch(
+      new Request("https://example.test/api/sites/ada-blog/static", {
+        method: "PUT",
+        headers: { cookie: alice.cookie, origin: "https://example.test", "content-type": "application/json" },
+        body: JSON.stringify({ files: staticPayloadFiles }),
+      }),
+      env,
+    );
+    assert.equal(uploadStaticRes.status, 200);
 
     const vaultGrant = await seedGrant(db, {
       userId: alice.userId,

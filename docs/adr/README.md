@@ -34,4 +34,5 @@
 | [0030](0030-user-sandboxes-forks-and-secure-merges.md) | Per-User Sandboxes, Forks, and Secure Feature Merges | Accepted |
 | [0031](0031-xanadu-transclusion-and-stage-linking.md) | Xanadu-Style Transclusion and Stage-Path Linking | Accepted |
 | [0032](0032-declarative-world-and-room-splash-screens.md) | Declarative World and Per-Room Splash Screens | Accepted |
-| [0033](0033-unified-zero-js-storefront-tal-ssr.md) | Unified Zero-JS Storefront and TAL/METAL SSR Pipeline | Accepted |
+| [0033](0033-unified-zero-js-storefront-tal-ssr.md) | Unified Zero-JS Storefront and TAL/METAL SSR Pipeline | Accepted (Superseded in part by [0034](0034-thin-edge-source-packs-and-aot-static-cli.md)) |
+| [0034](0034-thin-edge-source-packs-and-aot-static-cli.md) | Template Pack Extraction, Compiled TAL/METAL, Thin Edge, and Standalone `lsl` CLI | Accepted |

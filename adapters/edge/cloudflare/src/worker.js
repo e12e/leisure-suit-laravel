@@ -1,26 +1,9 @@
 /**
  * Cloudflare Workers Entry Router for Leisure Suit Laravel Edge.
- * Delegates domain logic to src/edge/{auth,sites,render,mcp-tokens,security}.js
+ * Delegates domain logic to src/edge/{auth,sites,assets,deploy,mcp-tokens,security}.js
  * and MCP JSON-RPC 2.0 requests to src/mcp/{main-tools,site-tools}.js.
  */
 
-import {
-  listWorlds,
-  compileLsl,
-  initCustomWorld,
-  initWorld,
-  getScene,
-  getVocabulary,
-  getSitemap,
-  searchWorld,
-  isThingReadable,
-  runCommand,
-  runAction,
-  getBlueprint,
-  exportState,
-  importState,
-  setSessionContext,
-} from "../../../../dist/js-entry.js";
 import { handleMainMcpRequest, handleSiteMcpRequest } from "./mcp.js";
 import {
   getSessionUser,
@@ -66,6 +49,7 @@ import {
   handleListSiteVoiceoverPacks,
   handleListSiteVoiceovers,
   handleUploadSiteAsset,
+  handleUploadSiteStatic,
   handleUploadSiteVoiceover,
 } from "./edge/assets.js";
 import { handleForkSite, handleGetPublicStage, handleTranscludeRecord } from "./edge/forks.js";
@@ -110,7 +94,6 @@ import {
   jsonResponse,
   safeDecodeURIComponent,
 } from "./edge/security.js";
-import { handleShopSsrRequest } from "./edge/shop-ssr.js";
 import {
   SITE_ENGINE_HELPERS,
   handleCreateSite,
@@ -124,25 +107,11 @@ import {
   handlePublicUserArticle,
   handlePublicUserSite,
   handlePublicWikiEdit,
+  handleServeUserSite,
   handleSiteAction,
 } from "./edge/sites.js";
 
 const MCP_ENGINE_CTX = {
-  listWorlds,
-  compileLsl,
-  initCustomWorld,
-  initWorld,
-  getScene,
-  getVocabulary,
-  getSitemap,
-  searchWorld,
-  isThingReadable,
-  runCommand,
-  runAction,
-  getBlueprint,
-  exportState,
-  importState,
-  setSessionContext,
   ...SITE_ENGINE_HELPERS,
 };
 
@@ -164,10 +133,6 @@ async function routeEdgeRequest(request, env, ctx = null) {
     const url = new URL(request.url);
     const { pathname } = url;
     const method = request.method.toUpperCase();
-
-    if (pathname === "/shop" || pathname.startsWith("/shop/")) {
-      return handleShopSsrRequest(request, env);
-    }
 
     if (pathname === "/api/mcp") {
       const authCtx = method === "OPTIONS" ? null : await resolveMcpAuth(request, env);
@@ -506,6 +471,11 @@ async function routeEdgeRequest(request, env, ctx = null) {
       );
     }
 
+    const siteStaticMatch = pathname.match(/^\/api\/sites\/([^/]+)\/static$/);
+    if (siteStaticMatch && (method === "PUT" || method === "POST")) {
+      return handleUploadSiteStatic(request, env, siteStaticMatch[1]);
+    }
+
     const siteMatch = pathname.match(/^\/api\/sites\/([^/]+)$/);
     if (siteMatch && method === "GET") {
       const decodedSlug = safeDecodeURIComponent(siteMatch[1]);
@@ -553,19 +523,33 @@ async function routeEdgeRequest(request, env, ctx = null) {
     }
 
     const publicArticleMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/p\/([^/]+)\/?$/);
-    if (publicArticleMatch && method === "GET") {
-      return handlePublicUserArticle(
+    if (publicArticleMatch && (method === "GET" || method === "HEAD")) {
+      const res = await handlePublicUserArticle(
         request,
         env,
         publicArticleMatch[1],
         publicArticleMatch[2],
         publicArticleMatch[3],
       );
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
     const publicSiteMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/?$/);
-    if (publicSiteMatch && method === "GET") {
-      return handlePublicUserSite(request, env, publicSiteMatch[1], publicSiteMatch[2]);
+    if (publicSiteMatch && (method === "GET" || method === "HEAD")) {
+      const res = await handlePublicUserSite(request, env, publicSiteMatch[1], publicSiteMatch[2]);
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    }
+
+    const publicSiteStaticSubpathMatch = pathname.match(/^\/u\/([^/]+)\/([^/]+)\/(.+)$/);
+    if (publicSiteStaticSubpathMatch && (method === "GET" || method === "HEAD")) {
+      const res = await handleServeUserSite(
+        request,
+        env,
+        publicSiteStaticSubpathMatch[1],
+        publicSiteStaticSubpathMatch[2],
+        publicSiteStaticSubpathMatch[3],
+      );
+      return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
     }
 
     if (pathname === "/api/votes" && (method === "GET" || method === "HEAD")) {

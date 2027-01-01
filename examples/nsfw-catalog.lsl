@@ -7,6 +7,7 @@ Default mode is "browse".
 Default scope is "all".
 Theme is "editorial".
 Design is "catalog-store".
+Template pack is "shop".
 Splash is "catalog-overview" showing once.
 Map title is "Catalog Directory".
 Soundtrack is "pina-colada-cove".

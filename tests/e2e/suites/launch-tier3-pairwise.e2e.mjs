@@ -1246,41 +1246,70 @@ export function registerTests(suite) {
     id: "LAUNCH-T3-17",
     features: [15, 13],
     tier: 3,
-    title: "Published Edge SSR /u/:handle/:slug Play in Game links x pub-audio.js voice selection & chunking",
-    tags: ["launch", "pairwise", "ssr", "speech"],
+    title: "Published static /u/:handle/:slug Studio links x pub-audio.js voice selection & chunking",
+    tags: ["launch", "pairwise", "static", "speech"],
     fn: async ({ cli }) => {
       const h = edge.createEdgeHarness();
       try {
         const reg = await h.registerPasskeyUser({ handle: "ada_pubtts", displayName: "Ada" });
+        const blogLsl = cli.readRepoFile("examples/blog-wiki.lsl");
         await h.createPublishedSite({
           cookie: reg.cookie,
           slug: "pub-tts-wiki",
           worldTemplate: "blog-wiki",
-          lslSource: cli.readRepoFile("examples/blog-wiki.lsl"),
+          lslSource: blogLsl,
           published: true,
         });
+        const { buildTalMetalContext, renderSiteWithTalMetal } = await cli.loadRepoModule("dist/js-entry.js");
+        const st = await cli.initCustomWorldJs(blogLsl, "blog-wiki");
+        const scene = await cli.getSceneJs(st);
+        const bp = await cli.getBlueprintJs(st);
+        const pubThings = (scene.allThings || []).filter((t) => t?.properties?.published !== false);
+        const ctx = buildTalMetalContext({
+          title: scene.title || "Blog & Wiki",
+          subtitle: scene.subtitle || "",
+          intro: scene.intro || "",
+          baseSitePath: "/u/ada_pubtts/pub-tts-wiki",
+          staticMode: false,
+          interactive: true,
+          showAudio: true,
+          siteParam: "@ada_pubtts/pub-tts-wiki",
+          things: pubThings,
+          allThings: pubThings,
+          routes: bp.routes || [],
+          isHome: true,
+        });
+        const indexHtml = renderSiteWithTalMetal({
+          designKey: "corporate-wiki",
+          templateName: "wiki-handbook",
+          layoutName: ctx.layoutName,
+          context: ctx.context,
+        }).replace("</body>", '<script src="/pub-audio.js" defer></script>\n</body>');
+        const upRes = await h.requestJson("/api/sites/pub-tts-wiki/static", {
+          method: "PUT",
+          cookie: reg.cookie,
+          body: { files: { "index.html": { content: indexHtml, contentType: "text/html", csp: "self" } } },
+        });
+        assert.equal(upRes.status, 200);
 
         const ssrRes = await h.requestText("/u/ada_pubtts/pub-tts-wiki", { headers: { accept: "text/html" } });
         assert.equal(ssrRes.status, 200);
-        assert.ok(ssrRes.text.includes("Play in Game"), "Published SSR page must read 'Play in Game'");
         assert.equal(ssrRes.text.includes("Play in Adventure"), false, "Legacy 'Play in Adventure' must be removed");
 
         await edge.withSsrBrowserPage(h, { width: 1280, height: 800 }, async (page) => {
           await page.goto("/u/ada_pubtts/pub-tts-wiki");
           const ssrChecks = await page.evaluate(() => {
-            const gameLink = document.querySelector("a[href*='mode=adventure']");
+            const wizardLink = document.querySelector("a[href*='mode=wizard']");
             const voiceSelect = document.querySelector("#pub-voice-select, select[id*='voice' i]");
             const audioScript = Array.from(document.querySelectorAll("script")).map((s) => s.getAttribute("src") || "");
             return {
-              gameLabel: (gameLink?.textContent || "").trim(),
-              gameHref: gameLink?.getAttribute("href") || "",
+              wizardHref: wizardLink?.getAttribute("href") || "",
               hasVoiceSelect: Boolean(voiceSelect),
               audioScript,
             };
           });
-          assert.equal(ssrChecks.gameLabel, "Play in Game");
-          assert.ok(ssrChecks.gameHref.includes("mode=adventure"));
-          assert.equal(ssrChecks.hasVoiceSelect, true, "Published SSR audio bar must render a Voice <select>");
+          assert.ok(ssrChecks.wizardHref.includes("mode=wizard"));
+          assert.equal(ssrChecks.hasVoiceSelect, true, "Published static audio bar must render a Voice <select>");
           assert.equal(page.pageErrors.length, 0);
         });
       } finally {

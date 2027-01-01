@@ -659,6 +659,40 @@ const spScene1 = lsl.getScene(spMove.state);
 assert.deepEqual(spScene1.splash, { target: "welcome-note", mode: "guest" });
 assert.deepEqual(spScene1.room.splash, { target: "alley-cue", mode: "always" });
 
+// 14. M1 Packs & Declarative Templates live in / Template pack is JS parity
+const nsfwBp = lsl.getBlueprint("nsfw-catalog");
+assert.equal(nsfwBp.templatePack, "shop");
+assert.equal(nsfwBp.templatesDir, "");
+
+const customTplSrc = `#lang lsl
+Title is "Custom Tpl JS".
+Deploy as web only.
+Templates live in "./templates".
+Template pack is "shop".
+Template is "custom-home.html".
+Home is a room at "/".
+`;
+const customTplComp = lsl.compileLsl(customTplSrc);
+assert.equal(customTplComp.ok, true, "Custom template directive compileLsl failed: " + JSON.stringify(customTplComp.errors));
+assert.equal(customTplComp.blueprint.templatesDir, "./templates");
+assert.equal(customTplComp.blueprint.templatePack, "shop");
+assert.equal(customTplComp.blueprint.template, "custom-home.html");
+
+const messyTplFmt = 'templates   live   in   "./templates" .\ntemplate   pack   is   "shop" .\nTitle is "Fmt".\nHome is a room.\n';
+const tplFmt1 = lsl.formatLsl(messyTplFmt);
+assert.equal(tplFmt1.ok, true, "Template directive formatLsl failed: " + JSON.stringify(tplFmt1));
+assert.ok(tplFmt1.text.includes('Templates live in "./templates".'));
+assert.ok(tplFmt1.text.includes('Template pack is "shop".'));
+assert.equal(lsl.formatLsl(tplFmt1.text).text, tplFmt1.text);
+
+const shopHtml = lsl.renderShopTalPage("catalog", {
+  site: { brandTitle: "NextStar JS" },
+  page: { title: "Catalog", currentPath: "./index.html", hasProducts: false },
+});
+assert.ok(shopHtml.includes("NextStar JS"));
+assert.ok(shopHtml.includes(".wfw-shell"));
+assert.equal(/<script\b/i.test(shopHtml), false);
+
 console.log("RacketScript JS runtime parity suite passed.");
 EOS
   )

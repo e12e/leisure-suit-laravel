@@ -23,7 +23,9 @@
          "../../core/tal-metal.rkt"
          "../../core/tal-context.rkt"
          "../../core/tal-builtins.rkt"
-         "../../core/shop-render.rkt"
+         "../../core/tal-render.rkt"
+         "../../packs/shop/templates.rkt"
+         "../../packs/shop/render.rkt"
          "../../core/waf.rkt"
          (only-in "../../examples/nsfw-catalog.lsl" [world-spec nsfw-world-spec])
          "db.rkt"
@@ -327,7 +329,9 @@
           (or (string=? (world-spec-deploy-surface spec) "web")
               (member (string-downcase (or (world-spec-design spec) ""))
                       '("corporate-wiki" "docs-handbook"))
-              (not (string=? (string-trim (or (world-spec-template spec) "")) ""))))]))
+              (not (string=? (string-trim (or (world-spec-template spec) "")) ""))
+              (not (string=? (string-trim (or (world-spec-template-pack spec) "")) ""))
+              (not (string=? (string-trim (or (world-spec-templates-dir spec) "")) ""))))]))
 
 (define (visible-public-things spec state)
   (define gstate (guest-filtered-state state))
@@ -372,16 +376,25 @@
   (define slot-overrides (hash-ref built 'slotOverrides (world-spec-slot-overrides spec)))
   (define layout-bindings (hash-ref built 'layoutBindings (world-spec-layout-bindings spec)))
   (define ctx (hash-ref built 'context (hash)))
+  (define pack-name (string-downcase (string-trim (or (world-spec-template-pack spec) ""))))
+  (define pack-registry (hash "shop" shop-tal-templates))
+  (define pack-templates (resolve-pack-templates pack-name pack-registry))
+  (unless pack-templates
+    (raise-user-error 'http "Unknown Template pack: ~s" (world-spec-template-pack spec)))
+  (define active-templates
+    (merge-tal-templates builtin-tal-templates pack-templates))
   (define tmpl-key (resolve-template-key (world-spec-template spec)
                                          (world-spec-design spec)
                                          layout-name
                                          layout-bindings))
-  (define target-sxml (hash-ref builtin-tal-templates tmpl-key
-                                (hash-ref builtin-tal-templates "corporate-page.html")))
-  (define out-sxml (render-tal-metal-sxml target-sxml ctx
-                                          #:templates-sxml builtin-tal-templates
-                                          #:slot-overrides slot-overrides))
-  (define html-str (sxml->html-string out-sxml))
+  (define final-key (if (hash-has-key? active-templates tmpl-key) tmpl-key "corporate-page.html"))
+  (define html-str
+    (render-tal-page final-key
+                     ctx
+                     #:templates-sxml active-templates
+                     #:slot-overrides slot-overrides
+                     #:inline-css (if (string=? pack-name "shop") shop-inline-css #f)
+                     #:allow-scripts? #f))
   (response/full 200
                  #"OK"
                  (current-seconds)
@@ -2062,8 +2075,10 @@
                                    #:allowed-scripts waf-allowed-scripts
                                    #:record-path waf-record-path))
   (define shop-spec
-    (if (string=? (string-downcase (string-trim (or (world-spec-design spec) "")))
-                  "catalog-store")
+    (if (or (string=? (string-downcase (string-trim (or (world-spec-template-pack spec) "")))
+                      "shop")
+            (string=? (string-downcase (string-trim (or (world-spec-design spec) "")))
+                      "catalog-store"))
         spec
         nsfw-world-spec))
   (define shop-waf-base-policy

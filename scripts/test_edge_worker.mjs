@@ -146,6 +146,51 @@ function createD1Shim(schemaSql) {
   };
 }
 
+function createTestR2Bucket() {
+  const objects = new Map();
+  return {
+    _objects: objects,
+    async put(key, value, opts = {}) {
+      const bytes =
+        value instanceof Uint8Array
+          ? new Uint8Array(value)
+          : new TextEncoder().encode(String(value ?? ""));
+      objects.set(key, {
+        key,
+        bytes,
+        httpMetadata: opts.httpMetadata || {},
+        customMetadata: opts.customMetadata || {},
+      });
+      return { key, size: bytes.byteLength };
+    },
+    async get(key) {
+      const entry = objects.get(key);
+      if (!entry) return null;
+      return {
+        key: entry.key,
+        size: entry.bytes.byteLength,
+        httpMetadata: entry.httpMetadata,
+        customMetadata: entry.customMetadata,
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(entry.bytes);
+            controller.close();
+          },
+        }),
+      };
+    },
+    async list({ prefix = "" } = {}) {
+      const list = [...objects.values()]
+        .filter((entry) => entry.key.startsWith(prefix))
+        .map((entry) => ({ key: entry.key, size: entry.bytes.byteLength }));
+      return { objects: list, truncated: false };
+    },
+    async delete(key) {
+      objects.delete(key);
+    },
+  };
+}
+
 function concatBytes(...chunks) {
   const total = chunks.reduce((sum, item) => sum + item.length, 0);
   const out = new Uint8Array(total);
@@ -345,6 +390,7 @@ async function main() {
   const assetHits = [];
   const env = {
     DB: db,
+    SITE_ASSETS: createTestR2Bucket(),
     ASSETS: {
       async fetch(req) {
         assetHits.push(new URL(req.url).pathname);
@@ -799,15 +845,53 @@ async function main() {
   assert.equal(pubJsonAccept.status, 200);
   assert.equal(pubJsonAccept.json.slug, "ada-wiki");
 
+  const pubHtmlUnbuilt = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-wiki", {
+    headers: { accept: "text/html,application/xhtml+xml" },
+  });
+  assert.equal(pubHtmlUnbuilt.status, 404);
+  assert.equal(pubHtmlUnbuilt.json?.code, "STATIC_NOT_BUILT");
+
+  const badTraversalStatic = await callJson(env, ORIGIN, "/api/sites/ada-wiki/static", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: { files: { "../evil.html": { content: "<p>bad</p>", contentType: "text/html" } } },
+  });
+  assert.equal(badTraversalStatic.status, 400);
+
+  const badExtStatic = await callJson(env, ORIGIN, "/api/sites/ada-wiki/static", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: { files: { "bin.exe": { content: "bad", contentType: "application/octet-stream" } } },
+  });
+  assert.equal(badExtStatic.status, 400);
+
+  const goodStatic = await callJson(env, ORIGIN, "/api/sites/ada-wiki/static", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: {
+      files: {
+        "index.html": {
+          content: "<!doctype html><html><body><h1>Ada&#39;s Notebook &amp; Wiki</h1><a href=\"./p/hello.html\">Hello</a></body></html>",
+          contentType: "text/html",
+        },
+        "p/hello.html": {
+          content: "<!doctype html><html><body><p>Static entry</p></body></html>",
+          contentType: "text/html",
+        },
+      },
+    },
+  });
+  assert.equal(goodStatic.status, 200);
+  assert.equal(goodStatic.json.fileCount, 2);
+
   const pubHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-wiki", {
     headers: { accept: "text/html,application/xhtml+xml" },
   });
   assert.equal(pubHtml.status, 200);
   assert.match(pubHtml.response.headers.get("content-type"), /text\/html/);
-  assert.ok(!pubHtml.text.includes("<script>alert(1)</script>"), "Raw script tag must be escaped");
-  assert.ok(pubHtml.text.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
-  assert.ok(pubHtml.text.includes("Ada&#39;s &lt;Notebook&gt; &amp; Wiki"));
-  assert.ok(pubHtml.text.includes("../../?world=blog-wiki#world=blog-wiki"));
+  assert.equal(pubHtml.response.headers.get("x-content-type-options"), "nosniff");
+  assert.match(pubHtml.response.headers.get("content-security-policy") || "", /script-src 'none'/);
+  assert.ok(pubHtml.text.includes("Ada&#39;s Notebook &amp; Wiki"));
 
   // 9. Security & edge-case regression tests
   // 9a. Concurrent/pre-fetched TOCTOU registration race must reject second verifier with 409
@@ -935,17 +1019,29 @@ async function main() {
     assert.equal(res.json?.status, 400);
   }
 
-  // 9d. Trailing-slash /u/:handle/:slug/ playHref resolves to "/"
+  // 9d. Trailing-slash /u/:handle/:slug/ serves R2 static index.html and respects private Passkey gate
   const pubHtmlSlash = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-wiki/", {
     headers: { accept: "text/html,application/xhtml+xml" },
   });
   assert.equal(pubHtmlSlash.status, 200);
-  const hrefMatch = pubHtmlSlash.text.match(/<a href="([^"]+)">Open World in Adventure Sandbox<\/a>/);
-  assert.ok(hrefMatch, "Expected Open World link in public HTML");
-  const resolvedSlashUrl = new URL(hrefMatch[1], `${ORIGIN}/u/ada_lovelace/ada-wiki/`);
-  assert.equal(resolvedSlashUrl.pathname, "/");
-  assert.equal(resolvedSlashUrl.search, "?world=blog-wiki");
-  assert.equal(resolvedSlashUrl.hash, "#world=blog-wiki");
+  assert.ok(pubHtmlSlash.text.includes("Ada&#39;s Notebook &amp; Wiki"));
+
+  await callJson(env, ORIGIN, "/api/sites/ada-wiki/action", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: { visibility: "private" },
+  });
+  const privUnauth = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-wiki");
+  assert.equal(privUnauth.status, 401);
+  assert.equal(privUnauth.response.headers.get("cache-control"), "private, no-store");
+  const privOwner = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-wiki", { cookie: adaCookie });
+  assert.equal(privOwner.status, 200);
+  assert.equal(privOwner.response.headers.get("cache-control"), "private, no-store");
+  await callJson(env, ORIGIN, "/api/sites/ada-wiki/action", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: { visibility: "unlisted", published: true },
+  });
 
   // 9e. Prototype keys (__proto__, constructor, prototype) in action payloads do not pollute or copy
   const protoCreateResp = await worker.fetch(
@@ -1134,6 +1230,19 @@ async function main() {
   assert.ok(Array.isArray(customPubJson.json.sitemap?.rooms) && customPubJson.json.sitemap.rooms.length === 1);
   assert.equal(customPubJson.json.sitemap.rooms[0].route, "/counter");
 
+  await callJson(env, ORIGIN, "/api/sites/night-owl/static", {
+    method: "PUT",
+    cookie: adaCookie,
+    body: {
+      files: {
+        "index.html": {
+          content: "<!doctype html><html><body><h1>Night Owl Edge Diner</h1><p>Blue Plate Special</p><a href=\"/counter\">Counter</a></body></html>",
+          contentType: "text/html",
+        },
+      },
+    },
+  });
+
   const customPubHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/night-owl", {
     headers: { accept: "text/html" },
   });
@@ -1142,14 +1251,7 @@ async function main() {
   assert.ok(customPubHtml.text.includes("/counter"));
   assert.ok(customPubHtml.text.includes("Blue Plate Special"));
 
-  // 12. Wave D: MCP JSON-RPC 2.0 (main + per-site), scoped tokens, & accessible public audio bar
-  assert.ok(customPubHtml.text.includes('id="pub-read-btn"'));
-  assert.ok(customPubHtml.text.includes('id="pub-describe-btn"'));
-  assert.ok(customPubHtml.text.includes('id="pub-voice-btn"'));
-  assert.ok(customPubHtml.text.includes('aria-live="polite"'));
-  assert.ok(customPubHtml.text.includes('rel="mcp"'));
-
-  // Main /api/mcp discovery + initialize + public read tools
+  // 12. Wave D: Thin Edge MCP JSON-RPC 2.0 (main + per-site) & scoped tokens
   const mcpDisc = await callJson(env, ORIGIN, "/api/mcp");
   assert.equal(mcpDisc.status, 200);
   assert.equal(mcpDisc.json.protocol, "mcp");
@@ -1166,7 +1268,8 @@ async function main() {
     method: "POST",
     body: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_worlds", arguments: {} } },
   });
-  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 11);
+  assert.equal(Array.isArray(mcpWorlds.json.result.structuredContent.worlds), true);
+  assert.equal(mcpWorlds.json.result.structuredContent.worlds.length, 0);
 
   const mcpAnonWrite = await callJson(env, ORIGIN, "/api/mcp", {
     method: "POST",
@@ -1355,46 +1458,37 @@ async function main() {
       .first();
     assert.ok(Number(revCountRow?.cnt || 0) >= 1, "Normalized site_revisions should record update snapshots");
 
+    await callJson(env, ORIGIN, "/api/sites/ada-manual/static", {
+      method: "PUT",
+      cookie: adaCookie,
+      body: {
+        files: {
+          "index.html": {
+            content: "<!doctype html><html><head><link rel=\"manifest\" href=\"./manifest.webmanifest\"></head><body><h1>Ada Knowledge Base</h1><a href=\"./p/rulebook-lifecycle.html\">Rulebook Lifecycle Reference</a></body></html>",
+            contentType: "text/html",
+          },
+          "p/rulebook-lifecycle.html": {
+            content: "<!doctype html><html><body><article><h2>Updated Wiki</h2><a href=\"./routing-guide.html\">Routing Guide</a></article></body></html>",
+            contentType: "text/html",
+          },
+          "p/routing-guide.html": {
+            content: "<!doctype html><html><body><article><h1>Filesystem Routing Guide</h1><p>Rulebook Lifecycle Reference</p></article></body></html>",
+            contentType: "text/html",
+          },
+        },
+      },
+    });
+
     const pubWikiHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual", {
       headers: { accept: "text/html" },
     });
     assert.equal(pubWikiHtml.status, 200);
     const pubCsp = pubWikiHtml.response.headers.get("content-security-policy") || "";
-    assert.ok(pubCsp.includes("default-src 'self'"));
-    assert.ok(pubCsp.includes("worker-src 'self'"));
-    assert.ok(pubCsp.includes("manifest-src 'self'"));
-    assert.ok(pubWikiHtml.text.includes('href="/u/ada_lovelace/ada-manual/manifest.webmanifest"'));
-    assert.ok(pubWikiHtml.text.includes('name="theme-color"'));
-    assert.ok(pubWikiHtml.text.includes("viewport-fit=cover"));
-    const advLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Play in Game<\/a>/);
-    const readLinkMatch = pubWikiHtml.text.match(/<a href="([^"]+)">Open Interactive Reader App<\/a>/);
-    assert.ok(advLinkMatch && readLinkMatch, "Expected Play in Game and Open Interactive Reader links");
-    const advUrl = new URL(advLinkMatch[1].replace(/&amp;/g, "&"), ORIGIN);
-    const readUrl = new URL(readLinkMatch[1].replace(/&amp;/g, "&"), ORIGIN);
-    assert.equal(advUrl.searchParams.get("site"), "@ada_lovelace/ada-manual");
-    assert.equal(advUrl.searchParams.get("mode"), "adventure");
-    assert.equal(readUrl.searchParams.get("site"), "@ada_lovelace/ada-manual");
-    assert.equal(readUrl.searchParams.get("mode"), "browse");
-    assert.ok(pubWikiHtml.text.includes("/u/ada_lovelace/ada-manual/p/rulebook-lifecycle"));
+    assert.ok(pubCsp.includes("script-src 'none'"));
+    assert.ok(pubWikiHtml.text.includes("Ada Knowledge Base"));
+    assert.ok(pubWikiHtml.text.includes("rulebook-lifecycle"));
 
-    // Feature #18: instant search, room tabs, prose-only cards, clean header, collapsed drawers, external pub-wiki.js
-    assert.match(pubWikiHtml.text, /<input[^>]+type="search"[^>]+id="pub-search-input"/i);
-    assert.match(pubWikiHtml.text, /<script[^>]+src="\/pub-wiki\.js"[^>]+defer/i);
-    assert.match(pubWikiHtml.text, /<(button|a)[^>]+data-filter="all"[^>]*>[\s\S]*?All/i);
-    assert.equal(/<details\b[^>]*\bopen\b/i.test(pubWikiHtml.text), false);
-    const manualHeaderMatch = pubWikiHtml.text.match(/<header\b[^>]*>([\s\S]*?)<\/header>/i);
-    assert.ok(manualHeaderMatch);
-    assert.equal(manualHeaderMatch[1].includes("View JSON Snapshot"), false);
-    assert.equal(manualHeaderMatch[1].includes("MCP Endpoint"), false);
-    assert.equal(manualHeaderMatch[1].includes("Open World in Adventure Sandbox"), false);
-    const manualGridStart = pubWikiHtml.text.indexOf('id="pub-records-grid"');
-    assert.ok(manualGridStart !== -1);
-    const manualGridSlice = pubWikiHtml.text.slice(manualGridStart, pubWikiHtml.text.indexOf("</section>", manualGridStart));
-    assert.equal(manualGridSlice.includes("<strong>slug:</strong>"), false);
-    assert.equal(manualGridSlice.includes("<strong>published:</strong>"), false);
-    assert.equal(manualGridSlice.includes("## Updated Wiki"), false);
-
-    // Feature #18: bundled template manifest defaultMode (leftys-bar -> adventure, blog-wiki -> browse)
+    // Bundled template manifest defaultMode (leftys-bar -> adventure, blog-wiki -> browse)
     const createBar = await callJson(env, ORIGIN, "/api/sites", {
       method: "POST",
       cookie: adaCookie,
@@ -1409,15 +1503,13 @@ async function main() {
       headers: { accept: "text/html" },
     });
     assert.equal(rulebookArticleHtml.status, 200);
-    assert.match(rulebookArticleHtml.text, /(?:max-width|max-inline-size)\s*:\s*65ch/i);
-    assert.ok(rulebookArticleHtml.text.includes("On This Page (1)"));
-    assert.ok(rulebookArticleHtml.text.includes('href="#updated-wiki"'));
+    assert.ok(rulebookArticleHtml.text.includes("Updated Wiki"));
 
     const articleHtml = await callJson(env, ORIGIN, "/u/ada_lovelace/ada-manual/p/routing-guide", {
       headers: { accept: "text/html" },
     });
     assert.equal(articleHtml.status, 200);
-    assert.ok((articleHtml.response.headers.get("content-security-policy") || "").includes("script-src 'self'"));
+    assert.ok((articleHtml.response.headers.get("content-security-policy") || "").includes("script-src 'none'"));
     assert.ok(articleHtml.text.includes("Filesystem Routing Guide"));
     assert.ok(articleHtml.text.includes("Rulebook Lifecycle Reference"));
 
@@ -1449,7 +1541,7 @@ async function main() {
       mcpBacklinks.json.result.structuredContent.backlinks.some((b) => b.id === "rulebook-reference"),
     );
 
-    // Legacy row lazy migration when site_records was never populated
+    // Legacy row lazy migration when site_records was never populated (JSON succeeds, unbuilt HTML -> 404 STATIC_NOT_BUILT)
     const legacyStateJson = JSON.stringify(updWiki.json.site.state);
     const adaUser = await env.DB.prepare("SELECT id FROM users WHERE handle = ?").bind("ada_lovelace").first();
     await env.DB.prepare(
@@ -1457,11 +1549,13 @@ async function main() {
     )
       .bind("legacy-site-2", adaUser.id, "legacy-wiki", "<script>alert(1)</script> Legacy", "blog-wiki", legacyStateJson)
       .run();
-    const legacyRendered = await callJson(env, ORIGIN, "/u/ada_lovelace/legacy-wiki", {
+    const legacyUnbuilt = await callJson(env, ORIGIN, "/u/ada_lovelace/legacy-wiki", {
       headers: { accept: "text/html" },
     });
-    assert.equal(legacyRendered.status, 200);
-    assert.equal(legacyRendered.text.includes("<script>alert(1)</script>"), false);
+    assert.equal(legacyUnbuilt.status, 404);
+    assert.equal(legacyUnbuilt.json?.code, "STATIC_NOT_BUILT");
+    const legacyJson = await callJson(env, ORIGIN, "/u/ada_lovelace/legacy-wiki?format=json");
+    assert.equal(legacyJson.status, 200);
     const migratedRec = await env.DB.prepare(
       "SELECT COUNT(*) AS cnt FROM site_records WHERE site_id = ?",
     )
@@ -1471,43 +1565,7 @@ async function main() {
 
     // 6. Track C1-C2: Step-up WebAuthn, BYOK Vault, AI Proxy, R2 SITE_ASSETS, and pre-M5 lazy migration
     {
-      const createTestR2 = () => {
-        const objects = new Map();
-        return {
-          _objects: objects,
-          async put(key, value, opts = {}) {
-            const bytes =
-              value instanceof Uint8Array
-                ? new Uint8Array(value)
-                : new Uint8Array(await new Response(value).arrayBuffer());
-            objects.set(key, {
-              key,
-              bytes,
-              httpMetadata: opts.httpMetadata || {},
-              customMetadata: opts.customMetadata || {},
-            });
-            return { key, size: bytes.byteLength };
-          },
-          async get(key) {
-            const entry = objects.get(key);
-            if (!entry) return null;
-            return {
-              key: entry.key,
-              size: entry.bytes.byteLength,
-              httpMetadata: entry.httpMetadata,
-              body: new ReadableStream({
-                start(controller) {
-                  controller.enqueue(entry.bytes);
-                  controller.close();
-                },
-              }),
-            };
-          },
-          async delete(key) {
-            objects.delete(key);
-          },
-        };
-      };
+      const createTestR2 = createTestR2Bucket;
 
       const r2 = createTestR2();
       const MASTER_KEY = "lsl-edge-master-key-00000000000000000000001";
@@ -2037,7 +2095,7 @@ async function main() {
           return ver.json.grantToken;
         };
 
-        // F24-T2-01: Invalid owner/repo/accountId/projectName/sitename rejected 400 BEFORE vault lookup & 0 outbound fetches
+        // F24-T2-01: Invalid accountId/projectName/sitename rejected 400 BEFORE vault lookup & 0 outbound fetches; github-pages proxy removed (400)
         let outboundDuringInvalid = 0;
         const origFetchPre = globalThis.fetch;
         globalThis.fetch = async () => {
@@ -2047,8 +2105,7 @@ async function main() {
         try {
           const dg = await mintGrant("deploy");
           for (const [ep, payload] of [
-            ["/api/sites/ada-manual/deploy/github-pages", { owner: "ada", repo: "../evil" }],
-            ["/api/sites/ada-manual/deploy/github-pages", { owner: "../evil", repo: "gazette" }],
+            ["/api/sites/ada-manual/deploy/github-pages", { owner: "ada", repo: "gazette" }],
             ["/api/sites/ada-manual/deploy/cloudflare-pages", { accountId: "../evil", projectName: "p1" }],
             ["/api/sites/ada-manual/deploy/cloudflare-pages", { accountId: "acc1", projectName: "../evil" }],
             ["/api/sites/ada-manual/deploy/neocities", { sitename: "../evil" }],
@@ -2087,7 +2144,6 @@ async function main() {
         // Vault deploy keys
         const vg = await mintGrant("vault_write");
         for (const [prov, key, meta] of [
-          ["github_pages", GH_PAGES_KEY, { owner: "ada", repo: "gazette", branch: "main" }],
           ["cloudflare_pages", CF_PAGES_KEY, { accountId: "cf-acct-1", projectName: "ada-gazette" }],
           ["neocities", NEO_KEY, { sitename: "adagazette" }],
         ]) {
@@ -2100,10 +2156,41 @@ async function main() {
           assert.equal(putRes.status, 200);
         }
 
-        // Deploy success for GitHub Pages (Git Data API + workflows + R2 asset), Cloudflare Pages (FormData), Neocities (FormData without workflows)
+        // Upload pre-built static files for ada-manual to R2 before deploying (including generated asset)
+        const staticUploadForDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/static", {
+          method: "PUT",
+          cookie: adaCookie,
+          body: {
+            files: {
+              "index.html": { content: "<!doctype html><html><body><h1>Ada Gazette</h1></body></html>", contentType: "text/html" },
+              "assets/generated-1.png": {
+                content: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+                encoding: "base64",
+                contentType: "image/png",
+              },
+            },
+          },
+        });
+        assert.equal(staticUploadForDeploy.status, 200);
+
+        // Deploy fails 412 STATIC_BUILD_REQUIRED when site has no uploaded static files
         const deployGrant = await mintGrant("deploy");
-        const ghBlobs = new Map();
-        const ghCommittedPaths = new Map();
+        const unbuiltSiteCreate = await callJson(envWithVault, ORIGIN, "/api/sites", {
+          method: "POST",
+          cookie: adaCookie,
+          body: { slug: "ada-unbuilt-dep", title: "Unbuilt Deploy", world_template: "blog-wiki" },
+        });
+        assert.equal(unbuiltSiteCreate.status, 201);
+        const unbuiltDeployRes = await callJson(envWithVault, ORIGIN, "/api/sites/ada-unbuilt-dep/deploy/neocities", {
+          method: "POST",
+          cookie: adaCookie,
+          headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
+          body: {},
+        });
+        assert.equal(unbuiltDeployRes.status, 412);
+        assert.equal(unbuiltDeployRes.json.code, "STATIC_BUILD_REQUIRED");
+
+        // Deploy success for Cloudflare Pages (FormData) & Neocities (FormData without workflows)
         let cfFormHasIndex = false;
         let cfFormHasAsset = false;
         let neoFormHasIndex = false;
@@ -2112,44 +2199,6 @@ async function main() {
 
         globalThis.fetch = async (input, init = {}) => {
           const reqUrl = new URL(typeof input === "string" ? input : input.url);
-          const reqMethod = (init.method || "GET").toUpperCase();
-          if (reqUrl.hostname === "api.github.com") {
-            const authHdr = init.headers?.authorization || init.headers?.Authorization || "";
-            assert.equal(authHdr, `Bearer ${GH_PAGES_KEY}`);
-            if (reqUrl.pathname.endsWith("/git/ref/heads/main") && reqMethod === "GET") {
-              return new Response(JSON.stringify({ object: { sha: "basecommit001" } }), { status: 200 });
-            }
-            if (reqUrl.pathname.endsWith("/git/commits/basecommit001") && reqMethod === "GET") {
-              return new Response(JSON.stringify({ sha: "basecommit001", tree: { sha: "basetree001" } }), { status: 200 });
-            }
-            if (reqUrl.pathname.endsWith("/git/blobs") && reqMethod === "POST") {
-              const payload = JSON.parse(init.body);
-              const sha = `blob_${ghBlobs.size + 1}`;
-              ghBlobs.set(sha, payload);
-              return new Response(JSON.stringify({ sha }), { status: 201 });
-            }
-            if (reqUrl.pathname.endsWith("/git/trees") && reqMethod === "POST") {
-              const payload = JSON.parse(init.body);
-              for (const item of payload.tree || []) {
-                const blob = ghBlobs.get(item.sha);
-                const text = blob?.encoding === "base64"
-                  ? Buffer.from(blob.content, "base64")
-                  : String(blob?.content || item.content || "");
-                ghCommittedPaths.set(item.path, text);
-              }
-              return new Response(JSON.stringify({ sha: "newtree001" }), { status: 201 });
-            }
-            if (reqUrl.pathname.endsWith("/git/commits") && reqMethod === "POST") {
-              return new Response(JSON.stringify({ sha: "newcommit001" }), { status: 201 });
-            }
-            if (reqUrl.pathname.includes("/git/refs/heads/") && reqMethod === "PATCH") {
-              return new Response(JSON.stringify({ object: { sha: "newcommit001" } }), { status: 200 });
-            }
-            if (reqUrl.pathname.endsWith("/pages") && reqMethod === "POST") {
-              return new Response(JSON.stringify({ html_url: "https://ada.github.io/gazette/" }), { status: 201 });
-            }
-            return new Response(JSON.stringify({ ok: true }), { status: 200 });
-          }
           if (reqUrl.hostname === "api.cloudflare.com") {
             assert.match(reqUrl.pathname, /\/accounts\/cf-acct-1\/pages\/projects\/ada-gazette\/deployments$/);
             const fd = init.body;
@@ -2181,23 +2230,6 @@ async function main() {
         };
 
         try {
-          const ghDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/github-pages", {
-            method: "POST",
-            cookie: adaCookie,
-            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
-            body: { includeCloudflareWorkflow: true, cloudflareProjectName: "ada-gazette" },
-          });
-          assert.equal(ghDeploy.status, 200, `GH deploy failed: ${ghDeploy.text}`);
-          assert.equal(ghDeploy.json.deployment.destinationUrl, "https://ada.github.io/gazette/");
-          assert.equal(ghDeploy.json.deployment.status, "succeeded");
-          assert.ok(ghCommittedPaths.has("index.html"));
-          assert.ok(ghCommittedPaths.has(".github/workflows/pages.yml"));
-          assert.ok(ghCommittedPaths.has(".github/workflows/deploy-cloudflare.yml"));
-          assert.ok(
-            [...ghCommittedPaths.keys()].some((k) => k.startsWith("assets/generated-") && k.endsWith(".png")),
-            "Expected R2 generated asset bundled into GitHub Pages deployment",
-          );
-
           const cfDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/cloudflare-pages", {
             method: "POST",
             cookie: adaCookie,
@@ -2250,7 +2282,7 @@ async function main() {
           });
           assert.equal(adaHist.status, 200);
           assert.ok(Array.isArray(adaHist.json.deployments));
-          assert.equal(adaHist.json.deployments.length, 4);
+          assert.equal(adaHist.json.deployments.length, 3);
           assert.equal(adaHist.json.deployments[0].status, "failed");
           assert.equal(adaHist.json.deployments[0].detail.includes(NEO_KEY), false);
 
@@ -2284,30 +2316,6 @@ async function main() {
                 { status: 500, headers: { "content-type": "text/plain" } },
               );
             }
-            if (reqUrl.hostname === "api.github.com") {
-              if (reqUrl.pathname.endsWith("/git/ref/heads/main")) {
-                return new Response(JSON.stringify({ object: { sha: "basecommit001" } }), { status: 200 });
-              }
-              if (reqUrl.pathname.endsWith("/git/commits/basecommit001")) {
-                return new Response(JSON.stringify({ sha: "basecommit001", tree: { sha: "basetree001" } }), { status: 200 });
-              }
-              if (reqUrl.pathname.endsWith("/git/blobs")) {
-                return new Response(JSON.stringify({ sha: "blob_dotted" }), { status: 201 });
-              }
-              if (reqUrl.pathname.endsWith("/git/trees")) {
-                return new Response(JSON.stringify({ sha: "newtree002" }), { status: 201 });
-              }
-              if (reqUrl.pathname.endsWith("/git/commits")) {
-                return new Response(JSON.stringify({ sha: "newcommit002" }), { status: 201 });
-              }
-              if (reqUrl.pathname.includes("/git/refs/heads/")) {
-                return new Response(JSON.stringify({ object: { sha: "newcommit002" } }), { status: 200 });
-              }
-              if (reqUrl.pathname.endsWith("/pages")) {
-                return new Response(JSON.stringify({ html_url: "https://ada.github.io/" }), { status: 201 });
-              }
-              return new Response(JSON.stringify({ ok: true }), { status: 200 });
-            }
             return new Response("not found", { status: 404 });
           };
 
@@ -2339,20 +2347,6 @@ async function main() {
             false,
             "Encoded secret prefix leaked in site_deployments.detail at 500-char boundary",
           );
-
-          // Reviewer Minor #1: github-pages with dotted repo (ada.github.io) and includeCloudflareWorkflow: false must succeed (200)
-          const dottedRepoDeploy = await callJson(envWithVault, ORIGIN, "/api/sites/ada-manual/deploy/github-pages", {
-            method: "POST",
-            cookie: adaCookie,
-            headers: { "x-lsl-stepup": deployGrant, origin: ORIGIN },
-            body: { owner: "ada", repo: "ada.github.io", includeCloudflareWorkflow: false },
-          });
-          assert.equal(
-            dottedRepoDeploy.status,
-            200,
-            `Expected 200 for dotted github.io repo with includeCloudflareWorkflow=false, got ${dottedRepoDeploy.status}: ${dottedRepoDeploy.text}`,
-          );
-          assert.equal(dottedRepoDeploy.json.deployment.status, "succeeded");
         } finally {
           globalThis.fetch = origFetchPre;
         }
@@ -2569,6 +2563,13 @@ async function main() {
             body: { slug: "bob-scrub-r4", title: "Bob Scrub R4", world_template: "blog-wiki" },
           });
           assert.equal(bobSiteRes.status, 201);
+          const bobStaticRes = await callJson(envWithVault, ORIGIN, "/api/sites/bob-scrub-r4/static", {
+            method: "PUT",
+            cookie: bobCookie,
+            headers: { origin: ORIGIN },
+            body: { files: { "index.html": { content: "<!doctype html><html><body>R4</body></html>", contentType: "text/html" } } },
+          });
+          assert.equal(bobStaticRes.status, 200);
 
           const bobVaultGrant = await mintUserGrant(bobCookie, bobAuth, "vault_write");
           const bobDeployGrant = await mintUserGrant(bobCookie, bobAuth, "deploy");
@@ -2935,9 +2936,43 @@ async function main() {
     });
     assert.equal(getDeleted.status, 404);
 
-    // Interactive workshop site: public /feed.xml + rate-limited public POST /comment
-    const { initWorld, exportState } = await import("../dist/js-entry.js");
-    const workshopSeedState = exportState(initWorld("webapp-tutorial"));
+    // Interactive workshop site: pure-JS D1 /feed.xml + rate-limited public POST /comment (zero dist/js-entry.js)
+    const workshopSeedState = {
+      worldId: "webapp-tutorial",
+      currentRoom: "workshop-desk",
+      things: [
+        {
+          id: "hello-workshop",
+          kind: "post",
+          name: "Hello Workshop",
+          roomId: "workshop-desk",
+          isContent: true,
+          properties: {
+            title: "Building a Blog, Wiki & RSS Feed",
+            slug: "hello-workshop",
+            body: "## Overview\n\nWorkshop guide.",
+            published: true,
+          },
+        },
+        {
+          id: "seed-comment-1",
+          kind: "comment",
+          name: "Seed Comment",
+          roomId: "workshop-desk",
+          properties: {
+            author: "Ada",
+            "target-slug": "hello-workshop",
+            body: "Welcome to the thread.",
+            published: true,
+          },
+        },
+      ],
+      relations: {},
+      flags: {},
+      revisions: {},
+      nextId: 3,
+      log: [],
+    };
     const bobWorkshop = await callJson(envWithBetaVault, ORIGIN, "/api/sites", {
       method: "POST",
       cookie: bobCookie,
@@ -2946,6 +2981,7 @@ async function main() {
         slug: "bob-workshop",
         title: "Bob Workshop",
         world_template: "webapp-tutorial",
+        lsl_source: 'Title is "Bob Workshop".\nA Post is a kind of content.\nA Comment is a kind of content.\nWorkshop Desk is a room at "/blog".\nAllow anyone to create a Comment.',
         published: true,
         state: workshopSeedState,
       },
@@ -2982,15 +3018,13 @@ async function main() {
     });
     assert.equal(postComment.status, 201);
 
-    const pubArticleRes = await worker.fetch(
-      new Request(`${ORIGIN}/u/${bobHandle}/bob-workshop/p/hello-workshop`, { method: "GET" }),
-      envWithBetaVault,
+    const workshopPublicJson = await callJson(envWithBetaVault, ORIGIN, `/u/${bobHandle}/bob-workshop?format=json`);
+    assert.equal(workshopPublicJson.status, 200);
+    assert.ok(
+      workshopPublicJson.json.state.things.some(
+        (t) => t.kind === "comment" && t.properties?.author === "EdgeTester",
+      ),
     );
-    assert.equal(pubArticleRes.status, 200);
-    const pubArticleHtml = await pubArticleRes.text();
-    assert.ok(pubArticleHtml.includes('type="application/rss+xml"'));
-    assert.ok(pubArticleHtml.includes("EdgeTester"));
-    assert.ok(pubArticleHtml.includes("Live comment works with &lt;tag&gt;escaped&lt;/tag&gt; HTML."));
 
     const metricsGuest = await callJson(env, ORIGIN, "/api/admin/metrics", { method: "GET" });
     assert.equal(metricsGuest.status, 401);
@@ -3866,398 +3900,34 @@ async function main() {
     assert.equal(promoteRes.json.user.trustTier, 2);
   }
 
-  // 13. Zero-JS Edge Storefront (/shop/*) SSR, PRG Cart/Checkout, Cookies & WAF
+  // 13. Zero-JS /shop is served from AOT static ASSETS (dist/shop/) & WAF blocks /.env
   {
-    const { NO_JS_CSP_HEADER } = await import("../adapters/edge/cloudflare/src/edge/security.js");
-    const shopDb = createD1Shim(schemaSql);
-    const shopEnv = {
-      DB: shopDb,
-      SESSION_SECRET: "edge-shop-test-session-secret-0001",
-      ASSETS: env.ASSETS,
-    };
-
-    const jar = new Map();
-    const applySetCookies = (response) => {
-      const list =
-        typeof response.headers.getSetCookie === "function"
-          ? response.headers.getSetCookie()
-          : response.headers.get("set-cookie")
-            ? [response.headers.get("set-cookie")]
-            : [];
-      for (const raw of list) {
-        const firstSemi = raw.indexOf(";");
-        const kv = firstSemi >= 0 ? raw.slice(0, firstSemi) : raw;
-        const eqIdx = kv.indexOf("=");
-        if (eqIdx <= 0) continue;
-        const name = kv.slice(0, eqIdx).trim();
-        const val = kv.slice(eqIdx + 1).trim();
-        if (/max-age=0\b/i.test(raw) || val === "") {
-          jar.delete(name);
-        } else {
-          jar.set(name, val);
-        }
-      }
-      return list;
-    };
-    const jarHeader = () =>
-      Array.from(jar.entries())
-        .map(([k, v]) => `${k}=${v}`)
-        .join("; ");
-
-    const shopFetch = async (pathname, { method = "GET", form = null, headers = {}, useJar = true } = {}) => {
-      const reqHeaders = new Headers(headers);
-      if (useJar && jar.size > 0 && !reqHeaders.has("cookie")) {
-        reqHeaders.set("cookie", jarHeader());
-      }
-      let body;
-      if (form !== null) {
-        reqHeaders.set("content-type", "application/x-www-form-urlencoded");
-        body = new URLSearchParams(form).toString();
-      }
-      const res = await worker.fetch(
-        new Request(`${ORIGIN}${pathname}`, { method, headers: reqHeaders, body }),
-        shopEnv,
-      );
-      const setCookies = useJar ? applySetCookies(res) : [];
-      const text = await res.text();
-      return { res, status: res.status, text, setCookies };
-    };
-
-    const assertZeroJsHtml = (resObj, label) => {
-      assert.match(resObj.res.headers.get("content-type") || "", /text\/html/i, `${label}: content-type`);
-      assert.equal(resObj.res.headers.get("content-security-policy"), NO_JS_CSP_HEADER, `${label}: NO_JS_CSP_HEADER`);
-      assert.match(NO_JS_CSP_HEADER, /script-src 'none'/, `${label}: script-src none`);
-      assert.doesNotMatch(resObj.text, /<script\b/i, `${label}: 0 script tags`);
-      assert.doesNotMatch(resObj.text, /<[^>]*\son[a-z]+\s*=/i, `${label}: 0 inline handlers`);
-      assert.doesNotMatch(resObj.text, /\b(?:tal|metal):[a-z-]+/i, `${label}: no unrendered TAL/METAL`);
-    };
-
-    // GET routes return 200 HTML with 0 <script> tags and NO_JS_CSP_HEADER
-    for (const [route, needle] of [
-      ["/shop", "Canvas Zipper Tool Bag"],
-      ["/shop/", "1024 SKUs"],
-      ["/shop/catalog", "Drawing Accessories"],
-      ["/shop/products/drawing-accessories", "Canvas Zipper Tool Bag"],
-      ["/shop/products/drawing-accessories/canvas-zipper-tool-bag", "Related Parts"],
-      ["/shop/products/camera-bags/professional-makeup-artist-case", "Professional Makeup Artist Case"],
-      ["/shop/search?q=zipper", "Canvas Zipper Tool Bag"],
-      ["/shop/order", "Your workgroup requisition cart is empty"],
-      ["/shop/order-history", "No purchase orders recorded"],
-      ["/shop/wishlist", "No parts saved"],
-      ["/shop/account", "Save Workgroup Defaults"],
-      ["/shop/analytics", "NSFW-LSL (d457e73, br)"],
-      ["/shop/architecture", "Remix 3 (Node 24, PAGE_CACHE=0)"],
-    ]) {
-      const pageRes = await shopFetch(route);
-      assert.equal(pageRes.status, 200, `GET ${route} expected 200, got ${pageRes.status}`);
-      assertZeroJsHtml(pageRes, `GET ${route}`);
-      assert.ok(pageRes.text.includes(needle), `GET ${route} missing '${needle}'`);
-    }
-
-    // Verify 4-store benchmark table & /assets/nsfw/img/*.webp thumbnails
-    const homeRes = await shopFetch("/shop");
-    assert.ok(homeRes.text.includes("/assets/nsfw/img/d725b9120eb2e3145cc954a2087a66e1.webp"));
-    assert.ok(homeRes.text.includes('class="wfw-brand-mark"'));
-    assert.ok(homeRes.text.includes('class="wfw-panel wfw-splash"'));
-    assert.ok(homeRes.text.includes("Dismiss Intro"));
-    assert.equal(homeRes.text.includes("Reset Intro"), false);
-
-    const benchRes = await shopFetch("/shop/analytics");
-    for (const storeName of [
-      "NSFW-LSL (d457e73, br)",
-      "datastar-js (Bun + Hono)",
-      "data-faster-go (Go 1.25 + templ)",
-      "Remix 3 (Node 24, PAGE_CACHE=0)",
-    ]) {
-      assert.ok(benchRes.text.includes(storeName), `Missing benchmark row: ${storeName}`);
-    }
-
-    // 404 HTML on unknown category/SKU
-    const missingCat = await shopFetch("/shop/products/nonexistent-cat-999");
-    assert.equal(missingCat.status, 404);
-    assertZeroJsHtml(missingCat, "404 unknown category");
-    const missingSku = await shopFetch("/shop/products/drawing-accessories/nonexistent-sku-999");
-    assert.equal(missingSku.status, 404);
-    assertZeroJsHtml(missingSku, "404 unknown SKU");
-
-    // Splash dismiss & reset cookie flow
-    const dismissRes = await shopFetch("/shop/splash/dismiss", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { returnTo: "/shop" },
-    });
-    assert.equal(dismissRes.status, 303);
-    assert.equal(dismissRes.res.headers.get("location"), "/shop");
-    assert.equal(jar.get("lsl_shop_splash_seen"), "1");
-    assert.ok(dismissRes.setCookies.some((c) => /HttpOnly/i.test(c) && /Path=\/shop/i.test(c) && /SameSite=Lax/i.test(c)));
-
-    const afterDismiss = await shopFetch("/shop");
-    assert.equal(afterDismiss.status, 200);
-    assert.equal(afterDismiss.text.includes('class="wfw-panel wfw-splash"'), false);
-    assert.ok(afterDismiss.text.includes("Reset Intro"));
-
-    const resetRes = await shopFetch("/shop/splash/reset", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { returnTo: "/shop" },
-    });
-    assert.equal(resetRes.status, 303);
-    assert.equal(jar.has("lsl_shop_splash_seen"), false);
-
-    const afterReset = await shopFetch("/shop");
-    assert.ok(afterReset.text.includes('class="wfw-panel wfw-splash"'));
-
-    // Theme toggle cookie
-    const themeRes = await shopFetch("/shop/theme", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { theme: "contrast", returnTo: "/shop" },
-    });
-    assert.equal(themeRes.status, 303);
-    const contrastHome = await shopFetch("/shop");
-    assert.ok(contrastHome.text.includes('data-theme="contrast"'));
-
-    // Cart PRG flow -> Checkout -> Order Ledger
-    const addRes = await shopFetch("/shop/cart/add/canvas-zipper-tool-bag", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { qty: "2", returnTo: "/shop/order" },
-    });
-    assert.equal(addRes.status, 303);
-    assert.equal(addRes.res.headers.get("location"), "/shop/order");
-
-    const orderCart1 = await shopFetch("/shop/order");
-    assert.equal(orderCart1.status, 200);
-    assertZeroJsHtml(orderCart1, "GET /shop/order");
-    assert.ok(orderCart1.text.includes("Canvas Zipper Tool Bag"));
-    assert.ok(orderCart1.text.includes("$29.98"));
-
-    const incRes = await shopFetch("/shop/cart/increase/canvas-zipper-tool-bag", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { returnTo: "/shop/order" },
-    });
-    assert.equal(incRes.status, 303);
-    assert.ok((await shopFetch("/shop/order")).text.includes("$44.97"));
-
-    const decRes = await shopFetch("/shop/cart/decrease/canvas-zipper-tool-bag", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { returnTo: "/shop/order" },
-    });
-    assert.equal(decRes.status, 303);
-    assert.ok((await shopFetch("/shop/order")).text.includes("$29.98"));
-
-    const updRes = await shopFetch("/shop/cart/update/canvas-zipper-tool-bag", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { qty: "3", returnTo: "/shop/order" },
-    });
-    assert.equal(updRes.status, 303);
-    assert.ok((await shopFetch("/shop/order")).text.includes("$44.97"));
-
-    const checkoutRes = await shopFetch("/shop/checkout", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { costCenter: "ENG-42", note: "Edge test" },
-    });
-    assert.equal(checkoutRes.status, 303);
-    assert.equal(checkoutRes.res.headers.get("location"), "/shop/order-history");
-    assert.equal(jar.has("lsl_shop_cart"), false);
-
-    const historyRes = await shopFetch("/shop/order-history");
-    assert.equal(historyRes.status, 200);
-    assertZeroJsHtml(historyRes, "GET /shop/order-history");
-    assert.match(historyRes.text, /PO-\d{14}-[A-F0-9]{6}/);
-    assert.ok(historyRes.text.includes("ENG-42"));
-    assert.ok(historyRes.text.includes("$44.97"));
-
-    // Wishlist & Account update PRG (both :slug and slugless /shop/wishlist/toggle)
-    const wishToggle = await shopFetch("/shop/wishlist/toggle/canvas-zipper-tool-bag", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { returnTo: "/shop/wishlist" },
-    });
-    assert.equal(wishToggle.status, 303);
-    const wishPage = await shopFetch("/shop/wishlist");
-    assertZeroJsHtml(wishPage, "GET /shop/wishlist after toggle/:slug");
-    assert.ok(wishPage.text.includes("Canvas Zipper Tool Bag"));
-
-    const wishSluglessAdd = await shopFetch("/shop/wishlist/toggle", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { slug: ".professional-makeup-artist-case", returnTo: "/shop/wishlist" },
-    });
-    assert.equal(wishSluglessAdd.status, 303);
-    assert.equal(wishSluglessAdd.res.headers.get("location"), "/shop/wishlist");
-    const wishPageAfterSlugless = await shopFetch("/shop/wishlist");
-    assertZeroJsHtml(wishPageAfterSlugless, "GET /shop/wishlist after slugless toggle");
-    assert.ok(wishPageAfterSlugless.text.includes("Professional Makeup Artist Case"));
-
-    const acctUpd = await shopFetch("/shop/account/update", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { displayName: "Ada", costCenter: "LAB-07", returnTo: "/shop/account" },
-    });
-    assert.equal(acctUpd.status, 303);
-    const acctPage = await shopFetch("/shop/account");
-    assertZeroJsHtml(acctPage, "GET /shop/account");
-    assert.ok(acctPage.text.includes('value="Ada"'));
-    assert.ok(acctPage.text.includes('value="LAB-07"'));
-
-    // Tampered signed cookie fails closed
-    const tamperedCookie = `lsl_shop_cart=${jar.get("lsl_shop_orders") || "v1.bad.sig"}`;
-    const tamperedOrderView = await shopFetch("/shop/order", {
-      useJar: false,
-      headers: { cookie: `${tamperedCookie}; lsl_shop_orders=v1.eyJhIjoxfQ.invalidsig` },
-    });
-    assert.equal(tamperedOrderView.status, 200);
-    assert.ok(tamperedOrderView.text.includes("Your workgroup requisition cart is empty"));
-    assert.ok(tamperedOrderView.text.includes("Requisition (0)"));
-
-    // Open redirect returnTo rejected -> falls back to /shop
-    const openRedirRes = await shopFetch("/shop/splash/dismiss", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { returnTo: "https://evil.example/phish" },
-      useJar: false,
-    });
-    assert.equal(openRedirRes.status, 303);
-    assert.equal(openRedirRes.res.headers.get("location"), "/shop");
-
-    const protoRelRedir = await shopFetch("/shop/splash/dismiss", {
-      method: "POST",
-      headers: { origin: ORIGIN },
-      form: { returnTo: "//evil.example/phish" },
-      useJar: false,
-    });
-    assert.equal(protoRelRedir.status, 303);
-    assert.equal(protoRelRedir.res.headers.get("location"), "/shop");
-
-    // Cross-site POST rejected with 403
-    const crossOriginPost = await shopFetch("/shop/cart/add/canvas-zipper-tool-bag", {
-      method: "POST",
-      headers: { origin: "https://evil.example" },
-      form: { qty: "1" },
-      useJar: false,
-    });
-    assert.equal(crossOriginPost.status, 403);
-
-    const crossSitePost = await shopFetch("/shop/cart/add/canvas-zipper-tool-bag", {
-      method: "POST",
-      headers: { "sec-fetch-site": "cross-site" },
-      form: { qty: "1" },
-      useJar: false,
-    });
-    assert.equal(crossSitePost.status, 403);
-
-    // Authenticated D1 checkout with lazy schema creation (no pre-existing shop_orders table)
-    const legacyShopSql = schemaSql.slice(0, schemaSql.indexOf("CREATE TABLE IF NOT EXISTS shop_orders"));
-    const lazyShopDb = createD1Shim(legacyShopSql);
-    const lazyUserId = crypto.randomUUID();
-    const lazySessToken = "shop-lazy-session-token-0001";
-    const lazySessHash = Array.from(sha256Bytes(lazySessToken), (b) => b.toString(16).padStart(2, "0")).join("");
-    await lazyShopDb.prepare("INSERT INTO users (id, handle, display_name, passkey_user_id) VALUES (?, ?, ?, ?)").bind(
-      lazyUserId,
-      "shop_ada",
-      "Shop Ada",
-      "puid-shop-ada",
-    ).run();
-    await lazyShopDb.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)").bind(
-      crypto.randomUUID(),
-      lazyUserId,
-      lazySessHash,
-      Date.now() + 600_000,
-    ).run();
-
-    const lazyEnv = { DB: lazyShopDb, SESSION_SECRET: "edge-shop-test-session-secret-0001", ASSETS: env.ASSETS };
-    const authAdd = await worker.fetch(
-      new Request(`${ORIGIN}/shop/cart/add/professional-makeup-artist-case`, {
-        method: "POST",
-        headers: {
-          origin: ORIGIN,
-          cookie: `lsl_session=${lazySessToken}`,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: "qty=2",
-      }),
-      lazyEnv,
+    const cfConfigText = fs.readFileSync(
+      path.join(REPO_ROOT, "adapters/edge/cloudflare/cloudflare.config.ts"),
+      "utf8",
     );
-    assert.equal(authAdd.status, 303);
-    const authCartCookie = authAdd.headers.getSetCookie().find((c) => c.startsWith("lsl_shop_cart=")).split(";")[0];
-
-    const authCheckout = await worker.fetch(
-      new Request(`${ORIGIN}/shop/checkout`, {
-        method: "POST",
-        headers: {
-          origin: ORIGIN,
-          cookie: `lsl_session=${lazySessToken}; ${authCartCookie}`,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: "costCenter=AUTH-D1",
-      }),
-      lazyEnv,
-    );
-    assert.equal(authCheckout.status, 303);
-    assert.equal(authCheckout.headers.get("location"), "/shop/order-history");
-
-    const d1OrderRow = await lazyShopDb
-      .prepare("SELECT order_number, total_cents FROM shop_orders WHERE user_id = ?")
-      .bind(lazyUserId)
-      .first();
-    assert.ok(d1OrderRow);
-    assert.match(d1OrderRow.order_number, /^PO-/);
-    assert.equal(d1OrderRow.total_cents, 4260);
-
-    // Order history reads from D1 even without lsl_shop_orders cookie
-    const authHistory = await worker.fetch(
-      new Request(`${ORIGIN}/shop/order-history`, {
-        headers: { cookie: `lsl_session=${lazySessToken}` },
-      }),
-      lazyEnv,
-    );
-    assert.equal(authHistory.status, 200);
-    const authHistoryText = await authHistory.text();
-    assert.ok(authHistoryText.includes(d1OrderRow.order_number));
-    assert.ok(authHistoryText.includes("AUTH-D1"));
-    assert.ok(authHistoryText.includes("$42.60"));
-
-    // Authenticated /shop/account renders Sign Out form -> POST /shop/account/signout clears cookies & D1 session
-    const authAcct = await worker.fetch(
-      new Request(`${ORIGIN}/shop/account`, {
-        headers: { cookie: `lsl_session=${lazySessToken}` },
-      }),
-      lazyEnv,
-    );
-    assert.equal(authAcct.status, 200);
-    const authAcctText = await authAcct.text();
-    assertZeroJsHtml({ res: authAcct, text: authAcctText }, "GET /shop/account authenticated");
-    assert.ok(authAcctText.includes('action="/shop/account/signout"'));
-
-    const signOutRes = await worker.fetch(
-      new Request(`${ORIGIN}/shop/account/signout`, {
-        method: "POST",
-        headers: {
-          origin: ORIGIN,
-          cookie: `lsl_session=${lazySessToken}`,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: "",
-      }),
-      lazyEnv,
-    );
-    assert.equal(signOutRes.status, 303);
-    assert.equal(signOutRes.headers.get("location"), "/shop/account");
-    const signOutCookies = signOutRes.headers.getSetCookie();
-    assert.ok(signOutCookies.some((c) => /^lsl_session=;.*Max-Age=0/i.test(c)));
-    assert.ok(signOutCookies.some((c) => /^lsl_shop_account=;.*Max-Age=0/i.test(c)));
+    assert.equal(cfConfigText.includes('"/shop"'), false, "runWorkerFirst must omit /shop");
+    assert.equal(cfConfigText.includes('"/shop/*"'), false, "runWorkerFirst must omit /shop/*");
     assert.equal(
-      await lazyShopDb.prepare("SELECT id FROM sessions WHERE token_hash = ?").bind(lazySessHash).first(),
-      null,
+      fs.existsSync(path.join(REPO_ROOT, "adapters/edge/cloudflare/src/edge/shop-ssr.js")),
+      false,
+      "shop-ssr.js must be deleted in Phase 3A",
     );
+
+    const shopAssetRes = await worker.fetch(new Request(`${ORIGIN}/shop`), env);
+    assert.equal(shopAssetRes.status, 200);
+    assert.equal(await shopAssetRes.text(), "STATIC:/shop");
+
+    const distShopIndex = path.join(REPO_ROOT, "dist/shop/index.html");
+    if (fs.existsSync(distShopIndex)) {
+      const shopHtml = fs.readFileSync(distShopIndex, "utf8");
+      assert.doesNotMatch(shopHtml, /<script\b/i);
+      assert.doesNotMatch(shopHtml, /<[^>]*\son[a-z]+\s*=/i);
+      assert.match(shopHtml, /Canvas Zipper Tool Bag/);
+    }
 
     // WAF still blocks /.env with 403
-    const wafProbeRes = await shopFetch("/.env", { useJar: false });
+    const wafProbeRes = await worker.fetch(new Request(`${ORIGIN}/.env`), env);
     assert.equal(wafProbeRes.status, 403);
   }
 

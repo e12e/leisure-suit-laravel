@@ -66,6 +66,9 @@ jobs:
       - name: Build browser ES6 bundle
         run: racket scripts/build-browser.rkt
 
+      - name: Build static zero-JS /shop storefront into dist/shop
+        run: racket scripts/build-app.rkt --world examples/nsfw-catalog.lsl --target web --out dist/shop
+
       - name: Smoke test browser bundle
         run: node scripts/smoke_browser_bundle.mjs
 

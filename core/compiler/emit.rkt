@@ -30,6 +30,8 @@
   (define companion-prompt-val "")
   (define deploy-surface-val "hybrid")
   (define template-val "")
+  (define templates-dir-val "")
+  (define template-pack-val "")
   (define splash-target-val #f)
   (define splash-mode-val #f)
   (define splash-err? #f)
@@ -46,6 +48,8 @@
   (define user-set-companion-prompt? #f)
   (define user-set-deploy-surface? #f)
   (define user-set-template? #f)
+  (define user-set-templates-dir? #f)
+  (define user-set-template-pack? #f)
   (define user-set-splash? #f)
   (define user-set-splash-mode? #f)
   (define user-set-status-kinds? #f)
@@ -167,6 +171,14 @@
               (when (or (not in-include?) (not user-set-template?))
                 (set! template-val (list-ref stmt 2))
                 (unless in-include? (set! user-set-template? #t)))]
+             [(eq? tag 'templates-live-in-stmt)
+              (when (or (not in-include?) (not user-set-templates-dir?))
+                (set! templates-dir-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-templates-dir? #t)))]
+             [(eq? tag 'template-pack-stmt)
+              (when (or (not in-include?) (not user-set-template-pack?))
+                (set! template-pack-val (list-ref stmt 2))
+                (unless in-include? (set! user-set-template-pack? #t)))]
              [(eq? tag 'splash-stmt)
               (define st-tok (list-ref stmt 1))
               (define raw-target (list-ref stmt 2))
@@ -1074,7 +1086,9 @@
                    transclusion-refs
                    stage-link-defs
                    (unbox allow-policies-box)
-                   resolved-world-splash)))
+                   resolved-world-splash
+                   templates-dir-val
+                   template-pack-val)))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -1301,6 +1315,10 @@
 
   (define stmt-cat
     (cond
+      [(and (string=? lw0 "templates") (string=? lw1 "live") (string=? lw2 "in") (eq? (k-at 3) 'STRING))
+       'templates-live-in]
+      [(and (string=? lw0 "template") (string=? lw1 "pack") (string=? lw2 "is") (eq? (k-at 3) 'STRING))
+       'template-pack]
       [(and (member lw0 '("title" "intro" "subtitle" "theme" "soundtrack" "design" "template"))
             (string=? (w-at 1) "is")
             (eq? (k-at 2) 'STRING))
@@ -1601,6 +1619,16 @@
                  (cond
                    [(and (= idx 2) (string=? lw "uses")) "uses"]
                    [(and (= idx 3) (string=? lw "template")) "template"]
+                   [else txt])]
+                [(eq? stmt-cat 'templates-live-in)
+                 (cond
+                   [(and (= idx 1) (string=? lw "live")) "live"]
+                   [(and (= idx 2) (string=? lw "in")) "in"]
+                   [else txt])]
+                [(eq? stmt-cat 'template-pack)
+                 (cond
+                   [(and (= idx 1) (string=? lw "pack")) "pack"]
+                   [(and (= idx 2) (string=? lw "is")) "is"]
                    [else txt])]
                 [(eq? stmt-cat 'slot-stmt)
                  (if (and (= idx 2) (string=? lw "is")) "is" txt)]
