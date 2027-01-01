@@ -22,7 +22,7 @@ A scenery has a text called poster.
 A scenery has a text called poster-gallery.
 
 A WelcomeNote is a kind of thing.
-A WelcomeNote has a text called title and a unique slug called slug and a markdown called body.
+A WelcomeNote has a text called title and a unique slug called slug and a text called screenshots and a markdown called body.
 
 # Relations
 Tab relates one Guest to various Drinks.
@@ -232,7 +232,7 @@ The player starts in The Back Alley.
 The player starts not authenticated.
 The cash of Player is 25.
 
-Welcome Splash is a WelcomeNote with title "Leisure Suit Laravel — #lang lsl Showcase" and slug "welcome-splash" and body "## 1979 IBM Authoring Meets 1990s Sierra Adventure\n\nWrite one declarative `#lang lsl` specification and run it simultaneously as a point-and-click game, a multi-route web application, and a live schema/source studio.\n\n- **Play the Hub:** [Enter Lefty's Alley](/alley) (find your ID card, enter Lefty's Bar, or sip a portal drink)\n- **Interactive Tutorial:** [Start Interactive Tutorial](?mode=tutorial) (6 hands-on lessons compiling `#lang lsl` live in browser)\n- **Explore Live Web Apps:** [NextStar 1,024-SKU Webshop](lsl://world/nsfw-catalog/catalog) · [Northwind Engineering Wiki](lsl://world/corporate-wiki/) · [LSL Blog & Wiki](lsl://world/blog-wiki/site) · [Northwind Studio](lsl://world/client-homepage/studio)\n- **Zero-JS SSR Benchmark & Sample Webshop:** **NextStar For Workgroups 3.11** is both a live zero-JS sample webshop ([Open /shop SSR Storefront](/shop)) and a `#lang lsl` benchmark competing favourably against `data-faster-go`, `datastar-js`, and `Remix 3` ([Benchmark Telemetry](/shop/analytics) · [Offline PWA View](lsl://world/nsfw-catalog/catalog))\n- **Build & Remix:** [Open Build / Fork Studio](?mode=wizard)".
+Welcome Splash is a WelcomeNote with title "Leisure Suit Laravel — #lang lsl Showcase" and slug "welcome-splash" and screenshots "./assets/alley-plate.webp|Back Alley (SCI)\n./assets/bar-plate.webp|Lefty's CRUD Bar\n./assets/vip-plate.webp|VIP Lounge\n./assets/flopperus-plate.webp|Floppies\"R\"us Attic\n./assets/alley-noir-plate.webp|90s LA Noir Mode" and body "## 1979 IBM Authoring Meets 1990s Sierra Adventure\n\nWrite one declarative `#lang lsl` specification and run it simultaneously as a point-and-click game, a multi-route web application, and a live schema/source studio.\n\n- **Play the Hub:** [Enter Lefty's Alley](/alley) (find your ID card, enter Lefty's Bar, or sip a portal drink)\n- **Interactive Tutorial:** [Start Interactive Tutorial](?mode=tutorial) (6 hands-on lessons compiling `#lang lsl` live in browser)\n- **Explore Live Web Apps:** [NextStar 1,024-SKU Webshop](lsl://world/nsfw-catalog/catalog) · [Northwind Engineering Wiki](lsl://world/corporate-wiki/) · [LSL Blog & Wiki](lsl://world/blog-wiki/site) · [Northwind Studio](lsl://world/client-homepage/studio)\n- **Zero-JS SSR Benchmark & Sample Webshop:** **NextStar For Workgroups 3.11** is both a live zero-JS sample webshop ([Open /shop SSR Storefront](/shop)) and a `#lang lsl` benchmark competing favourably against `data-faster-go`, `datastar-js`, and `Remix 3` ([Benchmark Telemetry](/shop/analytics) · [Offline PWA View](lsl://world/nsfw-catalog/catalog))\n- **Build & Remix:** [Open Build / Fork Studio](?mode=wizard)".
 
 # Vocabulary Synonyms
 Understand "Whiskey" as Frontier Whiskey.

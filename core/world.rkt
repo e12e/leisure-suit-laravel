@@ -999,7 +999,7 @@
       (world-kind-is-a? spec kind-sym 'person)
       (world-kind-is-a? spec kind-sym 'map)))
 
-(define asset-prop-keys '(poster poster-gallery disclaimer))
+(define asset-prop-keys '(poster poster-gallery disclaimer screenshots gallery))
 
 (define (reconcile-thing-props init-t saved-t is-fixture?)
   (define init-props (thing-inst-properties init-t))

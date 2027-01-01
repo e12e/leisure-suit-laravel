@@ -22,7 +22,8 @@
   <link rel="stylesheet" href="./styles/computer.css">
   <link rel="stylesheet" href="./styles/shop.css">
   <link rel="stylesheet" href="./styles/splash.css">
-  <link rel="stylesheet" href="./styles/tutorial.css">
+  <link rel="stylesheet" href="./styles/sandbox.css">
+  <link rel="stylesheet" href="./styles/world-browser.css">
 </head>
 <body data-mode="adventure">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -528,6 +529,7 @@
           <button type="button" id="utility-show-splash-btn" class="action-btn">Show Splash / Intro</button>
           <button type="button" id="utility-reset-splash-btn" class="action-btn">Reset Intro / Splash Screens</button>
         </div>
+        <div id="world-browser-slot" class="world-browser-slot"></div>
       </section>
     </div>
 
@@ -945,10 +947,6 @@
   </dialog>
 
   <dialog id="splash-dialog" class="splash-dialog" closedby="any" aria-labelledby="splash-dialog-title"></dialog>
-
-  <dialog id="tutorial-dialog" class="tutorial-dialog" closedby="any" aria-labelledby="tutorial-runner-title">
-    <div id="tutorial-dialog-body" class="tutorial-dialog-body"></div>
-  </dialog>
 
   <script type="module" src="./app.js"></script>
 </body>

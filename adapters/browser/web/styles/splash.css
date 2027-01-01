@@ -78,6 +78,21 @@ dialog.splash-dialog::backdrop {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.splash-close-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  line-height: 1;
 }
 
 .splash-modal-body {
@@ -191,6 +206,10 @@ dialog.splash-dialog::backdrop {
     padding: 12px 14px;
   }
 
+  .splash-header-controls {
+    flex-wrap: nowrap;
+  }
+
   .splash-footer-actions {
     width: 100%;
     justify-content: flex-end;
@@ -202,5 +221,135 @@ dialog.splash-dialog::backdrop {
   dialog.splash-dialog::backdrop {
     transition: none;
     animation: none;
+  }
+}
+
+/* Android App Store / Play Store Screenshot Gallery & Lightbox */
+.splash-gallery {
+  margin-bottom: 14px;
+  min-width: 0;
+}
+
+.splash-gallery-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.splash-gallery-card {
+  flex: 0 0 auto;
+  width: clamp(210px, 56vw, 310px);
+  scroll-snap-align: start;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.splash-gallery-card:hover,
+.splash-gallery-card:focus-visible {
+  border-color: var(--accent-primary);
+  transform: translateY(-1px);
+  outline: 2px solid transparent;
+}
+
+.splash-gallery-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.splash-gallery-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--bg-inset);
+}
+
+.splash-gallery-caption {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.splash-modal-surface {
+  position: relative;
+}
+
+.splash-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  background: rgba(10, 12, 18, 0.94);
+  color: #f3f4f6;
+}
+
+.splash-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.splash-lightbox-counter {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.splash-lightbox-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.splash-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.splash-lightbox-nav {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  padding: 0;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.splash-lightbox-caption {
+  margin: 0;
+  text-align: center;
+  font-size: 0.88rem;
+  color: #e2e8f0;
+}
+
+@media (max-width: 600px) {
+  .splash-gallery-card {
+    width: min(76vw, 280px);
   }
 }

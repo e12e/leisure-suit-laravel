@@ -209,36 +209,39 @@ export function registerTests(suite) {
     id: "MC-04",
     feature: 21,
     tier: 4,
-    title: "Interactive 6-lesson #lang lsl tutorial runner via ?mode=tutorial compiles live starter and solution",
+    title: "Interactive #lang lsl sandbox inside webapp-tutorial Lesson 1 via ?mode=tutorial compiles live starter and solution",
     tags: ["milestone-c", "tutorial", "live-compiler"],
     fn: async ({ assert: t }) => {
-      const a = t.assert;
-
       await withBrowserPage({ viewport: "desktop", urlPath: "/?mode=tutorial" }, async (page) => {
         await page.waitFor(
-          () => document.querySelectorAll("#tutorial-dialog[open] .tutorial-lesson-tab").length === 6,
-          { timeoutMs: 5000, label: "6-lesson tutorial modal open" },
+          () => Boolean(document.querySelector(".lsl-sandbox #sandbox-compile-check-btn")),
+          { timeoutMs: 5000, label: "webapp-tutorial Lesson 1 sandbox mounted" },
+        );
+
+        await page.waitFor(
+          () => !document.querySelector("#tutorial-dialog"),
+          { timeoutMs: 2000, label: "no separate #tutorial-dialog modal" },
         );
 
         // Starter should fail Compile & Check on lesson 1.
-        await page.click("#tutorial-compile-check-btn", { label: "Compile & Check starter source" });
+        await page.click("#sandbox-compile-check-btn", { label: "Compile & Check starter source" });
         await page.waitFor(
-          () => Boolean(document.querySelector("#tutorial-dialog .tutorial-status-banner.is-fail")),
+          () => Boolean(document.querySelector(".lsl-sandbox .sandbox-status-banner.is-fail")),
           { timeoutMs: 5000, label: "starter check fails" },
         );
 
-        // Apply solution -> Compile & Check passes!
-        await page.click("#tutorial-solution-btn", { label: "Load solution" });
-        await page.click("#tutorial-compile-check-btn", { label: "Compile & Check solution" });
+        // Apply solution -> Compile & Check passes.
+        await page.click("#sandbox-solution-btn", { label: "Load solution" });
+        await page.click("#sandbox-compile-check-btn", { label: "Compile & Check solution" });
         await page.waitFor(
-          () => Boolean(document.querySelector("#tutorial-dialog .tutorial-status-banner.is-pass")),
+          () => Boolean(document.querySelector(".lsl-sandbox .sandbox-status-banner.is-pass")),
           { timeoutMs: 5000, label: "solution check passes" },
         );
 
         // Switch to HTML Snapshot and verify zero-JS HTML output.
-        await page.clickByMatch("#tutorial-dialog .tutorial-lens-group button", /HTML Snapshot/i);
+        await page.clickByMatch(".lsl-sandbox .sandbox-lens-group button", /HTML Snapshot/i);
         await page.waitFor(
-          () => (document.querySelector("#tutorial-dialog .tutorial-export-code")?.textContent || "").includes("<!DOCTYPE html>"),
+          () => (document.querySelector(".lsl-sandbox .sandbox-export-code")?.textContent || "").includes("<!DOCTYPE html>"),
           { timeoutMs: 3000, label: "zero-JS HTML snapshot displayed" },
         );
 

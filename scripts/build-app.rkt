@@ -106,9 +106,11 @@
     "modes/lsl-editor.js"
     "modes/shop-cart.js"
     "modes/shop-view.js"
-    "tutorial-runner.js"
+    "lsl-sandbox.js"
+    "world-browser.js"
     "styles/shop.css"
-    "styles/tutorial.css"
+    "styles/sandbox.css"
+    "styles/world-browser.css"
     "auth/publish.js"
     "static-bundle.js"
     "admin-observability.js"
@@ -1361,11 +1363,12 @@
   (define h5 (remove-html-element-by-id h4 "button" "stage-open-browse-btn"))
   (define h6 (remove-html-element-by-id h5 "button" "open-computer-btn"))
   (define h7 (remove-html-element-by-id h6 "button" "open-companion-btn"))
-  (define h8 (remove-html-element-by-id h7 "dialog" "tutorial-dialog"))
-  (define h9
-    (regexp-replace* #px"<link\\s+rel=\"stylesheet\"\\s+href=\"\\./styles/(?:shop|tutorial)\\.css\"\\s*>\\s*"
-                     h8
+  (define h7b (remove-html-element-by-id h7 "div" "world-browser-slot"))
+  (define h8
+    (regexp-replace* #px"<link\\s+rel=\"stylesheet\"\\s+href=\"\\./styles/(?:shop|sandbox|world-browser)\\.css\"\\s*>\\s*"
+                     h7b
                      ""))
+  (define h9 h8)
   (define config-json
     (jsexpr->string
      (hasheq 'surface "game"

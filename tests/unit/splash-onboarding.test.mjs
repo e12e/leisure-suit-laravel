@@ -6,9 +6,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   SPLASH_STORAGE_PREFIX,
   createSplashController,
+  extractSplashGallery,
   getRoomSplashStorageKey,
   getWorldSplashStorageKey,
+  isSafeGalleryImageUrl,
   markSplashSeen,
+  parseScreenshotsProperty,
   pickActiveSplash,
   readSplashSeen,
   resetSplashSeen,
@@ -193,6 +196,12 @@ function createFakeDom() {
     }
     focus() {}
     scrollIntoView() {}
+    remove() {
+      if (this.parentElement && Array.isArray(this.parentElement.children)) {
+        this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+      }
+      this.parentElement = null;
+    }
     closest(sel) {
       if (sel === "a[href]" && this.tagName === "A" && this.href) {
         return this;
@@ -481,6 +490,11 @@ test("dialog UI, Esc/Continue dismiss, audio toggle, guest auto-hide, utility co
   await audioBtn.dispatchEvent({ type: "click" });
   assert.equal(audioPlaying, true);
   assert.equal(audioBtn.textContent, "Music: On");
+
+  const closeBtn = dialogEl.querySelector("#splash-close-btn");
+  assert.ok(closeBtn, "Compact close button must render in splash header");
+  assert.equal(closeBtn.textContent, "×");
+  assert.equal(closeBtn.getAttribute("aria-label"), "Close splash screen");
 
   const tutLink = dialogEl
     .querySelectorAll("a[href]")
@@ -850,4 +864,74 @@ test("regression: modes.js popstate shopState uses category '' and resetSearchSt
   } finally {
     globalThis.window = prevWin;
   }
+});
+
+test("splash screenshot gallery rejects unsafe URLs, renders Play Store carousel, lightbox nav, and previewWorldMeta", async () => {
+  assert.equal(isSafeGalleryImageUrl("./assets/alley-plate.webp"), true);
+  assert.equal(isSafeGalleryImageUrl("/assets/bar-plate.webp"), true);
+  assert.equal(isSafeGalleryImageUrl("https://example.com/screen.webp"), true);
+  assert.equal(isSafeGalleryImageUrl("javascript:alert(1)"), false);
+  assert.equal(isSafeGalleryImageUrl("data:image/svg+xml,<svg/>"), false);
+  assert.equal(isSafeGalleryImageUrl("./assets/../secret.webp"), false);
+
+  const parsed = parseScreenshotsProperty(
+    "./assets/alley-plate.webp|Back Alley\njavascript:evil()|Bad\n./assets/bar-plate.webp|Lefty's Bar",
+  );
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].src, "./assets/alley-plate.webp");
+  assert.equal(parsed[0].caption, "Back Alley");
+
+  const gallery = extractSplashGallery({
+    resolved: {
+      thing: {
+        properties: {
+          screenshots: "./assets/alley-plate.webp|Shot 1\n./assets/bar-plate.webp|Shot 2",
+        },
+      },
+      bodyMarkdown: "",
+    },
+  });
+  assert.equal(gallery.length, 2);
+
+  const doc = createFakeDom();
+  const dialogEl = doc.createElement("dialog");
+  let openedWorld = null;
+  const ctrl = createSplashController({ dialogEl, storage: makeMemoryStorage() });
+
+  const opened = ctrl.previewWorldMeta(
+    {
+      id: "demo-world",
+      title: "Demo World",
+      subtitle: "Subtitle",
+      splashSummary: "Summary",
+      splashBody: "## About\n\nPreview body.",
+      screenshots: [
+        { src: "./assets/alley-plate.webp", caption: "First" },
+        { src: "./assets/bar-plate.webp", caption: "Second" },
+      ],
+    },
+    {
+      onOpenWorld: (id) => {
+        openedWorld = id;
+      },
+    },
+  );
+  assert.equal(opened, true);
+  const cards = dialogEl.querySelectorAll(".splash-gallery-card");
+  assert.equal(cards.length, 2);
+
+  await cards[0].dispatchEvent({ type: "click" });
+  const lb = dialogEl.querySelector(".splash-lightbox");
+  assert.ok(lb, "Expected inline lightbox overlay when clicking a screenshot card");
+  assert.equal(lb.querySelector(".splash-lightbox-counter").textContent, "1 / 2");
+  await lb.querySelector(".splash-lightbox-next").dispatchEvent({ type: "click" });
+  const lb2 = dialogEl.querySelector(".splash-lightbox");
+  assert.equal(lb2.querySelector(".splash-lightbox-counter").textContent, "2 / 2");
+  await lb2.querySelector(".splash-lightbox-close").dispatchEvent({ type: "click" });
+  assert.equal(dialogEl.querySelector(".splash-lightbox"), null);
+
+  const ctaBtn = dialogEl.querySelector("#splash-continue-btn");
+  assert.equal(ctaBtn.textContent, "Open World");
+  await ctaBtn.dispatchEvent({ type: "click" });
+  assert.equal(openedWorld, "demo-world");
 });

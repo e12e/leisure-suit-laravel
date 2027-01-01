@@ -26,6 +26,122 @@ export function normalizeSplashMode(mode) {
   return SPLASH_MODES.includes(clean) ? clean : "once";
 }
 
+const BACKDROP_PLATE_MAP = Object.freeze({
+  "alley.svg": "./assets/alley-plate.webp",
+  "motif:alley": "./assets/alley-plate.webp",
+  "bar.svg": "./assets/bar-plate.webp",
+  "motif:bar": "./assets/bar-plate.webp",
+  "vip.svg": "./assets/vip-plate.webp",
+  "motif:vip": "./assets/vip-plate.webp",
+  "flopperus.svg": "./assets/flopperus-plate.webp",
+  "motif:flopperus": "./assets/flopperus-plate.webp",
+  "blog.svg": "./assets/blog-plate.webp",
+  "site.svg": "./assets/blog-plate.webp",
+  "wiki.svg": "./assets/blog-plate.webp",
+  "drafts.svg": "./assets/blog-plate.webp",
+  "linkedin.svg": "./assets/linkedin-plate.webp",
+  "lobby.svg": "./assets/linkedin-plate.webp",
+  "rolodex.svg": "./assets/linkedin-plate.webp",
+  "cv.svg": "./assets/linkedin-plate.webp",
+  "motif:studio": "./assets/starters/studio-desk.webp",
+  "motif:editorial": "./assets/starters/editorial-table.webp",
+  "motif:craft": "./assets/starters/craft-workshop.webp",
+  "motif:office": "./assets/starters/minimal-office.webp",
+  "motif:archive": "./assets/starters/minimal-office.webp",
+});
+
+export function isSafeGalleryImageUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return false;
+  const u = rawUrl.trim();
+  if (!u || u.includes("..") || /[\s\u0000-\u001f\u007f]/.test(u)) return false;
+  if (/^(?:javascript|data|vbscript|blob|file):/i.test(u)) return false;
+  return u.startsWith("./assets/") || (u.startsWith("/") && !u.startsWith("//") && u.slice(1).startsWith("assets/")) || u.startsWith("https://");
+}
+
+export function parseScreenshotsProperty(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  const entries = raw.includes("\n") ? raw.split(/\r?\n/) : raw.split(",");
+  const out = [];
+  for (const entry of entries) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const pipeIdx = trimmed.indexOf("|");
+    const src = (pipeIdx >= 0 ? trimmed.slice(0, pipeIdx) : trimmed).trim();
+    const caption = (pipeIdx >= 0 ? trimmed.slice(pipeIdx + 1) : "").trim();
+    if (!isSafeGalleryImageUrl(src)) continue;
+    out.push({ src, alt: caption || "Screenshot", caption });
+  }
+  return out;
+}
+
+export function extractSplashGallery({
+  resolved = null,
+  scene = null,
+  blueprint = null,
+  explicitScreenshots = null,
+} = {}) {
+  const seen = new Set();
+  const out = [];
+  const pushItem = (src, caption = "", alt = "") => {
+    const cleanSrc = typeof src === "string" ? src.trim() : "";
+    if (!isSafeGalleryImageUrl(cleanSrc) || seen.has(cleanSrc)) return;
+    seen.add(cleanSrc);
+    const cleanCaption = String(caption || "").trim();
+    const cleanAlt = String(alt || cleanCaption || "Screenshot").trim();
+    out.push({ src: cleanSrc, alt: cleanAlt, caption: cleanCaption });
+  };
+
+  if (Array.isArray(explicitScreenshots) && explicitScreenshots.length > 0) {
+    for (const item of explicitScreenshots) {
+      if (typeof item === "string") {
+        pushItem(item);
+      } else if (item && typeof item === "object") {
+        pushItem(item.src || item.url || "", item.caption || item.alt || "", item.alt || item.caption || "");
+      }
+    }
+    if (out.length > 0) return out;
+  }
+
+  const thingProps =
+    resolved?.thing?.properties && typeof resolved.thing.properties === "object"
+      ? resolved.thing.properties
+      : null;
+  if (thingProps) {
+    for (const key of ["screenshots", "gallery", "poster-gallery"]) {
+      const parsed = parseScreenshotsProperty(thingProps[key]);
+      for (const item of parsed) {
+        pushItem(item.src, item.caption, item.alt);
+      }
+    }
+    if (out.length > 0) return out;
+  }
+
+  const md = String(resolved?.bodyMarkdown || "");
+  if (md.includes("![")) {
+    const imgRe = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+    let m = imgRe.exec(md);
+    while (m) {
+      pushItem(m[2], m[1], m[1]);
+      m = imgRe.exec(md);
+    }
+    if (out.length > 0) return out;
+  }
+
+  const routes = Array.isArray(blueprint?.routes)
+    ? blueprint.routes
+    : scene?.room
+      ? [scene.room]
+      : [];
+  for (const r of routes) {
+    const b = String(r?.backdrop || "").trim().toLowerCase();
+    const plate = BACKDROP_PLATE_MAP[b];
+    if (plate) {
+      pushItem(plate, r?.name || r?.route || "Scene", r?.name || "Scene screenshot");
+    }
+  }
+  return out;
+}
+
 export function getWorldSplashStorageKey(worldId) {
   const cleanWorld = typeof worldId === "string" ? worldId.trim() : "";
   return `${SPLASH_STORAGE_PREFIX}${cleanWorld || "default"}:world`;
@@ -435,6 +551,10 @@ export function showSplash(dialogEl, options = {}) {
     scene = null,
     blueprint = null,
     storage = null,
+    explicitScreenshots = null,
+    explicitResolved = null,
+    primaryActionLabel = "",
+    onPrimaryAction = null,
     hasSoundtrack = false,
     isAudioPlaying = false,
     onToggleAudio = null,
@@ -449,7 +569,8 @@ export function showSplash(dialogEl, options = {}) {
 
   const target = splashConfig?.target || "";
   const mode = normalizeSplashMode(splashConfig?.mode);
-  const resolved = resolveSplashContent({ target, scene, blueprint });
+  const resolved = explicitResolved || resolveSplashContent({ target, scene, blueprint });
+  const gallery = extractSplashGallery({ resolved, scene, blueprint, explicitScreenshots });
   const storageKey =
     scope === "room" && (roomId || resolved?.room?.id)
       ? getRoomSplashStorageKey(worldId, roomId || resolved?.room?.id)
@@ -458,18 +579,37 @@ export function showSplash(dialogEl, options = {}) {
   let dismissed = false;
   let onDialogClick = null;
   let onDialogCancel = null;
+  let onKeyDown = null;
+  let lightboxEl = null;
+  let lightboxIdx = -1;
+
+  const closeLightbox = () => {
+    if (!lightboxEl) return;
+    if (typeof lightboxEl.remove === "function") {
+      lightboxEl.remove();
+    } else if (typeof lightboxEl.parentNode?.removeChild === "function") {
+      lightboxEl.parentNode.removeChild(lightboxEl);
+    }
+    lightboxEl = null;
+    lightboxIdx = -1;
+  };
+
   const finishDismiss = (reason = "close") => {
     if (dismissed) return;
     dismissed = true;
+    closeLightbox();
     if (onDialogClick) {
       dialogEl.removeEventListener?.("click", onDialogClick);
     }
     if (onDialogCancel) {
       dialogEl.removeEventListener?.("cancel", onDialogCancel);
     }
+    if (onKeyDown) {
+      doc.removeEventListener?.("keydown", onKeyDown);
+    }
     const systemReplacement =
-      reason === "replaced" || reason === "world-switch" || reason === "custom-compile";
-    if (mode === "once" && worldId && !systemReplacement) {
+      reason === "replaced" || reason === "world-switch" || reason === "custom-compile" || reason === "preview";
+    if (mode === "once" && worldId && !systemReplacement && !explicitResolved) {
       markSplashSeen(storageKey, storage);
     }
     closeDialogElement(dialogEl);
@@ -536,7 +676,7 @@ export function showSplash(dialogEl, options = {}) {
   closeBtn.id = "splash-close-btn";
   closeBtn.className = "action-btn splash-close-btn";
   closeBtn.setAttribute("aria-label", "Close splash screen");
-  closeBtn.textContent = "Close";
+  closeBtn.textContent = "×";
   closeBtn.addEventListener("click", () => finishDismiss("close-button"));
 
   headerControls.append(closeBtn);
@@ -591,6 +731,110 @@ export function showSplash(dialogEl, options = {}) {
 
     return false;
   };
+
+  const renderLightbox = (index) => {
+    if (gallery.length === 0) return;
+    closeLightbox();
+    lightboxIdx = ((index % gallery.length) + gallery.length) % gallery.length;
+    const item = gallery[lightboxIdx];
+
+    const overlay = doc.createElement("div");
+    overlay.className = "splash-lightbox";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", `Screenshot ${lightboxIdx + 1} of ${gallery.length}`);
+
+    const bar = doc.createElement("div");
+    bar.className = "splash-lightbox-bar";
+    const counter = doc.createElement("span");
+    counter.className = "splash-lightbox-counter";
+    counter.textContent = `${lightboxIdx + 1} / ${gallery.length}`;
+    const lbClose = doc.createElement("button");
+    lbClose.type = "button";
+    lbClose.className = "action-btn splash-close-btn splash-lightbox-close";
+    lbClose.setAttribute("aria-label", "Close screenshot");
+    lbClose.textContent = "×";
+    lbClose.addEventListener("click", () => closeLightbox());
+    bar.append(counter, lbClose);
+
+    const stage = doc.createElement("div");
+    stage.className = "splash-lightbox-stage";
+
+    if (gallery.length > 1) {
+      const prevBtn = doc.createElement("button");
+      prevBtn.type = "button";
+      prevBtn.className = "action-btn splash-lightbox-nav splash-lightbox-prev";
+      prevBtn.setAttribute("aria-label", "Previous screenshot");
+      prevBtn.textContent = "‹";
+      prevBtn.addEventListener("click", () => renderLightbox(lightboxIdx - 1));
+      stage.append(prevBtn);
+    }
+
+    const fullImg = doc.createElement("img");
+    fullImg.className = "splash-lightbox-img";
+    fullImg.src = item.src;
+    fullImg.alt = item.alt || item.caption || "Screenshot";
+    stage.append(fullImg);
+
+    if (gallery.length > 1) {
+      const nextBtn = doc.createElement("button");
+      nextBtn.type = "button";
+      nextBtn.className = "action-btn splash-lightbox-nav splash-lightbox-next";
+      nextBtn.setAttribute("aria-label", "Next screenshot");
+      nextBtn.textContent = "›";
+      nextBtn.addEventListener("click", () => renderLightbox(lightboxIdx + 1));
+      stage.append(nextBtn);
+    }
+
+    overlay.append(bar, stage);
+    if (item.caption) {
+      const cap = doc.createElement("p");
+      cap.className = "splash-lightbox-caption";
+      cap.textContent = item.caption;
+      overlay.append(cap);
+    }
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) closeLightbox();
+    });
+
+    lightboxEl = overlay;
+    surface.append(overlay);
+  };
+
+  if (gallery.length > 0) {
+    const gallerySec = doc.createElement("section");
+    gallerySec.className = "splash-gallery";
+    gallerySec.setAttribute("aria-label", "Screenshots");
+    const track = doc.createElement("div");
+    track.className = "splash-gallery-track";
+    gallery.forEach((item, idx) => {
+      const cardBtn = doc.createElement("button");
+      cardBtn.type = "button";
+      cardBtn.className = "splash-gallery-card";
+      cardBtn.dataset.screenshotIndex = String(idx);
+      cardBtn.setAttribute("aria-label", `View screenshot: ${item.caption || item.alt || idx + 1}`);
+      const fig = doc.createElement("figure");
+      fig.className = "splash-gallery-figure";
+      const img = doc.createElement("img");
+      img.className = "splash-gallery-img";
+      img.src = item.src;
+      img.alt = item.alt || item.caption || "Screenshot";
+      img.loading = "lazy";
+      img.decoding = "async";
+      fig.append(img);
+      if (item.caption) {
+        const cap = doc.createElement("figcaption");
+        cap.className = "splash-gallery-caption";
+        cap.textContent = item.caption;
+        fig.append(cap);
+      }
+      cardBtn.append(fig);
+      cardBtn.addEventListener("click", () => renderLightbox(idx));
+      track.append(cardBtn);
+    });
+    gallerySec.append(track);
+    body.append(gallerySec);
+  }
 
   if (resolved.kind === "route") {
     if (resolved.description) {
@@ -733,8 +977,16 @@ export function showSplash(dialogEl, options = {}) {
   continueBtn.type = "button";
   continueBtn.id = "splash-continue-btn";
   continueBtn.className = "action-btn primary-btn";
-  continueBtn.textContent = resolved.kind === "route" ? "Dismiss" : resolved.ctaLabel || "Continue";
-  continueBtn.addEventListener("click", () => finishDismiss("continue"));
+  continueBtn.textContent =
+    primaryActionLabel || (resolved.kind === "route" ? "Dismiss" : resolved.ctaLabel || "Continue");
+  continueBtn.addEventListener("click", () => {
+    if (typeof onPrimaryAction === "function") {
+      finishDismiss("preview-open");
+      void onPrimaryAction();
+    } else {
+      finishDismiss("continue");
+    }
+  });
   footerActions.append(continueBtn);
 
   footer.append(modeHint, footerActions);
@@ -748,10 +1000,28 @@ export function showSplash(dialogEl, options = {}) {
   };
   onDialogCancel = (ev) => {
     ev.preventDefault?.();
+    if (lightboxEl) {
+      closeLightbox();
+      return;
+    }
     finishDismiss("escape");
+  };
+  onKeyDown = (ev) => {
+    if (!lightboxEl) return;
+    if (ev.key === "ArrowRight") {
+      ev.preventDefault?.();
+      renderLightbox(lightboxIdx + 1);
+    } else if (ev.key === "ArrowLeft") {
+      ev.preventDefault?.();
+      renderLightbox(lightboxIdx - 1);
+    } else if (ev.key === "Escape") {
+      ev.preventDefault?.();
+      closeLightbox();
+    }
   };
   dialogEl.addEventListener("click", onDialogClick);
   dialogEl.addEventListener("cancel", onDialogCancel);
+  doc.addEventListener?.("keydown", onKeyDown);
 
   openDialogElement(dialogEl);
 
@@ -901,10 +1171,52 @@ export function createSplashController(options = {}) {
     activeHandle?.syncAudioState?.(playing);
   }
 
+  function previewWorldMeta(worldMeta, { onOpenWorld = null, isCurrent = false } = {}) {
+    if (!dialogEl || !worldMeta?.id) return false;
+    if (activeHandle) {
+      activeHandle.close("replaced");
+      activeHandle = null;
+      activeMeta = null;
+    }
+    const resolvedPreview = {
+      kind: "preview",
+      target: String(worldMeta.splash?.target || worldMeta.id),
+      title: String(worldMeta.title || worldMeta.splashTitle || worldMeta.id),
+      subtitle: String(worldMeta.subtitle || ""),
+      description: String(worldMeta.intro || ""),
+      bodyMarkdown: String(worldMeta.splashBody || worldMeta.splashSummary || worldMeta.intro || ""),
+      items: [],
+      ctaLabel: isCurrent ? "Continue" : "Open World",
+      allThings: [],
+    };
+    activeMeta = { worldId: worldMeta.id, roomId: "", scope: "world", config: { target: worldMeta.id, mode: "always" } };
+    activeHandle = showSplash(dialogEl, {
+      worldId: worldMeta.id,
+      scope: "world",
+      splashConfig: { target: worldMeta.id, mode: "always" },
+      explicitResolved: resolvedPreview,
+      explicitScreenshots: Array.isArray(worldMeta.screenshots) ? worldMeta.screenshots : [],
+      primaryActionLabel: isCurrent ? "Continue" : "Open World",
+      onPrimaryAction: isCurrent || typeof onOpenWorld !== "function" ? null : () => onOpenWorld(worldMeta.id),
+      onWorldTeleport,
+      onWikilink,
+      onOpenRoute,
+      onOpenArticle,
+      onOpenTutorial,
+      onSwitchMode,
+      onDismiss: () => {
+        activeHandle = null;
+        activeMeta = null;
+      },
+    });
+    return Boolean(activeHandle);
+  }
+
   return {
     isOpen,
     close,
     evaluate,
+    previewWorldMeta,
     openManual: (ctx = {}) => evaluate({ ...ctx, prefer: "manual", force: true }),
     syncAuthState,
     syncAudioState,

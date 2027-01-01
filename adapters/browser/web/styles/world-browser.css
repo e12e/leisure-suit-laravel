@@ -1,0 +1,211 @@
+@layer components {
+  .world-browser-slot {
+    margin-top: 12px;
+    min-width: 0;
+  }
+
+  .world-browser {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .world-browser-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .world-browser-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+
+  .world-browser-search {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 40px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg-inset);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.9rem;
+  }
+
+  .world-browser-clear-btn {
+    min-height: 40px;
+    flex-shrink: 0;
+  }
+
+  .world-browser-count {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .world-browser-chips {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+  }
+
+  .world-browser-chip {
+    flex: 0 0 auto;
+    min-height: 36px;
+    white-space: nowrap;
+    font-size: 0.82rem;
+  }
+
+  .world-browser-chip[aria-pressed="true"] {
+    background: var(--accent-primary);
+    color: var(--accent-primary-ink);
+    border-color: var(--accent-primary);
+    font-weight: 700;
+  }
+
+  .world-browser-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .world-browser-empty {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 16px;
+    border: 1px dashed var(--border-subtle);
+    border-radius: 6px;
+    color: var(--text-muted);
+    text-align: center;
+    font-size: 0.9rem;
+  }
+
+  .world-card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    background: var(--bg-panel);
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .world-card.is-current {
+    border-color: var(--accent-primary);
+  }
+
+  .world-card-thumb-wrap {
+    aspect-ratio: 16 / 9;
+    background: var(--bg-inset);
+    overflow: hidden;
+  }
+
+  .world-card-thumb {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .world-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px 12px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .world-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .world-card-title {
+    margin: 0;
+    font-size: 0.98rem;
+    line-height: 1.25;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .world-card-subtitle {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .world-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .world-card-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-family: var(--font-mono);
+    white-space: nowrap;
+  }
+
+  .world-card-pill.is-current {
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+  }
+
+  .world-card-summary {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    color: var(--text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .world-card-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 6px;
+  }
+
+  .world-card-actions .action-btn {
+    min-height: 40px;
+    flex: 1 1 auto;
+  }
+
+  @media (max-width: 600px) {
+    .world-browser-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .world-browser-chip,
+    .world-card-actions .action-btn,
+    .world-browser-search,
+    .world-browser-clear-btn {
+      min-height: 44px;
+    }
+  }
+}

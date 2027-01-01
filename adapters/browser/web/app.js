@@ -81,6 +81,7 @@ import {
 import { fallbackMarkdownExcerpt, fallbackMarkdownToc } from "./modes/markdown.js";
 import { initPwaControls } from "./pwa.js";
 import { loadUserMedia, saveSiteSyncMeta } from "./storage.js";
+import { renderWorldBrowser } from "./world-browser.js";
 
 let authModulePromise = null;
 let syncModulePromise = null;
@@ -172,6 +173,7 @@ const dom = {
   appTitle: document.getElementById("app-title"),
   appSubtitle: document.getElementById("app-subtitle"),
   worldSelect: document.getElementById("world-select"),
+  worldBrowserSlot: document.getElementById("world-browser-slot"),
   graphicsSelect: document.getElementById("graphics-select"),
   themeSelect: document.getElementById("theme-select"),
   headerSearchBtn: document.getElementById("header-search-btn"),
@@ -318,8 +320,6 @@ const dom = {
   mediaCaptureBody: document.getElementById("media-capture-body"),
   mediaCaptureCloseBtn: document.getElementById("media-capture-close-btn"),
   splashDialog: document.getElementById("splash-dialog"),
-  tutorialDialog: document.getElementById("tutorial-dialog"),
-  tutorialDialogBody: document.getElementById("tutorial-dialog-body"),
   openTutorialBtn: document.getElementById("open-tutorial-btn"),
   utilityShowSplashBtn: document.getElementById("utility-show-splash-btn"),
   utilityResetSplashBtn: document.getElementById("utility-reset-splash-btn"),
@@ -2837,6 +2837,32 @@ function populateWorldPicker(worlds, transport, sceneOverride = null) {
   }
 
   renderQuickWorldsBar(list, activeId, transport);
+
+  if (dom.worldBrowserSlot) {
+    appState.worldBrowserHandle = renderWorldBrowser(dom.worldBrowserSlot, {
+      doc: document,
+      worlds: list,
+      activeWorldId: activeId,
+      disabled: transport.mode === "server",
+      onSelectWorld: (targetWorldId) => {
+        closeUtilityDialogIfOpen();
+        if (targetWorldId && targetWorldId !== transport.getWorldId()) {
+          selectWorld(targetWorldId);
+        }
+      },
+      onPreviewWorld: (worldMeta) => {
+        closeUtilityDialogIfOpen();
+        appState.splashController?.previewWorldMeta?.(worldMeta, {
+          isCurrent: worldMeta.id === transport.getWorldId(),
+          onOpenWorld: (targetWorldId) => {
+            if (targetWorldId && targetWorldId !== transport.getWorldId()) {
+              selectWorld(targetWorldId);
+            }
+          },
+        });
+      },
+    });
+  }
 }
 
 function renderQuickWorldsBar(worlds, activeId, transport) {
@@ -2881,7 +2907,18 @@ function renderQuickWorldsBar(worlds, activeId, transport) {
     });
     return btn;
   });
-  bar.replaceChildren(...items);
+  const browseWorldsBtn = document.createElement("button");
+  browseWorldsBtn.type = "button";
+  browseWorldsBtn.id = "quick-browse-worlds-btn";
+  browseWorldsBtn.className = "action-btn quick-world-btn";
+  browseWorldsBtn.textContent = "Browse Worlds";
+  browseWorldsBtn.addEventListener("click", () => {
+    openUtilityDialog({ tab: "world" });
+    setTimeout(() => {
+      document.getElementById("world-browser-search")?.focus?.();
+    }, 30);
+  });
+  bar.replaceChildren(...items, browseWorldsBtn);
   bar.hidden = false;
 }
 
@@ -2955,52 +2992,22 @@ function resetSplashScreens(opts = {}) {
 }
 
 async function openTutorial(opts = {}) {
-  if (!dom.tutorialDialog || !dom.tutorialDialogBody) {
-    return null;
-  }
-  const { renderTutorialSplitPane, createTutorialRunner } = await import("./tutorial-runner.js");
   appState.splashController?.close?.("open-tutorial");
-  const runner = createTutorialRunner();
-  if (opts?.lessonId) {
-    runner.selectLesson(opts.lessonId);
+  const worlds = Array.isArray(appState.worlds) ? appState.worlds : [];
+  const tutorialWorld = worlds.find(
+    (w) => w?.id === "webapp-tutorial" || /tutorial/i.test(String(w?.id || w?.title || "")),
+  );
+  const targetWorldId = tutorialWorld?.id || "webapp-tutorial";
+  if (targetWorldId !== getActiveWorldIdFallback()) {
+    await selectWorld(targetWorldId, { suppressSplash: true });
   }
-  const handle = renderTutorialSplitPane(dom.tutorialDialogBody, {
-    doc: document,
-    runner,
-    onClose: () => {
-      if (dom.tutorialDialog?.open && typeof dom.tutorialDialog.close === "function") {
-        dom.tutorialDialog.close();
-      } else {
-        dom.tutorialDialog?.removeAttribute?.("open");
-      }
-    },
-    onOpenHandbook: async () => {
-      if (dom.tutorialDialog?.open && typeof dom.tutorialDialog.close === "function") {
-        dom.tutorialDialog.close();
-      } else {
-        dom.tutorialDialog?.removeAttribute?.("open");
-      }
-      const worlds = Array.isArray(appState.worlds) ? appState.worlds : [];
-      const tutorialWorld = worlds.find((w) => /tutorial/i.test(String(w?.id || w?.title || "")));
-      if (tutorialWorld && tutorialWorld.id !== getActiveWorldIdFallback()) {
-        await selectWorld(tutorialWorld.id, { suppressSplash: true });
-      }
-      await appState.modesController?.setMode?.("browse", { instant: true });
-    },
-  });
-  appState.tutorialHandle = handle;
-  if (typeof dom.tutorialDialog.showModal === "function") {
-    try {
-      if (!dom.tutorialDialog.open) {
-        dom.tutorialDialog.showModal();
-      }
-    } catch {
-      dom.tutorialDialog.setAttribute?.("open", "");
-    }
-  } else {
-    dom.tutorialDialog.setAttribute?.("open", "");
+  await appState.modesController?.setMode?.("browse", { instant: true });
+  const targetSlug = String(opts?.lessonId || "rooms-are-routes").trim();
+  const opened = appState.modesController?.openArticle?.(targetSlug);
+  if (!opened && targetSlug !== "rooms-are-routes") {
+    return Boolean(appState.modesController?.openArticle?.("rooms-are-routes"));
   }
-  return handle;
+  return Boolean(opened);
 }
 
 function setupEventListeners() {

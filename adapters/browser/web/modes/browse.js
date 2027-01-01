@@ -335,6 +335,17 @@ function getPostTimestamp(thing) {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function readCompletedSandboxIds() {
+  try {
+    const raw = globalThis.window?.localStorage?.getItem?.("lsl_tutorial_progress_v1");
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed?.completed) ? parsed.completed : []);
+  } catch {
+    return new Set();
+  }
+}
+
 function sortPostsReverseChronological(posts) {
   return posts
     .map((post, index) => ({ post, index, ts: getPostTimestamp(post) }))
@@ -532,6 +543,17 @@ function renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx, archet
     yearsBadge.className = "route-pill";
     yearsBadge.textContent = `${props.years} yrs`;
     badges.append(yearsBadge);
+  }
+
+  if (String(props["starter-lsl"] || "").trim()) {
+    const slugKey = String(props.slug || thing.id || "").trim();
+    if (slugKey && readCompletedSandboxIds().has(slugKey)) {
+      const doneBadge = doc.createElement("span");
+      doneBadge.className = "status-badge";
+      doneBadge.dataset.statusKind = "ok";
+      doneBadge.textContent = "Completed";
+      badges.append(doneBadge);
+    }
   }
 
   if (badges.children.length > 0) {
@@ -1622,7 +1644,21 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
       panel.append(tocDetails);
     }
 
-    const hiddenMeta = new Set(["slug", "body", "summary", "published", "icon", "sprite", "x", "y"]);
+    const hiddenMeta = new Set([
+      "slug",
+      "body",
+      "summary",
+      "published",
+      "icon",
+      "sprite",
+      "x",
+      "y",
+      "starter-lsl",
+      "solution-lsl",
+      "check-kind",
+      "hint",
+      "lesson-order",
+    ]);
     const metaEntries = Object.entries(props).filter(
       ([k, v]) =>
         !hiddenMeta.has(k) &&
@@ -1697,6 +1733,25 @@ function renderArticleReaderPanel(doc, thing, scene, blueprint, roomMap, allThin
     });
     panel.append(prose);
     void app?.hydrateXanaduTransclusions?.(prose);
+
+    if (String(props["starter-lsl"] || "").trim()) {
+      const sandboxMount = doc.createElement("section");
+      sandboxMount.className = "lsl-sandbox-mount";
+      panel.append(sandboxMount);
+      void import("../lsl-sandbox.js")
+        .then(({ renderLslSandbox }) => {
+          renderLslSandbox(sandboxMount, {
+            doc,
+            thing,
+            onComplete: () => {
+              announce?.(`Completed ${titleText}.`);
+            },
+          });
+        })
+        .catch(() => {
+          // Leave static Markdown starter snippet visible if sandbox fails to load.
+        });
+    }
   }
 
   // Collapsible Backlinks drawer
@@ -2150,8 +2205,12 @@ export function renderBrowseView(ctx) {
   const headerRight = doc.createElement("div");
   headerRight.className = "site-header-actions";
 
+  const hasLessonRecords = visibleThings.some(
+    (t) => String(t?.kind || "").toLowerCase() === "lesson" && String(t?.properties?.["starter-lsl"] || "").trim(),
+  );
   const hasTutorialEntry =
     isContentWorld &&
+    !hasLessonRecords &&
     visibleThings.some((t) =>
       /\?mode=tutorial|lsl:\/\/tutorial/i.test(String(t?.properties?.body || "")),
     );
@@ -2999,9 +3058,19 @@ export function renderBrowseView(ctx) {
           recordsPanel.append(createEmptyBtn);
         }
       } else {
+        const orderedList = [...listToShow].sort((a, b) => {
+          const ao = Number(a?.properties?.["lesson-order"]);
+          const bo = Number(b?.properties?.["lesson-order"]);
+          const aHas = Number.isFinite(ao) && a?.properties?.["lesson-order"] !== undefined && a?.properties?.["lesson-order"] !== "";
+          const bHas = Number.isFinite(bo) && b?.properties?.["lesson-order"] !== undefined && b?.properties?.["lesson-order"] !== "";
+          if (aHas && bHas && ao !== bo) return ao - bo;
+          if (aHas && !bHas) return -1;
+          if (!aHas && bHas) return 1;
+          return 0;
+        });
         const grid = doc.createElement("div");
         grid.className = "records-grid";
-        for (const thing of listToShow) {
+        for (const thing of orderedList) {
           grid.append(
             renderBrowseRecordCard(doc, thing, scene, roomMap, worldId, ctx, archetype),
           );
