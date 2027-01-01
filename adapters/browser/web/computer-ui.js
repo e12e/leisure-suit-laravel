@@ -935,7 +935,7 @@ export function createComputerScreenController({
       closeBtn.id = "computer-close-btn";
       closeBtn.className = "action-btn dialog-close-btn";
       closeBtn.setAttribute("aria-label", "Close computer terminal");
-      closeBtn.textContent = "Close";
+      closeBtn.textContent = "×";
 
       headerActions.append(stepBackBtn, closeBtn);
       header.append(h2, headerActions);

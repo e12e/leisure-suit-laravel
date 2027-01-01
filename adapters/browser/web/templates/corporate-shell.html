@@ -377,6 +377,102 @@
     }
     .toc-l2 { padding-inline-start: 0.65rem; }
     .toc-l3 { padding-inline-start: 1.2rem; }
+    .tal-gallery {
+      margin: 1.25rem 0;
+    }
+    .tal-gallery-track {
+      display: flex;
+      gap: 0.75rem;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      padding-bottom: 0.45rem;
+    }
+    .tal-gallery-card {
+      flex: 0 0 auto;
+      width: clamp(200px, 52vw, 290px);
+      scroll-snap-align: start;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--ink);
+      text-decoration: none;
+      overflow: hidden;
+    }
+    .tal-gallery-card figure {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .tal-gallery-card img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+    }
+    .tal-gallery-card figcaption {
+      padding: 0.4rem 0.6rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tal-lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 1rem;
+      background: rgba(10, 12, 18, 0.94);
+      color: #f3f4f6;
+    }
+    .tal-lightbox:target {
+      display: flex;
+    }
+    .tal-lightbox-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .tal-lightbox-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 2.5rem;
+      min-height: 2.5rem;
+      padding: 0 0.65rem;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 0.35rem;
+      background: rgba(255, 255, 255, 0.1);
+      color: #f3f4f6;
+      text-decoration: none;
+      font-size: 1.25rem;
+      line-height: 1;
+    }
+    .tal-lightbox-stage {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+    }
+    .tal-lightbox-stage img {
+      max-width: 100%;
+      max-height: 75vh;
+      object-fit: contain;
+      border-radius: 0.35rem;
+    }
+    .tal-lightbox-caption {
+      margin: 0;
+      text-align: center;
+      font-size: 0.9rem;
+      color: #e2e8f0;
+    }
     @media (max-width: 980px) {
       .handbook-shell { grid-template-columns: 1fr; }
       .handbook-toc { position: static; }

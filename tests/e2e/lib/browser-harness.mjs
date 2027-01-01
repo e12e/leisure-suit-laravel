@@ -1076,6 +1076,14 @@ function createCdpPage(cdp, { baseUrl, browserContextId, targetId, sessionId, in
     return res.text;
   }
 
+  async function captureScreenshot(opts = {}) {
+    const res = await send("Page.captureScreenshot", {
+      format: opts.format || "png",
+      fromSurface: opts.fromSurface !== false,
+    });
+    return Buffer.from(String(res?.data || ""), "base64");
+  }
+
   function getDiagnostics() {
     return {
       consoleEvents: [...diagnostics.consoleEvents],
@@ -1142,6 +1150,7 @@ function createCdpPage(cdp, { baseUrl, browserContextId, targetId, sessionId, in
     isInert,
     exists,
     text,
+    captureScreenshot,
     getDiagnostics,
     assertClean,
     close,

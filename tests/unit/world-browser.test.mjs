@@ -9,6 +9,7 @@ import {
   WORLD_FILTER_CATEGORIES,
   classifyWorldCategories,
   filterWorlds,
+  formatDesignLabel,
   renderWorldBrowser,
 } from "../../adapters/browser/web/world-browser.js";
 
@@ -215,4 +216,17 @@ test("renderWorldBrowser filters live, handles Open and About, and omits innerHT
   );
   assert.equal(src.includes("inner" + "HTML"), false);
   assert.equal(src.includes("outer" + "HTML"), false);
+
+  assert.equal(formatDesignLabel("corporate-wiki"), "Corporate Wiki");
+  assert.equal(formatDesignLabel("catalog-store"), "Storefront");
+  assert.equal(formatDesignLabel("custom-layout"), "Custom Layout");
+
+  // Verify dedicated Worlds modal and standardized × dialog close buttons in index.html.
+  const indexHtml = fs.readFileSync(
+    path.join(repoRoot, "adapters/browser/web/index.html"),
+    "utf8",
+  );
+  assert.match(indexHtml, /id="header-worlds-btn"/);
+  assert.match(indexHtml, /id="worlds-dialog"/);
+  assert.doesNotMatch(indexHtml, /class="action-btn dialog-close-btn"[^>]*>Close</);
 });

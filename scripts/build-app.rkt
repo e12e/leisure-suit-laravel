@@ -1090,6 +1090,26 @@
   (when (and favicon-src (file-exists? favicon-src))
     (copy-file favicon-src (build-path assets-dir "favicon.svg") #t))
 
+  ;; Copy local ./assets/... files referenced in entity screenshots/gallery props
+  (define web-assets-root (build-path repo-root "adapters" "browser" "web"))
+  (for ([t (in-list (world-spec-initial-things spec))])
+    (define props (thing-inst-properties t))
+    (for ([k (in-list '(screenshots gallery))])
+      (define raw (or (hash-ref props k #f) (hash-ref props (symbol->string k) #f)))
+      (when (string? raw)
+        (for ([ln (in-list (regexp-split #rx"[\r\n,]+" raw))])
+          (define trimmed (string-trim ln))
+          (define src-part (string-trim (car (string-split trimmed "|"))))
+          (when (and (string-prefix? src-part "./assets/")
+                     (not (string-contains? src-part "..")))
+            (define rel (substring src-part 2))
+            (define src-file (or (resolve-safe-world-asset-path world-dir rel 'file)
+                                 (resolve-safe-world-asset-path web-assets-root rel 'file)))
+            (when (and src-file (file-exists? src-file))
+              (define dst-file (build-path out-dir rel))
+              (make-directory* (path-only dst-file))
+              (copy-file src-file dst-file #t)))))))
+
   (define rooms (world-rooms-list spec))
   (define all-things (world-spec-initial-things spec))
   (define published-things (filter thing-published? all-things))
@@ -1363,10 +1383,12 @@
   (define h5 (remove-html-element-by-id h4 "button" "stage-open-browse-btn"))
   (define h6 (remove-html-element-by-id h5 "button" "open-computer-btn"))
   (define h7 (remove-html-element-by-id h6 "button" "open-companion-btn"))
-  (define h7b (remove-html-element-by-id h7 "div" "world-browser-slot"))
+  (define h7a (remove-html-element-by-id h7 "button" "header-worlds-btn"))
+  (define h7b (remove-html-element-by-id h7a "dialog" "worlds-dialog"))
+  (define h7c (remove-html-element-by-id h7b "div" "world-browser-slot"))
   (define h8
     (regexp-replace* #px"<link\\s+rel=\"stylesheet\"\\s+href=\"\\./styles/(?:shop|sandbox|world-browser)\\.css\"\\s*>\\s*"
-                     h7b
+                     h7c
                      ""))
   (define h9 h8)
   (define config-json

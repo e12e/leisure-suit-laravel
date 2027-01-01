@@ -5,7 +5,8 @@
 
 (require "strings.rkt"
          "world.rkt"
-         "format.rkt")
+         "format.rkt"
+         "screenshots.rkt")
 
 (provide
  resolve-template-key
@@ -754,6 +755,52 @@
        entries)
       (safe-reverse acc)))
 
+  (define (rewrite-gallery-src src)
+    (if (and static-mode? (not is-home?) (str-prefix? src "./assets/"))
+        (string-append "../assets/" (substring src 9))
+        src))
+
+  (define gallery-raw
+    (collect-screenshots-list
+     #:world-id (val->str (opts-ref opts '(world-id worldId) ""))
+     #:target-thing (or target home-lead)
+     #:things all-things
+     #:rooms routes
+     #:allow-backdrop-fallback? #f))
+
+  (define gallery-len (safe-length gallery-raw))
+  (define gallery
+    (let ([cur gallery-raw] [idx 0] [acc '()])
+      (run-iterative
+       (lambda () (pair? cur))
+       (lambda ()
+         (let inner ([k 0])
+           (when (and (< k 16) (pair? cur))
+             (define pair (car cur))
+             (set! cur (cdr cur))
+             (define n (+ idx 1))
+             (define prev-n (if (= idx 0) gallery-len idx))
+             (define next-n (if (= n gallery-len) 1 (+ n 1)))
+             (define src (rewrite-gallery-src (car pair)))
+             (define cap (val->str (cdr pair)))
+             (define alt (if (string=? (str-trim cap) "") (string-append "Screenshot " (number->string n)) cap))
+             (set! acc
+                   (cons (hasheq 'id (string-append "shot-" (number->string n))
+                                 'href (string-append "#shot-" (number->string n))
+                                 'src src
+                                 'alt alt
+                                 'caption cap
+                                 'hasCaption (not (string=? (str-trim cap) ""))
+                                 'prevHref (string-append "#shot-" (number->string prev-n))
+                                 'nextHref (string-append "#shot-" (number->string next-n))
+                                 'closeHref "#tal-gallery"
+                                 'indexLabel (string-append (number->string n) " / " (number->string gallery-len))
+                                 'hasNav (> gallery-len 1))
+                         acc))
+             (set! idx (+ idx 1))
+             (inner (+ k 1))))))
+      (safe-reverse acc)))
+
   (define backlinks-map (compute-backlinks all-things))
   (define inbound (if target (lookup-backlinks-for backlinks-map (ctx-rec-id target)) '()))
   (define backlinks
@@ -883,6 +930,8 @@
                   'backlinks backlinks
                   'hasToc (pair? toc)
                   'toc toc
+                  'hasGallery (pair? gallery)
+                  'gallery gallery
                   'hasRevisions (and (not is-home?) (pair? formatted-revisions))
                   'revisionCount (safe-length formatted-revisions)
                   'revisions formatted-revisions)

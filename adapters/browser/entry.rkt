@@ -9,6 +9,7 @@
          "../../core/search.rkt"
          "../../core/format.rkt"
          "../../core/strings.rkt"
+         "../../core/screenshots.rkt"
          "../../core/tracker.rkt"
          "../../core/lsl-compiler.rkt"
          "../../core/tal-html-parse.rkt"
@@ -453,88 +454,13 @@
 ;; Exported Browser Bridge API
 ;; ---------------------------------------------------------------------------
 
-(define (backdrop->plate-asset raw-backdrop)
-  (define b (str-downcase (str-trim (if (string? raw-backdrop) raw-backdrop ""))))
-  (cond
-    [(or (string=? b "alley.svg") (string=? b "motif:alley")) "./assets/alley-plate.webp"]
-    [(or (string=? b "bar.svg") (string=? b "motif:bar")) "./assets/bar-plate.webp"]
-    [(or (string=? b "vip.svg") (string=? b "motif:vip")) "./assets/vip-plate.webp"]
-    [(or (string=? b "flopperus.svg") (string=? b "motif:flopperus")) "./assets/flopperus-plate.webp"]
-    [(or (string=? b "blog.svg") (string=? b "site.svg") (string=? b "wiki.svg") (string=? b "drafts.svg")) "./assets/blog-plate.webp"]
-    [(or (string=? b "linkedin.svg") (string=? b "lobby.svg") (string=? b "rolodex.svg") (string=? b "cv.svg")) "./assets/linkedin-plate.webp"]
-    [(string=? b "motif:studio") "./assets/starters/studio-desk.webp"]
-    [(string=? b "motif:editorial") "./assets/starters/editorial-table.webp"]
-    [(string=? b "motif:craft") "./assets/starters/craft-workshop.webp"]
-    [(or (string=? b "motif:office") (string=? b "motif:archive")) "./assets/starters/minimal-office.webp"]
-    [else #f]))
-
-(define (safe-gallery-url? raw-url)
-  (define u (str-trim (if (string? raw-url) raw-url "")))
-  (cond
-    [(string=? u "") #f]
-    [(str-contains? u "..") #f]
-    [(or (str-prefix? u "./assets/")
-         (str-prefix? u "https://"))
-     #t]
-    [else #f]))
-
-(define (parse-screenshots-prop raw)
-  (cond
-    [(not (string? raw)) '()]
-    [(string=? (str-trim raw) "") '()]
-    [else
-     (define lines (str-split-char raw #\newline))
-     (define out '())
-     (safe-for-each
-      (lambda (line)
-        (define trimmed (str-trim line))
-        (when (not (string=? trimmed ""))
-          (define parts (str-split-char trimmed #\|))
-          (define src (str-trim (car parts)))
-          (define cap (if (pair? (cdr parts)) (str-trim (cadr parts)) ""))
-          (when (safe-gallery-url? src)
-            (set! out (cons (cons src cap) out)))))
-      lines)
-     (safe-reverse out)]))
-
-(define (find-splash-target-thing spec target-str)
-  (define clean (str-downcase (str-trim (if (string? target-str) target-str ""))))
-  (cond
-    [(string=? clean "") #f]
-    [else
-     (let loop ([ts (world-spec-initial-things spec)])
-       (cond
-         [(null? ts) #f]
-         [else
-          (define t (car ts))
-          (define props (thing-inst-properties t))
-          (define slug (str-downcase (str-trim (if (string? (hash-ref props 'slug #f)) (hash-ref props 'slug "") ""))))
-          (define id-str (str-downcase (symbol->string (thing-inst-id t))))
-          (define nm-str (str-downcase (str-trim (thing-inst-name t))))
-          (if (or (string=? slug clean) (string=? id-str clean) (string=? nm-str clean))
-              t
-              (loop (cdr ts)))]))]))
-
-(define (collect-world-screenshots spec target-thing)
-  (define explicit-raw
-    (and target-thing
-         (let ([p (thing-inst-properties target-thing)])
-           (or (and (string? (hash-ref p 'screenshots #f)) (hash-ref p 'screenshots #f))
-               (and (string? (hash-ref p 'gallery #f)) (hash-ref p 'gallery #f))
-               ""))))
-  (define explicit-items (parse-screenshots-prop (or explicit-raw "")))
+(define (collect-world-screenshots world-id spec target-thing)
   (define chosen
-    (if (pair? explicit-items)
-        explicit-items
-        (let ([seen '()] [acc '()])
-          (safe-for-each
-           (lambda (r)
-             (define plate (backdrop->plate-asset (room-def-backdrop r)))
-             (when (and plate (not (member plate seen)))
-               (set! seen (cons plate seen))
-               (set! acc (cons (cons plate (room-def-name r)) acc))))
-           (world-rooms-list spec))
-          (safe-reverse acc))))
+    (collect-screenshots-list
+     #:world-id world-id
+     #:target-thing target-thing
+     #:rooms (world-rooms-list spec)
+     #:allow-backdrop-fallback? #t))
   (define arr ($/array))
   (safe-for-each
    (lambda (pair)
@@ -595,7 +521,7 @@
           [splashTitle (js-string sp-title)]
           [splashSummary (js-string sp-summary)]
           [splashBody (js-string sp-body)]
-          [screenshots (collect-world-screenshots spec sp-thing)])))
+          [screenshots (collect-world-screenshots (world-entry-id entry) spec sp-thing)])))
    world-entries)
   arr)
 

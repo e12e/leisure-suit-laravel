@@ -102,6 +102,28 @@ export function filterWorlds(worlds, { query = "", category = "all" } = {}) {
   });
 }
 
+const DESIGN_LABELS = Object.freeze({
+  "corporate-wiki": "Corporate Wiki",
+  "catalog-store": "Storefront",
+  "editorial-blog": "Editorial Blog",
+  "swiss-business": "Business Site",
+  "sierra-adventure": "Adventure",
+  "social-feed": "Feed",
+  "professional-profile": "Profile",
+  "default": "Standard",
+});
+
+export function formatDesignLabel(design) {
+  const clean = String(design || "").trim().toLowerCase();
+  if (!clean) return "";
+  if (DESIGN_LABELS[clean]) return DESIGN_LABELS[clean];
+  return clean
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => (part === "rss" ? "RSS" : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ");
+}
+
 function getSafeThumbUrl(world) {
   const shots = Array.isArray(world?.screenshots) ? world.screenshots : [];
   for (const s of shots) {
@@ -110,6 +132,8 @@ function getSafeThumbUrl(world) {
     if (
       clean &&
       !clean.includes("..") &&
+      !/[\s\u0000-\u001f\u007f]/.test(clean) &&
+      !/^(?:javascript|data|vbscript|blob|file):/i.test(clean) &&
       (clean.startsWith("./assets/") || clean.startsWith("https://"))
     ) {
       return clean;
@@ -263,7 +287,7 @@ export function renderWorldBrowser(containerEl, options = {}) {
       if (w.design) {
         const designPill = doc.createElement("span");
         designPill.className = "world-card-pill";
-        designPill.textContent = w.design;
+        designPill.textContent = formatDesignLabel(w.design);
         metaRow.append(designPill);
       }
       if (Number.isFinite(Number(w.routeCount)) && Number(w.routeCount) > 0) {

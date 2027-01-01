@@ -932,6 +932,85 @@ test("splash screenshot gallery rejects unsafe URLs, renders Play Store carousel
 
   const ctaBtn = dialogEl.querySelector("#splash-continue-btn");
   assert.equal(ctaBtn.textContent, "Open World");
+  assert.equal(dialogEl.querySelector(".splash-mode-hint").textContent, "World preview");
   await ctaBtn.dispatchEvent({ type: "click" });
   assert.equal(openedWorld, "demo-world");
+});
+
+test("lightbox Escape closes only lightbox without closing parent splash, restores focus, and calls preview onDismiss", async () => {
+  const doc = createFakeDom();
+  const docListeners = new Map();
+  doc.addEventListener = (type, fn) => {
+    const list = docListeners.get(type) || [];
+    list.push(fn);
+    docListeners.set(type, list);
+  };
+  doc.removeEventListener = (type, fn) => {
+    const list = docListeners.get(type) || [];
+    docListeners.set(type, list.filter((f) => f !== fn));
+  };
+  doc.dispatchEvent = async (ev) => {
+    for (const fn of docListeners.get(ev.type) || []) {
+      await fn(ev);
+    }
+  };
+  const dialogEl = doc.createElement("dialog");
+  const focusLog = [];
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = (tag) => {
+    const el = origCreate(tag);
+    el.focus = () => {
+      focusLog.push(el.className || el.id || tag);
+    };
+    return el;
+  };
+  let dismissedReason = "";
+  const ctrl = createSplashController({ dialogEl, storage: makeMemoryStorage() });
+  ctrl.previewWorldMeta(
+    {
+      id: "esc-world",
+      title: "Escape Test",
+      splash: { target: "welcome", mode: "once" },
+      screenshots: [
+        { src: "./assets/alley-plate.webp", caption: "One" },
+        { src: "./assets/bar-plate.webp", caption: "Two" },
+      ],
+    },
+    {
+      onDismiss: (info) => {
+        dismissedReason = info?.reason || "";
+      },
+    },
+  );
+  const cards = dialogEl.querySelectorAll(".splash-gallery-card");
+  await cards[0].dispatchEvent({ type: "click" });
+  assert.ok(dialogEl.querySelector(".splash-lightbox"), "Lightbox should open");
+  assert.ok(focusLog.some((x) => x.includes("splash-lightbox-close")), "Focus should move into lightbox close button");
+
+  // Simulate Escape keydown followed immediately by native dialog cancel event.
+  await doc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {}, stopPropagation() {} });
+  await dialogEl.dispatchEvent({ type: "cancel", preventDefault() {} });
+  assert.equal(dialogEl.querySelector(".splash-lightbox"), null, "Lightbox should close on Escape");
+  assert.equal(ctrl.isOpen(), true, "Parent splash dialog must stay open after lightbox Escape");
+  assert.ok(focusLog[focusLog.length - 1].includes("splash-gallery-card"), "Focus should restore to triggering gallery card");
+
+  // Second Escape closes the parent splash and fires onDismiss.
+  await dialogEl.dispatchEvent({ type: "cancel", preventDefault() {} });
+  assert.equal(ctrl.isOpen(), false);
+  assert.equal(dismissedReason, "escape");
+
+  // Comma-separated screenshots parse cleanly and route-splash items are scanned.
+  const commaParsed = parseScreenshotsProperty("./assets/alley-plate.webp|Alley, ./assets/bar-plate.webp|Bar");
+  assert.equal(commaParsed.length, 2);
+  const routeGallery = extractSplashGallery({
+    resolved: {
+      kind: "route",
+      items: [
+        { properties: { screenshots: "./assets/vip-plate.webp|VIP Lounge" } },
+      ],
+      bodyMarkdown: "",
+    },
+  });
+  assert.equal(routeGallery.length, 1);
+  assert.equal(routeGallery[0].src, "./assets/vip-plate.webp");
 });

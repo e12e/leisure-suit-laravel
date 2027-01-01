@@ -60,15 +60,28 @@ export function isSafeGalleryImageUrl(rawUrl) {
 
 export function parseScreenshotsProperty(raw) {
   if (typeof raw !== "string" || !raw.trim()) return [];
-  const entries = raw.includes("\n") ? raw.split(/\r?\n/) : raw.split(",");
+  const lines = raw.split(/\r?\n/);
+  const entries = [];
+  for (const line of lines) {
+    const tline = line.trim();
+    if (!tline) continue;
+    if (tline.includes(",")) {
+      for (const seg of tline.split(",")) {
+        const tseg = seg.trim();
+        if (tseg) entries.push(tseg);
+      }
+    } else {
+      entries.push(tline);
+    }
+  }
+  const seen = new Set();
   const out = [];
   for (const entry of entries) {
-    const trimmed = entry.trim();
-    if (!trimmed) continue;
-    const pipeIdx = trimmed.indexOf("|");
-    const src = (pipeIdx >= 0 ? trimmed.slice(0, pipeIdx) : trimmed).trim();
-    const caption = (pipeIdx >= 0 ? trimmed.slice(pipeIdx + 1) : "").trim();
-    if (!isSafeGalleryImageUrl(src)) continue;
+    const pipeIdx = entry.indexOf("|");
+    const src = (pipeIdx >= 0 ? entry.slice(0, pipeIdx) : entry).trim();
+    const caption = (pipeIdx >= 0 ? entry.slice(pipeIdx + 1) : "").trim();
+    if (!isSafeGalleryImageUrl(src) || seen.has(src)) continue;
+    seen.add(src);
     out.push({ src, alt: caption || "Screenshot", caption });
   }
   return out;
@@ -111,6 +124,23 @@ export function extractSplashGallery({
       const parsed = parseScreenshotsProperty(thingProps[key]);
       for (const item of parsed) {
         pushItem(item.src, item.caption, item.alt);
+      }
+    }
+    if (out.length > 0) return out;
+  }
+
+  if (resolved?.kind === "route" && Array.isArray(resolved.items)) {
+    for (const routeItem of resolved.items) {
+      const rProps =
+        routeItem?.properties && typeof routeItem.properties === "object"
+          ? routeItem.properties
+          : null;
+      if (!rProps) continue;
+      for (const key of ["screenshots", "gallery", "poster-gallery"]) {
+        const parsed = parseScreenshotsProperty(rProps[key]);
+        for (const item of parsed) {
+          pushItem(item.src, item.caption, item.alt);
+        }
       }
     }
     if (out.length > 0) return out;
@@ -582,22 +612,30 @@ export function showSplash(dialogEl, options = {}) {
   let onKeyDown = null;
   let lightboxEl = null;
   let lightboxIdx = -1;
+  let lightboxTriggerEl = null;
+  let suppressNextCancel = false;
+  let suppressCancelTimer = null;
 
-  const closeLightbox = () => {
+  const closeLightbox = ({ restoreFocus = true } = {}) => {
     if (!lightboxEl) return;
     if (typeof lightboxEl.remove === "function") {
       lightboxEl.remove();
     } else if (typeof lightboxEl.parentNode?.removeChild === "function") {
       lightboxEl.parentNode.removeChild(lightboxEl);
     }
+    const prevTrigger = lightboxTriggerEl;
     lightboxEl = null;
     lightboxIdx = -1;
+    lightboxTriggerEl = null;
+    if (restoreFocus && prevTrigger && typeof prevTrigger.focus === "function") {
+      prevTrigger.focus();
+    }
   };
 
   const finishDismiss = (reason = "close") => {
     if (dismissed) return;
     dismissed = true;
-    closeLightbox();
+    closeLightbox({ restoreFocus: false });
     if (onDialogClick) {
       dialogEl.removeEventListener?.("click", onDialogClick);
     }
@@ -732,9 +770,11 @@ export function showSplash(dialogEl, options = {}) {
     return false;
   };
 
-  const renderLightbox = (index) => {
+  const renderLightbox = (index, triggerEl = null) => {
     if (gallery.length === 0) return;
-    closeLightbox();
+    const savedTrigger = triggerEl || lightboxTriggerEl;
+    closeLightbox({ restoreFocus: false });
+    lightboxTriggerEl = savedTrigger || null;
     lightboxIdx = ((index % gallery.length) + gallery.length) % gallery.length;
     const item = gallery[lightboxIdx];
 
@@ -799,6 +839,7 @@ export function showSplash(dialogEl, options = {}) {
 
     lightboxEl = overlay;
     surface.append(overlay);
+    lbClose.focus?.();
   };
 
   if (gallery.length > 0) {
@@ -829,7 +870,7 @@ export function showSplash(dialogEl, options = {}) {
         fig.append(cap);
       }
       cardBtn.append(fig);
-      cardBtn.addEventListener("click", () => renderLightbox(idx));
+      cardBtn.addEventListener("click", () => renderLightbox(idx, cardBtn));
       track.append(cardBtn);
     });
     gallerySec.append(track);
@@ -951,11 +992,13 @@ export function showSplash(dialogEl, options = {}) {
   const modeHint = doc.createElement("span");
   modeHint.className = "splash-mode-hint";
   modeHint.textContent =
-    mode === "guest"
-      ? "Guest intro (auto-hides on login)"
-      : mode === "always"
-        ? "Always shown on entry"
-        : "Shown once per visit";
+    resolved.kind === "preview"
+      ? "World preview"
+      : mode === "guest"
+        ? "Guest intro (auto-hides on login)"
+        : mode === "always"
+          ? "Always shown on entry"
+          : "Shown once per visit";
 
   const footerActions = doc.createElement("div");
   footerActions.className = "splash-footer-actions";
@@ -1000,6 +1043,14 @@ export function showSplash(dialogEl, options = {}) {
   };
   onDialogCancel = (ev) => {
     ev.preventDefault?.();
+    if (suppressNextCancel) {
+      suppressNextCancel = false;
+      if (suppressCancelTimer) {
+        clearTimeout(suppressCancelTimer);
+        suppressCancelTimer = null;
+      }
+      return;
+    }
     if (lightboxEl) {
       closeLightbox();
       return;
@@ -1016,6 +1067,13 @@ export function showSplash(dialogEl, options = {}) {
       renderLightbox(lightboxIdx - 1);
     } else if (ev.key === "Escape") {
       ev.preventDefault?.();
+      ev.stopPropagation?.();
+      suppressNextCancel = true;
+      if (suppressCancelTimer) clearTimeout(suppressCancelTimer);
+      suppressCancelTimer = setTimeout(() => {
+        suppressNextCancel = false;
+        suppressCancelTimer = null;
+      }, 100);
       closeLightbox();
     }
   };
@@ -1171,13 +1229,14 @@ export function createSplashController(options = {}) {
     activeHandle?.syncAudioState?.(playing);
   }
 
-  function previewWorldMeta(worldMeta, { onOpenWorld = null, isCurrent = false } = {}) {
+  function previewWorldMeta(worldMeta, { onOpenWorld = null, onDismiss = null, isCurrent = false } = {}) {
     if (!dialogEl || !worldMeta?.id) return false;
     if (activeHandle) {
       activeHandle.close("replaced");
       activeHandle = null;
       activeMeta = null;
     }
+    const previewMode = normalizeSplashMode(worldMeta.splash?.mode || "once");
     const resolvedPreview = {
       kind: "preview",
       target: String(worldMeta.splash?.target || worldMeta.id),
@@ -1189,11 +1248,11 @@ export function createSplashController(options = {}) {
       ctaLabel: isCurrent ? "Continue" : "Open World",
       allThings: [],
     };
-    activeMeta = { worldId: worldMeta.id, roomId: "", scope: "world", config: { target: worldMeta.id, mode: "always" } };
+    activeMeta = { worldId: worldMeta.id, roomId: "", scope: "world", config: { target: worldMeta.id, mode: previewMode } };
     activeHandle = showSplash(dialogEl, {
       worldId: worldMeta.id,
       scope: "world",
-      splashConfig: { target: worldMeta.id, mode: "always" },
+      splashConfig: { target: worldMeta.id, mode: previewMode },
       explicitResolved: resolvedPreview,
       explicitScreenshots: Array.isArray(worldMeta.screenshots) ? worldMeta.screenshots : [],
       primaryActionLabel: isCurrent ? "Continue" : "Open World",
@@ -1204,9 +1263,10 @@ export function createSplashController(options = {}) {
       onOpenArticle,
       onOpenTutorial,
       onSwitchMode,
-      onDismiss: () => {
+      onDismiss: (info) => {
         activeHandle = null;
         activeMeta = null;
+        onDismiss?.(info);
       },
     });
     return Boolean(activeHandle);

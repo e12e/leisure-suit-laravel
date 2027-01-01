@@ -173,6 +173,9 @@ const dom = {
   appTitle: document.getElementById("app-title"),
   appSubtitle: document.getElementById("app-subtitle"),
   worldSelect: document.getElementById("world-select"),
+  headerWorldsBtn: document.getElementById("header-worlds-btn"),
+  worldsDialog: document.getElementById("worlds-dialog"),
+  worldsCloseBtn: document.getElementById("worlds-close-btn"),
   worldBrowserSlot: document.getElementById("world-browser-slot"),
   graphicsSelect: document.getElementById("graphics-select"),
   themeSelect: document.getElementById("theme-select"),
@@ -2845,18 +2848,29 @@ function populateWorldPicker(worlds, transport, sceneOverride = null) {
       activeWorldId: activeId,
       disabled: transport.mode === "server",
       onSelectWorld: (targetWorldId) => {
+        closeWorldsDialogIfOpen();
         closeUtilityDialogIfOpen();
         if (targetWorldId && targetWorldId !== transport.getWorldId()) {
           selectWorld(targetWorldId);
         }
       },
       onPreviewWorld: (worldMeta) => {
-        closeUtilityDialogIfOpen();
+        closeWorldsDialogIfOpen();
         appState.splashController?.previewWorldMeta?.(worldMeta, {
           isCurrent: worldMeta.id === transport.getWorldId(),
           onOpenWorld: (targetWorldId) => {
             if (targetWorldId && targetWorldId !== transport.getWorldId()) {
               selectWorld(targetWorldId);
+            }
+          },
+          onDismiss: (info) => {
+            if (
+              info?.reason !== "preview-open" &&
+              info?.reason !== "world-teleport" &&
+              info?.reason !== "replaced" &&
+              info?.reason !== "world-switch"
+            ) {
+              openWorldsDialog({ focusSearch: false });
             }
           },
         });
@@ -2913,13 +2927,35 @@ function renderQuickWorldsBar(worlds, activeId, transport) {
   browseWorldsBtn.className = "action-btn quick-world-btn";
   browseWorldsBtn.textContent = "Browse Worlds";
   browseWorldsBtn.addEventListener("click", () => {
-    openUtilityDialog({ tab: "world" });
-    setTimeout(() => {
-      document.getElementById("world-browser-search")?.focus?.();
-    }, 30);
+    openWorldsDialog({ focusSearch: true });
   });
   bar.replaceChildren(...items, browseWorldsBtn);
   bar.hidden = false;
+}
+
+function closeWorldsDialogIfOpen() {
+  if (dom.worldsDialog?.open && typeof dom.worldsDialog.close === "function") {
+    dom.worldsDialog.close("handoff");
+  }
+}
+
+function openWorldsDialog({ focusSearch = true } = {}) {
+  if (!dom.worldsDialog) return false;
+  closeUtilityDialogIfOpen();
+  appState.worldBrowserHandle?.refresh?.();
+  if (typeof dom.worldsDialog.showModal === "function") {
+    if (!dom.worldsDialog.open) {
+      dom.worldsDialog.showModal();
+    }
+  } else {
+    dom.worldsDialog.setAttribute?.("open", "");
+  }
+  if (focusSearch) {
+    setTimeout(() => {
+      document.getElementById("world-browser-search")?.focus?.();
+    }, 30);
+  }
+  return true;
 }
 
 function closeUtilityDialogIfOpen() {
@@ -2994,20 +3030,39 @@ function resetSplashScreens(opts = {}) {
 async function openTutorial(opts = {}) {
   appState.splashController?.close?.("open-tutorial");
   const worlds = Array.isArray(appState.worlds) ? appState.worlds : [];
-  const tutorialWorld = worlds.find(
-    (w) => w?.id === "webapp-tutorial" || /tutorial/i.test(String(w?.id || w?.title || "")),
-  );
-  const targetWorldId = tutorialWorld?.id || "webapp-tutorial";
-  if (targetWorldId !== getActiveWorldIdFallback()) {
+  const tutorialWorld =
+    worlds.find(
+      (w) =>
+        Array.isArray(w?.kinds) &&
+        w.kinds.some((k) => String(k || "").trim().toLowerCase() === "lesson"),
+    ) || worlds.find((w) => /tutorial/i.test(String(w?.title || w?.id || "")));
+  const targetWorldId = tutorialWorld?.id || "";
+  if (targetWorldId && targetWorldId !== getActiveWorldIdFallback()) {
     await selectWorld(targetWorldId, { suppressSplash: true });
   }
   await appState.modesController?.setMode?.("browse", { instant: true });
-  const targetSlug = String(opts?.lessonId || "rooms-are-routes").trim();
-  const opened = appState.modesController?.openArticle?.(targetSlug);
-  if (!opened && targetSlug !== "rooms-are-routes") {
-    return Boolean(appState.modesController?.openArticle?.("rooms-are-routes"));
+  const explicitSlug = String(opts?.lessonId || "").trim();
+  let targetSlug = explicitSlug;
+  if (!targetSlug) {
+    const things = Array.isArray(appState.scene?.allThings) ? appState.scene.allThings : [];
+    const lessons = things
+      .filter((t) => String(t?.kind || "").toLowerCase() === "lesson" && t?.properties?.slug)
+      .sort((a, b) => {
+        const ao = Number(a?.properties?.["lesson-order"]);
+        const bo = Number(b?.properties?.["lesson-order"]);
+        const aOk = Number.isFinite(ao);
+        const bOk = Number.isFinite(bo);
+        if (aOk && bOk && ao !== bo) return ao - bo;
+        if (aOk && !bOk) return -1;
+        if (!aOk && bOk) return 1;
+        return 0;
+      });
+    targetSlug = String(lessons[0]?.properties?.slug || "").trim();
   }
-  return Boolean(opened);
+  if (!targetSlug) {
+    return false;
+  }
+  return Boolean(appState.modesController?.openArticle?.(targetSlug));
 }
 
 function setupEventListeners() {
@@ -3236,7 +3291,20 @@ function setupEventListeners() {
     }
   });
 
+  dom.headerWorldsBtn?.addEventListener("click", () => {
+    openWorldsDialog({ focusSearch: true });
+  });
+
+  dom.worldsCloseBtn?.addEventListener("click", () => {
+    closeWorldsDialogIfOpen();
+  });
+
+  if (dom.worldsDialog) {
+    installDialogLightDismiss(dom.worldsDialog);
+  }
+
   dom.headerSearchBtn?.addEventListener("click", () => {
+    closeWorldsDialogIfOpen();
     closeUtilityDialogIfOpen();
     void appState.searchModal?.open?.({ modeContext: "header" });
   });

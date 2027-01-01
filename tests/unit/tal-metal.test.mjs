@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  buildTalMetalContext,
   evaluateTales,
   markdownToHtml,
   renderShopTalPage,
@@ -521,4 +522,46 @@ test("renderShopTalPage enforces HTML escaping and unconditionally ignores allow
   assert.match(html, /href="#blocked"/);
   assert.match(html, /action="#blocked"/);
   assert.match(html, /<span>Safe<\/span>/);
+});
+
+test("zero-JS TAL/METAL corporate-page and wiki-handbook emit CSS :target gallery lightbox with 0 script tags", () => {
+  const built = buildTalMetalContext({
+    title: "Gallery Site",
+    subtitle: "Zero JS gallery test",
+    intro: "Static site with screenshots.",
+    staticMode: true,
+    interactive: false,
+    showAudio: false,
+    isHome: true,
+    things: [
+      {
+        id: "overview",
+        name: "Overview",
+        kind: "wikipage",
+        isContent: true,
+        properties: {
+          title: "Overview",
+          slug: "overview",
+          body: "Gallery test page.",
+          screenshots: "./assets/alley-plate.webp|Alley Scene\n./assets/bar-plate.webp|Bar Scene",
+          published: true,
+        },
+      },
+    ],
+    routes: [{ id: "home", name: "Home", route: "/" }],
+  });
+  const html = renderSiteWithTalMetal({
+    designKey: "corporate-wiki",
+    context: built.context,
+    layoutName: built.layoutName,
+  });
+  assert.doesNotMatch(html, /<script\b/i);
+  assert.match(html, /\.tal-lightbox:target\s*\{/);
+  assert.match(html, /id="shot-1"/);
+  assert.match(html, /id="shot-2"/);
+  assert.match(html, /href="#shot-1"/);
+  assert.match(html, /href="#shot-2"/);
+  assert.match(html, /href="#tal-gallery"/);
+  assert.match(html, /1 \/ 2/);
+  assert.match(html, /2 \/ 2/);
 });

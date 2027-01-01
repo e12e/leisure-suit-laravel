@@ -33,6 +33,29 @@
         </div>
         <p class="site-subtitle" tal:condition="page/updatedLabel" tal:content="page/updatedLabel">Updated 2026-12-09</p>
 
+        <section id="tal-gallery" class="tal-gallery" aria-label="Screenshots" tal:condition="page/hasGallery">
+          <div class="tal-gallery-track">
+            <a class="tal-gallery-card" href="#shot-1" tal:repeat="shot page/gallery" tal:attributes="href shot/href; aria-label shot/alt">
+              <figure>
+                <img src="./assets/alley-plate.webp" loading="lazy" decoding="async" tal:attributes="src shot/src; alt shot/alt" />
+                <figcaption tal:condition="shot/hasCaption" tal:content="shot/caption">Screenshot</figcaption>
+              </figure>
+            </a>
+          </div>
+          <div class="tal-lightbox" role="dialog" aria-modal="true" tal:repeat="shot page/gallery" tal:attributes="id shot/id; aria-label shot/indexLabel">
+            <div class="tal-lightbox-bar">
+              <span tal:content="shot/indexLabel">1 / 1</span>
+              <a class="tal-lightbox-btn" href="#tal-gallery" aria-label="Close screenshot" tal:attributes="href shot/closeHref">×</a>
+            </div>
+            <div class="tal-lightbox-stage">
+              <a class="tal-lightbox-btn" href="#shot-1" aria-label="Previous screenshot" tal:condition="shot/hasNav" tal:attributes="href shot/prevHref">‹</a>
+              <img src="./assets/alley-plate.webp" tal:attributes="src shot/src; alt shot/alt" />
+              <a class="tal-lightbox-btn" href="#shot-1" aria-label="Next screenshot" tal:condition="shot/hasNav" tal:attributes="href shot/nextHref">›</a>
+            </div>
+            <p class="tal-lightbox-caption" tal:condition="shot/hasCaption" tal:content="shot/caption">Screenshot</p>
+          </div>
+        </section>
+
         <div class="prose" tal:content="structure page/bodyHtml">
           <p>Each section maps a route and shared layout to versioned Markdown pages authored in natural prose.</p>
         </div>

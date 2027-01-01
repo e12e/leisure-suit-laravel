@@ -82,6 +82,9 @@
           <path d="M13.5 7.2a4 4 0 0 1 0 5.6M15.7 5a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
         </svg>
       </button>
+      <button type="button" id="header-worlds-btn" class="action-btn header-action-btn" aria-label="Browse worlds" aria-haspopup="dialog" title="Browse and search worlds">
+        <span class="header-btn-label">Worlds</span>
+      </button>
       <button type="button" id="header-search-btn" class="action-btn header-action-btn" aria-label="Search" title="Search">
         <span class="header-btn-icon" aria-hidden="true">&#x2315;</span>
         <span class="header-btn-label">Search</span>
@@ -460,7 +463,7 @@
   <dialog id="utility-dialog" class="utility-dialog" closedby="any" aria-labelledby="utility-dialog-title">
     <div class="dialog-header">
       <h2 id="utility-dialog-title">Workspace &amp; Settings</h2>
-      <button type="button" id="utility-close-btn" class="action-btn dialog-close-btn" aria-label="Close settings" autofocus>Close</button>
+      <button type="button" id="utility-close-btn" class="action-btn dialog-close-btn" aria-label="Close settings" autofocus>×</button>
     </div>
 
     <div id="utility-tabs" class="utility-tabs" role="tablist" aria-label="Settings sections">
@@ -529,7 +532,6 @@
           <button type="button" id="utility-show-splash-btn" class="action-btn">Show Splash / Intro</button>
           <button type="button" id="utility-reset-splash-btn" class="action-btn">Reset Intro / Splash Screens</button>
         </div>
-        <div id="world-browser-slot" class="world-browser-slot"></div>
       </section>
     </div>
 
@@ -609,10 +611,18 @@
     </div>
   </dialog>
 
+  <dialog id="worlds-dialog" class="utility-dialog worlds-dialog" closedby="any" aria-labelledby="worlds-dialog-title">
+    <div class="dialog-header">
+      <h2 id="worlds-dialog-title">Worlds</h2>
+      <button type="button" id="worlds-close-btn" class="action-btn dialog-close-btn" aria-label="Close worlds browser" autofocus>×</button>
+    </div>
+    <div id="world-browser-slot" class="world-browser-slot"></div>
+  </dialog>
+
   <dialog id="quick-search-dialog" class="quick-search-dialog" closedby="any" aria-labelledby="quick-search-dialog-title">
     <div class="dialog-header">
       <h2 id="quick-search-dialog-title">Quick Search</h2>
-      <button type="button" id="quick-search-close-btn" class="action-btn dialog-close-btn" aria-label="Close search">Close</button>
+      <button type="button" id="quick-search-close-btn" class="action-btn dialog-close-btn" aria-label="Close search">×</button>
     </div>
     <div id="quick-search-body" class="quick-search-body"></div>
   </dialog>
@@ -620,7 +630,7 @@
   <dialog id="compose-dialog" class="compose-dialog" closedby="any" aria-labelledby="compose-dialog-title">
     <div class="dialog-header">
       <h2 id="compose-dialog-title">Create Record</h2>
-      <button type="button" id="compose-close-btn" class="action-btn dialog-close-btn" aria-label="Close composer">Close</button>
+      <button type="button" id="compose-close-btn" class="action-btn dialog-close-btn" aria-label="Close composer">×</button>
     </div>
     <div id="compose-dialog-body" class="compose-dialog-body"></div>
   </dialog>
@@ -628,7 +638,7 @@
   <dialog id="hotspot-action-dialog" class="hotspot-action-dialog" closedby="any" aria-labelledby="hotspot-action-title">
     <div class="dialog-header">
       <h2 id="hotspot-action-title">Item Actions</h2>
-      <button type="button" id="hotspot-action-close-btn" class="action-btn dialog-close-btn" aria-label="Close actions" autofocus>Close</button>
+      <button type="button" id="hotspot-action-close-btn" class="action-btn dialog-close-btn" aria-label="Close actions" autofocus>×</button>
     </div>
     <div id="hotspot-action-body" class="hotspot-action-body"></div>
   </dialog>
@@ -656,7 +666,7 @@
   <dialog id="map-dialog" class="map-dialog" aria-labelledby="map-dialog-title">
     <div class="dialog-header">
       <h2 id="map-dialog-title">Site Map</h2>
-      <button type="button" id="map-close-btn" class="action-btn dialog-close-btn" aria-label="Close map" autofocus>Close</button>
+      <button type="button" id="map-close-btn" class="action-btn dialog-close-btn" aria-label="Close map" autofocus>×</button>
     </div>
     <p id="map-dialog-subtitle" class="dialog-copy"></p>
     <div id="map-dialog-body" class="map-dialog-body"></div>
@@ -666,7 +676,7 @@
   <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title" aria-describedby="auth-dialog-desc">
     <div class="dialog-header">
       <h2 id="auth-dialog-title">Passkey Account</h2>
-      <button type="button" id="auth-close-btn" class="action-btn dialog-close-btn" aria-label="Close passkey dialog">Close</button>
+      <button type="button" id="auth-close-btn" class="action-btn dialog-close-btn" aria-label="Close passkey dialog">×</button>
     </div>
     <p id="auth-dialog-desc" class="dialog-copy">
       Sign in with an existing passkey or register a new passkey to publish and sync sites.
@@ -822,7 +832,7 @@
   <dialog id="admin-dialog" class="utility-dialog admin-dialog" closedby="any" aria-labelledby="admin-dialog-title">
     <div class="dialog-header">
       <h2 id="admin-dialog-title">Admin &amp; WAF Workspace</h2>
-      <button type="button" id="admin-close-btn" class="action-btn dialog-close-btn" aria-label="Close admin workspace" autofocus>Close</button>
+      <button type="button" id="admin-close-btn" class="action-btn dialog-close-btn" aria-label="Close admin workspace" autofocus>×</button>
     </div>
     <p id="admin-dialog-status" class="dialog-error" role="status"></p>
     <section id="auth-superadmin-panel" class="auth-superadmin-panel" hidden>
@@ -840,7 +850,7 @@
   <dialog id="reader-dialog" class="reader-dialog" aria-labelledby="reader-dialog-title">
     <div class="dialog-header">
       <h2 id="reader-dialog-title">Article Reader</h2>
-      <button type="button" id="reader-close-btn" class="action-btn dialog-close-btn" aria-label="Close reader" autofocus>Close</button>
+      <button type="button" id="reader-close-btn" class="action-btn dialog-close-btn" aria-label="Close reader" autofocus>×</button>
     </div>
     <div id="reader-dialog-body" class="reader-dialog-body"></div>
   </dialog>
@@ -848,7 +858,7 @@
   <dialog id="mod-browser-dialog" class="mod-browser-dialog" aria-labelledby="mod-browser-dialog-title">
     <div class="dialog-header">
       <h2 id="mod-browser-dialog-title">Browse ProTracker .MOD Archive</h2>
-      <button type="button" id="mod-browser-close-btn" class="action-btn dialog-close-btn" aria-label="Close MOD browser" autofocus>Close</button>
+      <button type="button" id="mod-browser-close-btn" class="action-btn dialog-close-btn" aria-label="Close MOD browser" autofocus>×</button>
     </div>
     <div id="mod-browser-body" class="mod-browser-body"></div>
   </dialog>
@@ -856,7 +866,7 @@
   <dialog id="conflict-dialog" class="conflict-dialog" aria-labelledby="conflict-dialog-title">
     <div class="dialog-header">
       <h2 id="conflict-dialog-title">Offline Sync Conflict</h2>
-      <button type="button" id="conflict-close-btn" class="action-btn dialog-close-btn" aria-label="Close sync conflict dialog" autofocus>Close</button>
+      <button type="button" id="conflict-close-btn" class="action-btn dialog-close-btn" aria-label="Close sync conflict dialog" autofocus>×</button>
     </div>
     <div id="conflict-dialog-body" class="conflict-dialog-body"></div>
   </dialog>
@@ -864,7 +874,7 @@
   <dialog id="vault-dialog" class="vault-dialog" closedby="any" aria-labelledby="vault-dialog-title">
     <div class="dialog-header">
       <h2 id="vault-dialog-title">BYOK AI &amp; Deploy Vault</h2>
-      <button type="button" id="vault-close-btn" class="action-btn dialog-close-btn" aria-label="Close BYOK vault dialog" autofocus>Close</button>
+      <button type="button" id="vault-close-btn" class="action-btn dialog-close-btn" aria-label="Close BYOK vault dialog" autofocus>×</button>
     </div>
     <p class="dialog-copy">
       API keys and deploy tokens are encrypted server-side on write and never stored in browser storage. Every write requires passkey verification.
@@ -878,7 +888,7 @@
       <h2 id="computer-dialog-title">Computer Terminal</h2>
       <div class="computer-header-actions">
         <button type="button" id="computer-step-back-btn" class="action-btn" data-computer-action="step-back" aria-label="Step back to room">Step Back</button>
-        <button type="button" id="computer-close-btn" class="action-btn dialog-close-btn" aria-label="Close computer screen" autofocus>Close</button>
+        <button type="button" id="computer-close-btn" class="action-btn dialog-close-btn" aria-label="Close computer screen" autofocus>×</button>
       </div>
     </div>
     <div id="computer-dialog-body" class="computer-body"></div>
@@ -893,7 +903,7 @@
         <button type="button" id="poster-next-btn" class="action-btn" aria-label="Next poster" hidden>Next</button>
         <button type="button" id="poster-customize-btn" class="action-btn" aria-expanded="false" aria-controls="poster-customize-panel">Change Poster</button>
         <button type="button" id="poster-zoom-btn" class="action-btn" aria-pressed="false" aria-label="Toggle poster zoom">Zoom 100%</button>
-        <button type="button" id="poster-close-btn" class="action-btn dialog-close-btn" aria-label="Close poster view" autofocus>Close</button>
+        <button type="button" id="poster-close-btn" class="action-btn dialog-close-btn" aria-label="Close poster view" autofocus>×</button>
       </div>
     </div>
     <div class="poster-dialog-body">
@@ -925,7 +935,7 @@
   <dialog id="companion-dialog" class="computer-dialog companion-dialog" closedby="any" aria-labelledby="companion-dialog-title">
     <div class="computer-header">
       <h2 id="companion-dialog-title">AI Companion</h2>
-      <button type="button" id="companion-close-btn" class="action-btn dialog-close-btn" aria-label="Close AI companion" autofocus>Close</button>
+      <button type="button" id="companion-close-btn" class="action-btn dialog-close-btn" aria-label="Close AI companion" autofocus>×</button>
     </div>
     <div id="companion-dialog-body" class="companion-dialog-body"></div>
   </dialog>
@@ -933,7 +943,7 @@
   <dialog id="vote-dialog" class="computer-dialog vote-dialog" closedby="any" aria-labelledby="vote-dialog-title">
     <div class="computer-header">
       <h2 id="vote-dialog-title">Community Vote &amp; Suggestions</h2>
-      <button type="button" id="vote-close-btn" class="action-btn dialog-close-btn" aria-label="Close vote board" autofocus>Close</button>
+      <button type="button" id="vote-close-btn" class="action-btn dialog-close-btn" aria-label="Close vote board" autofocus>×</button>
     </div>
     <div id="vote-dialog-body" class="vote-dialog-body"></div>
   </dialog>
@@ -941,7 +951,7 @@
   <dialog id="media-capture-dialog" class="utility-dialog media-capture-dialog" closedby="any" aria-labelledby="media-capture-title">
     <div class="dialog-header">
       <h2 id="media-capture-title">Record Voiceover &amp; Capture Media</h2>
-      <button type="button" id="media-capture-close-btn" class="action-btn dialog-close-btn" aria-label="Close media studio" autofocus>Close</button>
+      <button type="button" id="media-capture-close-btn" class="action-btn dialog-close-btn" aria-label="Close media studio" autofocus>×</button>
     </div>
     <div id="media-capture-body" class="media-capture-body"></div>
   </dialog>
