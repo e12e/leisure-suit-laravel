@@ -1091,7 +1091,7 @@
     (copy-file favicon-src (build-path assets-dir "favicon.svg") #t))
 
   ;; Copy local ./assets/... files referenced in entity screenshots/gallery props
-  (define web-assets-root (build-path repo-root "adapters" "browser" "web"))
+  (define web-assets-root (and repo-root (build-path repo-root "adapters" "browser" "web")))
   (for ([t (in-list (world-spec-initial-things spec))])
     (define props (thing-inst-properties t))
     (for ([k (in-list '(screenshots gallery))])
@@ -1104,7 +1104,7 @@
                      (not (string-contains? src-part "..")))
             (define rel (substring src-part 2))
             (define src-file (or (resolve-safe-world-asset-path world-dir rel 'file)
-                                 (resolve-safe-world-asset-path web-assets-root rel 'file)))
+                                 (and web-assets-root (resolve-safe-world-asset-path web-assets-root rel 'file))))
             (when (and src-file (file-exists? src-file))
               (define dst-file (build-path out-dir rel))
               (make-directory* (path-only dst-file))

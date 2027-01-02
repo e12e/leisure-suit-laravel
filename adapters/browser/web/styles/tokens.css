@@ -446,6 +446,12 @@
   }
 
   @media (max-width: 600px) {
+    #header-worlds-btn {
+      min-height: 40px;
+      padding-inline: 0.55rem;
+      font-size: 0.82rem;
+    }
+
     .dialog-close-btn {
       width: 44px;
       height: 44px;

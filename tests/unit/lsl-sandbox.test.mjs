@@ -202,9 +202,21 @@ test("renderLslSandbox renders split-pane controls, zero-JS HTML snapshot, and a
     blueprint: solRes.blueprint,
     scene: solRes.scene,
     markdownToHtml: entry.markdownToHtml,
+    buildTalMetalContext: entry.buildTalMetalContext,
+    renderSiteWithTalMetal: entry.renderSiteWithTalMetal,
   });
-  assert.ok(html.startsWith("<!DOCTYPE html>"));
+  assert.match(html, /^<!doctype html>/i);
   assert.equal(/<script\b/i.test(html), false);
+
+  // Verify targeted DOM patching preserves editor DOM identity across Hint/Compile/lens toggles.
+  const editorBefore = host.querySelector("#sandbox-lsl-editor");
+  const hintBtn = host.querySelector("#sandbox-hint-btn");
+  if (hintBtn) await hintBtn.click();
+  await host.querySelector("#sandbox-compile-check-btn").click();
+  handle.redraw();
+  const editorAfter = host.querySelector("#sandbox-lsl-editor");
+  assert.ok(editorBefore && editorAfter);
+  assert.equal(editorBefore, editorAfter, "draw() must preserve editor DOM element identity");
 
   const src = fs.readFileSync(
     path.join(repoRoot, "adapters/browser/web/lsl-sandbox.js"),

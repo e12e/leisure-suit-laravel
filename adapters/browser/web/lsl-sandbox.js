@@ -209,11 +209,13 @@ export function buildStandaloneHtmlSnapshot({
   blueprint = null,
   scene = null,
   markdownToHtml = null,
+  buildTalMetalContext = null,
+  renderSiteWithTalMetal = null,
 } = {}) {
   const title = String(blueprint?.title || scene?.title || "LSL Standalone Site");
   const subtitle = String(blueprint?.subtitle || scene?.subtitle || "");
   const intro = String(blueprint?.intro || scene?.intro || "");
-  const design = String(blueprint?.design || scene?.design || "");
+  const design = String(blueprint?.design || scene?.design || "corporate-wiki");
   const splash = blueprint?.splash || scene?.splash || null;
   const routes = Array.isArray(blueprint?.routes)
     ? blueprint.routes
@@ -228,133 +230,48 @@ export function buildStandaloneHtmlSnapshot({
       (t.isContent || Boolean(t.properties?.body)),
   );
 
+  if (typeof buildTalMetalContext === "function" && typeof renderSiteWithTalMetal === "function") {
+    const built = buildTalMetalContext({
+      title,
+      subtitle,
+      intro,
+      staticMode: true,
+      interactive: false,
+      showAudio: false,
+      isHome: true,
+      things: contentRecords,
+      allThings,
+      routes,
+    });
+    const rawHtml = renderSiteWithTalMetal({
+      designKey: design,
+      context: built.context,
+      layoutName: built.layoutName,
+      allowScripts: false,
+    });
+    if (splash && typeof splash === "object" && splash.target) {
+      const note = `<aside class="splash-meta" role="note" aria-label="Splash metadata">Splash: <code>${escapeHtml(splash.target)}</code> · mode <code>${escapeHtml(splash.mode || "once")}</code></aside>`;
+      return rawHtml.replace(/<body([^>]*)>/i, `<body$1>${note}`);
+    }
+    return rawHtml;
+  }
+
+  // Minimal fallback when called without compiled TAL/METAL runtime API.
   const renderMd = (md) =>
     typeof markdownToHtml === "function"
       ? markdownToHtml(md, allThings)
       : renderMarkdown(md, allThings);
-
-  const navHtml = routes
+  const splashNote =
+    splash && typeof splash === "object" && splash.target
+      ? `<aside>Splash: <code>${escapeHtml(splash.target)}</code> (${escapeHtml(splash.mode || "once")})</aside>`
+      : "";
+  const cardsHtml = contentRecords
     .map(
-      (r) =>
-        `<a class="nav-pill" href="#route-${escapeHtml(r.id || normalizeLookupKey(r.route || "home"))}">${escapeHtml(r.name || r.route || "/")} (${escapeHtml(r.route || "/")})</a>`,
+      (item) =>
+        `<article><h3>${escapeHtml(item.properties?.title || item.name || item.id)}</h3>${renderMd(item.properties?.body || item.description || "")}</article>`,
     )
-    .join(" ");
-
-  let splashHtml = "";
-  if (splash && typeof splash === "object" && splash.target) {
-    const splashTargetKey = normalizeLookupKey(splash.target);
-    const matchedThing = allThings.find(
-      (t) =>
-        normalizeLookupKey(t?.properties?.slug) === splashTargetKey ||
-        normalizeLookupKey(t?.id) === splashTargetKey ||
-        normalizeLookupKey(t?.name) === splashTargetKey,
-    );
-    const matchedRoute = routes.find(
-      (r) => String(r?.route || "").trim().toLowerCase() === String(splash.target).trim().toLowerCase(),
-    );
-    const splashBody = matchedThing
-      ? renderMd(matchedThing.properties?.body || matchedThing.description || "")
-      : matchedRoute
-        ? `<p>${escapeHtml(matchedRoute.description || matchedRoute.name || "")}</p>`
-        : `<p>${escapeHtml(intro)}</p>`;
-    const splashHeading = matchedThing
-      ? matchedThing.properties?.title || matchedThing.name || splash.target
-      : matchedRoute
-        ? matchedRoute.name || splash.target
-        : splash.target;
-    splashHtml = `<aside class="splash-banner" role="region" aria-label="Splash screen preview">
-      <div class="splash-meta">Splash: <code>${escapeHtml(splash.target)}</code> · mode <code>${escapeHtml(splash.mode || "once")}</code></div>
-      <h2>${escapeHtml(splashHeading)}</h2>
-      <div class="prose">${splashBody}</div>
-    </aside>`;
-  }
-
-  const routesHtml = routes
-    .map((r) => {
-      const anchor = `route-${escapeHtml(r.id || normalizeLookupKey(r.route || "home"))}`;
-      const roomItems = contentRecords.filter((t) => t.roomId === r.id);
-      const articlesHtml = roomItems
-        .map((item) => {
-          const itemTitle = item.properties?.title || item.name || item.id;
-          const itemBody = item.properties?.body || item.description || "";
-          return `<article class="card">
-            <h3>${escapeHtml(itemTitle)}</h3>
-            <div class="prose">${renderMd(itemBody)}</div>
-          </article>`;
-        })
-        .join("\n");
-      return `<section id="${anchor}" class="route-section">
-        <h2>${escapeHtml(r.name || r.id)} <span class="route-tag">${escapeHtml(r.route || "/")}</span></h2>
-        ${r.description ? `<p class="muted">${escapeHtml(r.description)}</p>` : ""}
-        ${articlesHtml}
-      </section>`;
-    })
     .join("\n");
-
-  const orphanRecords = contentRecords.filter(
-    (t) => !routes.some((r) => r.id === t.roomId),
-  );
-  const orphanHtml = orphanRecords
-    .map((item) => {
-      const itemTitle = item.properties?.title || item.name || item.id;
-      const itemBody = item.properties?.body || item.description || "";
-      return `<article class="card">
-        <h3>${escapeHtml(itemTitle)}</h3>
-        <div class="prose">${renderMd(itemBody)}</div>
-      </article>`;
-    })
-    .join("\n");
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
-  <title>${escapeHtml(title)}</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg: light-dark(#fafafa, #111214);
-      --panel: light-dark(#ffffff, #18191c);
-      --border: light-dark(#d4d7dd, #343840);
-      --text: light-dark(#111317, #f3f4f6);
-      --muted: light-dark(#4b5260, #b6bcc8);
-      --accent: light-dark(#1d4ed8, #60a5fa);
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
-    .wrap { max-width: 74ch; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
-    header { border-bottom: 1px solid var(--border); padding-bottom: 1rem; margin-bottom: 1.25rem; }
-    .muted { color: var(--muted); }
-    .nav-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
-    .nav-pill, .route-tag { display: inline-block; padding: 0.2rem 0.55rem; border: 1px solid var(--border); border-radius: 999px; font-size: 0.85rem; text-decoration: none; color: var(--accent); }
-    .splash-banner, .card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 1rem; margin: 1rem 0; }
-    .splash-banner { border-left: 4px solid var(--accent); }
-    .splash-meta { font-size: 0.82rem; color: var(--muted); margin-bottom: 0.35rem; }
-    table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; }
-    th, td { border: 1px solid var(--border); padding: 0.45rem 0.6rem; text-align: left; }
-    a { color: var(--accent); }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <header>
-      <h1>${escapeHtml(title)}</h1>
-      ${subtitle ? `<p class="muted">${escapeHtml(subtitle)}</p>` : ""}
-      ${intro ? `<p>${escapeHtml(intro)}</p>` : ""}
-      ${design ? `<p class="muted">Design: <code>${escapeHtml(design)}</code> · Zero-JS Snapshot</p>` : `<p class="muted">Zero-JS Snapshot</p>`}
-      ${navHtml ? `<nav class="nav-bar" aria-label="Routes">${navHtml}</nav>` : ""}
-    </header>
-    ${splashHtml}
-    <main>
-      ${routesHtml}
-      ${orphanHtml}
-    </main>
-  </div>
-</body>
-</html>
-`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body><header><h1>${escapeHtml(title)}</h1>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}</header>${splashNote}<main>${cardsHtml}</main></body></html>`;
 }
 
 export function runSandboxCheck(checkKind, api, source) {
@@ -599,9 +516,11 @@ export function runSandboxCheck(checkKind, api, source) {
       blueprint: base.blueprint,
       scene: base.scene,
       markdownToHtml: api.markdownToHtml,
+      buildTalMetalContext: api.buildTalMetalContext,
+      renderSiteWithTalMetal: api.renderSiteWithTalMetal,
     });
     if (
-      !htmlSnapshot.startsWith("<!DOCTYPE html>") ||
+      !/^<!doctype html>/i.test(htmlSnapshot) ||
       /<script\b/i.test(htmlSnapshot) ||
       !htmlSnapshot.includes(escapeHtml(splash.target))
     ) {
@@ -724,6 +643,8 @@ export function createSandboxRunner(lessonSpec, options = {}) {
       blueprint: res.blueprint,
       scene: res.scene,
       markdownToHtml: api.markdownToHtml,
+      buildTalMetalContext: api.buildTalMetalContext,
+      renderSiteWithTalMetal: api.renderSiteWithTalMetal,
     });
     lastRunResult = {
       ...res,
@@ -746,6 +667,8 @@ export function createSandboxRunner(lessonSpec, options = {}) {
             blueprint: res.blueprint,
             scene: res.scene,
             markdownToHtml: api.markdownToHtml,
+            buildTalMetalContext: api.buildTalMetalContext,
+            renderSiteWithTalMetal: api.renderSiteWithTalMetal,
           })
         : "");
     lastRunResult = { ...res, checked: true, htmlSnapshot };
@@ -779,6 +702,8 @@ export function createSandboxRunner(lessonSpec, options = {}) {
         blueprint: lastRunResult.blueprint,
         scene: nextScene,
         markdownToHtml: api.markdownToHtml,
+        buildTalMetalContext: api.buildTalMetalContext,
+        renderSiteWithTalMetal: api.renderSiteWithTalMetal,
       }),
     };
     return lastRunResult;
@@ -803,6 +728,8 @@ export function createSandboxRunner(lessonSpec, options = {}) {
         blueprint: lastRunResult.blueprint,
         scene: nextScene,
         markdownToHtml: api.markdownToHtml,
+        buildTalMetalContext: api.buildTalMetalContext,
+        renderSiteWithTalMetal: api.renderSiteWithTalMetal,
       }),
     };
     return lastRunResult;
@@ -1099,89 +1026,151 @@ export function renderLslSandbox(containerEl, options = {}) {
     },
   });
 
+  // Mount shell, editor, and action controls once; draw() patches only dynamic slots.
+  const header = doc.createElement("div");
+  header.className = "sandbox-header";
+  const titleEl = doc.createElement("h3");
+  titleEl.textContent = "Interactive #lang lsl Sandbox";
+  const badge = doc.createElement("span");
+  header.append(titleEl, badge);
+
+  const splitGrid = doc.createElement("div");
+  splitGrid.className = "sandbox-split-grid";
+
+  const leftPane = doc.createElement("div");
+  leftPane.className = "sandbox-left-pane";
+
+  const hintSlot = doc.createElement("div");
+  hintSlot.className = "sandbox-hint-slot";
+
+  const actionRow = doc.createElement("div");
+  actionRow.className = "sandbox-action-row";
+
+  const checkBtn = doc.createElement("button");
+  checkBtn.type = "button";
+  checkBtn.id = "sandbox-compile-check-btn";
+  checkBtn.className = "action-btn primary-btn";
+  checkBtn.textContent = "Compile & Check";
+  checkBtn.addEventListener("click", () => {
+    void runner.compileAndCheck(editorHandle.getValue()).then(draw);
+  });
+  actionRow.append(checkBtn);
+
+  let hintBtn = null;
+  if (spec.hint) {
+    hintBtn = doc.createElement("button");
+    hintBtn.type = "button";
+    hintBtn.id = "sandbox-hint-btn";
+    hintBtn.className = "action-btn";
+    hintBtn.textContent = "Hint";
+    hintBtn.addEventListener("click", () => {
+      hintOpen = !hintOpen;
+      draw();
+    });
+    actionRow.append(hintBtn);
+  }
+
+  if (spec.solutionSource) {
+    const solutionBtn = doc.createElement("button");
+    solutionBtn.type = "button";
+    solutionBtn.id = "sandbox-solution-btn";
+    solutionBtn.className = "action-btn";
+    solutionBtn.textContent = "Show Solution";
+    solutionBtn.addEventListener("click", () => {
+      const sol = runner.applySolution();
+      editorHandle.setValue(sol);
+      void runner.compilePreview(sol).then(draw);
+    });
+    actionRow.append(solutionBtn);
+  }
+
+  const resetBtn = doc.createElement("button");
+  resetBtn.type = "button";
+  resetBtn.id = "sandbox-reset-btn";
+  resetBtn.className = "action-btn";
+  resetBtn.textContent = "Reset";
+  resetBtn.addEventListener("click", () => {
+    hintOpen = false;
+    const starter = runner.reset();
+    editorHandle.setValue(starter);
+    void runner.compilePreview(starter).then(draw);
+  });
+  actionRow.append(resetBtn);
+
+  const statusBanner = doc.createElement("div");
+  statusBanner.setAttribute("role", "status");
+
+  leftPane.append(hintSlot, editorHandle.el, actionRow, statusBanner);
+
+  const rightPane = doc.createElement("div");
+  rightPane.className = "sandbox-right-pane";
+
+  const previewToolbar = doc.createElement("div");
+  previewToolbar.className = "sandbox-preview-toolbar";
+  const lensGroup = doc.createElement("div");
+  lensGroup.className = "sandbox-lens-group";
+  lensGroup.setAttribute("role", "group");
+  lensGroup.setAttribute("aria-label", "Preview lens");
+
+  const webLensBtn = doc.createElement("button");
+  webLensBtn.type = "button";
+  webLensBtn.className = "action-btn";
+  webLensBtn.textContent = "Web Preview";
+  webLensBtn.addEventListener("click", () => {
+    runner.setShowExport(false);
+    runner.setLens("web");
+    draw();
+  });
+
+  const gameLensBtn = doc.createElement("button");
+  gameLensBtn.type = "button";
+  gameLensBtn.className = "action-btn";
+  gameLensBtn.textContent = "Game Preview";
+  gameLensBtn.addEventListener("click", () => {
+    runner.setShowExport(false);
+    runner.setLens("game");
+    draw();
+  });
+
+  const exportBtn = doc.createElement("button");
+  exportBtn.type = "button";
+  exportBtn.className = "action-btn";
+  exportBtn.textContent = "HTML Snapshot";
+  exportBtn.addEventListener("click", () => {
+    runner.setShowExport(!runner.getSnapshot().showExport);
+    draw();
+  });
+
+  lensGroup.append(webLensBtn, gameLensBtn, exportBtn);
+  previewToolbar.append(lensGroup);
+
+  const previewContentSlot = doc.createElement("div");
+  previewContentSlot.className = "sandbox-preview-content-slot";
+  rightPane.append(previewToolbar, previewContentSlot);
+
+  splitGrid.append(leftPane, rightPane);
+  root.replaceChildren(header, splitGrid);
+  containerEl.replaceChildren(root);
+
   function draw() {
     const snapshot = runner.getSnapshot();
     const { activeLens, showExport, lastRunResult, completed } = snapshot;
 
-    const header = doc.createElement("div");
-    header.className = "sandbox-header";
-    const titleEl = doc.createElement("h3");
-    titleEl.textContent = "Interactive #lang lsl Sandbox";
-    const badge = doc.createElement("span");
     badge.className = completed ? "sandbox-pill is-done" : "sandbox-pill";
     badge.textContent = completed ? "Completed" : `check: ${spec.checkKind}`;
-    header.append(titleEl, badge);
 
-    const splitGrid = doc.createElement("div");
-    splitGrid.className = "sandbox-split-grid";
-
-    const leftPane = doc.createElement("div");
-    leftPane.className = "sandbox-left-pane";
-
-    const actionRow = doc.createElement("div");
-    actionRow.className = "sandbox-action-row";
-
-    const checkBtn = doc.createElement("button");
-    checkBtn.type = "button";
-    checkBtn.id = "sandbox-compile-check-btn";
-    checkBtn.className = "action-btn primary-btn";
-    checkBtn.textContent = "Compile & Check";
-    checkBtn.addEventListener("click", () => {
-      void runner.compileAndCheck(editorHandle.getValue()).then(draw);
-    });
-    actionRow.append(checkBtn);
-
-    if (spec.hint) {
-      const hintBtn = doc.createElement("button");
-      hintBtn.type = "button";
-      hintBtn.id = "sandbox-hint-btn";
-      hintBtn.className = "action-btn";
+    if (hintBtn) {
       hintBtn.setAttribute("aria-expanded", String(hintOpen));
-      hintBtn.textContent = "Hint";
-      hintBtn.addEventListener("click", () => {
-        hintOpen = !hintOpen;
-        draw();
-      });
-      actionRow.append(hintBtn);
     }
-
-    if (spec.solutionSource) {
-      const solutionBtn = doc.createElement("button");
-      solutionBtn.type = "button";
-      solutionBtn.id = "sandbox-solution-btn";
-      solutionBtn.className = "action-btn";
-      solutionBtn.textContent = "Show Solution";
-      solutionBtn.addEventListener("click", () => {
-        const sol = runner.applySolution();
-        editorHandle.setValue(sol);
-        void runner.compilePreview(sol).then(draw);
-      });
-      actionRow.append(solutionBtn);
-    }
-
-    const resetBtn = doc.createElement("button");
-    resetBtn.type = "button";
-    resetBtn.id = "sandbox-reset-btn";
-    resetBtn.className = "action-btn";
-    resetBtn.textContent = "Reset";
-    resetBtn.addEventListener("click", () => {
-      hintOpen = false;
-      const starter = runner.reset();
-      editorHandle.setValue(starter);
-      void runner.compilePreview(starter).then(draw);
-    });
-    actionRow.append(resetBtn);
-
     if (hintOpen && spec.hint) {
       const hintBox = doc.createElement("pre");
       hintBox.className = "sandbox-hint-box";
       hintBox.textContent = spec.hint;
-      leftPane.append(hintBox);
+      hintSlot.replaceChildren(hintBox);
+    } else {
+      hintSlot.replaceChildren();
     }
 
-    leftPane.append(editorHandle.el, actionRow);
-
-    const statusBanner = doc.createElement("div");
     statusBanner.className = lastRunResult
       ? lastRunResult.ok && lastRunResult.checked
         ? "sandbox-status-banner is-pass"
@@ -1189,56 +1178,12 @@ export function renderLslSandbox(containerEl, options = {}) {
           ? "sandbox-status-banner is-fail"
           : "sandbox-status-banner"
       : "sandbox-status-banner";
-    statusBanner.setAttribute("role", "status");
     statusBanner.textContent =
       lastRunResult?.message || "Edit the #lang lsl source and click Compile & Check.";
-    leftPane.append(statusBanner);
 
-    const rightPane = doc.createElement("div");
-    rightPane.className = "sandbox-right-pane";
-
-    const previewToolbar = doc.createElement("div");
-    previewToolbar.className = "sandbox-preview-toolbar";
-    const lensGroup = doc.createElement("div");
-    lensGroup.className = "sandbox-lens-group";
-    lensGroup.setAttribute("role", "group");
-    lensGroup.setAttribute("aria-label", "Preview lens");
-
-    const webLensBtn = doc.createElement("button");
-    webLensBtn.type = "button";
-    webLensBtn.className = "action-btn";
     webLensBtn.setAttribute("aria-pressed", String(!showExport && activeLens === "web"));
-    webLensBtn.textContent = "Web Preview";
-    webLensBtn.addEventListener("click", () => {
-      runner.setShowExport(false);
-      runner.setLens("web");
-      draw();
-    });
-
-    const gameLensBtn = doc.createElement("button");
-    gameLensBtn.type = "button";
-    gameLensBtn.className = "action-btn";
     gameLensBtn.setAttribute("aria-pressed", String(!showExport && activeLens === "game"));
-    gameLensBtn.textContent = "Game Preview";
-    gameLensBtn.addEventListener("click", () => {
-      runner.setShowExport(false);
-      runner.setLens("game");
-      draw();
-    });
-
-    const exportBtn = doc.createElement("button");
-    exportBtn.type = "button";
-    exportBtn.className = "action-btn";
     exportBtn.setAttribute("aria-pressed", String(showExport));
-    exportBtn.textContent = "HTML Snapshot";
-    exportBtn.addEventListener("click", () => {
-      runner.setShowExport(!showExport);
-      draw();
-    });
-
-    lensGroup.append(webLensBtn, gameLensBtn, exportBtn);
-    previewToolbar.append(lensGroup);
-    rightPane.append(previewToolbar);
 
     if (showExport) {
       const exportBox = doc.createElement("div");
@@ -1273,18 +1218,14 @@ export function renderLslSandbox(containerEl, options = {}) {
       pre.className = "sandbox-export-code";
       pre.textContent = htmlText;
       exportBox.append(exportHeader, pre);
-      rightPane.append(exportBox);
+      previewContentSlot.replaceChildren(exportBox);
     } else if (activeLens === "game") {
-      rightPane.append(renderGamePreviewPane(doc, snapshot, runner, draw));
+      previewContentSlot.replaceChildren(renderGamePreviewPane(doc, snapshot, runner, draw));
     } else {
-      rightPane.append(renderWebPreviewPane(doc, snapshot, runner, draw));
+      previewContentSlot.replaceChildren(renderWebPreviewPane(doc, snapshot, runner, draw));
     }
-
-    splitGrid.append(leftPane, rightPane);
-    root.replaceChildren(header, splitGrid);
   }
 
-  containerEl.replaceChildren(root);
   draw();
   void runner.compilePreview().then(draw);
 
