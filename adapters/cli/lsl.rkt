@@ -15,6 +15,8 @@
          "../../core/tal-html-parse.rkt"
          "../../core/tal-context.rkt"
          "../../core/aria-audit.rkt"
+         "../../core/sql-ddl.rkt"
+         "../../core/static-bridge.rkt"
          "../../packs/shop/templates.rkt"
          "../../packs/zengarden/import.rkt"
          "../../packs/zengarden/render.rkt"
@@ -65,14 +67,15 @@
   (displayln "Usage: lsl [--world <file.lsl>] <command> [options]" out)
   (displayln "" out)
   (displayln "Commands:" out)
-  (displayln "  build <world.lsl> [--target web|game] [--out _site] [--base-url url] [--interactive] [--no-tts]" out)
-  (displayln "  serve [--world file.lsl] [--port 8080] [--listen-ip 127.0.0.1] [--db lsl-world.sqlite] [--static-dir dir]" out)
+  (displayln "  build <world.lsl> [--target web|game] [--out _site] [--base-url url] [--api-base url] [--interactive] [--no-tts]" out)
+  (displayln "  serve [--world file.lsl] [--port 8080] [--listen-ip 127.0.0.1] [--db path|postgres://...] [--static-dir dir]" out)
   (displayln "  check <world.lsl>                 Compile and validate #lang lsl world and templates" out)
   (displayln "  format [<file.lsl>] [--check|--write] Deterministically format #lang lsl source" out)
   (displayln "  route:list [--world file.lsl]     List derived routes and Before/Check middleware" out)
   (displayln "  render:site [--world file.lsl] [--out dir] Render static TAL/METAL HTML5 pages" out)
   (displayln "  theme import-zengarden <css> [--out dir] [--design name] [--author name] [--url url] [--license lic]" out)
   (displayln "  audit a11y <world.lsl> [--json]   Run structural SXML ARIA audit" out)
+  (displayln "  export:supabase <world.lsl> [--out file.sql] Emit PostgreSQL + Supabase RLS migration SQL" out)
   (displayln "  migrate [--db path] [--fresh]     Migrate and seed SQLite world database" out)
   (displayln "  import --from json [--db path]    Import JSON snapshot into SQLite" out)
   (displayln "  export [--db path] [--out json]   Export SQLite world state as portable JSON" out)
@@ -105,10 +108,11 @@
   (define target-arg "web")
   (define out-dir "_site")
   (define base-url "")
+  (define api-base "")
   (define interactive? #f)
   (define no-tts? #f)
   (define-values (pos-world clean-args)
-    (extract-positional-world sub-args world-path '("--target" "--out" "-o" "--base-url")))
+    (extract-positional-world sub-args world-path '("--target" "--out" "-o" "--base-url" "--api-base")))
   (define help? #f)
   (let loop ([rest clean-args])
     (when (pair? rest)
@@ -140,6 +144,14 @@
         [(string-prefix? a "--base-url=")
          (set! base-url (substring a (string-length "--base-url=")))
          (loop (cdr rest))]
+        [(string=? a "--api-base")
+         (when (null? (cdr rest))
+           (raise-user-error 'build "Missing argument for --api-base"))
+         (set! api-base (cadr rest))
+         (loop (cddr rest))]
+        [(string-prefix? a "--api-base=")
+         (set! api-base (substring a (string-length "--api-base=")))
+         (loop (cdr rest))]
         [(string=? a "--interactive")
          (set! interactive? #t)
          (loop (cdr rest))]
@@ -159,6 +171,7 @@
                      #:target target-arg
                      #:out out-dir
                      #:base-url base-url
+                     #:api-base api-base
                      #:interactive? interactive?
                      #:tts? (not no-tts?))
      0]))
@@ -360,6 +373,39 @@
      (newline out)
      (if (= (hash-ref report 'errorCount 0) 0) 0 1)]))
 
+(define (cmd-export-supabase sub-args world-path out err)
+  (define out-file #f)
+  (define-values (pos-world clean-args)
+    (extract-positional-world sub-args world-path '("--out" "-o")))
+  (define help? #f)
+  (let loop ([rest clean-args])
+    (when (pair? rest)
+      (define a (car rest))
+      (cond
+        [(or (string=? a "-h") (string=? a "--help")) (set! help? #t)]
+        [(or (string=? a "--out") (string=? a "-o"))
+         (when (null? (cdr rest)) (raise-user-error 'export:supabase "Missing value for --out"))
+         (set! out-file (cadr rest))
+         (loop (cddr rest))]
+        [else (raise-user-error 'export:supabase "Unknown option: ~a" a)])))
+  (cond
+    [help?
+     (displayln "Usage: lsl export:supabase <world.lsl> [--out schema.sql]" out)
+     0]
+    [else
+     (unless (and pos-world (not (string=? (str-trim pos-world) "")))
+       (raise-user-error 'export:supabase "Missing <world.lsl> path."))
+     (define-values (_resolved spec) (compile-world-spec-from-file pos-world err))
+     (define sql (world-spec->supabase-sql spec))
+     (cond
+       [out-file
+        (call-with-output-file out-file
+          (lambda (p) (display sql p))
+          #:exists 'truncate/replace)
+        (fprintf out "Wrote Supabase RLS migration SQL to ~a~n" out-file)]
+       [else (display sql out)])
+     0]))
+
 (define (run-lsl args
                  #:spec [spec default-world-spec]
                  #:out [out (current-output-port)]
@@ -400,6 +446,8 @@
             (cmd-theme sub-args out err)]
            [(string=? cmd "audit")
             (cmd-audit sub-args world-path out err)]
+           [(string=? cmd "export:supabase")
+            (cmd-export-supabase sub-args world-path out err)]
            [(member cmd '("route:list" "migrate" "import" "export" "tinker" "render:site"))
             (define-values (pos-world remaining-args)
               (extract-positional-world

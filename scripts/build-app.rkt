@@ -20,6 +20,7 @@
          "../core/tal-render.rkt"
          "../core/tracker.rkt"
          "../core/world.rkt"
+         "../core/static-bridge.rkt"
          "../packs/shop/templates.rkt"
          "../packs/shop/render.rkt"
          "../packs/zengarden/templates.rkt"
@@ -1794,6 +1795,7 @@
                         #:base-url [base-url-arg ""]
                         #:interactive? [interactive? #f]
                         #:tts? [tts? #t]
+                        #:api-base [api-base-arg ""]
                         #:repo-root [repo-root-override #f])
   (unless (and world-arg (not (string=? (string-trim world-arg) "")))
     (raise-user-error 'build-app "Missing required --world <path.lsl> argument"))
@@ -1832,7 +1834,22 @@
       (if (absolute-path? p) p (simplify-path (build-path (current-directory) p)))))
 
   (if (string=? target "web")
-      (build-target-web! repo-root world-path spec out-dir base-url-arg interactive?)
+      (let ()
+        (build-target-web! repo-root world-path spec out-dir base-url-arg interactive?)
+        (define raw-api
+          (let ([cli-api (string-trim (or api-base-arg ""))])
+            (if (string=? cli-api "")
+                (or (extract-api-endpoint-from-source src) "")
+                cli-api)))
+        (unless (string=? raw-api "")
+          (unless (valid-api-base-url? raw-api)
+            (raise-user-error 'build-app "Invalid --api-base URL: ~a" raw-api))
+          (define endpoints (build-write-bridge-endpoints raw-api))
+          (call-with-output-file (build-path out-dir "write-bridge.json")
+            (lambda (out)
+              (write-json endpoints out)
+              (newline out))
+            #:exists 'truncate/replace)))
       (build-target-game! repo-root world-path spec out-dir tts?)))
 
 (module+ main

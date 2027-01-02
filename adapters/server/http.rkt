@@ -29,6 +29,7 @@
          "../../core/waf.rkt"
          (only-in "../../examples/nsfw-catalog.lsl" [world-spec nsfw-world-spec])
          "db.rkt"
+         "pg-db.rkt"
          "telemetry.rkt"
          "waf-store.rkt")
 
@@ -2426,7 +2427,10 @@
                           #:waf-allowed-scripts [waf-allowed-scripts #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-listen-ip (normalize-listen-ip listen-ip))
-  (define conn (open-world-db db-path spec))
+  (define conn
+    (if (postgres-dsn? db-path)
+        (open-pg-world-db db-path spec)
+        (open-world-db db-path spec)))
   (define handler
     (make-lsl-handler spec
                       conn
