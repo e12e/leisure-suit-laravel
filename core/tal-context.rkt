@@ -524,6 +524,7 @@
   (define revisions (if (list? raw-revs) raw-revs '()))
   (define raw-site-ver (opts-ref opts '(site-version siteVersion) 1))
   (define site-version (if (number? raw-site-ver) raw-site-ver 1))
+  (define spec (opts-ref opts '(spec world-spec worldSpec) #f))
   (define raw-slot-overrides (opts-ref opts '(slot-overrides slotOverrides) (hash)))
   (define slot-overrides
     (if (hash? raw-slot-overrides)
@@ -569,6 +570,14 @@
 
   (define (page-href item)
     (page-href-for-seg (record-slug-for item) (or (ctx-rec-id item) "record")))
+
+  (define (talk-href-for-seg slug-cand fallback-id)
+    (define seg (safe-record-path-segment slug-cand fallback-id))
+    (if static-mode?
+        (if is-home?
+            (string-append "./p/" seg "/talk.html")
+            (string-append "./" seg "/talk.html"))
+        (string-append clean-base "/p/" seg "/talk")))
 
   ;; Build route metadata & initial section buckets
   (define route-meta-by-key (hash))
@@ -886,6 +895,76 @@
         (and home-meta (non-empty-str (hash-ref home-meta 'layout #f)))
         (if is-home? "landing" "sidebar-toc")))
 
+  (define target-kind-sym
+    (if (not target)
+        #f
+        (let ([raw (cond
+                     [(thing-inst? target) (thing-inst-kind target)]
+                     [(hash? target) (flex-ref target 'kind #f)]
+                     [else #f])])
+          (cond
+            [(symbol? raw) (normalize-id (symbol->string raw))]
+            [(string? raw) (normalize-id raw)]
+            [else #f]))))
+
+  (define talk-notes-raw
+    (if target
+        (thing-talk-notes all-things target (if (world-spec? spec) spec #f))
+        '()))
+
+  (define talkable?
+    (and (not is-home?)
+         target
+         (or (and (world-spec? spec)
+                  target-kind-sym
+                  (world-kind-talkable? spec target-kind-sym))
+             (and (hash? target)
+                  (let ([tk (opts-ref target '(talkable talkable?) 'missing)])
+                    (eq? tk #t)))
+             (pair? talk-notes-raw))))
+
+  (define talk-count (if talkable? (safe-length talk-notes-raw) 0))
+  (define talk-href
+    (if talkable?
+        (talk-href-for-seg (record-slug-for target) (or (ctx-rec-id target) "record"))
+        ""))
+  (define talk-label
+    (cond
+      [(not talkable?) ""]
+      [(= talk-count 0) "Talk"]
+      [else (string-append "Talk (" (number->string talk-count) ")")]))
+
+  (define talk-notes-formatted
+    (if (and talkable? (pair? talk-notes-raw))
+        (safe-map
+         (lambda (note)
+           (define nprops (ctx-rec-props note))
+           (define author
+             (or (non-empty-str (flex-ref nprops 'author #f))
+                 (and (hash? note) (non-empty-str (flex-ref note 'author #f)))
+                 "Anonymous"))
+           (define created-at
+             (or (non-empty-str (flex-ref nprops 'created-at #f))
+                 (non-empty-str (flex-ref nprops 'createdAt #f))
+                 (and (hash? note) (non-empty-str (flex-ref note 'created-at #f)))
+                 (and (hash? note) (non-empty-str (flex-ref note 'createdAt #f)))
+                 ""))
+           (define nbody (record-body-prose note))
+           (define nbody-html
+             (if (string=? (str-trim nbody) "")
+                 ""
+                 (rewrite-wiki-hrefs (markdown->html nbody all-things)
+                                     raw-base
+                                     all-things
+                                     rewrite-mode)))
+           (hasheq 'id (val->str (ctx-rec-id note))
+                   'author author
+                   'createdAt created-at
+                   'body nbody
+                   'bodyHtml nbody-html))
+         talk-notes-raw)
+        '()))
+
   (define doc-title
     (if is-home?
         title
@@ -934,7 +1013,13 @@
                   'gallery gallery
                   'hasRevisions (and (not is-home?) (pair? formatted-revisions))
                   'revisionCount (safe-length formatted-revisions)
-                  'revisions formatted-revisions)
+                  'revisions formatted-revisions
+                  'talkable (if talkable? #t #f)
+                  'talkHref talk-href
+                  'talkCount talk-count
+                  'talkLabel talk-label
+                  'hasTalkNotes (if (and talkable? (> talk-count 0)) #t #f)
+                  'talkNotes talk-notes-formatted)
     'xfa (hasheq 'signIn sign-in-href
                  'edit ""
                  'sponsor clean-sponsor

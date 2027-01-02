@@ -30,6 +30,7 @@
         <div class="page-header-row">
           <h1 tal:content="page/title | site/title">Runtime Topology</h1>
           <span class="version-pill" tal:condition="page/versionLabel" tal:content="page/versionLabel">v1</span>
+          <a class="talk-link" href="./talk" tal:condition="page/talkable" tal:attributes="href page/talkHref; aria-label page/talkLabel" tal:content="page/talkLabel">Talk</a>
         </div>
         <p class="site-subtitle" tal:condition="page/updatedLabel" tal:content="page/updatedLabel">Updated 2026-12-09</p>
 
@@ -77,6 +78,21 @@
               <a href="./index.html" tal:attributes="href bl/href" tal:content="bl/title">Getting Started</a>
             </li>
           </ul>
+        </section>
+
+        <section class="page-meta-section talk-notes-section" aria-label="Talk notes" tal:condition="page/hasTalkNotes">
+          <h2>Talk Notes</h2>
+          <ol class="talk-notes-list">
+            <li class="talk-note-item" tal:repeat="note page/talkNotes">
+              <p class="talk-note-meta">
+                <strong tal:content="note/author">Author</strong>
+                <span tal:condition="note/createdAt" tal:content="string: · ${note/createdAt}"> · 2027-01-01</span>
+              </p>
+              <div class="talk-note-body" tal:content="structure note/bodyHtml">
+                <p>Discussion note.</p>
+              </div>
+            </li>
+          </ol>
         </section>
 
         <section class="page-meta-section" tal:condition="page/hasRevisions">

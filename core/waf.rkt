@@ -772,6 +772,9 @@
   (add-rule! "/feed.xml" '("GET" "HEAD" "OPTIONS") '("site" "format") '() 0)
   (add-rule! "/rss.xml" '("GET" "HEAD" "OPTIONS") '("site" "format") '() 0)
   (add-rule! "/p/:slug" '("GET" "HEAD" "OPTIONS") '("format" "site") '() 0)
+  (add-rule! "/p/:slug/talk" '("GET" "HEAD" "POST" "OPTIONS") '("format" "site")
+             '("author" "body" "target-slug" "created-at")
+             max-body-bytes)
 
   (add-rule! "/api/scene" '("GET" "HEAD" "OPTIONS") '("site" "world" "room") '() 0)
   (add-rule! "/api/worlds" '("GET" "HEAD" "OPTIONS") '() '() 0)
@@ -913,6 +916,58 @@
                '("version" "sha256")
                '()
                0))
+
+  ;; 6. Compiler-derived scoped Allow policy route patterns
+  (define allow-policies (world-spec-allow-policies spec))
+  (when (pair? allow-policies)
+    (define (verb->waf-methods verb)
+      (cond
+        [(memq verb '(look examine search)) '("GET" "HEAD" "OPTIONS")]
+        [(eq? verb 'create) '("POST" "OPTIONS")]
+        [(memq verb '(update publish unpublish archive)) '("PUT" "PATCH" "OPTIONS")]
+        [(eq? verb 'delete) '("DELETE" "OPTIONS")]
+        [else '("GET" "HEAD" "OPTIONS")]))
+    (define (safe-scoped-glob->waf-patterns raw-glob)
+      (define trimmed (str-trim (to-str raw-glob)))
+      (cond
+        [(or (string=? trimmed "")
+             (not (str-prefix? trimmed "/"))
+             (str-contains? trimmed "..")
+             (str-contains? trimmed "\\")
+             (str-contains? trimmed "%")
+             (str-contains? trimmed "?")
+             (str-contains? trimmed "#"))
+         '()]
+        [else
+         (define pat (normalize-route-pattern trimmed))
+         (define plen (string-length pat))
+         (cond
+           [(and (>= plen 2) (str-suffix? pat "/*"))
+            (define base (if (= plen 2) "/" (substring pat 0 (- plen 2))))
+            (if (string=? base "/")
+                '()
+                (list base (string-append base "/:path*")))]
+           [(str-contains? pat "*") '()]
+           [(string=? pat "/") '()]
+           [else (list pat)])]))
+    (safe-for-each
+     (lambda (ap)
+       (when (allow-policy-def? ap)
+         (define sc (allow-policy-def-scope ap))
+         (when (and (pair? sc) (eq? (car sc) 'route))
+           (define pats (safe-scoped-glob->waf-patterns (cadr sc)))
+           (define methods (verb->waf-methods (allow-policy-def-verb ap)))
+           (define body-lim (if (or (str-member? "POST" methods)
+                                    (str-member? "PUT" methods)
+                                    (str-member? "PATCH" methods))
+                                max-body-bytes
+                                0))
+           (define fkeys (if (> body-lim 0) all-prop-keys '()))
+           (safe-for-each
+            (lambda (pat)
+              (add-rule! pat methods '("format" "site" "room") fkeys body-lim))
+            pats))))
+     allow-policies))
 
   (define final-routes (sort-route-rules (hash-map rmap (lambda (_k v) v))))
   (define final-scripts (union-sorted-strings waf-default-scripts allowed-scripts))
@@ -1063,11 +1118,18 @@
      (and (= (safe-length req-segs) 1)
           (safe-slug-segment? (car req-segs))
           (str-suffix? (str-downcase (car req-segs)) req-ext))]
-    [(and (= (safe-length pat-segs) 2)
-          (string=? (cadr pat-segs) ":path*"))
-     (and (>= (safe-length req-segs) 2)
-          (string=? (str-downcase (car req-segs)) (str-downcase (car pat-segs)))
-          (safe-static-tail? (cdr req-segs)))]
+    [(and (>= (safe-length pat-segs) 2)
+          (let ([rev (safe-reverse pat-segs)])
+            (string=? (car rev) ":path*")))
+     (define pfx-segs (safe-reverse (cdr (safe-reverse pat-segs))))
+     (define pfx-len (safe-length pfx-segs))
+     (and (> (safe-length req-segs) pfx-len)
+          (let loop-pfx ([ps pfx-segs] [rs req-segs])
+            (cond
+              [(null? ps) (safe-static-tail? rs)]
+              [(string=? (str-downcase (car ps)) (str-downcase (car rs)))
+               (loop-pfx (cdr ps) (cdr rs))]
+              [else #f])))]
     [(not (= (safe-length pat-segs) (safe-length req-segs))) #f]
     [else
      (let loop ([ps pat-segs] [rs req-segs])
@@ -1663,7 +1725,12 @@
     [(string=? pat "/") "/"]
     [(str-contains? pat ":path*")
      (define segs (path->segments pat))
-     (string-append "/" (car segs) "/*")]
+     (define pfx-segs
+       (let loop ([xs segs] [acc '()])
+         (cond
+           [(or (null? xs) (string=? (car xs) ":path*")) (safe-reverse acc)]
+           [else (loop (cdr xs) (cons (car xs) acc))])))
+     (string-append "/" (str-join pfx-segs "/") "/*")]
     [(str-prefix? pat "/:file.")
      (string-append "/*" (substring pat 6))]
     [(str-contains? pat ":")
@@ -1734,7 +1801,14 @@
     [(string=? pat "/") "http.request.uri.path eq \"/\""]
     [(str-contains? pat ":path*")
      (define segs (path->segments pat))
-     (string-append "starts_with(http.request.uri.path, " (cf-quote-str (string-append "/" (car segs) "/")) ")")]
+     (define pfx-segs
+       (let loop ([xs segs] [acc '()])
+         (cond
+           [(or (null? xs) (string=? (car xs) ":path*")) (safe-reverse acc)]
+           [else (loop (cdr xs) (cons (car xs) acc))])))
+     (string-append "starts_with(http.request.uri.path, "
+                    (cf-quote-str (string-append "/" (str-join pfx-segs "/") "/"))
+                    ")")]
     [(str-prefix? pat "/:file.")
      (define ext (substring pat 6))
      (string-append "ends_with(lower(http.request.uri.path), " (cf-quote-str ext) ")")]

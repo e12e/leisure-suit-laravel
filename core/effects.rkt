@@ -338,6 +338,41 @@
                    (world-kind-is-a? spec direct-sym wanted-kind))
               (and t (world-kind-is-a? spec (thing-inst-kind t) wanted-kind))
               (and exp-kind (world-kind-is-a? spec exp-kind wanted-kind))))]
+       [(eq? head 'target-in-room)
+        (let* ([wanted-room (as-sym (cadr cond-expr))]
+               [verb (action-verb act)]
+               [t (resolve-action-thing state act)]
+               [payload-room (or (as-sym (hash-ref payload 'roomId #f))
+                                 (as-sym (hash-ref payload 'room-id #f)))]
+               [effective-room
+                (cond
+                  [(or (eq? verb 'go) (eq? verb 'travel))
+                   (resolve-go-target state (action-direct act))]
+                  [(and t (thing-inst-room-id t))
+                   (thing-inst-room-id t)]
+                  [payload-room payload-room]
+                  [else (world-state-current-room state)])])
+          (eq? effective-room wanted-room))]
+       [(eq? head 'route-matches)
+        (let* ([glob-pat (cadr cond-expr)]
+               [explicit-route
+                (or (let ([r (hash-ref payload 'route #f)])
+                      (and (string? r) (not (string=? (str-trim r) "")) r))
+                    (let ([r (hash-ref payload 'request-path #f)])
+                      (and (string? r) (not (string=? (str-trim r) "")) r))
+                    (let ([r (hash-ref payload 'path #f)])
+                      (and (string? r) (not (string=? (str-trim r) "")) r)))]
+               [t (resolve-action-thing state act)]
+               [room-id (cond
+                          [(and t (thing-inst-room-id t)) (thing-inst-room-id t)]
+                          [(or (eq? (action-verb act) 'go) (eq? (action-verb act) 'travel))
+                           (resolve-go-target state (action-direct act))]
+                          [else (world-state-current-room state)])]
+               [rdef (and room-id (world-room spec room-id))]
+               [room-route (and rdef (room-def-route rdef))])
+          (or (and explicit-route (route-glob-match? glob-pat explicit-route))
+              (and room-route (route-glob-match? glob-pat room-route))
+              #f))]
        [(eq? head 'action-has-target)
         (let ([exp-kind (or (as-sym (hash-ref payload 'expected-kind #f))
                             (as-sym (hash-ref payload 'kind #f)))]

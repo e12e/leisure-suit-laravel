@@ -878,11 +878,12 @@
        [(string=? lw "publishable") (ps-consume! ps) 'publishable]
        [(string=? lw "versioned") (ps-consume! ps) 'versioned]
        [(string=? lw "archivable") (ps-consume! ps) 'archivable]
+       [(string=? lw "talkable") (ps-consume! ps) 'talkable]
        [else
         (ps-fail-at ps ttok
                     (string-append "Unknown trait '" (tok-val ttok) "' for kind '" (words->display kwords) "'."))])]
     [else
-     (ps-fail-at ps ttok "Expected trait name (publishable, versioned, archivable).")]))
+     (ps-fail-at ps ttok "Expected trait name (publishable, versioned, archivable, talkable).")]))
 
 (define (parse-a-decl! ps)
   (define st-tok (ps-consume! ps))

@@ -1,6 +1,7 @@
 #lang racket/base
 
-(require racket/cmdline
+(require json
+         racket/cmdline
          racket/file
          racket/format
          racket/path
@@ -11,13 +12,18 @@
          "../../core/lsl-compiler.rkt"
          "../../core/tal-builtins.rkt"
          "../../core/tal-render.rkt"
+         "../../core/tal-html-parse.rkt"
+         "../../core/tal-context.rkt"
+         "../../core/aria-audit.rkt"
          "../../packs/shop/templates.rkt"
          "../../packs/zengarden/import.rkt"
+         "../../packs/zengarden/render.rkt"
          "../server/http.rkt"
          "../ai/pipeline.rkt"
          (only-in "../../scripts/build-app.rkt"
                   build-lsl-app!
                   load-world-merged-templates
+                  render-static-web-page
                   find-shop-catalog-pack-rel
                   shop-world-spec?)
          "artisan.rkt")
@@ -66,6 +72,7 @@
   (displayln "  route:list [--world file.lsl]     List derived routes and Before/Check middleware" out)
   (displayln "  render:site [--world file.lsl] [--out dir] Render static TAL/METAL HTML5 pages" out)
   (displayln "  theme import-zengarden <css> [--out dir] [--design name] [--author name] [--url url] [--license lic]" out)
+  (displayln "  audit a11y <world.lsl> [--json]   Run structural SXML ARIA audit" out)
   (displayln "  migrate [--db path] [--fresh]     Migrate and seed SQLite world database" out)
   (displayln "  import --from json [--db path]    Import JSON snapshot into SQLite" out)
   (displayln "  export [--db path] [--out json]   Export SQLite world state as portable JSON" out)
@@ -312,6 +319,47 @@
               (length (hash-ref import-res 'assets '())))
      0]))
 
+(define (cmd-audit sub-args world-path out err)
+  (when (or (null? sub-args)
+            (member (car sub-args) '("-h" "--help" "help")))
+    (displayln "Usage: lsl audit a11y <world.lsl> [--json]" out)
+    (set! sub-args '("--help")))
+  (cond
+    [(member (car sub-args) '("-h" "--help" "help")) 0]
+    [(not (string=? (car sub-args) "a11y"))
+     (fprintf err "Unknown audit subcommand: ~a~n" (car sub-args))
+     1]
+    [else
+     (define json? (if (member "--json" (cdr sub-args)) #t #f))
+     (define clean-rest (filter (lambda (a) (not (string=? a "--json"))) (cdr sub-args)))
+     (define-values (pos-world _extra)
+       (extract-positional-world clean-rest world-path '()))
+     (unless (and pos-world (not (string=? (str-trim pos-world) "")))
+       (raise-user-error 'audit "Missing <world.lsl> path."))
+     (define-values (_resolved spec) (compile-world-spec-from-file pos-world err))
+     (define state (make-initial-state spec))
+     (define design-lc (string-downcase (string-trim (or (world-spec-design spec) ""))))
+     (define html
+       (if (or (string=? design-lc "zengarden") (string=? design-lc "zen-garden"))
+           (render-zengarden-page spec state #:css-href "./theme/style.css")
+           (let ([rooms (world-rooms-list spec)]
+                 [things (world-things-list state)])
+             (render-static-web-page spec
+                                    rooms
+                                    things
+                                    things
+                                    builtin-tal-templates
+                                    #:record #f
+                                    #:is-home? #t
+                                    #:interactive? #f))))
+     (define sxml (parse-html->sxml html))
+     (define report (audit-sxml-aria sxml))
+     (if json?
+         (write-json (aria-report->jsexpr report) out)
+         (display (aria-report->spoken-text report) out))
+     (newline out)
+     (if (= (hash-ref report 'errorCount 0) 0) 0 1)]))
+
 (define (run-lsl args
                  #:spec [spec default-world-spec]
                  #:out [out (current-output-port)]
@@ -350,6 +398,8 @@
             (cmd-lsl-serve sub-args world-path out err serve-fn)]
            [(string=? cmd "theme")
             (cmd-theme sub-args out err)]
+           [(string=? cmd "audit")
+            (cmd-audit sub-args world-path out err)]
            [(member cmd '("route:list" "migrate" "import" "export" "tinker" "render:site"))
             (define-values (pos-world remaining-args)
               (extract-positional-world

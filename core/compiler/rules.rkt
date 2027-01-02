@@ -866,6 +866,25 @@
      (define ws (ps-parse-name! ps))
      (and ws (cons ttok ws))]))
 
+(define (parse-allow-scope! ps)
+  (cond
+    [(ps-peek-is? ps 'IN)
+     (define stok (ps-consume! ps))
+     (define rwords (ps-parse-ref-name! ps))
+     (and rwords (list 'room-scope stok rwords))]
+    [(ps-peek-is? ps 'ON)
+     (define stok (ps-consume! ps))
+     (define gtok (ps-expect! ps 'STRING "Expected quoted route glob pattern after 'on' in Allow policy."))
+     (and gtok
+          (let ([pat (str-trim (tok-val gtok))])
+            (if (or (string=? pat "")
+                    (not (str-prefix? pat "/"))
+                    (str-contains? pat "..")
+                    (str-contains? pat "\\"))
+                (ps-fail-at ps gtok "Route scope pattern in Allow policy must start with '/' and must not contain '..' or '\\'.")
+                (list 'route-scope stok pat))))]
+    [else #f]))
+
 (define (parse-allow-stmt! ps)
   (define st-tok (ps-consume! ps)) ; Allow
   (define r0 (parse-allow-role! ps))
@@ -915,22 +934,38 @@
                       [else
                        (when (and (memq 'go vacc) (ps-peek-is? ps 'TO))
                          (ps-consume! ps))
-                       (define t0 (parse-allow-target! ps))
-                       (and t0
-                            (let loop-targets ([tacc (list t0)])
-                              (cond
-                                [(ps-peek-is? ps 'COMMA)
-                                 (ps-consume! ps)
-                                 (when (ps-peek-is? ps 'AND) (ps-consume! ps))
-                                 (define tn (parse-allow-target! ps))
-                                 (and tn (loop-targets (cons tn tacc)))]
-                                [(ps-peek-is? ps 'AND)
-                                 (ps-consume! ps)
-                                 (define tn (parse-allow-target! ps))
-                                 (and tn (loop-targets (cons tn tacc)))]
-                                [(ps-expect! ps 'DOT "Expected '.' after Allow policy.")
-                                 (list 'allow-stmt st-tok (reverse racc) vacc (reverse tacc))]
-                                [else #f])))]))))]
+                       (define (finish-allow! targets)
+                         (define scope-node
+                           (if (or (ps-peek-is? ps 'IN) (ps-peek-is? ps 'ON))
+                               (parse-allow-scope! ps)
+                               'none))
+                         (and scope-node
+                              (ps-expect! ps 'DOT "Expected '.' after Allow policy.")
+                              (list 'allow-stmt
+                                    st-tok
+                                    (reverse racc)
+                                    vacc
+                                    targets
+                                    (if (eq? scope-node 'none) #f scope-node))))
+                       (cond
+                         [(or (ps-peek-is? ps 'IN) (ps-peek-is? ps 'ON))
+                          (finish-allow! (list 'any-target))]
+                         [else
+                          (define t0 (parse-allow-target! ps))
+                          (and t0
+                               (let loop-targets ([tacc (list t0)])
+                                 (cond
+                                   [(ps-peek-is? ps 'COMMA)
+                                    (ps-consume! ps)
+                                    (when (ps-peek-is? ps 'AND) (ps-consume! ps))
+                                    (define tn (parse-allow-target! ps))
+                                    (and tn (loop-targets (cons tn tacc)))]
+                                   [(ps-peek-is? ps 'AND)
+                                    (ps-consume! ps)
+                                    (define tn (parse-allow-target! ps))
+                                    (and tn (loop-targets (cons tn tacc)))]
+                                   [else
+                                    (finish-allow! (reverse tacc))])))])]))))]
            [else #f]))))
 
 (define (parse-to-decl! ps)
@@ -2030,32 +2065,81 @@
       [(eq? rsym 'super-admins) '(flag-is super-admin #t)]
       [else #f]))
 
+  (define (scope-spec-key sc)
+    (cond
+      [(not sc) "global"]
+      [(and (pair? sc) (eq? (car sc) 'room))
+       (string-append "room:" (symbol->string (cadr sc)))]
+      [(and (pair? sc) (eq? (car sc) 'route))
+       (string-append "route:" (cadr sc))]
+      [else "other"]))
+
+  (define (scope-label-suffix sc)
+    (cond
+      [(not sc) ""]
+      [(and (pair? sc) (eq? (car sc) 'room))
+       (define rvec (hash-ref rooms-hash (cadr sc) #f))
+       (string-append " in " (if rvec (vector-ref rvec 0) (symbol->string (cadr sc))))]
+      [(and (pair? sc) (eq? (car sc) 'route))
+       (string-append " on " (cadr sc))]
+      [else ""]))
+
+  (define (scope->cond sc)
+    (cond
+      [(not sc) #f]
+      [(and (pair? sc) (eq? (car sc) 'room))
+       (list 'target-in-room (cadr sc))]
+      [(and (pair? sc) (eq? (car sc) 'route))
+       (list 'route-matches (cadr sc))]
+      [else #f]))
+
+  (define (resolve-allow-scope raw-sc)
+    (cond
+      [(not raw-sc) (values #f #t)]
+      [(eq? (car raw-sc) 'room-scope)
+       (define stok (list-ref raw-sc 1))
+       (define rwords (list-ref raw-sc 2))
+       (define rsym (words->id rwords))
+       (if (hash-has-key? rooms-hash rsym)
+           (values (list 'room rsym) #t)
+           (begin
+             (fail-tok stok (string-append "Unknown room '" (words->display rwords) "' in Allow policy scope."))
+             (values #f #f)))]
+      [(eq? (car raw-sc) 'route-scope)
+       (values (list 'route (list-ref raw-sc 2)) #t)]
+      [else (values #f #t)]))
+
   (when ok?
     (define policy-map (hash))
     (define policy-order-rev '())
-    (define (add-policy! verb ts label roles)
+    (define (add-policy! verb ts label roles scope)
       (define tkey (target-spec-key ts))
-      (define pkey (string-append (symbol->string verb) "|" tkey))
+      (define skey (scope-spec-key scope))
+      (define pkey (string-append (symbol->string verb) "|" tkey "|" skey))
       (if (hash-has-key? policy-map pkey)
           (let ([entry (hash-ref policy-map pkey)])
             (vector-set! entry 3 (union-role-syms (vector-ref entry 3) roles)))
           (begin
             (set! policy-order-rev (cons pkey policy-order-rev))
-            (set! policy-map (hash-set policy-map pkey (vector verb ts label roles))))))
+            (set! policy-map (hash-set policy-map pkey (vector verb ts label roles scope))))))
     (for-each
      (lambda (stmt)
        (when ok?
          (define roles (list-ref stmt 2))
          (define verbs (list-ref stmt 3))
          (define targets (list-ref stmt 4))
-         (for-each
-          (lambda (raw-t)
-            (when ok?
-              (define-values (ts label t-ok?) (resolve-allow-target raw-t))
-              (if (not t-ok?)
-                  (set! ok? #f)
-                  (for-each (lambda (v) (add-policy! v ts label roles)) verbs))))
-          targets)))
+         (define raw-scope (if (> (length stmt) 5) (list-ref stmt 5) #f))
+         (define-values (scope sc-ok?) (resolve-allow-scope raw-scope))
+         (if (not sc-ok?)
+             (set! ok? #f)
+             (for-each
+              (lambda (raw-t)
+                (when ok?
+                  (define-values (ts label t-ok?) (resolve-allow-target raw-t))
+                  (if (not t-ok?)
+                      (set! ok? #f)
+                      (for-each (lambda (v) (add-policy! v ts label roles scope)) verbs))))
+              targets))))
      allow-stmts-raw)
     (when ok?
       (define policy-keys (reverse policy-order-rev))
@@ -2066,12 +2150,14 @@
            (define ts (vector-ref entry 1))
            (define label (vector-ref entry 2))
            (define roles (vector-ref entry 3))
+           (define scope (vector-ref entry 4))
            (define tkey (target-spec-key ts))
+           (define skey (scope-spec-key scope))
            (for-each
             (lambda (pv)
-              (define pv-key (string-append (symbol->string pv) "|" tkey))
+              (define pv-key (string-append (symbol->string pv) "|" tkey "|" skey))
               (unless (hash-has-key? policy-map pv-key)
-                (add-policy! pv ts label roles)))
+                (add-policy! pv ts label roles scope)))
             '(publish unpublish archive))))
        policy-keys)
       (define all-policy-keys (reverse policy-order-rev))
@@ -2082,16 +2168,19 @@
                               (allow-policy-def (vector-ref entry 0)
                                                 (vector-ref entry 1)
                                                 (vector-ref entry 2)
-                                                (vector-ref entry 3)))
+                                                (vector-ref entry 3)
+                                                (vector-ref entry 4)))
                             all-policy-keys)))
-      (define (policy-excluded-preds verb ts)
+      (define (policy-excluded-preds verb ts scope)
         (define acc-rev '())
         (for-each
          (lambda (other-pkey)
            (define other-entry (hash-ref policy-map other-pkey))
            (define other-verb (vector-ref other-entry 0))
            (define other-ts (vector-ref other-entry 1))
-           (when (eq? other-verb verb)
+           (define other-scope (vector-ref other-entry 4))
+           (when (and (eq? other-verb verb)
+                      (equal? other-scope scope))
              (cond
                [(eq? ts 'any)
                 (cond
@@ -2114,7 +2203,7 @@
                      (set! acc-rev (cons (list 'target-is oid) acc-rev)))])])))
          all-policy-keys)
         (reverse acc-rev))
-      (define (wrap-policy-cond base-cond verb ts excl-preds)
+      (define (wrap-policy-cond base-cond verb ts scope excl-preds)
         (define c1
           (if (null? excl-preds)
               base-cond
@@ -2122,9 +2211,11 @@
                                  (car excl-preds)
                                  (cons 'or excl-preds))])
                 (list 'and base-cond (list 'not excl-or)))))
+        (define sc-pred (scope->cond scope))
+        (define c2 (if sc-pred (list 'and sc-pred c1) c1))
         (if (and (eq? verb 'search) (eq? ts 'any) (pair? excl-preds))
-            (list 'and '(action-has-target) c1)
-            c1))
+            (list 'and '(action-has-target) c2)
+            c2))
       (for-each
        (lambda (pkey)
          (define entry (hash-ref policy-map pkey))
@@ -2132,13 +2223,16 @@
          (define ts (vector-ref entry 1))
          (define label (vector-ref entry 2))
          (define roles (vector-ref entry 3))
+         (define scope (vector-ref entry 4))
+         (define sc-suffix (scope-label-suffix scope))
+         (define prio-bonus (if scope 2 0))
          (unless (memq 'anyone roles)
-           (define excl-preds (policy-excluded-preds verb ts))
-           (define cond-401 (wrap-policy-cond '(flag-not authenticated) verb ts excl-preds))
+           (define excl-preds (policy-excluded-preds verb ts scope))
+           (define cond-401 (wrap-policy-cond '(flag-not authenticated) verb ts scope excl-preds))
            (set! counter (+ counter 1))
            (define rid-401 (string->symbol (string-append "rule-" (number->string counter))))
-           (define msg-401 (string-append "Authentication required to " (symbol->string verb) " " label "."))
-           (set! acc (cons (rule-def rid-401 'before verb ts cond-401 (list 'refuse 401 msg-401) 15) acc))
+           (define msg-401 (string-append "Authentication required to " (symbol->string verb) " " label sc-suffix "."))
+           (set! acc (cons (rule-def rid-401 'before verb ts cond-401 (list 'refuse 401 msg-401) (+ 15 prio-bonus)) acc))
            (unless (memq 'users roles)
              (define preds
                (let loop-p ([rs roles] [pacc '()])
@@ -2149,11 +2243,11 @@
              (when (pair? preds)
                (define allowed-pred (if (null? (cdr preds)) (car preds) (cons 'or preds)))
                (define cond-403 (wrap-policy-cond (list 'and '(flag-is authenticated #t) (list 'not allowed-pred))
-                                                  verb ts excl-preds))
-               (define msg-403 (string-append "Insufficient permissions to " (symbol->string verb) " " label "."))
+                                                  verb ts scope excl-preds))
+               (define msg-403 (string-append "Insufficient permissions to " (symbol->string verb) " " label sc-suffix "."))
                (set! counter (+ counter 1))
                (define rid-403 (string->symbol (string-append "rule-" (number->string counter))))
-               (set! acc (cons (rule-def rid-403 'before verb ts cond-403 (list 'refuse 403 msg-403) 14) acc))))))
+               (set! acc (cons (rule-def rid-403 'before verb ts cond-403 (list 'refuse 403 msg-403) (+ 14 prio-bonus)) acc))))))
        all-policy-keys)))
   (and ok? (safe-reverse acc)))
 

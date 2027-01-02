@@ -74,7 +74,8 @@
     [(kind-def? v)
      `(kind-def ,(value->ctor-datum (kind-def-name v))
                 ,(value->ctor-datum (kind-def-parent v))
-                ,(value->ctor-datum (kind-def-properties v)))]
+                ,(value->ctor-datum (kind-def-properties v))
+                ,(value->ctor-datum (kind-def-traits v)))]
     [(relation-def? v)
      `(relation-def ,(value->ctor-datum (relation-def-name v))
                     ,(value->ctor-datum (relation-def-from-kind v))
@@ -143,7 +144,8 @@
      `(allow-policy-def ,(value->ctor-datum (allow-policy-def-verb v))
                         ,(value->ctor-datum (allow-policy-def-target-spec v))
                         ,(value->ctor-datum (allow-policy-def-label v))
-                        ,(value->ctor-datum (allow-policy-def-roles v)))]
+                        ,(value->ctor-datum (allow-policy-def-roles v))
+                        ,(value->ctor-datum (allow-policy-def-scope v)))]
     [(world-spec? v)
      `(make-world-spec ,(value->ctor-datum (world-spec-title v))
                        ,(value->ctor-datum (world-spec-intro v))

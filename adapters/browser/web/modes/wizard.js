@@ -309,6 +309,42 @@ export function renderWizardView(ctx) {
     ? `HTTP ${wizardState.statusCode}: ${wizardState.statusText}`
     : "";
   topPanel.append(statusLine);
+
+  const assistDetails = doc.createElement("details");
+  assistDetails.id = "wizard-author-assistant";
+  assistDetails.className = "article-drawer wizard-assist-drawer";
+  const assistSummary = doc.createElement("summary");
+  assistSummary.textContent = "Authoring Assistant & ARIA Audit";
+  assistDetails.append(assistSummary);
+  const assistSlot = doc.createElement("div");
+  assistSlot.id = "wizard-author-assistant-slot";
+  assistDetails.append(assistSlot);
+  assistDetails.addEventListener("toggle", async () => {
+    if (!assistDetails.open || assistSlot.dataset.mounted === "1") {
+      return;
+    }
+    assistSlot.dataset.mounted = "1";
+    const { renderAuthorAssistantPanel } = await import("../author-assistant.js");
+    renderAuthorAssistantPanel(assistSlot, {
+      doc,
+      getSource: () => String(wizardState.specDraft || blueprint.lslSource || ""),
+      onApplySource: async (nextSrc, summary) => {
+        wizardState.specDraft = nextSrc;
+        if (typeof app?.loadCustomWorld === "function") {
+          const res = await app.loadCustomWorld(nextSrc, "custom");
+          wizardState.compileErrors = Array.isArray(res?.errors) ? res.errors : [];
+          wizardState.compileStatusOk = Boolean(res?.ok);
+          wizardState.compileStatusText = summary || res?.messages?.[0] || "Applied validated patch.";
+        }
+        renderWizardView(ctx);
+      },
+      compileLsl: (src) => app?.compileLsl?.(src) || { ok: false, errors: ["Compiler unavailable."] },
+      formatLsl: (src) => app?.formatLsl?.(src) || { ok: true, formatted: src },
+      getAuditRoot: () => doc.getElementById("browse-view") || doc.body,
+      speakText: (text) => announce?.(text),
+    });
+  });
+  topPanel.append(assistDetails);
   blocks.push(topPanel);
 
   // 1.5 Side-by-Side Live Spec Studio

@@ -439,6 +439,12 @@
   (define stage-links-raw (safe-reverse stage-links-raw-rev))
   (define transclusions-raw (safe-reverse transclusions-raw-rev))
   (define versioned-kinds '())
+  (define kind-traits-hash (hasheq))
+
+  (define (reg-kind-trait! kname tr)
+    (define cur (hash-ref kind-traits-hash kname '()))
+    (unless (memq tr cur)
+      (set! kind-traits-hash (hash-set kind-traits-hash kname (append cur (list tr))))))
 
   (define (kind-has-prop-in-chain? kname pname)
     (let loop ([cur kname] [visited '()])
@@ -458,6 +464,7 @@
        (define traits (list-ref td 3))
        (for-each
         (lambda (tr)
+          (reg-kind-trait! kname tr)
           (cond
             [(eq? tr 'publishable)
              (define def-props
@@ -482,7 +489,9 @@
                               (lambda (pn) (kind-has-prop-in-chain? kname pn)))))]
             [(eq? tr 'versioned)
              (unless (memq kname versioned-kinds)
-               (set! versioned-kinds (append versioned-kinds (list kname))))]))
+               (set! versioned-kinds (append versioned-kinds (list kname))))]
+            [(eq? tr 'talkable)
+             (void)]))
         traits))
      trait-decls-raw)
     #t)
@@ -545,7 +554,10 @@
                                               (symbol->string kn) "'."))
                      (set! ok? #f)]
                     [else
-                     (set! acc (cons (kind-def kn parent (hash-ref kind-props-hash kn '())) acc))
+                     (set! acc (cons (kind-def kn parent
+                                               (hash-ref kind-props-hash kn '())
+                                               (hash-ref kind-traits-hash kn '()))
+                                     acc))
                      (inner (+ k 1))])))))
            (and ok? (safe-reverse acc)))))
 

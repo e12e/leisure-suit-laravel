@@ -805,7 +805,7 @@
   '("text" "number" "boolean" "email" "url" "slug" "date" "markdown"))
 
 (define hl-traits-list
-  '("publishable" "versioned" "archivable"))
+  '("publishable" "versioned" "archivable" "talkable"))
 
 (define hl-role-words-list
   '("anyone" "everyone" "public" "guest" "guests" "anonymous"

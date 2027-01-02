@@ -37,3 +37,4 @@
 | [0033](0033-unified-zero-js-storefront-tal-ssr.md) | Unified Zero-JS Storefront and TAL/METAL SSR Pipeline | Accepted (Superseded in part by [0034](0034-thin-edge-source-packs-and-aot-static-cli.md)) |
 | [0034](0034-thin-edge-source-packs-and-aot-static-cli.md) | Template Pack Extraction, Compiled TAL/METAL, Thin Edge, and Standalone `lsl` CLI | Accepted |
 | [0035](0035-minimal-blog-composable-kinds-and-zengarden-themes.md) | Minimal Blog Defaults, Composable Kinds, and CSS Zen Garden Theme Import | Accepted |
+| [0036](0036-wiki-talk-pages-partial-locks-and-aria-auditor.md) | Wiki Talk Pages, Partial Locks, Multimodal Authoring Patches, and ARIA Auditor | Accepted |

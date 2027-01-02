@@ -196,8 +196,18 @@
           (run-matching-rules as-rules state save-act status messages diffs))
         (values as-ok? as-status as-state as-msgs as-diffs))))
 
+(define (strip-internal-route-key act)
+  (define p (normalize-payload (action-payload act)))
+  (if (hash-has-key? p 'request-path)
+      (action (action-verb act)
+              (action-direct act)
+              (action-indirect act)
+              (hash-remove p 'request-path))
+      act))
+
 (define (execute-action state act)
   (define spec (world-state-spec state))
+  (define co-act (strip-internal-route-key act))
   ;; Phase 1: Before
   (define-values (b-ok? b-status b-state b-msgs b-diffs _b-matched?)
     (run-matching-rules (phase-rules spec 'before) state act 200 '() '()))
@@ -218,7 +228,7 @@
                         (finish-with-every-turn state i-state act i-status i-msgs i-diffs)))
                   ;; Phase 4: Carry out
                   (let-values ([(co-ok? co-status co-state co-msgs co-diffs co-matched?)
-                                (run-matching-rules (phase-rules spec 'carry-out) c-state act c-status c-msgs c-diffs)])
+                                (run-matching-rules (phase-rules spec 'carry-out) c-state co-act c-status c-msgs c-diffs)])
                     (cond
                       [(not co-ok?)
                        (refuse-unchanged state co-status co-msgs act)]
@@ -231,7 +241,7 @@
                              [else (loop (cdr ds))])))
                        (define-values (eff-ok? eff-status eff-state eff-msgs eff-diffs eff-meta)
                          (if (and (eq? (action-verb act) 'update) (not has-update-diff?))
-                             (let ([upd-res (default-carry-out co-state act room-lock-status search-hit-auth-status)])
+                             (let ([upd-res (default-carry-out co-state co-act room-lock-status search-hit-auth-status)])
                                (if (action-result-ok? upd-res)
                                    (values #t
                                            (action-result-status upd-res)
@@ -260,7 +270,7 @@
                                        (refuse-unchanged state r-status r-msgs act eff-meta)
                                        (finish-with-every-turn state r-state act r-status r-msgs r-diffs eff-meta))))))]
                       [else
-                       (let* ([def-res (default-carry-out c-state act room-lock-status search-hit-auth-status)]
+                       (let* ([def-res (default-carry-out c-state co-act room-lock-status search-hit-auth-status)]
                               [def-meta (action-result-meta def-res)]
                               [hint-act (or (hash-ref def-meta 'blocking-act #f) act)]
                               [clean-meta (if (hash-has-key? def-meta 'blocking-act)
@@ -416,7 +426,9 @@
   (define spec (world-state-spec state))
   (define norm-method (normalize-http-method method))
   (define segments (split-http-path path))
-  (define base-payload (hash-set (normalize-payload payload) 'http-route? #t))
+  (define base-payload
+    (hash-set (hash-set (normalize-payload payload) 'http-route? #t)
+              'request-path path))
   (cond
     [(or (null? segments) (> (length segments) 3))
      (refuse-unchanged state 404 (list (string-append "Route not found: " path)))]

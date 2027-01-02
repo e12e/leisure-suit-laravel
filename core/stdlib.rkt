@@ -30,9 +30,15 @@
           (string-append
            "A WikiPage is a kind of content.\n"
            "A WikiPage has a text called title and a unique slug called slug and a markdown called body and a boolean called published.\n"
+           "A WikiPage is talkable.\n"
+           "A TalkNote is a kind of content.\n"
+           "A TalkNote has a text called target-slug and a text called author and a markdown called body and a text called created-at.\n"
+           "Discussion relates one WikiPage to various TalkNotes.\n"
            "Carry out creating a WikiPage: create a WikiPage and say \"Added a new WikiPage to the archive.\".\n"
            "Carry out updating a WikiPage: record revision and say \"Saved new revision of [title of target].\".\n"
-           "Carry out deleting a WikiPage: delete target and say \"Removed WikiPage from the archive.\".\n"))
+           "Carry out deleting a WikiPage: delete target and say \"Removed WikiPage from the archive.\".\n"
+           "Carry out creating a TalkNote: create a TalkNote and say \"Added a note to the talk page.\".\n"
+           "Carry out deleting a TalkNote: delete target and say \"Removed TalkNote from the talk page.\".\n"))
     (cons "corporate-site"
           (string-append
            "A Page is a kind of content.\n"

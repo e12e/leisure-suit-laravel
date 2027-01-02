@@ -579,6 +579,51 @@ export function renderArticleReaderPanel(
   }
   panel.append(backSec);
 
+  // Collapsible Talk Page drawer (ADR 0036: talkable kinds & TalkNote records)
+  const slugForTalk = String(props.slug || slugifyText(titleText || thing.id)).toLowerCase();
+  const talkNotes = allThings.filter((cand) => {
+    if (!cand || String(cand.kind || "").toLowerCase() !== "talknote") return false;
+    const cp = cand.properties && typeof cand.properties === "object" ? cand.properties : {};
+    const tSlug = String(cp["target-slug"] || cp.targetSlug || "").toLowerCase();
+    return tSlug === slugForTalk || tSlug === String(thing.id || "").toLowerCase();
+  });
+  const kindTraits = Array.isArray(scene?.kinds?.[thing.kind]?.traits)
+    ? scene.kinds[thing.kind].traits.map((tr) => String(tr).toLowerCase())
+    : [];
+  const isTalkable =
+    talkNotes.length > 0 ||
+    kindTraits.includes("talkable") ||
+    String(thing.kind || "").toLowerCase() === "wikipage";
+  if (isTalkable) {
+    const talkSec = doc.createElement("details");
+    talkSec.id = "article-talk-drawer";
+    talkSec.className = "article-subsection article-drawer";
+    const talkSummary = doc.createElement("summary");
+    talkSummary.textContent = `Talk Page (${talkNotes.length})`;
+    talkSec.append(talkSummary);
+    if (talkNotes.length === 0) {
+      const emptyTalk = doc.createElement("p");
+      emptyTalk.className = "hint-text";
+      emptyTalk.textContent = `No discussion notes yet for /p/${slugForTalk}/talk.`;
+      talkSec.append(emptyTalk);
+    } else {
+      const ul = doc.createElement("ul");
+      ul.className = "talk-notes-list";
+      for (const note of talkNotes) {
+        const np = note.properties && typeof note.properties === "object" ? note.properties : {};
+        const li = doc.createElement("li");
+        const authorEl = doc.createElement("strong");
+        authorEl.textContent = String(np.author || "Contributor");
+        const bodyEl = doc.createElement("p");
+        bodyEl.textContent = String(np.body || note.description || "");
+        li.append(authorEl, bodyEl);
+        ul.append(li);
+      }
+      talkSec.append(ul);
+    }
+    panel.append(talkSec);
+  }
+
   // Collapsible Revision History drawer
   const revSec = doc.createElement("details");
   revSec.id = "article-revisions-drawer";

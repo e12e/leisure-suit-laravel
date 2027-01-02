@@ -38,6 +38,7 @@
  shop-world-spec?
  find-shop-catalog-pack-rel
  load-world-merged-templates
+ render-static-web-page
  REQUIRED-EXPORTS
  OMITTED-GAME-JS-FILES)
 
@@ -115,6 +116,7 @@
     "lsl-sandbox.js"
     "world-browser.js"
     "zengarden-browser.js"
+    "author-assistant.js"
     "styles/shop.css"
     "styles/sandbox.css"
     "styles/world-browser.css"

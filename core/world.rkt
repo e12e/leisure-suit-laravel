@@ -8,7 +8,8 @@
 (provide
  (all-from-out "strings.rkt")
  (all-from-out "validation.rkt")
- (struct-out kind-def)
+ (except-out (struct-out kind-def) kind-def make-kind-def-raw)
+ (rename-out [make-kind-def kind-def])
  (struct-out relation-def)
  (struct-out hotspot-def)
  (except-out (struct-out room-def) room-def make-room-def-raw)
@@ -19,7 +20,8 @@
  (struct-out understand-def)
  (struct-out transclusion-ref)
  (struct-out stage-link-def)
- (struct-out allow-policy-def)
+ (except-out (struct-out allow-policy-def) allow-policy-def make-allow-policy-def-raw)
+ (rename-out [make-allow-policy-def allow-policy-def])
  (except-out (struct-out world-spec) world-spec make-world-spec-raw)
  (rename-out [make-world-spec world-spec])
  (struct-out world-state)
@@ -52,6 +54,10 @@
  world-kind-is-a?
  world-kind-is-content?
  world-kind-properties
+ world-kind-traits
+ world-kind-talkable?
+ thing-talk-notes
+ route-glob-match?
  validate-props-for-kind
  default-portable-for-kind?
 
@@ -82,7 +88,12 @@
 ;; Core IR & State Structs
 ;; ---------------------------------------------------------------------------
 
-(struct kind-def (name parent properties) #:transparent)
+(struct kind-def (name parent properties traits)
+  #:transparent
+  #:constructor-name make-kind-def-raw)
+
+(define (make-kind-def name parent properties [traits '()])
+  (make-kind-def-raw name parent properties traits))
 (struct relation-def (name from-kind to-kind cardinality) #:transparent)
 (struct hotspot-def (x y w h) #:transparent)
 (struct room-def (id name route description backdrop exits hotspots
@@ -110,7 +121,12 @@
 (struct understand-def (pattern verb direct indirect) #:transparent)
 (struct transclusion-ref (id scope handle site-slug version sha256 room-id) #:transparent)
 (struct stage-link-def (id kind direction from-room-id mount-route handle site-slug target-room) #:transparent)
-(struct allow-policy-def (verb target-spec label roles) #:transparent)
+(struct allow-policy-def (verb target-spec label roles scope)
+  #:transparent
+  #:constructor-name make-allow-policy-def-raw)
+
+(define (make-allow-policy-def verb target-spec label roles [scope #f])
+  (make-allow-policy-def-raw verb target-spec label roles scope))
 
 (struct world-spec (title intro kinds relations rooms initial-things rules initial-room initial-flags
                     subtitle default-mode default-scope theme map-title soundtrack status-kinds
@@ -516,6 +532,254 @@
 
 (define (world-kind-is-content? spec kind-name)
   (world-kind-is-a? spec kind-name 'content))
+
+(define (world-kind-traits spec kind-name)
+  (define cur kind-name)
+  (define seen '())
+  (define acc '())
+  (run-iterative
+   (lambda () (and cur (not (memq cur seen))))
+   (lambda ()
+     (define kd (world-kind-def spec cur))
+     (cond
+       [(not kd)
+        (set! cur #f)]
+       [else
+        (set! seen (cons cur seen))
+        (define trs (kind-def-traits kd))
+        (when (list? trs)
+          (safe-for-each
+           (lambda (tr)
+             (unless (memq tr acc)
+               (set! acc (append acc (list tr)))))
+           trs))
+        (set! cur (kind-def-parent kd))])))
+  acc)
+
+(define (world-kind-talkable? spec kind-name)
+  (if (and spec kind-name (memq 'talkable (world-kind-traits spec kind-name)))
+      #t
+      #f))
+
+(define (talk-val->str v)
+  (cond
+    [(not v) ""]
+    [(string? v) v]
+    [(symbol? v) (symbol->string v)]
+    [(number? v) (number->string v)]
+    [else ""]))
+
+(define (talk-flex-ref h sym [default #f])
+  (cond
+    [(not (hash? h)) default]
+    [(hash-has-key? h sym) (hash-ref h sym)]
+    [else
+     (define s (symbol->string sym))
+     (if (hash-has-key? h s) (hash-ref h s) default)]))
+
+(define (talk-item-props item)
+  (cond
+    [(thing-inst? item) (thing-inst-properties item)]
+    [(hash? item)
+     (define p (talk-flex-ref item 'properties #f))
+     (if (hash? p) p (hasheq))]
+    [else (hasheq)]))
+
+(define (talk-item-id item)
+  (cond
+    [(thing-inst? item) (thing-inst-id item)]
+    [(hash? item) (talk-flex-ref item 'id #f)]
+    [else #f]))
+
+(define (talk-item-kind-sym item)
+  (define raw
+    (cond
+      [(thing-inst? item) (thing-inst-kind item)]
+      [(hash? item) (talk-flex-ref item 'kind #f)]
+      [else #f]))
+  (cond
+    [(symbol? raw) (normalize-id (symbol->string raw))]
+    [(string? raw) (normalize-id raw)]
+    [else #f]))
+
+(define (talk-item-slug item)
+  (cond
+    [(or (thing-inst? item) (hash? item))
+     (define props (talk-item-props item))
+     (define raw
+       (or (let ([s (str-trim (talk-val->str (talk-flex-ref props 'slug #f)))])
+             (and (not (string=? s "")) s))
+           (and (hash? item)
+                (let ([s (str-trim (talk-val->str (talk-flex-ref item 'slug #f)))])
+                  (and (not (string=? s "")) s)))
+           (let ([s (str-trim (talk-val->str (talk-item-id item)))])
+             (and (not (string=? s "")) s))))
+     (if raw (str-downcase raw) "")]
+    [else
+     (str-downcase (str-trim (talk-val->str item)))]))
+
+(define (talk-note-target-slug note)
+  (define props (talk-item-props note))
+  (define raw
+    (or (let ([s (str-trim (talk-val->str (talk-flex-ref props 'target-slug #f)))])
+          (and (not (string=? s "")) s))
+        (let ([s (str-trim (talk-val->str (talk-flex-ref props 'targetSlug #f)))])
+          (and (not (string=? s "")) s))
+        (and (hash? note)
+             (let ([s (str-trim (talk-val->str (talk-flex-ref note 'target-slug #f)))])
+               (and (not (string=? s "")) s)))
+        (and (hash? note)
+             (let ([s (str-trim (talk-val->str (talk-flex-ref note 'targetSlug #f)))])
+               (and (not (string=? s "")) s)))))
+  (if raw (str-downcase raw) ""))
+
+(define (talk-note-created-at note)
+  (define props (talk-item-props note))
+  (str-trim
+   (talk-val->str
+    (or (talk-flex-ref props 'created-at #f)
+        (talk-flex-ref props 'createdAt #f)
+        (and (hash? note) (talk-flex-ref note 'created-at #f))
+        (and (hash? note) (talk-flex-ref note 'createdAt #f))
+        ""))))
+
+(define (thing-talk-notes state-or-things target [spec-arg #f])
+  (define is-state? (world-state? state-or-things))
+  (define spec (or spec-arg (and is-state? (world-state-spec state-or-things))))
+  (define things
+    (cond
+      [is-state? (world-things-list state-or-things)]
+      [(list? state-or-things) state-or-things]
+      [else '()]))
+  (define target-slug (talk-item-slug target))
+  (define target-id-sym
+    (let ([raw (if (or (thing-inst? target) (hash? target)) (talk-item-id target) #f)])
+      (cond
+        [(symbol? raw) raw]
+        [(and (string? raw) (not (string=? (str-trim raw) ""))) (string->symbol (str-trim raw))]
+        [else #f])))
+  (define rel-ids
+    (if (and is-state? target-id-sym)
+        (let ([acc '()])
+          (safe-for-each
+           (lambda (kv)
+             (define pairs (cdr kv))
+             (safe-for-each
+              (lambda (p)
+                (cond
+                  [(eq? (car p) target-id-sym) (set! acc (cons (cdr p) acc))]
+                  [(eq? (cdr p) target-id-sym) (set! acc (cons (car p) acc))]))
+              pairs))
+           (hasheq->alist (world-state-relations state-or-things)))
+          acc)
+        '()))
+  (define matches
+    (safe-filter
+     (lambda (item)
+       (define ksym (talk-item-kind-sym item))
+       (define is-note?
+         (and ksym
+              (or (eq? ksym 'talknote)
+                  (eq? ksym 'talk-note)
+                  (and spec (world-kind-def spec ksym) (world-kind-is-a? spec ksym 'talknote)))))
+       (and is-note?
+            (let ([note-slug (talk-note-target-slug item)]
+                  [nid (talk-item-id item)])
+              (or (and (not (string=? target-slug ""))
+                       (string=? note-slug target-slug))
+                  (and (symbol? nid) (memq nid rel-ids) #t)
+                  (and (string? nid) (not (string=? nid ""))
+                       (memq (string->symbol nid) rel-ids) #t)))))
+     things))
+  (safe-merge-sort
+   matches
+   (lambda (a b)
+     (define ca (talk-note-created-at a))
+     (define cb (talk-note-created-at b))
+     (if (and (not (string=? ca "")) (not (string=? cb "")) (not (string=? ca cb)))
+         (string<=? ca cb)
+         (string<=? (talk-val->str (talk-item-id a))
+                    (talk-val->str (talk-item-id b)))))))
+
+(define (normalize-glob-path raw)
+  (define s (str-downcase (str-trim (talk-val->str raw))))
+  (define q-pos (bounded-find-char s #\? 0))
+  (define no-q (if q-pos (substring s 0 q-pos) s))
+  (cond
+    [(string=? no-q "") ""]
+    [(string=? no-q "/") "/"]
+    [else
+     (define with-slash (if (char=? (string-ref no-q 0) #\/) no-q (string-append "/" no-q)))
+     (define len (string-length with-slash))
+     (if (and (> len 1) (char=? (string-ref with-slash (- len 1)) #\/))
+         (substring with-slash 0 (- len 1))
+         with-slash)]))
+
+(define (route-glob-match? pattern path)
+  (define pat (str-downcase (str-trim (talk-val->str pattern))))
+  (define p (normalize-glob-path path))
+  (cond
+    [(or (string=? pat "") (string=? p "")) #f]
+    [(string=? pat "*") #t]
+    [else
+     (define norm-pat
+       (if (str-prefix? pat "/") pat (string-append "/" pat)))
+     (define pat-len (string-length norm-pat))
+     (define clean-pat
+       (if (and (> pat-len 1) (char=? (string-ref norm-pat (- pat-len 1)) #\/))
+           (substring norm-pat 0 (- pat-len 1))
+           norm-pat))
+     (define clean-len (string-length clean-pat))
+     (cond
+       ;; Trailing /* matches prefix itself (e.g. /ops) and any nested subpath (/ops/foo/bar)
+       [(and (>= clean-len 2)
+             (char=? (string-ref clean-pat (- clean-len 2)) #\/)
+             (char=? (string-ref clean-pat (- clean-len 1)) #\*))
+        (define pfx (if (= clean-len 2) "" (substring clean-pat 0 (- clean-len 2))))
+        (if (string=? pfx "")
+            #t
+            (or (string=? p pfx)
+                (str-prefix? p (string-append pfx "/"))))]
+       ;; Iterative wildcard glob match supporting arbitrary '*'
+       [(not (bounded-find-char clean-pat #\* 0))
+        (string=? clean-pat p)]
+       [else
+        (define plen (string-length p))
+        (define pi 0)
+        (define si 0)
+        (define star-idx -1)
+        (define match-idx 0)
+        (define failed? #f)
+        (run-iterative
+         (lambda () (and (not failed?) (< si plen)))
+         (lambda ()
+           (let inner ([k 0])
+             (when (and (< k 32) (not failed?) (< si plen))
+               (cond
+                 [(and (< pi clean-len) (char=? (string-ref clean-pat pi) #\*))
+                  (set! star-idx pi)
+                  (set! match-idx si)
+                  (set! pi (+ pi 1))
+                  (inner (+ k 1))]
+                 [(and (< pi clean-len)
+                       (char=? (string-ref clean-pat pi) (string-ref p si)))
+                  (set! pi (+ pi 1))
+                  (set! si (+ si 1))
+                  (inner (+ k 1))]
+                 [(>= star-idx 0)
+                  (set! pi (+ star-idx 1))
+                  (set! match-idx (+ match-idx 1))
+                  (set! si match-idx)
+                  (inner (+ k 1))]
+                 [else
+                  (set! failed? #t)])))))
+        (cond
+          [failed? #f]
+          [else
+           (run-iterative
+            (lambda () (and (< pi clean-len) (char=? (string-ref clean-pat pi) #\*)))
+            (lambda () (set! pi (+ pi 1))))
+           (= pi clean-len)])])]))
 
 (define (validate-props-for-kind spec kind-name given-props)
   (validate-props-against-defs (world-kind-properties spec kind-name) given-props))
