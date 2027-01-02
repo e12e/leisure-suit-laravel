@@ -6,4 +6,39 @@
 (provide generated-world-screenshots)
 
 (define generated-world-screenshots
-  (hash))
+  (hash
+   "blog-wiki"
+   (list
+       (cons "./assets/screenshots/blog-wiki/web.webp" "LSL Blog & Wiki — Web View")
+       (cons "./assets/screenshots/blog-wiki/game.webp" "LSL Blog & Wiki — Game View"))
+   "tiny-linkedin"
+   (list
+       (cons "./assets/screenshots/tiny-linkedin/web.webp" "Tiny LinkedIn — Web View")
+       (cons "./assets/screenshots/tiny-linkedin/game.webp" "Tiny LinkedIn — Game View"))
+   "oregon-trail"
+   (list
+       (cons "./assets/screenshots/oregon-trail/web.webp" "The Oregon Trail (1848) — Web View")
+       (cons "./assets/screenshots/oregon-trail/game.webp" "The Oregon Trail (1848) — Game View"))
+   "where-is-larry"
+   (list
+       (cons "./assets/screenshots/where-is-larry/web.webp" "Where in the World Is Larry? — Web View")
+       (cons "./assets/screenshots/where-is-larry/game.webp" "Where in the World Is Larry? — Game View"))
+   "chirper"
+   (list
+       (cons "./assets/screenshots/chirper/web.webp" "Chirper — Web View")
+       (cons "./assets/screenshots/chirper/game.webp" "Chirper — Game View"))
+   "rss-reader"
+   (list
+       (cons "./assets/screenshots/rss-reader/web.webp" "LSL Wire Reader — Web View")
+       (cons "./assets/screenshots/rss-reader/game.webp" "LSL Wire Reader — Game View"))
+   "client-homepage"
+   (list
+       (cons "./assets/screenshots/client-homepage/web.webp" "Northwind Studio — Web View")
+       (cons "./assets/screenshots/client-homepage/game.webp" "Northwind Studio — Game View"))
+   "webapp-tutorial"
+   (list
+       (cons "./assets/screenshots/webapp-tutorial/web.webp" "LSL Web App Workshop — Web View")
+       (cons "./assets/screenshots/webapp-tutorial/game.webp" "LSL Web App Workshop — Game View"))
+   "corporate-wiki"
+   (list
+       (cons "./assets/screenshots/corporate-wiki/web.webp" "Northwind Engineering Handbook — Web View"))))

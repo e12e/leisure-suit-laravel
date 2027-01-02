@@ -1,0 +1,88 @@
+{
+  "blog-wiki": [
+    {
+      "src": "./assets/screenshots/blog-wiki/web.webp",
+      "caption": "LSL Blog & Wiki — Web View"
+    },
+    {
+      "src": "./assets/screenshots/blog-wiki/game.webp",
+      "caption": "LSL Blog & Wiki — Game View"
+    }
+  ],
+  "tiny-linkedin": [
+    {
+      "src": "./assets/screenshots/tiny-linkedin/web.webp",
+      "caption": "Tiny LinkedIn — Web View"
+    },
+    {
+      "src": "./assets/screenshots/tiny-linkedin/game.webp",
+      "caption": "Tiny LinkedIn — Game View"
+    }
+  ],
+  "oregon-trail": [
+    {
+      "src": "./assets/screenshots/oregon-trail/web.webp",
+      "caption": "The Oregon Trail (1848) — Web View"
+    },
+    {
+      "src": "./assets/screenshots/oregon-trail/game.webp",
+      "caption": "The Oregon Trail (1848) — Game View"
+    }
+  ],
+  "where-is-larry": [
+    {
+      "src": "./assets/screenshots/where-is-larry/web.webp",
+      "caption": "Where in the World Is Larry? — Web View"
+    },
+    {
+      "src": "./assets/screenshots/where-is-larry/game.webp",
+      "caption": "Where in the World Is Larry? — Game View"
+    }
+  ],
+  "chirper": [
+    {
+      "src": "./assets/screenshots/chirper/web.webp",
+      "caption": "Chirper — Web View"
+    },
+    {
+      "src": "./assets/screenshots/chirper/game.webp",
+      "caption": "Chirper — Game View"
+    }
+  ],
+  "rss-reader": [
+    {
+      "src": "./assets/screenshots/rss-reader/web.webp",
+      "caption": "LSL Wire Reader — Web View"
+    },
+    {
+      "src": "./assets/screenshots/rss-reader/game.webp",
+      "caption": "LSL Wire Reader — Game View"
+    }
+  ],
+  "client-homepage": [
+    {
+      "src": "./assets/screenshots/client-homepage/web.webp",
+      "caption": "Northwind Studio — Web View"
+    },
+    {
+      "src": "./assets/screenshots/client-homepage/game.webp",
+      "caption": "Northwind Studio — Game View"
+    }
+  ],
+  "webapp-tutorial": [
+    {
+      "src": "./assets/screenshots/webapp-tutorial/web.webp",
+      "caption": "LSL Web App Workshop — Web View"
+    },
+    {
+      "src": "./assets/screenshots/webapp-tutorial/game.webp",
+      "caption": "LSL Web App Workshop — Game View"
+    }
+  ],
+  "corporate-wiki": [
+    {
+      "src": "./assets/screenshots/corporate-wiki/web.webp",
+      "caption": "Northwind Engineering Handbook — Web View"
+    }
+  ]
+}
