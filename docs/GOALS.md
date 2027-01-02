@@ -18,7 +18,7 @@ Local-only `IndexedDB` editing and static hosting are a reliable floor, not the 
 - **Selective, secure feature merges.** Users should be able to share and merge specific improvements—new rooms, mini-games, rules, copy edits, or voiceover packs—from each other's forks after automated compilation, policy-diff, and WAF checks plus a live preview.
 - **Clear moderation boundaries.** Public uploads and community forks need trust tiers, per-user storage quotas, abuse reporting, soft-quarantine, hard takedowns, and immutable revision checkpoints for rollback.
 
-See [ADR 0030: Per-User Sandboxes, Forks, and Secure Feature Merges](adr/0030-user-sandboxes-forks-and-secure-merges.md) for the proposed schema, patch workflow, pre-merge security gate, and moderation model, and [Story & Game Design Document](GAME_DESIGN.md) for how the alley start, creative loft, and bar drinks tour tie everything together.
+See [Master Design Document](DESIGN.md) for the full unified architecture and roadmap, [ADR 0030: Per-User Sandboxes, Forks, and Secure Feature Merges](adr/0030-user-sandboxes-forks-and-secure-merges.md) for the proposed schema, patch workflow, pre-merge security gate, and moderation model, and [Story & Game Design Document](GAME_DESIGN.md) for how the alley start, creative loft, and bar drinks tour tie everything together.
 
 Alongside multi-user sandboxing, standalone production build targets (`--target web` and `--target game` without workbench chrome) remain a parallel prerequisite so published sites and games look like finished standalone products rather than embedded editor views.
 

@@ -2,7 +2,7 @@
 
 - **Status:** Active (implemented in `examples/leftys-crud-bar.lsl`, PR #50, and PR #51)
 - **Date:** 2026-12-31
-- **Related:** [docs/GOALS.md](GOALS.md), [ADR 0022](adr/0022-generic-teleportation-ir-world-hub-and-guest-isolation.md), [ADR 0030](adr/0030-user-sandboxes-forks-and-secure-merges.md), [ADR 0031](adr/0031-xanadu-transclusion-and-stage-linking.md)
+- **Related:** [docs/DESIGN.md](DESIGN.md), [docs/GOALS.md](GOALS.md), [ADR 0022](adr/0022-generic-teleportation-ir-world-hub-and-guest-isolation.md), [ADR 0030](adr/0030-user-sandboxes-forks-and-secure-merges.md), [ADR 0031](adr/0031-xanadu-transclusion-and-stage-linking.md), [ADR 0035](adr/0035-minimal-blog-composable-kinds-and-zengarden-themes.md)
 
 ## 1. High-Concept Story & Setting
 
@@ -123,9 +123,11 @@ All five original design gaps are implemented (PR #50 `827f179` and PR #51 `ec4d
 4. **Standard diegetic terminal pack (Implemented):** Added `spec`, `template`, and `shell` targets in `core/compiler/rules.rkt`, the full-frame 5-tab Terminal in `adapters/browser/web/computer-ui.js`, and `Include "terminal".` in `core/stdlib.rkt` across the 6 project worlds.
 5. **Standalone game-mode chrome (Implemented):** Added `html[data-surface="web|game"]` chrome stripping and `scripts/build-app.rkt` (`mise run build-app`).
 
-**Next UX polish (Milestone C, planned):**
+**Milestone C (Implemented):**
 
-- Unified `1,024`-SKU NextStar webshop storefront with working persistent shopping cart and product detail views.
-- Website-native Wiki (`Overview` landing article, hierarchical page tree sidebar) and Blog (featured lead post, editorial stream) views.
-- First-visit welcome splash screen and dismissible `/alley` turn-0 orientation cue.
-- Hands-on interactive 6-lesson `#lang lsl` browser tutorial runner alongside the 12-chapter reference handbook.
+- Unified `1,024`-SKU NextStar storefront (`packs/shop/`) with zero-JS AOT TAL/METAL rendering, working shopping cart, and product detail views.
+- Website-native Wiki (`Overview` landing article, hierarchical page tree sidebar) and Blog views.
+- First-visit and per-room splash screens with screenshot gallery, zero-JS CSS `:target` lightbox, and automated WebP screenshot capture.
+- Searchable, filterable World Browser and unified interactive 6-lesson `#lang lsl` tutorial world (`examples/webapp-tutorial.lsl`).
+
+For the next phases (ADR 0035–0038), see [docs/DESIGN.md](DESIGN.md).
