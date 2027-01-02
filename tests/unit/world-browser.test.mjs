@@ -227,6 +227,11 @@ test("renderWorldBrowser filters live, handles Open and About, and omits innerHT
     "utf8",
   );
   assert.match(indexHtml, /id="header-worlds-btn"/);
+  assert.match(
+    indexHtml,
+    /id="header-worlds-btn"[\s\S]*?<svg[\s\S]*?<\/svg>[\s\S]*?<\/button>/,
+  );
+  assert.doesNotMatch(indexHtml, /id="open-tutorial-btn"/);
   assert.match(indexHtml, /id="worlds-dialog"/);
   assert.doesNotMatch(indexHtml, /class="action-btn dialog-close-btn"[^>]*>Close</);
 });

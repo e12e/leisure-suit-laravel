@@ -323,7 +323,6 @@ const dom = {
   mediaCaptureBody: document.getElementById("media-capture-body"),
   mediaCaptureCloseBtn: document.getElementById("media-capture-close-btn"),
   splashDialog: document.getElementById("splash-dialog"),
-  openTutorialBtn: document.getElementById("open-tutorial-btn"),
   utilityShowSplashBtn: document.getElementById("utility-show-splash-btn"),
   utilityResetSplashBtn: document.getElementById("utility-reset-splash-btn"),
   edgeSandboxLink: document.getElementById("edge-sandbox-link"),
@@ -2961,10 +2960,6 @@ function setupEventListeners() {
   dom.openVotesBtn?.addEventListener("click", () => {
     closeUtilityDialogIfOpen();
     void appState.voteBoard?.openDialog?.();
-  });
-
-  dom.openTutorialBtn?.addEventListener("click", () => {
-    void openTutorial();
   });
 
   wireUtilitySplashControls({
