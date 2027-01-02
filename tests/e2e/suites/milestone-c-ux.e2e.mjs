@@ -241,7 +241,7 @@ export function registerTests(suite) {
         // Switch to HTML Snapshot and verify zero-JS HTML output.
         await page.clickByMatch(".lsl-sandbox .sandbox-lens-group button", /HTML Snapshot/i);
         await page.waitFor(
-          () => (document.querySelector(".lsl-sandbox .sandbox-export-code")?.textContent || "").includes("<!DOCTYPE html>"),
+          () => (document.querySelector(".lsl-sandbox .sandbox-export-code")?.textContent || "").toLowerCase().includes("<!doctype html>"),
           { timeoutMs: 3000, label: "zero-JS HTML snapshot displayed" },
         );
 

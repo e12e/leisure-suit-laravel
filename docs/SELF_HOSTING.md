@@ -334,4 +334,23 @@ npx --prefix adapters/edge/cloudflare cf workers secrets update LSL_TELEMETRY_PG
 - **Scrubbing:** Secret query parameters (`token`, `key`, `secret`, `code`, `auth`, `password`), `Bearer`/`Basic` tokens, `x-goog-api-key`, `AIza...`, `sk-...`, GitHub PATs, and email addresses are redacted before recording or returning telemetry. Raw client IP addresses, cookies, and `Authorization` headers are omitted.
 - **Dashboard Access:** Sign in as a `super_admin` user and open the **Telemetry & Request Logs** panel (`adapters/browser/web/admin-observability.js`), which fetches `./api/admin/metrics?window=1h|24h|7d` and `./api/admin/logs?status=all|errors|4xx|5xx&routeGroup=...`. Unauthenticated requests return `401` and non-`super_admin` requests return `403`.
 
+---
+
+## 1.0.0 Production Options: Postgres, BYOK Supabase, Static Write Bridge, and Seaside Tickets
+
+- **Native PostgreSQL world storage (ADR 0037):** Pass a `postgres://` or `postgresql://` DSN to `--db`:
+  ```text
+  lsl serve --world my-app.lsl --db "postgres://user:pass@db.example.com:5432/lsl?sslmode=require"
+  ```
+- **BYOK Supabase migration + RLS export (ADR 0037):**
+  ```text
+  lsl export:supabase my-app.lsl --out supabase-schema.sql
+  ```
+- **Static `--target web` write bridge (ADR 0037):** Pass `--api-base https://api.example.com` (or declare `Api endpoint is "https://api.example.com".` inside your `.lsl` file) to emit `write-bridge.json` for zero-JS comment/talk/vote/checkout `<form method="post">` actions.
+- **Seaside halted-session tickets & delimited continuations (ADR 0038):**
+  ```text
+  lsl serve --world my-app.lsl --debug-tickets
+  ```
+  Pass `--allow-host-repl` only on trusted single-tenant self-hosted instances behind `LSL_ADMIN_TOKEN` to enable Tier 2 host Racket REPL evaluation inside live continuations. Multi-tenant Edge deployments enforce fail-closed auth+authz and expose Tier 1 sandboxed declarative `#lang lsl` IR evaluation only.
+
 

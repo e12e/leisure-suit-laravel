@@ -65,7 +65,7 @@
   (define err-v (open-output-string))
   (check-equal? (run-lsl '("--version") #:out out-v #:err err-v) 0)
   (check-equal? (get-output-string err-v) "")
-  (check-true (string-contains? (get-output-string out-v) "lsl 0.1.0"))
+  (check-true (string-contains? (get-output-string out-v) "lsl 1.0.0"))
 
   (define out-bad (open-output-string))
   (define err-bad (open-output-string))

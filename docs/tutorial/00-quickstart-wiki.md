@@ -6,6 +6,27 @@ Every `lsl` code block below is a complete standalone module verified by `script
 
 ---
 
+## 0. Shortest Possible Static Blog (4 Lines + CSS Zen Garden)
+
+With `Include "blog".` defaults (`ADR 0035`), a deployable zero-JS static blog compiles in four lines—automatically synthesizing `Blog Home` at `"/"`, `browse` mode, `all` scope, kebab-case `slug`, and `published true`:
+
+```lsl
+#lang lsl
+Include "blog".
+Design is "zengarden" using "paper-ink.css".
+Welcome is a Post with title "Hello World" and body "Four lines to a deployed static blog.".
+```
+
+Build it into standalone HTML5 + CSS with mandatory footer attribution:
+
+```text
+lsl build blog.lsl --target web --out _site
+```
+
+To import your own CSS Zen Garden theme without bundling third-party assets, run `lsl theme import-zengarden style.css --out theme --design "Name" --author "Author" --url "https://..." --license "CC-BY-NC-SA-3.0"` or open **Zen Garden Themes** in **Build** view.
+
+---
+
 ## 1. Shortest Possible Wiki (`Design is "wikipedia".` + `Include "wiki".`)
 
 `core/lsl-compiler.rkt` provides built-in library packs (`"wiki"`, `"directory"`, `"adventure"`, `"auth"`, `"crud"`, `"publishing"`) and `core/design.rkt` provides design presets (`"wikipedia"`, `"dokuwiki"`, `"c2wiki"`, `"vintage-web-1996"`, `"vintage-crt"`, `"swiss-business"`, `"classic-editorial"`, `"warm-craft"`, `"minimal-studio"`). Writing `Include "wiki".` declares the `WikiPage` content model (`title`, `unique slug`, `markdown body`, `boolean published`) along with create, update (with `record revision`), and delete handlers automatically.

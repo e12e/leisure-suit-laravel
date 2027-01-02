@@ -1,8 +1,8 @@
 # Leisure Suit Laravel — Master Design Document
 
-- **Status:** Active
+- **Status:** Implemented (`1.0.0`)
 - **Date:** 2027-01-02
-- **Baseline:** `main` (`01ec47f`)
+- **Baseline:** `1.0.0` (Phases 1–4 implemented, ADRs `0035`–`0038`)
 - **Related:** [GOALS.md](GOALS.md), [GAME_DESIGN.md](GAME_DESIGN.md), [PLAN.md](../PLAN.md), [README.md](../README.md), [ADR Index](adr/README.md)
 
 This document defines the unified design of *Leisure Suit Laravel* (`#lang lsl`) from core principles and architecture through the authoring, theme, deployment, and debugging systems.
@@ -112,18 +112,18 @@ Portability invariant ([AGENTS.md](../AGENTS.md)): `core/` stays free of `ffi/un
 
 | Capability | Status on `main` | Existing Anchor | Gap to Close |
 | :--- | :--- | :--- | :--- |
-| 3–4 line blog with static deploy | Partial (~20 lines today) | [docs/tutorial/00-quickstart-wiki.md](tutorial/00-quickstart-wiki.md), `core/stdlib.rkt` | Default root room, `browse` mode, `all` scope, auto-slug, and `published true` inside `Include "blog".` (Phase 1 / ADR 0035). |
-| CSS Zen Garden layout + theme import + online browser + footer attribution | Planned (Phase 1) | `core/design.rkt` (12 presets, no Zen Garden skeleton) | Add `packs/zengarden/` HTML5 TAL skeleton, 1–2 small Apache-2.0 example CSS files (no bundled third-party themes), `lsl theme import-zengarden`, online Studio theme browser, and mandatory footer credit (ADR 0035). |
-| Multimodal voice/text -> small LLM -> `#lang lsl` | Partial | [ADR 0027](adr/0027-browser-wasm-intent-translation.md), [ADR 0028](adr/0028-on-device-mesm-tts-consolidation.md) | Extend intent translation to emit validated `#lang lsl` authoring patches (Phase 2 / ADR 0036). |
-| ARIA authoring & auditing for vision-impaired users | Partial | Dual live regions, keyboard shortcuts, `mesm-tts` | Add automated SXML ARIA audit command returning structured spoken/text findings (Phase 2 / ADR 0036). |
-| Anarki-style composable/replaceable concepts | Partial | `kind of content`, `Include "..."` fragments | Enable arbitrary kind refinement (`A WikiPage is a kind of Page.`), trait stacking, and pack overrides (Phase 1 / ADR 0035). |
-| Open/closed wiki with revisions, moderation, partial locks | Partial | `Allow ...` policies, `site_revisions`, `moderation.js` | Add first-class **Talk Pages** (`talkable` trait -> `/p/<slug>/talk`) and route/section-level lock syntax (Phase 2 / ADR 0036). |
-| Game mode for tutorials, education, and games | Implemented | `examples/leftys-crud-bar.lsl`, unified `examples/webapp-tutorial.lsl`, `--target game` | Surface Guest Taps community fork discovery cleanly inside World Browser. |
-| Simple static or dynamic deploy | Implemented | `.github/workflows/lsl-pages.yml`, [ADR 0034](adr/0034-thin-edge-source-packs-and-aot-static-cli.md) | Optional progressive-enhancement API endpoint wiring for static write paths (Phase 3 / ADR 0037). |
-| Shopping cart | Implemented | `packs/shop/`, `examples/nsfw-catalog.lsl`, `nsfw-lsl` (`72–73k req/s` in `e12e/open-letter-web-devs`) | Optional static-plus-API checkout bridge for GitHub Pages stores (Phase 3 / ADR 0037). |
-| Passkey auth + email recovery | Implemented | `adapters/edge/cloudflare/src/edge/auth.js` | Align native Racket server passkey flow with Edge semantics. |
-| SQLite, Postgres, or BYOK Supabase | Partial | SQLite FTS5 in `adapters/server/db.rkt`, D1 on Edge | Add native Postgres runtime adapter and BYOK Supabase migration/RLS compiler target (Phase 3 / ADR 0037). |
-| Seaside resumable continuations + remote REPL + ticket queue + Git patch export | Planned (Phase 4) | Pure IR, MCP (`mcp.js`), ADR 0030 PR export | Add `core/tickets.rkt`, `adapters/server/seaside.rkt`, ticket queue UI/MCP tools, auth+authz-gated two-tier `eval_in_ticket`, and Git patch export (ADR 0038). |
+| 3–4 line blog with static deploy | Implemented | `core/stdlib.rkt`, `core/compiler/emit.rkt`, `tests/test-minimal-blog-and-kinds.rkt` | None (ADR 0035). |
+| CSS Zen Garden layout + theme import + online browser + footer attribution | Implemented | `packs/zengarden/`, `adapters/browser/web/zengarden-browser.js`, `lsl theme import-zengarden` | None (ADR 0035). |
+| Multimodal voice/text -> small LLM -> `#lang lsl` | Implemented | `adapters/ai/author-patch.rkt`, `adapters/browser/web/author-assistant.js`, [ADR 0027](adr/0027-browser-wasm-intent-translation.md), [ADR 0028](adr/0028-on-device-mesm-tts-consolidation.md) | None (ADR 0036). |
+| ARIA authoring & auditing for vision-impaired users | Implemented | `core/aria-audit.rkt`, `lsl audit a11y`, `author-assistant.js` | None (ADR 0036). |
+| Anarki-style composable/replaceable concepts | Implemented | `core/world.rkt`, `core/compiler/emit.rkt`, `tests/test-minimal-blog-and-kinds.rkt` | None (ADR 0035). |
+| Open/closed wiki with revisions, moderation, partial locks | Implemented | `talkable` trait + `TalkNote`, `core/compiler/rules.rkt`, `core/waf.rkt`, `wiki-handbook.html`, `modes/browse-article.js` | None (ADR 0036). |
+| Game mode for tutorials, education, and games | Implemented | `examples/leftys-crud-bar.lsl`, unified `examples/webapp-tutorial.lsl`, `--target game`, Guest Taps filter in `world-browser.js` | None. |
+| Simple static or dynamic deploy | Implemented | `.github/workflows/lsl-pages.yml`, [ADR 0034](adr/0034-thin-edge-source-packs-and-aot-static-cli.md), `core/static-bridge.rkt` (`--api-base`) | None (ADR 0037). |
+| Shopping cart | Implemented | `packs/shop/`, `examples/nsfw-catalog.lsl`, `nsfw-lsl` (`72–73k req/s`), `core/static-bridge.rkt` | None. |
+| Passkey auth + email recovery | Implemented | `adapters/edge/cloudflare/src/edge/auth.js` | Optional native passkey parity for self-hosted VPS. |
+| SQLite, Postgres, or BYOK Supabase | Implemented | `adapters/server/db.rkt`, `core/sql-ddl.rkt`, `adapters/server/pg-db.rkt`, `lsl export:supabase` | None (ADR 0037). |
+| Seaside resumable continuations + remote REPL + ticket queue + Git patch export | Implemented | `core/tickets.rkt`, `adapters/server/seaside.rkt`, `adapters/edge/cloudflare/src/edge/tickets.js`, `adapters/browser/web/tickets-panel.js`, MCP `*_ticket` tools | None (ADR 0038). |
 
 ---
 
@@ -240,7 +240,7 @@ Authenticated owners/admins inspect halted tickets from the CRT Terminal `Ticket
 | Phase | ADR | Deliverables |
 | :--- | :--- | :--- |
 | **Doc Consolidation** | — | Establish `docs/DESIGN.md`, sync [GOALS.md](GOALS.md), [GAME_DESIGN.md](GAME_DESIGN.md), [PLAN.md](../PLAN.md), [README.md](../README.md), and [adr/README.md](adr/README.md). |
-| **Phase 1 — Minimalism & Zen Garden** | [ADR 0035](adr/0035-minimal-blog-composable-kinds-and-zengarden-themes.md) | 4-line `Include "blog".` compiler defaults, auto-slug/published defaults, Anarki-style kind refinement (`A X is a kind of Y.`), `packs/zengarden/` HTML5 TAL skeleton + 1–2 small Apache-2.0 examples, `lsl theme import-zengarden`, online theme browser UI, and mandatory footer attribution. |
-| **Phase 2 — Wiki Talk Pages, Locks & ARIA Audit** | ADR 0036 (planned) | `talkable` trait (`/p/<slug>/talk`), partial route/section locks, multimodal voice/text -> `#lang lsl` patch translator, and `lsl audit a11y` SXML ARIA auditor with spoken summary. |
-| **Phase 3 — Postgres & BYOK Supabase Adapter** | ADR 0037 (planned) | Native Postgres adapter under `adapters/server/`, BYOK Supabase SQL migration + RLS policy compiler target, and optional static-site progressive-enhancement endpoint bridge. |
-| **Phase 4 — Seaside Tickets & Remote REPL** | ADR 0038 (planned) | Pure `core/tickets.rkt` IR, `adapters/server/seaside.rkt` delimited continuation capture/resume, auth+authz-gated two-tier `eval_in_ticket`, CRT Terminal `Tickets` queue, MCP `*_ticket` tools, and Git patch + regression test export. |
+| **Phase 1 — Minimalism & Zen Garden (Implemented, `08e645d`)** | [ADR 0035](adr/0035-minimal-blog-composable-kinds-and-zengarden-themes.md) | 4-line `Include "blog".` compiler defaults, auto-slug/published defaults, Anarki-style kind refinement (`A X is a kind of Y.`), `packs/zengarden/` HTML5 TAL skeleton + 2 Apache-2.0 examples, `lsl theme import-zengarden`, online theme browser UI, and mandatory footer attribution. |
+| **Phase 2 — Wiki Talk Pages, Locks & ARIA Audit (Implemented, `5052bd9`)** | [ADR 0036](adr/0036-wiki-talk-pages-partial-locks-and-aria-auditor.md) | `talkable` trait (`/p/<slug>/talk`), partial route/section locks, multimodal voice/text -> `#lang lsl` patch translator, and `lsl audit a11y` SXML ARIA auditor with spoken summary. |
+| **Phase 3 — Postgres & BYOK Supabase Adapter (Implemented, `86d95cf`)** | [ADR 0037](adr/0037-postgres-supabase-byok-and-static-write-bridge.md) | Native Postgres adapter under `adapters/server/pg-db.rkt`, BYOK Supabase SQL migration + RLS policy compiler (`core/sql-ddl.rkt`, `lsl export:supabase`), and optional static-site progressive-enhancement endpoint bridge (`core/static-bridge.rkt`, `--api-base`). |
+| **Phase 4 — Seaside Tickets & Remote REPL (Implemented, `38a8082`)** | [ADR 0038](adr/0038-seaside-tickets-resumable-continuations-and-remote-repl.md) | Pure `core/tickets.rkt` IR, `adapters/server/seaside.rkt` delimited continuation capture/resume, auth+authz-gated two-tier `eval_in_ticket`, Edge `site_tickets` handler, CRT/Build `Tickets` queue (`tickets-panel.js`), MCP `*_ticket` tools, and Git patch + regression test export. |

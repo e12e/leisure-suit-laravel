@@ -35,7 +35,7 @@
  compile-world-spec-from-file
  run-lsl)
 
-(define lsl-cli-version "0.1.0")
+(define lsl-cli-version "1.0.0")
 
 (define (resolve-cli-world-path raw-path)
   (unless (and (string? raw-path) (not (string=? (str-trim raw-path) "")))

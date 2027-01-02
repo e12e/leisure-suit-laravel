@@ -2,6 +2,7 @@
 
 (require racket/file
          racket/path
+         racket/runtime-path
          rackunit
          "../core/world.rkt"
          "../core/design.rkt"
@@ -9,8 +10,7 @@
          "../core/rulebooks.rkt"
          "../core/actions.rkt")
 
-(define repo-root (simplify-path (build-path (current-directory) ".")))
-(define examples-dir (build-path repo-root "examples"))
+(define-runtime-path examples-dir "../examples")
 
 (test-case "4-line minimal blog compiles with full ADR 0035 defaults"
   (define src

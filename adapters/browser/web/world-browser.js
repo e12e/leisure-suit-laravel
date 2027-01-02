@@ -11,12 +11,16 @@ export const WORLD_FILTER_CATEGORIES = Object.freeze([
   { id: "web-apps", label: "Web Apps" },
   { id: "wikis", label: "Wikis & Docs" },
   { id: "storefronts", label: "Storefronts" },
+  { id: "community", label: "Community (Guest Taps)" },
 ]);
 
 export function classifyWorldCategories(world) {
   const cats = new Set(["all"]);
   if (!world || typeof world !== "object") return Array.from(cats);
   if (world.featured === true) cats.add("featured");
+  if (world.community === true || world.isFork === true || Boolean(world.authorHandle)) {
+    cats.add("community");
+  }
 
   const defaultMode = String(world.defaultMode || "").trim().toLowerCase();
   const design = String(world.design || "").trim().toLowerCase();

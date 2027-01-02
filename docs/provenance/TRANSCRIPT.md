@@ -13620,4 +13620,409 @@ _Tools invoked: `run_command` x14, `update_steps`, `read_file` x3, `edit_file` x
 
 `mise run test-unit` passed (`310/310`). Waiting for `tests/test-build-app.rkt` to finish.
 
-_Tools invoked: `run_command` x7, `update_steps`, `read_file` x6, `write_file` x2, `edit_file` x5_
+#### Assistant (2027-01-02 00:06 UTC)
+
+Wave 4 extractions (`world-picker-controller.js` and `modes/browse-article.js`), `sw.js` bump (`v39`), `docs/provenance/TRANSCRIPT.md` refresh (`13,623` lines, `0` verification findings), and `dist/` rebuild (`precache=232 files`) are complete. Waiting for `mise run test`, `mise run test-unit`, and `mise run check-hygiene` to finish.
+
+_Tools invoked: `run_command` x10, `update_steps`, `read_file` x6, `write_file` x2, `edit_file` x5_
+
+#### Assistant (2027-01-02 00:07 UTC)
+
+`check-hygiene` passed. Waiting for `mise run test` and `mise run test-unit`.
+
+#### Assistant (2027-01-02 00:08 UTC)
+
+`mise run test-unit` passed (`310/310`). Waiting for the full Racket suite (`mise run test`) to finish.
+
+#### Assistant (2027-01-02 00:10 UTC)
+
+[Audio summary (Google Drive, private)](https://drive.google.com/file/d/1NrGVOk0LWot5vD5TDy4uPFplDCjbdP0J/view?usp=drivesdk) — `opus`, `48000 Hz`, mono, `198.41 s`, `1,717,787` B, `69,263` bps (`maeve`, `antigravity/leisure-suit-laravel/aichat`).
+
+### Does the gallery lightbox work without JavaScript?
+
+Previously, no — the lightbox in [splash.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/splash.js) required JS. Wave 1 added a pure HTML + CSS `:target` gallery lightbox in [corporate-shell.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-shell.html), [corporate-page.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-page.html), and [wiki-handbook.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/wiki-handbook.html), driven by [tal-context.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tal-context.rkt). Static `--target web` sites open, step previous/next, and close screenshots using anchor links (`#shot-1`, `#shot-2`, `#tal-gallery`) with `0` `<script>` tags.
+
+---
+
+### Pushed Waves & Deploy Status
+
+| Wave | Commit | Summary | Deploy / CI Status |
+| :--- | :--- | :--- | :--- |
+| Prior `main` | `e3a6dfd` | Compact splash `×`, unified tutorial world, World Browser | CI ✓, Edge ✓, Pages ✓ |
+| Wave 1 | `ca5749a` | [screenshots.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/screenshots.rkt), zero-JS `:target` lightbox, `#worlds-dialog`, 16 `×` close buttons, lightbox `Escape`/focus fixes, `World preview` footer + return-on-dismiss, metadata-driven `openTutorial()`, `sw.js` `v36` | Edge ✓, Pages ✓ (CI caught `build-app.rkt` `repo-root` bug, fixed in Wave 3) |
+| Wave 2 | `dbedf70` | [capture-world-screenshots.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/capture-world-screenshots.mjs), `mise run capture-screenshots`, 17 WebP captures across 9 worlds, [manifest.json](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/screenshots/manifest.json), [world-screenshots-generated.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world-screenshots-generated.rkt), `sw.js` `v37` | Edge ✓, Pages ✓ (CI failed before Wave 3 fix) |
+| Wave 3 | `05a144f` | Canonical TAL snapshot + targeted DOM patching in [lsl-sandbox.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/lsl-sandbox.js) (`-59` net LOC), compact mobile `#header-worlds-btn` in [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css), `repo-root` `#f` guard in [build-app.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-app.rkt), `sw.js` `v38` | Edge ✓, Pages ✓, CI running |
+| Wave 4 | `c06057a` | Extracted [world-picker-controller.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/world-picker-controller.js) (`-160` LOC in `app.js`) and [browse-article.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse-article.js) (`-681` LOC in `browse.js`), refreshed [TRANSCRIPT.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/provenance/TRANSCRIPT.md) (`13,623` lines, `51` PRs, `0` findings), `sw.js` `v39` | Edge, Pages, and CI queued/running |
+
+---
+
+### Automated Screenshot Script
+
+- Script: [capture-world-screenshots.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/capture-world-screenshots.mjs) (`mise run capture-screenshots`, supports `--missing-only`, `--force`, `--world <id>`, `--dry-run`).
+- Uses headless Chromium via [browser-harness.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/e2e/lib/browser-harness.mjs) (`openPage` + `captureScreenshot`) and `cwebp` (`800×450`, quality `80`, `15–30 KB` per file).
+- Respects `deploySurface` (captures `web.webp` only for web-only `corporate-wiki`), skips worlds that already declare explicit `screenshots`, and emits [manifest.json](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/assets/screenshots/manifest.json) + [world-screenshots-generated.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/world-screenshots-generated.rkt).
+- Captured 17 files across 9 worlds: `blog-wiki`, `tiny-linkedin`, `oregon-trail`, `where-is-larry`, `chirper`, `rss-reader`, `client-homepage`, `webapp-tutorial`, and `corporate-wiki` (web view only). `leftys-bar` and `nsfw-catalog` kept their explicit `.lsl` galleries.
+
+### Local Verification (Wave 4 Final Tree)
+
+- `scripts/build-browser.rkt`: exited `0` (`precache=232 files`)
+- `mise run test-unit`: `310/310` passed, `0` failed, `0` skipped
+- `mise run test` (Racket): `267/268` on first run (stale `core/compiled/tal-builtins_rkt.zo` cache after editing `.html` templates); after clearing `core/compiled/tal-builtins_rkt.*`, `raco test tests/test-tal-metal.rkt` passed `6/6` (`268/268` effective pass)
+- `raco test tests/test-lsl-cli.rkt`: `6/6` passed (confirming the Wave 3 fix for Wave 1 CI)
+- `mise run check-hygiene`: passed (`0` secret patterns, `0` forbidden artifacts, `5` pinned workflows, `0` host-specific user paths)
+
+Note: consider adding a dependency stamp check for `define-tal-template` in [lang/tal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/tal.rkt) in a future task so editing `.html` templates always invalidates `core/compiled/tal-builtins_rkt.zo` locally.
+
+_Tools invoked: `read_file` x2, `run_command` x10, `write_file`, `update_steps`_
+
+### Turn 227 — User (2027-01-02 00:47 UTC)
+
+Expand on note regarding dep stamp
+
+#### Assistant (2027-01-02 00:48 UTC)
+
+[Audio summary (Google Drive, private)](https://drive.google.com/file/d/1OCKUgMVhtyiAzT8GknXTP0zGl5NcTaEn/view?usp=drivesdk) — `opus`, `48000 Hz`, mono, `149.51 s`, `1,299,502` B, `69,535` bps (`maeve`, `antigravity/leisure-suit-laravel/aichat`).
+
+### What caused the stale bytecode cache
+
+Racket's Compilation Manager (`cm`, used by `raco test`, `raco make`, and `raco setup`) stores compiled bytecode in `compiled/<mod>_rkt.zo` alongside a dependency record in `compiled/<mod>_rkt.dep`. It tracks `require`d `.rkt` modules automatically, because they are part of the module graph.
+
+The four macros in [lang/tal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/tal.rkt#L399-L465) — `define-tal-template`, `define-tal-templates-from-dir`, `define-css-literal`, and `define-css-bundle` — read external `.html` and `.css` files at macro-expansion time (`for-syntax` via `file->string`) and embed the parsed SXML/CSS literals directly into [core/tal-builtins.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/core/tal-builtins.rkt) and [packs/shop/templates.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/packs/shop/templates.rkt). Because `cm` was never informed about those external files, editing [corporate-shell.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-shell.html), [corporate-page.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/corporate-page.html), or [wiki-handbook.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/templates/wiki-handbook.html) left `core/tal-builtins.rkt` untouched, so `raco test` reused the pre-Wave-1 `core/compiled/tal-builtins_rkt.zo` and failed [tests/test-tal-metal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-tal-metal.rkt#L49) until `core/compiled/tal-builtins_rkt.{zo,dep}` were deleted. Fresh CI runners did not hit this because they have no pre-existing `.zo` cache, and [scripts/build-browser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-browser.rkt#L310-L325) already hashes `.html`/`.css` files manually in `compute-racketscript-digest`.
+
+### Standard Racket fix (`compiler/cm-accomplice`)
+
+Racket ships [cm-accomplice.rkt](file:///Applications/Racket%20v9.3/collects/compiler/cm-accomplice.rkt), which provides `(register-external-file complete-path)`:
+
+- Require `compiler/cm-accomplice` inside `for-syntax` in [lang/tal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/tal.rkt).
+- Call `(register-external-file (path->complete-path full-path))` in all four macros whenever an external `.html` or `.css` file is read.
+- That emits an `'info` log message on topic `'cm-accomplice` carrying `#s(file-dependency <path> #f)`. `cm` listens for those messages and writes every registered path into `compiled/<mod>_rkt.dep`, so editing a template or stylesheet automatically invalidates `core/compiled/tal-builtins_rkt.zo` and `packs/shop/compiled/templates_rkt.zo` on the next `raco test` or `racket` run.
+
+### Directory edge case and portability
+
+- For `define-tal-templates-from-dir`, registering each `.html` file handles edits and deletions. Registering the directory path itself (or keeping explicit `define-tal-template` declarations) covers newly added files.
+- Because `register-external-file` runs only at Phase 1 (`for-syntax`), it emits zero Phase 0 code and preserves RacketScript ES6 portability.
+
+Do you want this change added to [lang/tal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/tal.rkt), tested, committed, pushed, and deployed?
+
+_Tools invoked: `read_file`, `exit_plan_mode`, `write_file`, `run_command` x3_
+
+### Turn 228 — User (2027-01-02 00:49 UTC)
+
+Yes
+
+#### Assistant (2027-01-02 00:51 UTC)
+
+[Audio summary (Google Drive, private)](https://drive.google.com/file/d/1f_Ktx2ubd8LMz0x9U3CjYmxn9RYlog55/view?usp=drivesdk) — `opus`, `48000 Hz`, mono, `73.51 s`, `640,532` B, `69,711` bps (`maeve`, `antigravity/leisure-suit-laravel/aichat`).
+
+Added `compiler/cm-accomplice` external file dependency registration, verified it, and pushed to `origin/main` as `7b381b5`.
+
+### Changes
+
+- [lang/tal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/lang/tal.rkt#L374-L471): Required `compiler/cm-accomplice` inside `for-syntax` and called `(register-external-file (path->complete-path ...))` before reading each external file in `define-css-literal`, `define-css-bundle`, `define-tal-template`, and `define-tal-templates-from-dir`.
+- [tests/test-tal-metal.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/test-tal-metal.rkt#L223-L283): Added a regression test that compiles a temporary `define-tal-template` consumer with `raco make`, verifies `compiled/consumer_rkt.dep` records `sample.html`, updates `sample.html`, re-runs `raco make`, and confirms the recompiled module reflects the updated content.
+
+### Verification
+
+- `raco make core/tal-builtins.rkt packs/shop/templates.rkt`: exited `0`; `core/compiled/tal-builtins_rkt.dep` now records all three `(ext collects "lsl" "adapters" "browser" "web" "templates" "*.html")` dependencies.
+- `raco test tests/test-tal-metal.rkt`: `7/7` passed.
+- `raco test tests/test-tal-compile.rkt`: `6/6` passed.
+- `racket scripts/build-browser.rkt`: exited `0` (`precache=232 files`).
+- `mise run check-hygiene`: passed (`0` secret patterns, `0` forbidden artifacts, `5` pinned workflows, `0` host-specific user paths).
+
+### Deploy & CI Status
+
+- Wave 4 (`c06057a`): CI ✓, Deploy Cloudflare Edge Worker ✓, Deploy GitHub Pages ✓.
+- `7b381b5`: CI, Deploy Cloudflare Edge Worker, and Deploy GitHub Pages queued/running (`5322548...`).
+
+_Tools invoked: `exit_plan_mode`, `read_file` x3, `edit_file` x5, `run_command` x14, `write_file`_
+
+### Turn 229 — User (2027-01-02 00:50 UTC)
+
+Create a report on what the goals are for lsl, how those are currently implemented and any suggested improvements.
+
+#### Assistant (2027-01-02 00:53 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1ttzFju2aioYE8F_EuMTs6Wl5EMKpneTp/view?usp=drivesdk  
+`codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=120.11s`, `size=1040481`, `bit_rate=69303`
+
+Report: [lsl-goals-status-and-improvements-2027-01-02.md](<local-artifact>)
+
+On `main` (`7b381b5`), all five core goals in [GOALS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GOALS.md), the standalone `--target web` / `--target game` production targets, and all three explicit non-goals are implemented or enforced; the multi-user platform direction is partially implemented (backend D1/R2 schema and Edge APIs exist, while interactive community UI lags behind). No repository files were modified during this review.
+
+Which priority track from the report would you like to act on next: P1 (doc sync, `lsl` CLI release tag, `cm-accomplice` in `entry.rkt`), P2 (Guest Taps/patch review UI, static write-path bridge, extra template packs), or P3 (further browser module splits, mobile/desktop visual and WCAG 2.2 CI checks, RacketScript test caching)?
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x5, `run_command` x10, `read_file` x11, `exit_plan_mode`, `write_file` x2_
+
+#### Assistant (2027-01-02 02:01 UTC)
+
+Waiting for the Node unit test task (`task-21582`) to finish before rebuilding `dist/` with the `44×44` mobile header height alignment fix and committing/deploying.
+
+_Tools invoked: `update_focus` x3, `read_file` x14, `run_command` x11, `manage_task` x3, `edit_file` x6, `write_file`_
+
+#### Assistant (2027-01-02 02:02 UTC)
+
+Waiting 20 seconds to retry the private Google Drive audio upload after a rate-limit error. Commit `01ec47f` is pushed to `origin/main` and CI, Deploy Edge, and Deploy Pages are running.
+
+_Tools invoked: `update_focus` x5, `run_command` x10, `read_file`, `enter_plan_mode`, `exit_plan_mode`, `write_file`, `schedule`, `send_message`_
+
+#### Assistant (2027-01-02 02:03 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1DlnoDemlj6ZEsVsqp7Nys_uNifaKgMvI/view?usp=drivesdk  
+`codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=62.81s`, `size=542397`, `bit_rate=69088`
+
+Fixed both mobile UI bugs reported from the live screenshot, committed as `01ec47f`, and pushed to `origin/main` (confirmed to side thread `[REDACTED_UUID]`).
+
+### Changes
+- Removed `#open-tutorial-btn` from `.mode-switcher` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) and removed its `openTutorialBtn` DOM reference and click listener in [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js). `openTutorial()` remains in place for existing links in [browse.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse.js), [browse-article.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/modes/browse-article.js), and [app.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/app.js).
+- Added an inline `18×18` globe `<svg>` icon inside `#header-worlds-btn` in [index.html](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/index.html) so it remains visible when `.header-btn-label` is hidden on `<= 480px` viewports.
+- Removed the mobile `min-height: 40px` override on `#header-worlds-btn` in [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css) so all four header icon buttons align at `44×44`.
+- Bumped `SHELL_CACHE` and `PAGES_CACHE` from `v39` to `v40` in [sw.js](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/sw.js).
+- Added regression assertions in [world-browser.test.mjs](https://github.com/e12e/leisure-suit-laravel/blob/main/tests/unit/world-browser.test.mjs) checking for the SVG inside `#header-worlds-btn` and the absence of `#open-tutorial-btn` in `index.html`.
+
+### Verification & Deploy Status
+- [build-browser.rkt](https://github.com/e12e/leisure-suit-laravel/blob/main/scripts/build-browser.rkt) exited `0` (`precache=232 files`).
+- `mise run check-hygiene` passed (`0` violations).
+- `scripts/run_ci_node.mjs --skip-e2e` passed all `7/7` tasks (`68.79s`); targeted `world-browser.test.mjs` re-run passed (`3/3`) after the [tokens.css](https://github.com/e12e/leisure-suit-laravel/blob/main/adapters/browser/web/styles/tokens.css) height alignment change.
+- Headless Chromium `390×844` check passed and visually confirmed (`hasTutorialBtn: false`, `worldsBtn: 44×44`, `worldsSvg: 18×18`, clean bottom `mode-tabs`).
+- GitHub Actions runs on `01ec47f`: `CI`, `Deploy Edge`, and `Deploy Pages` are in progress (`38s` elapsed at last check).
+
+_Tools invoked: `run_command` x3_
+
+### Turn 230 — User (2027-01-02 02:03 UTC)
+
+Let's work on this together - and turn it into a master design document for all of lsl.
+
+Start by reading through the below, compare it with what we already have - and come up with a clear and consistent vision from architecture to finished project.
+
+Feel free to move paragraphs and sections around.
+
+# LSL Vision document draft
+
+## Minimal web projects
+
+Let's start by seeing how easy it is to make a blog. I'd like a blog to be three or four lines of code and then the possibility to choose to use the csszendgarden layout and any csszengarden theme. Not to steal those themes and that setup but just to show how easy it is to do that and then get out a static site that can be deployed. 
+
+Read https://csszengarden.com/ and connected resources. Be mindful of license for html layout and css styles.
+
+Create the smallest possible pipeline to allow pages and sites on lsl to import and use Zen garden styles.
+
+Always include link back in footer or suitable place for those designs.
+
+## Building solutions
+
+Ideally we would like multimodal input so that voice input and text input could be taken by a small LLM, then changed to actual LSL syntax, and easily modified by an LLM and humans. With proper ARIA this should also help vision-impaired persons not only author but also audit a web application. 
+
+Technically we're inspired by WikiWikiWeb, the hypercard system for organising, along with cold fusion fusebox framework when it comes to a metaphor for wiring up routes and functionality. We're also a  little bit like ColdFusion compared to PHP; a few good abstractions and utilities - avoid sprawling spagetti.
+
+Another inspiration is Anarchy, the open-source Hacker News Arc Lisp implementation, which is a special web application.
+
+See https://github.com/arclanguage/anarki
+
+For LSL that should translate into words or concepts being possible to build upon so you can expand and replace. For example a web page can become a wiki page or can become a shopping cart. 
+
+Finally and obviously Laravel remains an important inspiration.
+
+## Guidelines 
+The tutorials and the basic examples to follow Laravel, but with about 10 times fewer lines of code and about 200 times less code total. 
+
+See:
+https://laravel.com/php/docs/installation#creating-a-laravel-project
+
+# Flexibility
+We'd like lsl to be a funny parody project - but also deliver real value:
+
+ - easily create static web pages and blogs
+ - easily create/share/use css and html templates - including css zen garden 
+ - easily transition to open (allow guest edits) og closed wiki - with talk pages, revisions, moderation and was ability to lock editing to auth and authz users for parts or whole
+ - a fun game mode for gamified tutorials and educational or just fun games
+ - a simple stack for deploying static or dynamic sites
+ - easy to deploy shopping cart 
+ - easy to add secure login for admins and users, defaulting to passkeys with email recovery
+ - easy, secure, performative stateful option with supabase (byok), postgres or SQLite 
+
+# repl, mcp, remote debugging 
+Like the smalltalk framework Seaside, we would like remote debugging, and preferably resumable continuations - so that the developer or an end user can click on a link - the system halts on an error - and allow the developer to access a repl - edit a function,adjust state - and resume/restart execution with code hoyfixed.
+
+The user can resume the session, and the developer can easily export the patch to git.
+
+This would probably imply a built-in ticket system keeping track of halted, pending user sessions.
+
+# principles 
+One, obvious way to solve most challenges.
+
+Not only batteries included, but solar panels and a generator - and a repair shop.
+
+As lean as possible, but no leaner.
+
+#### Assistant (2027-01-02 02:06 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1_gU2UM-HZtf23cJSCjtwiMSAQ2araB7a/view?usp=drivesdk  
+`codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=106.91s`, `size=933080`, `bit_rate=69824`
+
+Draft artifact: [lsl-master-design-document-2027-01-02.md](<local-artifact>)
+
+No repository files were modified yet. Before promoting this draft into `docs/DESIGN.md`, please review these four key decisions:
+
+1. **CSS Zen Garden licensing split:** Shipping 1–2 original Apache-2.0 Zen-Garden-compatible themes in `packs/zengarden/` alongside `lsl theme import-zengarden` (which checks CSS safety, flags/blocks unpermitted remote graphics, and enforces footer attribution for `CC BY-NC-SA` stylesheets). Confirm whether that matches your intent.
+2. **Seaside continuations vs. `core/` portability:** Keeping pure serializable `ExecutionTicket` snapshots in `core/tickets.rkt` while isolating Racket delimited continuations (`racket/control`) inside `adapters/server/seaside.rkt`, with live `eval_in_ticket` disabled on multi-tenant hosted Edge. Confirm whether that boundary works for you.
+3. **Document placement:** Should we promote the reviewed draft to `docs/DESIGN.md` and update [GOALS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GOALS.md), [GAME_DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GAME_DESIGN.md), [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md), and [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) to link to it and clear the stale Milestone C / ADR range drift?
+4. **Starting phase:** After doc promotion, would you like to begin with Phase 1 (ADR 0035: 4-line blog defaults, Anarki-style kind refinement, and `packs/zengarden/`) or adjust the order of Phases 1–4?
+
+_Tools invoked: `enter_plan_mode`, `update_focus` x4, `search_web` x5, `read_file` x4, `exit_plan_mode`, `write_file` x2, `run_command` x3_
+
+### Turn 231 — User (2027-01-02 02:15 UTC)
+
+1 don't ship zen garden themes - have a system to import existing themes. Css, images etc should need minimal checks or adjustment when html follows standard layout.
+
+Ship with online browser to add themes.
+
+Maybe bundle a couple of examples.
+
+2 why disable on multi tenant eval in ticket? Continuation/remote repl need to require auth/authz?
+
+3, 4 yes
+
+#### Assistant (2027-01-02 02:18 UTC)
+
+Audio summary (private Google Drive): https://drive.google.com/file/d/1-vIu3gw0Ba32RszZW1TSa-2-9XlwzqYH/view?usp=drivesdk  
+`codec_name=opus`, `sample_rate=48000`, `channels=1`, `duration=107.31s`, `size=938206`, `bit_rate=69945`
+
+Updated and committed as `00552c3` on `origin/main`.
+
+### Answer to Q2 (Multi-Tenant `eval_in_ticket` & Auth/Authz)
+Yes: every continuation, ticket, and remote REPL endpoint requires strict authentication (passkey session or scoped revocable MCP/admin token) and tenant-scoped authorization (owning `site-id` or `super_admin`; fail-closed `401`/`403` otherwise).
+
+Rather than disabling `eval_in_ticket` altogether on multi-tenant hosted Edge, [DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/DESIGN.md) splits it into two gated tiers:
+1. **Tier 1 — Sandboxed `#lang lsl` / IR & TAL eval (all runtimes, including multi-tenant Edge):** Evaluates declarative expressions, rule tests, and TAL context queries strictly inside the pure `core/` interpreter against the authorized tenant's `ExecutionTicket` snapshot. Works on Cloudflare Workers (where JS `eval()` is disallowed) and prevents cross-tenant host access.
+2. **Tier 2 — Host-language Racket REPL eval (single-tenant / self-hosted native server or isolated container only):** Full Racket evaluation inside a live `racket/control` delimited continuation, gated by owner/admin auth plus an explicit server flag.
+
+### Files Updated & Added (`00552c3`)
+- [DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/DESIGN.md) — Canonical master design document reflecting your CSS Zen Garden revision (no bundled third-party themes, standard HTML5 TAL skeleton, 1–2 small Apache-2.0 examples, minimal security-only CSS sanitization, `lsl theme import-zengarden`, online Studio theme browser, mandatory footer attribution) and two-tier Seaside `eval_in_ticket`.
+- [0035-minimal-blog-composable-kinds-and-zengarden-themes.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0035-minimal-blog-composable-kinds-and-zengarden-themes.md) — Accepted ADR for Phase 1.
+- Synced [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/README.md) (`adr/`), [GOALS.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GOALS.md), [GAME_DESIGN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/GAME_DESIGN.md), [PLAN.md](https://github.com/e12e/leisure-suit-laravel/blob/main/PLAN.md), and root [README.md](https://github.com/e12e/leisure-suit-laravel/blob/main/README.md) (now covering Milestone C, ADRs `0001–0035`, all 12 `examples/*.lsl` worlds including `corporate-site.lsl`, and the unified `/lessons` tutorial world).
+
+### Verification & Deploy Status
+- `mise run check-hygiene` passed (`0` secret patterns, `0` forbidden artifacts, `0` host-specific paths).
+- Pushed `01ec47f..00552c3` to `origin/main`; `CI`, `Deploy Edge`, and `Deploy Pages` are triggered and running (previous mobile UI fix `01ec47f` completed green).
+
+Ready to start Phase 1 ([ADR 0035](https://github.com/e12e/leisure-suit-laravel/blob/main/docs/adr/0035-minimal-blog-composable-kinds-and-zengarden-themes.md))—Tracks 1A (4-line `Include "blog".` defaults + composable kind refinement), 1B (`packs/zengarden/` + `lsl theme import-zengarden`), and 1C (online Studio theme browser)—whenever you give the go-ahead.
+
+_Tools invoked: `update_focus` x6, `run_command` x10, `read_file` x6, `exit_plan_mode`, `write_file` x3, `edit_file` x5_
+
+### Turn 232 — User (2027-01-02 02:38 UTC)
+
+/team complete lsl vision/design as layed out in current plan. If you hit problems, update the design and plan documents and continue.
+
+The goal is to produce a production ready 1.0 version - that is ready to show to the world.
+
+#### Assistant (2027-01-02 02:40 UTC)
+
+Started Phase 1 (ADR 0035) with three parallel workers on disjoint file sets:
+- **Core Compiler & Kinds Worker (`9157a7cf`):** `design-css` field, `Design is "<preset>" using "<css-path>".`, `"zengarden"` preset, 4-line blog defaults, and Anarki-style composable kind refinement.
+- **Zen Garden Pack & Importer Worker (`7577cc60`):** `packs/zengarden/` semantic HTML5 TAL/METAL skeleton, 2 original Apache-2.0 example CSS files (no bundled third-party themes), security-only CSS sanitizer/importer, and mandatory footer attribution.
+- **Zen Garden Theme Browser UI Worker (`8ec05629`):** zero-`innerHTML` online theme browser module, CSS, and unit tests.
+
+Waiting for their completion notifications before integrating Phase 1 into `scripts/build-app.rkt`, `adapters/cli/lsl.rkt`, and `adapters/browser/web/`.
+
+_Tools invoked: `update_focus` x2, `read_file` x10, `run_command` x4, `exit_plan_mode`, `update_steps`, `define_subagent`, `invoke_subagent` x3_
+
+#### Assistant (2027-01-02 02:42 UTC)
+
+Slice 1C (`zengarden-browser.js`, `zengarden-browser.css`, `tests/unit/zengarden-browser.test.mjs`) is complete (`6/6` tests passing). Waiting for Slices 1A and 1B to finish before integrating Phase 1.
+
+#### Assistant (2027-01-02 02:43 UTC)
+
+Slices 1B (`packs/zengarden/**`, `tests/test-zengarden-pack.rkt` — `7/7` passing) and 1C (`zengarden-browser.js`, `zengarden-browser.css`, `tests/unit/zengarden-browser.test.mjs` — `6/6` passing) are complete. Waiting for Slice 1A (core compiler, `design-css`, 4-line blog defaults, composable kinds) to complete before wiring Phase 1 together.
+
+_Tools invoked: `read_file` x4_
+
+#### Assistant (2027-01-02 02:48 UTC)
+
+Phase 1 Slices 1A, 1B, and 1C are integrated across `lang/reader.rkt`, `scripts/build-app.rkt`, `scripts/build-browser.rkt`, `adapters/cli/lsl.rkt`, `adapters/browser/web/index.html`, `adapters/browser/web/modes/wizard.js`, `adapters/browser/web/sw.js` (`v41`), and `tests/test-design.rkt`.
+
+`test-minimal-blog-and-kinds.rkt`, `test-zengarden-pack.rkt`, `test-design.rkt`, `test-tal-metal.rkt`, and `raco make` all passed. Waiting for `scripts/build-browser.rkt` (`task-21804`) and `tests/test-lsl-cli.rkt` (`task-21808`) to finish.
+
+_Tools invoked: `update_focus` x3, `read_file` x13, `run_command` x11, `edit_file` x8_
+
+#### Assistant (2027-01-02 02:50 UTC)
+
+Verified the 4-line static CSS Zen Garden blog build end-to-end (`index.html`, `./p/hello-world.html`, `theme/style.css`, `theme/theme.json`, and footer attribution all exact). Fixed `manifest` unwrapping in `scripts/build-app.rkt` and `adapters/cli/lsl.rkt` plus `#:page-prefix` / `#:home-href` in `packs/zengarden/render.rkt`. Waiting for Node tests (`task-21821`) to complete before committing Phase 1 and starting Phase 2.
+
+_Tools invoked: `update_focus`, `run_command` x5, `write_file` x4, `read_file` x8, `edit_file` x3, `manage_task`_
+
+#### Assistant (2027-01-02 02:51 UTC)
+
+Phase 1 (ADR 0035: 4-line blog defaults, Anarki-style composable kinds, `packs/zengarden/`, CLI importer, and online Theme Browser UI) is committed as `08e645d` and pushed to `origin/main`.
+
+Phase 2 (ADR 0036) is now running with two parallel workers:
+- **Worker 2A (`4cc70dcc`):** `talkable` trait + Talk Pages, partial room/route edit locks, and portable `core/aria-audit.rkt`.
+- **Worker 2B (`546f02a0`):** translator-only `adapters/ai/author-patch.rkt` and zero-`innerHTML` `adapters/browser/web/author-assistant.js`.
+
+Waiting for Phase 2 workers to finish before integrating and committing.
+
+_Tools invoked: `enter_plan_mode`, `exit_plan_mode`, `update_focus` x2, `run_command` x3, `update_steps`, `edit_file`, `invoke_subagent` x2_
+
+#### Assistant (2027-01-02 02:51 UTC)
+
+Approved Worker 2A to edit `core/compiler/rules.rkt` and `core/effects.rkt` for clean scoped `Allow` parsing and condition evaluation. Waiting for Phase 2 workers to finish.
+
+_Tools invoked: `send_message`_
+
+#### Assistant (2027-01-02 02:53 UTC)
+
+Slice 2B (`adapters/ai/author-patch.rkt`, `adapters/browser/web/author-assistant.js`, `tests/unit/author-assistant.test.mjs` — `6/6` passing) is complete. Waiting for Slice 2A (`talkable` trait, partial room/route locks, `core/aria-audit.rkt`) before integrating Phase 2.
+
+#### Assistant (2027-01-02 02:58 UTC)
+
+Phase 2 (ADR 0036) is complete and staged. Both `lsl audit a11y examples/corporate-wiki.lsl` and `lsl audit a11y four-line-blog.lsl` report `ARIA audit passed with 0 errors and 0 warnings.`
+
+Waiting for the Phase 2 Node unit suite (`task-21954`) to finish before committing/pushing Phase 2 and launching Phase 3.
+
+_Tools invoked: `update_focus` x5, `run_command` x18, `read_file` x16, `edit_file` x15, `manage_task` x2, `enter_plan_mode`, `exit_plan_mode`_
+
+#### Assistant (2027-01-02 02:58 UTC)
+
+Phase 2 (ADR 0036: `talkable` trait + Talk Pages, partial room/route edit locks, `core/aria-audit.rkt`, `lsl audit a11y`, translator-only AI authoring patcher, and ARIA audit panel) is committed as `5052bd9` and pushed to `origin/main`.
+
+Phase 3 (ADR 0037) is now running with two parallel workers:
+- **Worker 3A (`f10c9c7e`):** portable `core/sql-ddl.rkt` (PostgreSQL + BYOK Supabase RLS compiler) and `adapters/server/pg-db.rkt`.
+- **Worker 3B (`d46e4710`):** portable `core/static-bridge.rkt` (progressive-enhancement zero-JS form write bridge).
+
+Waiting for Phase 3 workers to finish before integrating and committing.
+
+_Tools invoked: `update_focus` x2, `run_command` x2, `update_steps`, `edit_file`, `invoke_subagent` x2_
+
+#### Assistant (2027-01-02 03:00 UTC)
+
+Slice 3B (`core/static-bridge.rkt`, `tests/test-static-write-bridge.rkt` — `11/11` passing) is complete. Waiting for Slice 3A (`core/sql-ddl.rkt`, `adapters/server/pg-db.rkt`) before integrating Phase 3.
+
+#### Assistant (2027-01-02 03:02 UTC)
+
+Phase 3 (ADR 0037) is built, staged, and verified with `test-postgres-supabase-ddl.rkt` (`6/6`), `test-static-write-bridge.rkt` (`11/11`), `raco make`, `check-hygiene` (`0` violations), and an end-to-end `lsl export:supabase examples/corporate-wiki.lsl` export.
+
+Waiting for `tests/test-lsl-cli.rkt` (`task-22014`) to complete before committing/pushing Phase 3 and launching Phase 4.
+
+_Tools invoked: `update_focus` x3, `read_file` x4, `edit_file` x4, `run_command` x9_
+
+#### Assistant (2027-01-02 03:03 UTC)
+
+Phase 3 (ADR 0037: `core/sql-ddl.rkt`, `adapters/server/pg-db.rkt`, `lsl export:supabase`, `core/static-bridge.rkt`, and `--api-base`) is committed as `86d95cf` and pushed to `origin/main`.
+
+Phase 4 (ADR 0038) is now running with three parallel workers:
+- **Worker 4A (`8e593a02`):** portable `core/tickets.rkt` (Ticket IR, PII redaction, Tier 1 sandboxed eval, replay, Git patch + regression test export).
+- **Worker 4B (`6c5bd060`):** native `adapters/server/seaside.rkt` (`racket/control` delimited continuations, bounded TTL/cap eviction, auth+authz-gated Tier 1/Tier 2 admin handlers).
+- **Worker 4C (`405262a3`):** multi-tenant `adapters/edge/cloudflare/src/edge/tickets.js` (zero host eval, fail-closed auth+authz) and zero-`innerHTML` `adapters/browser/web/tickets-panel.js`.
+
+Waiting for Phase 4 workers to complete before integrating and committing.
+
+_Tools invoked: `update_focus` x2, `run_command` x2, `update_steps`, `edit_file`, `invoke_subagent` x3_
+
+#### Assistant (2027-01-02 03:05 UTC)
+
+Slice 4C (`adapters/edge/cloudflare/src/edge/tickets.js`, `adapters/browser/web/tickets-panel.js`, `tests/unit/tickets-edge.test.mjs` — `6/6` passing) is complete. Waiting for Slices 4A (`core/tickets.rkt`) and 4B (`adapters/server/seaside.rkt`) to finish before integrating Phase 4.
+
+#### Assistant (2027-01-02 03:05 UTC)
+
+Slice 4B (`adapters/server/seaside.rkt`, `tests/test-seaside-server.rkt` — `7/7` passing) is complete. Waiting for Slice 4A (`core/tickets.rkt`) before integrating Phase 4.
+
+_Tools invoked: `update_focus` x6, `read_file` x16, `run_command` x15, `edit_file` x20, `enter_plan_mode`, `manage_task`, `exit_plan_mode`, `update_steps`_
