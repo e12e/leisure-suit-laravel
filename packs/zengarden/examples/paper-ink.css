@@ -1,0 +1,164 @@
+/*
+ * Paper & Ink — Original CSS Zen Garden example stylesheet.
+ * Copyright 2027 leisure-suit-laravel contributors.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+:root {
+  --paper: #f7f3ea;
+  --surface: #efe9dc;
+  --ink: #1f1c18;
+  --muted: #5f584d;
+  --rule: #c8beaa;
+  --accent: #8b3a2b;
+  --serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#css-zen-garden {
+  margin: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.page-wrapper {
+  max-width: 66rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 3.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(14rem, 1fr);
+  grid-template-areas:
+    "intro intro"
+    "main sidebar";
+  gap: 2rem 2.75rem;
+}
+
+#zen-intro {
+  grid-area: intro;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 1.5rem;
+}
+
+#zen-intro header h1 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+#zen-intro header h2 {
+  margin: 0.4rem 0 0;
+  font-family: var(--sans);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--accent);
+}
+
+#zen-intro .summary,
+#zen-intro .preamble {
+  margin-top: 1rem;
+  max-width: 60ch;
+  color: var(--muted);
+}
+
+#zen-supporting {
+  grid-area: main;
+}
+
+#zen-supporting article,
+#zen-supporting .explanation {
+  margin-bottom: 2rem;
+  padding-bottom: 1.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+#zen-supporting h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.45rem;
+  line-height: 1.25;
+}
+
+#zen-supporting a,
+.sidebar a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.16em;
+}
+
+#zen-supporting a:focus-visible,
+.sidebar a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.zen-entry-meta {
+  margin: 0 0 0.75rem;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+footer {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.sidebar {
+  grid-area: sidebar;
+}
+
+.sidebar .wrapper {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  padding: 1.15rem 1.25rem;
+}
+
+.sidebar h3 {
+  margin: 0 0 0.5rem;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.sidebar ul {
+  margin: 0 0 1.25rem;
+  padding-left: 1rem;
+}
+
+.sidebar li {
+  margin-bottom: 0.35rem;
+}
+
+.extra1 {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+@media (max-width: 780px) {
+  .page-wrapper {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "intro"
+      "main"
+      "sidebar";
+  }
+}

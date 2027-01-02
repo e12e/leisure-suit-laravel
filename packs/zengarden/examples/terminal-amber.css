@@ -1,0 +1,162 @@
+/*
+ * Terminal Amber — Original CSS Zen Garden example stylesheet.
+ * Copyright 2027 leisure-suit-laravel contributors.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+:root {
+  --crt-bg: #12100d;
+  --crt-panel: #1b1711;
+  --crt-ink: #f0b35e;
+  --crt-bright: #ffd996;
+  --crt-muted: #b08548;
+  --crt-border: #4d3b21;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+#css-zen-garden {
+  margin: 0;
+  padding: 0;
+  background: var(--crt-bg);
+  color: var(--crt-ink);
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.page-wrapper {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.3fr);
+  grid-template-areas:
+    "intro intro"
+    "sidebar main";
+  gap: 1.5rem 2rem;
+}
+
+#zen-intro {
+  grid-area: intro;
+  background: var(--crt-panel);
+  border: 1px solid var(--crt-border);
+  padding: 1.25rem 1.5rem;
+}
+
+#zen-intro header h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 3.2vw, 2.4rem);
+  color: var(--crt-bright);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#zen-intro header h2 {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--crt-muted);
+}
+
+#zen-intro .summary,
+#zen-intro .preamble {
+  margin-top: 0.85rem;
+  color: var(--crt-ink);
+}
+
+#zen-supporting {
+  grid-area: main;
+}
+
+#zen-supporting article,
+#zen-supporting .explanation {
+  background: var(--crt-panel);
+  border: 1px solid var(--crt-border);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+#zen-supporting h3 {
+  margin: 0 0 0.5rem;
+  color: var(--crt-bright);
+  font-size: 1.2rem;
+}
+
+#zen-supporting a,
+.sidebar a {
+  color: var(--crt-bright);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+#zen-supporting a:focus-visible,
+.sidebar a:focus-visible {
+  outline: 2px solid var(--crt-bright);
+  outline-offset: 2px;
+}
+
+.zen-entry-meta {
+  margin: 0 0 0.75rem;
+  font-size: 0.82rem;
+  color: var(--crt-muted);
+}
+
+footer {
+  margin-top: 1.5rem;
+  padding: 0.9rem 1.25rem;
+  border: 1px solid var(--crt-border);
+  background: var(--crt-panel);
+  font-size: 0.8rem;
+  color: var(--crt-muted);
+}
+
+.sidebar {
+  grid-area: sidebar;
+}
+
+.sidebar .wrapper {
+  background: var(--crt-panel);
+  border: 1px solid var(--crt-border);
+  padding: 1rem 1.2rem;
+}
+
+.sidebar h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--crt-bright);
+}
+
+.sidebar ul {
+  list-style: square;
+  margin: 0 0 1.15rem;
+  padding-left: 1.1rem;
+}
+
+.sidebar li {
+  margin-bottom: 0.35rem;
+}
+
+.extra1 {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 217, 150, 0.025) 0px,
+    rgba(255, 217, 150, 0.025) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+@media (max-width: 780px) {
+  .page-wrapper {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "intro"
+      "main"
+      "sidebar";
+  }
+}

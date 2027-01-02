@@ -3,7 +3,7 @@
 (require rackunit
          "../core/design.rkt")
 
-(test-case "canonical-design-keys covers all 12 design presets across wiki, vintage, and business"
+(test-case "canonical-design-keys covers all 13 design presets across wiki, vintage, and business"
   (check-equal?
    canonical-design-keys
    '("wikipedia"
@@ -17,13 +17,15 @@
      "classic-editorial"
      "warm-craft"
      "minimal-studio"
-     "catalog-store"))
+     "catalog-store"
+     "zengarden"))
   (check-not-false (member "clean-business" all-design-preset-keys))
   (check-not-false (member "corporate-swiss" all-design-preset-keys))
   (check-not-false (member "corporate-editorial" all-design-preset-keys))
   (check-not-false (member "editorial" all-design-preset-keys))
   (check-not-false (member "workgroups-catalog" all-design-preset-keys))
-  (check-not-false (member "storefront" all-design-preset-keys)))
+  (check-not-false (member "storefront" all-design-preset-keys))
+  (check-not-false (member "zen-garden" all-design-preset-keys)))
 
 (test-case "resolve-design-preset normalizes case, whitespace, and legacy aliases"
   (check-equal? (canonical-design-key "Wikipedia") "wikipedia")

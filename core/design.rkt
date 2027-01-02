@@ -318,7 +318,23 @@
                  "#0d1117" "#161b22" "#1f2630" "#f1f5f9" "#94a3b8" "#303a48"
                  "#2dd4bf" "#5eead4")
     (make-chrome "storefront-grid" #:breadcrumbs? #t #:nav-style "top-bar")
-    '("workgroups-catalog" "storefront"))))
+    '("workgroups-catalog" "storefront"))
+
+   (design-preset
+    "zengarden"
+    "CSS Zen Garden"
+    "business"
+    "editorial"
+    "zengarden"
+    "browse"
+    "all"
+    (make-typography SERIF-STACK SANS-STACK MONO-STACK "68ch")
+    (make-tokens "#f7f6f2" "#ffffff" "#efede7" "#1d1d1b" "#57554e" "#d4d0c5"
+                 "#2f5d50" "#2f5d50"
+                 "#121311" "#1a1c19" "#232622" "#f2f1ec" "#b4b0a3" "#383c35"
+                 "#7cc4ad" "#9ad6c2")
+    (make-chrome "zengarden" #:nav-style "top-bar")
+    '("zen-garden"))))
 
 (define canonical-design-keys
   (safe-map design-preset-key design-presets))

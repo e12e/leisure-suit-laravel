@@ -181,6 +181,53 @@ export function renderWizardView(ctx) {
     });
     tmplBtns.append(dinerBtn);
   }
+  const zgBtn = doc.createElement("button");
+  zgBtn.type = "button";
+  zgBtn.id = "wizard-zengarden-themes-btn";
+  zgBtn.className = "action-btn template-btn";
+  zgBtn.textContent = "Zen Garden Themes";
+  zgBtn.addEventListener("click", async () => {
+    const dlg = doc.getElementById("zengarden-dialog");
+    const slot = doc.getElementById("zengarden-browser-slot");
+    const closeBtn = doc.getElementById("zengarden-close-btn");
+    if (!dlg || !slot) {
+      return;
+    }
+    const { renderZenGardenBrowser } = await import("../zengarden-browser.js");
+    renderZenGardenBrowser(slot, {
+      doc,
+      onClose: () => dlg.close?.(),
+      onApplyTheme: async (theme) => {
+        const cssPath =
+          theme.bundled && theme.cssUrl
+            ? theme.cssUrl.replace(/^\.\//, "")
+            : `theme/${String(theme.id || "style").replace(/[^a-z0-9_-]+/gi, "-")}.css`;
+        const escapedCss = cssPath.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        const nextLine = `Design is "zengarden" using "${escapedCss}".`;
+        const raw = String(wizardState.specDraft || blueprint.lslSource || "");
+        const lines = raw.split(/\r?\n/);
+        const withoutDesign = lines.filter((ln) => !ln.trim().toLowerCase().startsWith("design is "));
+        const insertAt = withoutDesign[0]?.trim().toLowerCase().startsWith("#lang ") ? 1 : 0;
+        withoutDesign.splice(insertAt, 0, nextLine);
+        wizardState.specDraft = withoutDesign.join("\n");
+        wizardState.statusOk = true;
+        wizardState.statusText = `Selected Zen Garden theme "${theme.design}". ${theme.attribution?.text || ""}`.trim();
+        dlg.close?.();
+        renderWizardView(ctx);
+        if (typeof announce === "function") {
+          announce(wizardState.statusText);
+        }
+      },
+    });
+    if (closeBtn && !closeBtn.dataset.zgWired) {
+      closeBtn.dataset.zgWired = "1";
+      closeBtn.addEventListener("click", () => dlg.close?.());
+    }
+    if (typeof dlg.showModal === "function" && !dlg.open) {
+      dlg.showModal();
+    }
+  });
+  tmplBtns.append(zgBtn);
   tmplSection.append(tmplBtns);
   if (isServer) {
     const serverNote = doc.createElement("p");

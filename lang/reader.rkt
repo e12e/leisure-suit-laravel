@@ -173,7 +173,8 @@
                        ,(value->ctor-datum (world-spec-allow-policies v))
                        ,(value->ctor-datum (world-spec-splash v))
                        ,(value->ctor-datum (world-spec-templates-dir v))
-                       ,(value->ctor-datum (world-spec-template-pack v)))]
+                       ,(value->ctor-datum (world-spec-template-pack v))
+                       ,(value->ctor-datum (world-spec-design-css v)))]
     [(hash? v)
      (define pairs
        (sort (hash->list v)

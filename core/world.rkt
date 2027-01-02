@@ -116,7 +116,7 @@
                     subtitle default-mode default-scope theme map-title soundtrack status-kinds
                     understand-rules design companion-prompt deploy-surface template
                     slot-overrides layout-bindings transclusions stage-links allow-policies
-                    splash templates-dir template-pack)
+                    splash templates-dir template-pack design-css)
   #:transparent
   #:constructor-name make-world-spec-raw)
 
@@ -140,12 +140,13 @@
                          [allow-policies '()]
                          [splash #f]
                          [templates-dir ""]
-                         [template-pack ""])
+                         [template-pack ""]
+                         [design-css ""])
   (make-world-spec-raw title intro kinds relations rooms initial-things rules initial-room initial-flags
                        subtitle default-mode default-scope theme map-title soundtrack status-kinds
                        understand-rules design companion-prompt deploy-surface template
                        slot-overrides layout-bindings transclusions stage-links allow-policies
-                       splash templates-dir template-pack))
+                       splash templates-dir template-pack design-css))
 
 ;; ---------------------------------------------------------------------------
 ;; Xanadu Reference Validators & Parsers (Pure Portable #lang racket/base)
@@ -468,33 +469,50 @@
         found)))
 
 (define (world-kind-is-a? spec kind-name target-kind)
-  (let loop ([cur kind-name] [depth 0])
-    (cond
-      [(> depth 16) #f]
-      [(eq? cur target-kind) #t]
-      [(not cur) #f]
-      [else
-       (define kd (world-kind-def spec cur))
-       (if kd
-           (loop (kind-def-parent kd) (+ depth 1))
-           #f)])))
+  (define cur kind-name)
+  (define visited '())
+  (define matched? #f)
+  (define done? #f)
+  (run-iterative
+   (lambda () (and (not done?) (not matched?)))
+   (lambda ()
+     (cond
+       [(eq? cur target-kind)
+        (set! matched? #t)]
+       [(or (not cur) (memq cur visited))
+        (set! done? #t)]
+       [else
+        (define kd (world-kind-def spec cur))
+        (cond
+          [kd
+           (set! visited (cons cur visited))
+           (set! cur (kind-def-parent kd))]
+          [else
+           (set! done? #t)])])))
+  matched?)
 
-(define (world-kind-properties spec kind-name [visited '()] [depth 0])
-  (cond
-    [(or (not kind-name) (> depth 16) (memq kind-name visited))
-     '()]
-    [else
-     (define kd (world-kind-def spec kind-name))
-     (if (not kd)
-         '()
-         (let ([parent-props
-                (if (kind-def-parent kd)
-                    (world-kind-properties spec
-                                           (kind-def-parent kd)
-                                           (cons kind-name visited)
-                                           (+ depth 1))
-                    '())])
-           (append parent-props (kind-def-properties kd))))]))
+(define (world-kind-properties spec kind-name [visited '()] [_depth 0])
+  (define cur kind-name)
+  (define seen visited)
+  (define chain '())
+  (run-iterative
+   (lambda () (and cur (not (memq cur seen))))
+   (lambda ()
+     (define kd (world-kind-def spec cur))
+     (cond
+       [(not kd)
+        (set! cur #f)]
+       [else
+        (set! seen (cons cur seen))
+        (set! chain (cons (kind-def-properties kd) chain))
+        (set! cur (kind-def-parent kd))])))
+  (define acc '())
+  (run-iterative
+   (lambda () (pair? chain))
+   (lambda ()
+     (set! acc (safe-append acc (car chain)))
+     (set! chain (cdr chain))))
+  acc)
 
 (define (world-kind-is-content? spec kind-name)
   (world-kind-is-a? spec kind-name 'content))

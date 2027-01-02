@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" metal:define-macro="page">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title tal:content="page/title | site/title | string:CSS Zen Garden">CSS Zen Garden</title>
+  <meta name="description" content="A semantic CSS Zen Garden site rendered with #lang lsl." tal:attributes="content page/description | site/summary | nothing" />
+  <link rel="stylesheet" media="screen" href="./style.css" tal:condition="page/cssHref" tal:attributes="href page/cssHref" />
+  <style tal:condition="page/inlineCss" tal:content="page/inlineCss"></style>
+</head>
+<body id="css-zen-garden">
+  <div class="page-wrapper">
+    <section class="intro" id="zen-intro">
+      <header role="banner">
+        <h1 tal:content="site/title | string:CSS Zen Garden">CSS Zen Garden</h1>
+        <h2 tal:content="site/subtitle | string:Semantic HTML5 styled with CSS">Semantic HTML5 styled with CSS</h2>
+      </header>
+
+      <div class="summary" id="zen-summary" role="article">
+        <p tal:content="site/summary | string:Pure semantic HTML5 and CSS with zero client JavaScript.">Pure semantic HTML5 and CSS with zero client JavaScript.</p>
+      </div>
+
+      <div class="preamble" id="zen-preamble" role="article">
+        <h3 tal:content="site/preambleTitle | string:About This Site">About This Site</h3>
+        <div tal:condition="site/preambleHtml" tal:content="structure site/preambleHtml"></div>
+        <p tal:condition="not:site/preambleHtml" tal:content="site/preamble | site/summary | string:Pure semantic HTML5 and CSS with zero client JavaScript."></p>
+      </div>
+    </section>
+
+    <div class="main supporting" id="zen-supporting" role="main">
+      <div class="zen-entries" metal:define-slot="main">
+        <article class="explanation zen-entry" tal:repeat="post page/posts" tal:attributes="id post/domId; class post/cssClass">
+          <h3 class="zen-entry-title">
+            <a href="./index.html" tal:attributes="href post/href" tal:content="post/title">Post Title</a>
+          </h3>
+          <p class="zen-entry-meta" tal:condition="post/meta" tal:content="post/meta">Published</p>
+          <div class="zen-entry-body" tal:content="structure post/bodyHtml"></div>
+        </article>
+
+        <div class="explanation" id="zen-explanation" role="article" tal:condition="page/emptyMessage">
+          <h3>No Entries Yet</h3>
+          <p tal:content="page/emptyMessage">No published entries are available.</p>
+        </div>
+      </div>
+
+      <footer role="contentinfo">
+        <div class="zen-attribution" metal:define-slot="footer-attribution">
+          <p class="zen-attribution-credit">
+            Theme:
+            <strong tal:content="attribution/design | string:Default Zen Garden">Default Zen Garden</strong>
+            by
+            <span tal:content="attribution/author | string:Original Author">Original Author</span>
+            &#8212;
+            <a href="https://csszengarden.com/" tal:attributes="href attribution/sourceUrl | string:https://csszengarden.com/">Source</a>
+            &#183;
+            Concept &amp; HTML skeleton credited to
+            <a href="https://csszengarden.com/">csszengarden.com</a>
+            &#183;
+            License:
+            <span tal:content="attribution/license | string:CC BY-NC-SA 4.0">CC BY-NC-SA 4.0</span>
+          </p>
+          <p class="zen-attribution-notice" tal:condition="attribution/commercialNotice" tal:content="attribution/commercialNotice"></p>
+        </div>
+      </footer>
+    </div>
+
+    <aside class="sidebar" role="complementary">
+      <div class="wrapper">
+        <div class="design-selection" id="design-selection">
+          <h3 class="select" tal:content="site/postsHeading | string:Select an Entry">Select an Entry</h3>
+          <nav role="navigation" aria-label="Entries">
+            <ul>
+              <li tal:repeat="item page/navPosts">
+                <a class="design-name" href="./index.html" tal:attributes="href item/href; aria-current item/ariaCurrent | nothing" tal:content="item/title">Entry</a>
+                <span class="zen-nav-by" tal:condition="item/meta" tal:content="item/meta"></span>
+              </li>
+            </ul>
+          </nav>
+        </div>
+
+        <div class="design-archives" id="design-archives">
+          <h3 class="archives">Archives</h3>
+          <nav role="navigation" aria-label="Archives">
+            <ul>
+              <li tal:repeat="item page/archives">
+                <a href="./index.html" tal:attributes="href item/href" tal:content="item/label">All Entries</a>
+              </li>
+            </ul>
+          </nav>
+        </div>
+
+        <div class="zen-resources" id="zen-resources">
+          <h3 class="resources">Resources</h3>
+          <ul>
+            <li tal:repeat="item page/resources">
+              <a href="https://csszengarden.com/" tal:attributes="href item/href" tal:content="item/label">CSS Zen Garden</a>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="extra1" role="presentation"></div>
+  <div class="extra2" role="presentation"></div>
+  <div class="extra3" role="presentation"></div>
+  <div class="extra4" role="presentation"></div>
+  <div class="extra5" role="presentation"></div>
+  <div class="extra6" role="presentation"></div>
+</body>
+</html>

@@ -27,6 +27,7 @@
   (define map-title-val "")
   (define soundtrack-val "")
   (define design-val "")
+  (define design-css-val "")
   (define companion-prompt-val "")
   (define deploy-surface-val "hybrid")
   (define template-val "")
@@ -45,6 +46,7 @@
   (define user-set-map-title? #f)
   (define user-set-soundtrack? #f)
   (define user-set-design? #f)
+  (define user-set-design-css? #f)
   (define user-set-companion-prompt? #f)
   (define user-set-deploy-surface? #f)
   (define user-set-template? #f)
@@ -160,8 +162,12 @@
                 (set! soundtrack-val (list-ref stmt 2))
                 (unless in-include? (set! user-set-soundtrack? #t)))]
              [(eq? tag 'design-stmt)
+              (define d-css (if (> (length stmt) 3) (list-ref stmt 3) ""))
               (when (or (not in-include?) (not user-set-design?))
                 (set! design-val (list-ref stmt 2))
+                (when (or (not in-include?) (not user-set-design-css?))
+                  (set! design-css-val (if (string? d-css) d-css ""))
+                  (unless in-include? (set! user-set-design-css? #t)))
                 (unless in-include? (set! user-set-design? #t)))]
              [(eq? tag 'companion-prompt-stmt)
               (when (or (not in-include?) (not user-set-companion-prompt?))
@@ -375,15 +381,43 @@
 
   (walk-includes! stmts)
   (define pass1-ok? (walk-stmts! stmts #f))
-  ;; Synthesize implicit Home section for web-only worlds with zero explicit rooms/sections
-  (when (and pass1-ok?
-             (null? room-order-rev)
-             (string=? deploy-surface-val "web"))
-    (set! room-order-rev (list 'home))
-    (set! rooms-hash
-          (hash-set rooms-hash
-                    'home
-                    (vector "Home" "/" "" "" '() '() #f #f #f '() "landing" #t #f #f))))
+  ;; Synthesize implicit root room for web-only worlds or content starter packs with zero explicit rooms/sections
+  (when (and pass1-ok? (null? room-order-rev))
+    (cond
+      [(string=? deploy-surface-val "web")
+       (set! room-order-rev (list 'home))
+       (set! rooms-hash
+             (hash-set rooms-hash
+                       'home
+                       (vector "Home" "/" "" "" '() '() #f #f #f '() "landing" #t #f #f)))]
+      [(member "blog" seen-includes)
+       (set! room-order-rev (list 'blog-home))
+       (set! rooms-hash
+             (hash-set rooms-hash
+                       'blog-home
+                       (vector "Blog Home" "/" "" "" '() '() #f #f #f '() "landing" #t #f #f)))]
+      [(member "wiki" seen-includes)
+       (set! room-order-rev (list 'wiki-home))
+       (set! rooms-hash
+             (hash-set rooms-hash
+                       'wiki-home
+                       (vector "Wiki Home" "/" "" "" '() '() #f #f #f '() "landing" #t #f #f)))]
+      [(member "corporate-site" seen-includes)
+       (set! room-order-rev (list 'home))
+       (set! rooms-hash
+             (hash-set rooms-hash
+                       'home
+                       (vector "Home" "/" "" "" '() '() #f #f #f '() "landing" #t #f #f)))]))
+  ;; Fallback title when omitted
+  (when (and pass1-ok? (string=? (str-trim title-val) ""))
+    (set! title-val
+          (cond
+            [(member "blog" seen-includes) "Blog"]
+            [(member "wiki" seen-includes) "Wiki"]
+            [(member "corporate-site" seen-includes) "Site"]
+            [(pair? room-order-rev)
+             (vector-ref (hash-ref rooms-hash (car (safe-reverse room-order-rev))) 0)]
+            [else ""])))
   (define kind-order (safe-reverse kind-order-rev))
   (define relations-raw (safe-reverse relations-raw-rev))
   (define room-order (safe-reverse room-order-rev))
@@ -407,15 +441,15 @@
   (define versioned-kinds '())
 
   (define (kind-has-prop-in-chain? kname pname)
-    (let loop ([cur kname] [visited '()] [depth 0])
+    (let loop ([cur kname] [visited '()])
       (cond
-        [(or (not cur) (> depth 16) (memq cur visited)) #f]
+        [(or (not cur) (memq cur visited)) #f]
         [(ormap (lambda (pd) (eq? (prop-def-name pd) pname))
                 (hash-ref kind-props-hash cur '()))
          #t]
         [else
          (define entry (hash-ref kinds-hash cur #f))
-         (loop (and entry (car entry)) (cons cur visited) (+ depth 1))])))
+         (loop (and entry (car entry)) (cons cur visited))])))
 
   (define (apply-trait-defaults!)
     (for-each
@@ -499,13 +533,13 @@
                                               "' for kind '"
                                               (symbol->string kn) "'"))
                      (set! ok? #f)]
-                    [(let cycle-loop ([cur-p parent] [visited (list kn)] [depth 0])
+                    [(let cycle-loop ([cur-p parent] [visited (list kn)])
                        (cond
                          [(not cur-p) #f]
-                         [(or (> depth 16) (memq cur-p visited)) #t]
+                         [(memq cur-p visited) #t]
                          [else
                           (define p-entry (hash-ref kinds-hash cur-p #f))
-                          (cycle-loop (and p-entry (car p-entry)) (cons cur-p visited) (+ depth 1))]))
+                          (cycle-loop (and p-entry (car p-entry)) (cons cur-p visited))]))
                      (fail-tok (cdr entry)
                                (string-append "Circular kind inheritance detected for '"
                                               (symbol->string kn) "'."))
@@ -772,7 +806,77 @@
                  (inner (+ k 1))])])))))
     ehs-ok?)
 
+  (define (ascii-slug-char? c)
+    (define code (char->integer c))
+    (or (and (>= code 97) (<= code 122))
+        (and (>= code 48) (<= code 57))))
+
+  (define (slugify-ascii-kebab s)
+    (define low (str-downcase (str-trim s)))
+    (define len (string-length low))
+    (define i 0)
+    (define run-start #f)
+    (define need-dash? #f)
+    (define chunks '())
+    (run-iterative
+     (lambda () (< i len))
+     (lambda ()
+       (let inner ([k 0])
+         (when (and (< k 32) (< i len))
+           (define c (string-ref low i))
+           (cond
+             [(ascii-slug-char? c)
+              (unless run-start
+                (when need-dash?
+                  (set! chunks (cons "-" chunks))
+                  (set! need-dash? #f))
+                (set! run-start i))]
+             [else
+              (when run-start
+                (set! chunks (cons (substring low run-start i) chunks))
+                (set! run-start #f)
+                (set! need-dash? #t))])
+           (set! i (+ i 1))
+           (inner (+ k 1))))))
+    (when run-start
+      (set! chunks (cons (substring low run-start len) chunks)))
+    (safe-string-append (safe-reverse chunks)))
+
+  (define (derive-unique-slug primary-text fallback-text used-hash)
+    (define pslug (slugify-ascii-kebab (if (string? primary-text) primary-text "")))
+    (define fslug (slugify-ascii-kebab (if (string? fallback-text) fallback-text "")))
+    (define base
+      (cond
+        [(> (string-length pslug) 0) pslug]
+        [(> (string-length fslug) 0) fslug]
+        [else "entry"]))
+    (cond
+      [(not (hash-has-key? used-hash base)) base]
+      [else
+       (define n 2)
+       (define chosen #f)
+       (run-iterative
+        (lambda () (not chosen))
+        (lambda ()
+          (define cand (string-append base "-" (number->string n)))
+          (if (not (hash-has-key? used-hash cand))
+              (set! chosen cand)
+              (set! n (+ n 1)))))
+       chosen]))
+
   (define (pass-6-things! compile-spec)
+    (define used-slugs (hash))
+    (for-each
+     (lambda (tid)
+       (define vec (hash-ref things-hash tid))
+       (define raw-props (vector-ref vec 3))
+       (define p-hash (alist->hasheq raw-props))
+       (define sv (hash-ref p-hash 'slug #f))
+       (when (string? sv)
+         (define trimmed (str-downcase (str-trim sv)))
+         (when (> (string-length trimmed) 0)
+           (set! used-slugs (hash-set used-slugs trimmed #t)))))
+     thing-order)
     (define tids thing-order)
     (define acc '())
     (define ok? #t)
@@ -822,8 +926,32 @@
                    [else
                     (set! clean-props-rev (cons p clean-props-rev))]))
                raw-props)
+              (define props-with-defaults (alist->hasheq (safe-reverse clean-props-rev)))
+              (when (and (has-kprop? 'slug)
+                         (not (hash-has-key? props-with-defaults 'slug)))
+                (define title-raw (hash-ref props-with-defaults 'title #f))
+                (define slug-src
+                  (cond
+                    [(and (string? title-raw) (> (string-length (str-trim title-raw)) 0)) title-raw]
+                    [(and (string? raw-name) (> (string-length (str-trim raw-name)) 0)) raw-name]
+                    [else (symbol->string tid)]))
+                (define auto-slug (derive-unique-slug slug-src (symbol->string tid) used-slugs))
+                (set! used-slugs (hash-set used-slugs auto-slug #t))
+                (set! props-with-defaults (hash-set props-with-defaults 'slug auto-slug)))
+              (when (and (not (hash-has-key? props-with-defaults 'published))
+                         (let ([pub-pd (find-prop-def kprops 'published)])
+                           (and pub-pd (eq? (prop-base-type (prop-def-type pub-pd)) 'boolean))))
+                (define rroute
+                  (if (and rid (hash-has-key? rooms-hash rid))
+                      (vector-ref (hash-ref rooms-hash rid) 1)
+                      ""))
+                (define in-drafts?
+                  (and (string? rroute)
+                       (str-contains? (str-downcase rroute) "/drafts")))
+                (unless in-drafts?
+                  (set! props-with-defaults (hash-set props-with-defaults 'published #t))))
               (define-values (validated-props err)
-                (validate-props-for-kind compile-spec kname (safe-reverse clean-props-rev)))
+                (validate-props-for-kind compile-spec kname props-with-defaults))
               (cond
                 [err
                  (fail-tok ttok err)
@@ -977,6 +1105,17 @@
   (define compile-spec
     (and kind-defs
          (world-spec title-val intro-val kind-defs '() '() '() '() #f (hasheq))))
+  ;; Place content entities declared without `in <Room>` into early-init-room
+  ;; while keeping non-content quest items off-stage (room-id = #f).
+  (when (and compile-spec early-init-room)
+    (for-each
+     (lambda (tid)
+       (define vec (hash-ref things-hash tid #f))
+       (when (and vec
+                  (not (vector-ref vec 2))
+                  (world-kind-is-content? compile-spec (vector-ref vec 0)))
+         (vector-set! vec 2 early-init-room)))
+     thing-order))
   (define rel-defs (and compile-spec (pass-3-relations!)))
   (define pa-ok? (and rel-defs (pass-4-prop-assigns! compile-spec)))
   (define layouts-ok? (and pa-ok? (validate-room-layouts!)))
@@ -1088,7 +1227,8 @@
                    (unbox allow-policies-box)
                    resolved-world-splash
                    templates-dir-val
-                   template-pack-val)))
+                   template-pack-val
+                   design-css-val)))
 
 ;; ---------------------------------------------------------------------------
 ;; Public Compiler Entry Point
@@ -1319,7 +1459,11 @@
        'templates-live-in]
       [(and (string=? lw0 "template") (string=? lw1 "pack") (string=? lw2 "is") (eq? (k-at 3) 'STRING))
        'template-pack]
-      [(and (member lw0 '("title" "intro" "subtitle" "theme" "soundtrack" "design" "template"))
+      [(and (string=? lw0 "design")
+            (string=? lw1 "is")
+            (eq? (k-at 2) 'STRING))
+       'design-stmt]
+      [(and (member lw0 '("title" "intro" "subtitle" "theme" "soundtrack" "template"))
             (string=? (w-at 1) "is")
             (eq? (k-at 2) 'STRING))
        'meta-str]
@@ -1600,6 +1744,11 @@
                    [(string=? lw "player's") "player's"]
                    [else txt])]
                 ;; meta-str / splash / meta-two / include / status-shows
+                [(eq? stmt-cat 'design-stmt)
+                 (cond
+                   [(and (= idx 1) (string=? lw "is")) "is"]
+                   [(and (= idx 3) (string=? lw "using")) "using"]
+                   [else txt])]
                 [(eq? stmt-cat 'meta-str) txt]
                 [(eq? stmt-cat 'splash-stmt)
                  (cond

@@ -47,6 +47,8 @@
            "Carry out deleting a Service: delete target and say \"Removed Service.\".\n"))
     (cons "blog"
           (string-append
+           "Default mode is \"browse\".\n"
+           "Default scope is \"all\".\n"
            "A Post is a kind of content.\n"
            "A Post has a text called title and a unique slug called slug and a markdown called body and a date called published-on and a boolean called published.\n"
            "Carry out creating a Post: create a Post and say \"Published a new Post.\".\n"

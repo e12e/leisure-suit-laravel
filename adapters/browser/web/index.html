@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="./styles/splash.css">
   <link rel="stylesheet" href="./styles/sandbox.css">
   <link rel="stylesheet" href="./styles/world-browser.css">
+  <link rel="stylesheet" href="./styles/zengarden-browser.css">
 </head>
 <body data-mode="adventure">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -956,6 +957,14 @@
   </dialog>
 
   <dialog id="splash-dialog" class="splash-dialog" closedby="any" aria-labelledby="splash-dialog-title"></dialog>
+
+  <dialog id="zengarden-dialog" class="utility-dialog zengarden-dialog" closedby="any" aria-labelledby="zengarden-dialog-title">
+    <div class="dialog-header">
+      <h2 id="zengarden-dialog-title">CSS Zen Garden Theme Browser</h2>
+      <button type="button" id="zengarden-close-btn" class="action-btn dialog-close-btn" aria-label="Close theme browser" autofocus>×</button>
+    </div>
+    <div id="zengarden-browser-slot"></div>
+  </dialog>
 
   <script type="module" src="./app.js"></script>
 </body>

@@ -22,6 +22,9 @@
          "../core/world.rkt"
          "../packs/shop/templates.rkt"
          "../packs/shop/render.rkt"
+         "../packs/zengarden/templates.rkt"
+         "../packs/zengarden/render.rkt"
+         "../packs/zengarden/import.rkt"
          (only-in "../lang/reader.rkt" resolve-world-templates-dir))
 
 ;; Standalone #lang lsl production app builder:
@@ -48,6 +51,8 @@
   "../adapters/browser/web/templates")
 (define-runtime-path bundled-packs-shop-dir
   "../packs/shop")
+(define-runtime-path bundled-packs-zengarden-dir
+  "../packs/zengarden")
 
 (define (valid-repo-root? dir)
   (and (path? dir)
@@ -109,9 +114,11 @@
     "modes/shop-view.js"
     "lsl-sandbox.js"
     "world-browser.js"
+    "zengarden-browser.js"
     "styles/shop.css"
     "styles/sandbox.css"
     "styles/world-browser.css"
+    "styles/zengarden-browser.css"
     "auth/publish.js"
     "static-bundle.js"
     "admin-observability.js"
@@ -1071,13 +1078,130 @@
           (length ordered-emitted)
           interactive?))
 
+(define (zengarden-world-spec? spec)
+  (define d (string-downcase (string-trim (or (world-spec-design spec) ""))))
+  (or (string=? d "zengarden") (string=? d "zen-garden")))
+
+(define (build-target-zengarden-web! repo-root world-path spec out-dir base-url interactive?)
+  (define world-dir (or (and world-path (path-only world-path)) (current-directory)))
+  (define p-dir (build-path out-dir "p"))
+  (define theme-dir (build-path out-dir "theme"))
+  (make-directory* p-dir)
+  (make-directory* theme-dir)
+
+  (define raw-css-rel (string-trim (or (world-spec-design-css spec) "")))
+  (define default-example-css
+    (build-path bundled-packs-zengarden-dir "examples" "paper-ink.css"))
+  (define src-css-path
+    (cond
+      [(string=? raw-css-rel "") default-example-css]
+      [(file-exists? (build-path world-dir raw-css-rel))
+       (build-path world-dir raw-css-rel)]
+      [(and repo-root
+            (file-exists? (build-path repo-root "packs" "zengarden" "examples"
+                                      (path->string (file-name-from-path raw-css-rel)))))
+       (build-path repo-root "packs" "zengarden" "examples"
+                   (path->string (file-name-from-path raw-css-rel)))]
+      [else default-example-css]))
+  (define existing-manifest (load-theme-manifest src-css-path))
+  (define css-is-bundled-example?
+    (or (equal? src-css-path default-example-css)
+        (let ([bn (path->string (file-name-from-path src-css-path))])
+          (and (member bn '("paper-ink.css" "terminal-amber.css"))
+               (or (and repo-root
+                        (equal? (simple-form-path src-css-path)
+                                (simple-form-path (build-path repo-root "packs" "zengarden" "examples" bn))))
+                   (equal? (simple-form-path src-css-path)
+                           (simple-form-path (build-path bundled-packs-zengarden-dir "examples" bn))))))))
+  (define import-res
+    (import-zengarden-theme!
+     src-css-path
+     #:out-dir theme-dir
+     #:design (if existing-manifest
+                  (hash-ref existing-manifest 'design "Zen Garden Theme")
+                  (if css-is-bundled-example?
+                      (let ([bn (path->string (file-name-from-path src-css-path))])
+                        (if (string=? bn "terminal-amber.css")
+                            "Terminal Amber (Apache-2.0 Example)"
+                            "Paper & Ink (Apache-2.0 Example)"))
+                      (path->string (file-name-from-path src-css-path))))
+     #:author (if existing-manifest
+                  (hash-ref existing-manifest 'author "Unknown")
+                  (if css-is-bundled-example? "Leisure Suit Laravel Contributors" "Theme Author"))
+     #:source-url (if existing-manifest
+                      (hash-ref existing-manifest 'sourceUrl "https://www.csszengarden.com/")
+                      "https://www.csszengarden.com/")
+     #:license (if existing-manifest
+                   (hash-ref existing-manifest 'license "CC-BY-NC-SA-3.0")
+                   (if css-is-bundled-example? "Apache-2.0" "CC-BY-NC-SA-3.0"))))
+  (define manifest (hash-ref import-res 'manifest import-res))
+
+  (define state (make-initial-state spec))
+  (define home-html
+    (render-zengarden-page spec state
+                           #:css-href "./theme/style.css"
+                           #:attribution manifest
+                           #:page-prefix "./p/"
+                           #:home-href "./index.html"))
+  (call-with-output-file (build-path out-dir "index.html")
+    (lambda (out) (display home-html out))
+    #:exists 'truncate/replace)
+
+  (define emitted-pages '())
+  (define seen-segs (mutable-set))
+  (for ([t (in-list (world-spec-initial-things spec))]
+        #:when (thing-published? t))
+    (define seg (thing-slug t))
+    (unless (set-member? seen-segs seg)
+      (set-add! seen-segs seg)
+      (define page-html
+        (render-zengarden-page spec state
+                               #:css-href "../theme/style.css"
+                               #:attribution manifest
+                               #:active-slug seg
+                               #:page-prefix "./"
+                               #:home-href "../index.html"))
+      (call-with-output-file (build-path p-dir (string-append seg ".html"))
+        (lambda (out) (display page-html out))
+        #:exists 'truncate/replace)
+      (set! emitted-pages (cons (list seg t) emitted-pages))))
+
+  (define sitemap-urls
+    (cons (join-base-url base-url "index.html")
+          (for/list ([entry (in-list (reverse emitted-pages))])
+            (join-base-url base-url (string-append "p/" (car entry) ".html")))))
+  (call-with-output-file (build-path out-dir "sitemap.xml")
+    (lambda (out)
+      (display "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" out)
+      (display "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n" out)
+      (for ([u (in-list sitemap-urls)])
+        (fprintf out "  <url><loc>~a</loc></url>\n" (escape-xml-text u)))
+      (display "</urlset>\n" out))
+    #:exists 'truncate/replace)
+
+  (call-with-output-file (build-path out-dir "robots.txt")
+    (lambda (out)
+      (display "User-agent: *\nAllow: /\n" out)
+      (fprintf out "Sitemap: ~a\n" (join-base-url base-url "sitemap.xml")))
+    #:exists 'truncate/replace)
+
+  (check-no-root-absolute-assets! out-dir)
+  (printf "Built static Zen Garden web bundle into ~a (~a pages, interactive=~a)\n"
+          out-dir
+          (+ 1 (length emitted-pages))
+          interactive?))
+
 (define (build-target-web! repo-root world-path spec out-dir base-url interactive?)
   (when (or (directory-exists? out-dir) (file-exists? out-dir))
     (delete-directory/files out-dir))
   (make-directory* out-dir)
-  (if (shop-world-spec? spec)
-      (build-target-shop-web! repo-root world-path spec out-dir base-url interactive?)
-      (build-target-standard-web! repo-root world-path spec out-dir base-url interactive?)))
+  (cond
+    [(shop-world-spec? spec)
+     (build-target-shop-web! repo-root world-path spec out-dir base-url interactive?)]
+    [(zengarden-world-spec? spec)
+     (build-target-zengarden-web! repo-root world-path spec out-dir base-url interactive?)]
+    [else
+     (build-target-standard-web! repo-root world-path spec out-dir base-url interactive?)]))
 
 (define (build-target-standard-web! repo-root world-path spec out-dir base-url interactive?)
   (define merged-templates (load-world-merged-templates world-path spec builtin-tal-templates))
@@ -1388,7 +1512,7 @@
   (define h7b (remove-html-element-by-id h7a "dialog" "worlds-dialog"))
   (define h7c (remove-html-element-by-id h7b "div" "world-browser-slot"))
   (define h8
-    (regexp-replace* #px"<link\\s+rel=\"stylesheet\"\\s+href=\"\\./styles/(?:shop|sandbox|world-browser)\\.css\"\\s*>\\s*"
+    (regexp-replace* #px"<link\\s+rel=\"stylesheet\"\\s+href=\"\\./styles/(?:shop|sandbox|world-browser|zengarden-browser)\\.css\"\\s*>\\s*"
                      h7c
                      ""))
   (define h9 h8)

@@ -12,6 +12,7 @@
          "../../core/tal-builtins.rkt"
          "../../core/tal-render.rkt"
          "../../packs/shop/templates.rkt"
+         "../../packs/zengarden/import.rkt"
          "../server/http.rkt"
          "../ai/pipeline.rkt"
          (only-in "../../scripts/build-app.rkt"
@@ -64,6 +65,7 @@
   (displayln "  format [<file.lsl>] [--check|--write] Deterministically format #lang lsl source" out)
   (displayln "  route:list [--world file.lsl]     List derived routes and Before/Check middleware" out)
   (displayln "  render:site [--world file.lsl] [--out dir] Render static TAL/METAL HTML5 pages" out)
+  (displayln "  theme import-zengarden <css> [--out dir] [--design name] [--author name] [--url url] [--license lic]" out)
   (displayln "  migrate [--db path] [--fresh]     Migrate and seed SQLite world database" out)
   (displayln "  import --from json [--db path]    Import JSON snapshot into SQLite" out)
   (displayln "  export [--db path] [--out json]   Export SQLite world state as portable JSON" out)
@@ -265,6 +267,51 @@
                           #:ai-intent-fn (make-server-intent-handler))
         0])]))
 
+(define (cmd-theme sub-args out err)
+  (when (or (null? sub-args)
+            (member (car sub-args) '("-h" "--help" "help")))
+    (displayln "Usage: lsl theme import-zengarden <css-path> [--out dir] [--design name] [--author name] [--url url] [--license lic]" out)
+    (set! sub-args '("--help")))
+  (cond
+    [(member (car sub-args) '("-h" "--help" "help")) 0]
+    [(not (string=? (car sub-args) "import-zengarden"))
+     (fprintf err "Unknown theme subcommand: ~a~n" (car sub-args))
+     1]
+    [else
+     (define css-path #f)
+     (define out-dir "theme")
+     (define design #f)
+     (define author "Unknown")
+     (define source-url "https://www.csszengarden.com/")
+     (define license "CC-BY-NC-SA-3.0")
+     (let loop ([rest (cdr sub-args)])
+       (when (pair? rest)
+         (define a (car rest))
+         (cond
+           [(string=? a "--out") (set! out-dir (cadr rest)) (loop (cddr rest))]
+           [(string=? a "--design") (set! design (cadr rest)) (loop (cddr rest))]
+           [(string=? a "--author") (set! author (cadr rest)) (loop (cddr rest))]
+           [(string=? a "--url") (set! source-url (cadr rest)) (loop (cddr rest))]
+           [(string=? a "--license") (set! license (cadr rest)) (loop (cddr rest))]
+           [(not (string-prefix? a "-")) (set! css-path a) (loop (cdr rest))]
+           [else (raise-user-error 'theme "Unknown option: ~a" a)])))
+     (unless (and css-path (file-exists? css-path))
+       (raise-user-error 'theme "CSS file not found: ~a" (or css-path "(missing)")))
+     (define import-res
+       (import-zengarden-theme!
+        css-path
+        #:out-dir out-dir
+        #:design (or design (path->string (file-name-from-path css-path)))
+        #:author author
+        #:source-url source-url
+        #:license license))
+     (define manifest (hash-ref import-res 'manifest import-res))
+     (fprintf out "Imported Zen Garden theme ~s into ~a (~a asset(s))~n"
+              (hash-ref manifest 'design)
+              out-dir
+              (length (hash-ref import-res 'assets '())))
+     0]))
+
 (define (run-lsl args
                  #:spec [spec default-world-spec]
                  #:out [out (current-output-port)]
@@ -301,6 +348,8 @@
             (cmd-format sub-args world-path out err)]
            [(string=? cmd "serve")
             (cmd-lsl-serve sub-args world-path out err serve-fn)]
+           [(string=? cmd "theme")
+            (cmd-theme sub-args out err)]
            [(member cmd '("route:list" "migrate" "import" "export" "tinker" "render:site"))
             (define-values (pos-world remaining-args)
               (extract-positional-world

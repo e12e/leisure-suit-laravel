@@ -66,6 +66,7 @@
     "lsl-sandbox.js"
     "world-browser.js"
     "world-picker-controller.js"
+    "zengarden-browser.js"
     "modes/browse-article.js"
     "map.js"
     "storage.js"
@@ -101,6 +102,7 @@
     "styles/splash.css"
     "styles/sandbox.css"
     "styles/world-browser.css"
+    "styles/zengarden-browser.css"
     "manifest.webmanifest"
     "sw.js"
     "sw-precache-manifest.json"
@@ -548,6 +550,10 @@
             (define notice-src (build-path repo-root notice-name))
             (when (file-exists? notice-src)
               (copy-file notice-src (build-path dist-dir notice-name) #t)))
+          (define zg-examples-src (build-path repo-root "packs" "zengarden" "examples"))
+          (when (directory-exists? zg-examples-src)
+            (copy-tree! zg-examples-src
+                        (build-path dist-dir "assets" "zengarden" "examples")))
           (define count (write-sw-precache-manifest dist-dir))
           (verify-dist-files dist-dir)
           (check-no-root-absolute-assets dist-dir)

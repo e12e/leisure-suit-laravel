@@ -1731,7 +1731,11 @@
             (define lw1 (lw-at n1))
             (define lw2 (lw-at n2))
             (cond
-              [(and (member lw '("title" "intro" "subtitle" "theme" "soundtrack" "design" "template"))
+              [(and (string=? lw "design") (string=? lw1 "is"))
+               (push-out! "control" raw-w rline rcol)
+               (set! stmt-kind 'design-stmt)
+               (set! i (+ i 1))]
+              [(and (member lw '("title" "intro" "subtitle" "theme" "soundtrack" "template"))
                     (string=? lw1 "is"))
                (push-out! "control" raw-w rline rcol)
                (set! i (+ i 1))]
@@ -1861,6 +1865,13 @@
                (set! i (+ i 1))]
               [else
                (set! i (classify-general-word! i))])
+            (outer (+ step 1))]
+           [(eq? stmt-kind 'design-stmt)
+            (define lw (str-downcase raw-w))
+            (if (member lw '("is" "using"))
+                (push-out! "control" raw-w rline rcol)
+                (set! i (- (classify-general-word! i) 1)))
+            (set! i (+ i 1))
             (outer (+ step 1))]
            [(eq? stmt-kind 'layout-stmt)
             (define lw (str-downcase raw-w))

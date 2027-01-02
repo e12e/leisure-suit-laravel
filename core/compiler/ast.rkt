@@ -546,19 +546,43 @@
               (ps-expect! ps 'DOT "Expected '.' after Splash mode statement.")
               (list 'splash-mode-stmt st-tok mode-val)))))
 
+(define (safe-design-css-path? raw-p)
+  (define trimmed (str-trim raw-p))
+  (and (> (string-length trimmed) 0)
+       (not (bounded-find-char trimmed #\\ 0))
+       (not (bounded-find-char trimmed #\: 0))
+       (not (str-prefix? trimmed "/"))
+       (not (member ".." (str-split-char trimmed #\/)))
+       (not (str-contains? trimmed ".."))))
+
 (define (parse-design-stmt! ps)
-  (let ([parsed (parse-string-stmt! ps 'design-stmt "Design")])
-    (and parsed
-         (let* ([st-tok (list-ref parsed 1)]
-                [raw-d (list-ref parsed 2)]
-                [canon (canonical-design-key raw-d)])
-           (if canon
-               (list 'design-stmt st-tok canon)
-               (ps-fail-at ps st-tok
-                           (string-append "Unknown Design preset \"" raw-d
-                                          "\" (expected one of: "
-                                          (str-join canonical-design-keys ", ")
-                                          ").")))))))
+  (define st-tok (ps-consume! ps)) ; Design
+  (and (ps-expect! ps 'IS "Expected 'is' after 'Design'.")
+       (let ([s (ps-expect! ps 'STRING "Expected quoted string after 'Design is'.")])
+         (and s
+              (let* ([raw-d (tok-val s)]
+                     [canon (canonical-design-key raw-d)])
+                (and (or canon
+                         (ps-fail-at ps st-tok
+                                     (string-append "Unknown Design preset \"" raw-d
+                                                    "\" (expected one of: "
+                                                    (str-join canonical-design-keys ", ")
+                                                    ").")))
+                     (let ([css-path
+                            (if (ps-peek-word-ci? ps 0 "using")
+                                (begin
+                                  (ps-consume! ps)
+                                  (let ([ctok (ps-expect! ps 'STRING "Expected quoted CSS path after 'using'.")])
+                                    (and ctok
+                                         (let ([p (str-trim (tok-val ctok))])
+                                           (and (or (safe-design-css-path? p)
+                                                    (ps-fail-at ps ctok
+                                                                "Design CSS path must be a safe relative path without '..' or absolute prefixes."))
+                                                p)))))
+                                "")])
+                       (and css-path
+                            (ps-expect! ps 'DOT "Expected '.' after Design statement.")
+                            (list 'design-stmt st-tok canon css-path)))))))))
 
 (define (safe-custom-template-name? raw-t)
   (define trimmed (str-trim raw-t))
