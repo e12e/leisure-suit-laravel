@@ -68,7 +68,7 @@
   (displayln "" out)
   (displayln "Commands:" out)
   (displayln "  build <world.lsl> [--target web|game] [--out _site] [--base-url url] [--api-base url] [--interactive] [--no-tts]" out)
-  (displayln "  serve [--world file.lsl] [--port 8080] [--listen-ip 127.0.0.1] [--db path|postgres://...] [--static-dir dir]" out)
+  (displayln "  serve [--world file.lsl] [--port 8080] [--listen-ip 127.0.0.1] [--db path|postgres://...] [--static-dir dir] [--debug-tickets] [--allow-host-repl]" out)
   (displayln "  check <world.lsl>                 Compile and validate #lang lsl world and templates" out)
   (displayln "  format [<file.lsl>] [--check|--write] Deterministically format #lang lsl source" out)
   (displayln "  route:list [--world file.lsl]     List derived routes and Before/Check middleware" out)
@@ -230,6 +230,8 @@
   (define listen-ip "127.0.0.1")
   (define db-path "lsl-world.sqlite")
   (define static-dir #f)
+  (define debug-tickets? #f)
+  (define allow-host-repl? #f)
   (define-values (pos-world clean-args)
     (extract-positional-world sub-args world-path '("--port" "-p" "--listen-ip" "--db" "--static-dir")))
   (define help? #f)
@@ -262,6 +264,12 @@
            (raise-user-error 'serve "Missing value for --static-dir"))
          (set! static-dir (cadr rest))
          (loop (cddr rest))]
+        [(string=? a "--debug-tickets")
+         (set! debug-tickets? #t)
+         (loop (cdr rest))]
+        [(string=? a "--allow-host-repl")
+         (set! allow-host-repl? #t)
+         (loop (cdr rest))]
         [else
          (raise-user-error 'serve "Unknown option for serve: ~a" a)])))
   (cond
@@ -284,7 +292,9 @@
                           #:listen-ip listen-ip
                           #:db db-path
                           #:static-dir chosen-static
-                          #:ai-intent-fn (make-server-intent-handler))
+                          #:ai-intent-fn (make-server-intent-handler)
+                          #:debug-tickets? debug-tickets?
+                          #:allow-host-repl? allow-host-repl?)
         0])]))
 
 (define (cmd-theme sub-args out err)

@@ -118,6 +118,7 @@
     "world-browser.js"
     "zengarden-browser.js"
     "author-assistant.js"
+    "tickets-panel.js"
     "styles/shop.css"
     "styles/sandbox.css"
     "styles/world-browser.css"

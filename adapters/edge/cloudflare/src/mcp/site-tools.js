@@ -6,6 +6,12 @@
 import { computeBacklinks } from "../../../../browser/web/modes/markdown.js";
 import { assertSameOrigin } from "../edge/auth.js";
 import {
+  buildTicketPatchAndTest,
+  ensureTicketsTable,
+  evalTier1InTicket,
+  redactTicketData,
+} from "../edge/tickets.js";
+import {
   MAX_LSL_SOURCE_BYTES,
   MAX_STATE_JSON_BYTES,
   applyStructuredAction,
@@ -160,6 +166,61 @@ export function siteToolDefinitions() {
           title: { type: "string" },
           published: { type: "boolean" },
         },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "list_tickets",
+      description: "List halted or pending Seaside execution tickets for this site (requires owner auth).",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    },
+    {
+      name: "inspect_ticket",
+      description: "Inspect a redacted execution ticket snapshot and rule trace (requires owner auth).",
+      inputSchema: {
+        type: "object",
+        required: ["ticketId"],
+        properties: { ticketId: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "eval_in_ticket",
+      description: "Run Tier 1 sandboxed declarative #lang lsl / IR evaluation against a ticket snapshot (requires owner auth).",
+      inputSchema: {
+        type: "object",
+        required: ["ticketId", "expr"],
+        properties: { ticketId: { type: "string" }, expr: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "hotfix_ticket",
+      description: "Validate and store a patched #lang lsl source fix for a halted ticket (requires owner auth).",
+      inputSchema: {
+        type: "object",
+        required: ["ticketId", "lslSource"],
+        properties: { ticketId: { type: "string" }, lslSource: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "resume_ticket",
+      description: "Mark a patched execution ticket ready to resume for the user session (requires owner auth).",
+      inputSchema: {
+        type: "object",
+        required: ["ticketId"],
+        properties: { ticketId: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "export_ticket_patch",
+      description: "Export a redacted unified Git patch and regression test for a ticket (requires owner auth).",
+      inputSchema: {
+        type: "object",
+        required: ["ticketId"],
+        properties: { ticketId: { type: "string" }, lslSource: { type: "string" } },
         additionalProperties: false,
       },
     },
@@ -587,6 +648,79 @@ export async function handleSiteMcpRequest(request, env, rawHandle, rawSlug, aut
           userCtx,
           hydrated.blueprint || null,
         );
+      } else if (
+        toolName === "list_tickets" ||
+        toolName === "inspect_ticket" ||
+        toolName === "eval_in_ticket" ||
+        toolName === "hotfix_ticket" ||
+        toolName === "resume_ticket" ||
+        toolName === "export_ticket_patch"
+      ) {
+        await ensureTicketsTable(env.DB);
+        if (toolName === "list_tickets") {
+          const rows = await env.DB.prepare(
+            "SELECT ticket_id, site_id, route, error_message, status, created_at FROM site_tickets WHERE site_id = ? ORDER BY created_at DESC LIMIT 100",
+          )
+            .bind(row.id)
+            .all();
+          return mcpJsonResponse(rpcResult(id, toolContent({ ok: true, tickets: redactTicketData(rows?.results || []) })));
+        }
+        const tid = String(args.ticketId || "").trim();
+        const tRow = await env.DB.prepare("SELECT * FROM site_tickets WHERE site_id = ? AND ticket_id = ?")
+          .bind(row.id, tid)
+          .first();
+        if (!tRow) {
+          return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, status: 404, error: "Ticket not found." }, true)));
+        }
+        const ticketObj = {
+          ticketId: tRow.ticket_id,
+          siteId: tRow.site_id,
+          sessionId: tRow.session_id,
+          route: tRow.route,
+          actionTuple: JSON.parse(tRow.action_tuple || "[]"),
+          worldStateSnapshot: JSON.parse(tRow.state_snapshot || "{}"),
+          ruleTrace: JSON.parse(tRow.rule_trace || "[]"),
+          errorMessage: tRow.error_message,
+          status: tRow.status,
+          patchedSource: tRow.patched_source || "",
+          createdAt: tRow.created_at,
+        };
+        if (toolName === "inspect_ticket") {
+          return mcpJsonResponse(rpcResult(id, toolContent({ ok: true, ticket: redactTicketData(ticketObj) })));
+        }
+        if (toolName === "eval_in_ticket") {
+          const evalRes = evalTier1InTicket(ticketObj, String(args.expr || ""), engine?.compileLsl || null);
+          return mcpJsonResponse(rpcResult(id, toolContent(evalRes, !evalRes.ok)));
+        }
+        if (toolName === "hotfix_ticket") {
+          const nextSrc = String(args.lslSource || "");
+          if (typeof engine?.compileLsl === "function") {
+            const cRes = engine.compileLsl(nextSrc);
+            if (!cRes?.ok) {
+              return mcpJsonResponse(rpcResult(id, toolContent({ ok: false, errors: cRes?.errors || ["Compile failed."] }, true)));
+            }
+          }
+          await env.DB.prepare(
+            "UPDATE site_tickets SET patched_source = ?, status = 'patched', updated_at = datetime('now') WHERE site_id = ? AND ticket_id = ?",
+          )
+            .bind(nextSrc, row.id, tid)
+            .run();
+          return mcpJsonResponse(rpcResult(id, toolContent({ ok: true, ticketId: tid, status: "patched" })));
+        }
+        if (toolName === "resume_ticket") {
+          await env.DB.prepare(
+            "UPDATE site_tickets SET status = 'resumed', updated_at = datetime('now') WHERE site_id = ? AND ticket_id = ?",
+          )
+            .bind(row.id, tid)
+            .run();
+          return mcpJsonResponse(rpcResult(id, toolContent({ ok: true, ticketId: tid, status: "resumed" })));
+        }
+        const exported = buildTicketPatchAndTest(
+          ticketObj,
+          String(row.lsl_source || ""),
+          String(args.lslSource || ticketObj.patchedSource || row.lsl_source || ""),
+        );
+        return mcpJsonResponse(rpcResult(id, toolContent({ ok: true, ...exported })));
       } else {
         return mcpJsonResponse(rpcError(id, -32601, `Unknown site MCP tool: ${toolName}`));
       }

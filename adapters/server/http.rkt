@@ -27,9 +27,11 @@
          "../../packs/shop/templates.rkt"
          "../../packs/shop/render.rkt"
          "../../core/waf.rkt"
+         "../../core/tickets.rkt"
          (only-in "../../examples/nsfw-catalog.lsl" [world-spec nsfw-world-spec])
          "db.rkt"
          "pg-db.rkt"
+         "seaside.rkt"
          "telemetry.rkt"
          "waf-store.rkt")
 
@@ -2061,7 +2063,9 @@
                           #:super-admin-emails [super-admin-emails '()]
                           #:waf-mode [waf-mode #f]
                           #:waf-record-path [waf-record-path #f]
-                          #:waf-allowed-scripts [waf-allowed-scripts #f])
+                          #:waf-allowed-scripts [waf-allowed-scripts #f]
+                          #:debug-tickets? [debug-tickets? #f]
+                          #:allow-host-repl? [allow-host-repl? #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-admin-token (normalize-optional-string admin-token))
   (define resolved-cors-origin (normalize-optional-string cors-origin))
@@ -2075,6 +2079,17 @@
                                    #:mode waf-mode
                                    #:allowed-scripts waf-allowed-scripts
                                    #:record-path waf-record-path))
+  (define seaside-reg
+    (and debug-tickets?
+         (make-seaside-registry
+          #:allow-host-repl? allow-host-repl?
+          #:tier1-eval (lambda (ticket expr)
+                         (eval-lsl-in-ticket ticket expr #:spec spec))
+          #:replay-fn (lambda (ticket src)
+                        (replay-ticket-with-source ticket src))
+          #:patch-fn (lambda (ticket old-s new-s)
+                       (generate-ticket-patch-and-test ticket old-s new-s))
+          #:redactor redact-ticket-value)))
   (define shop-spec
     (if (or (string=? (string-downcase (string-trim (or (world-spec-template-pack spec) "")))
                       "shop")
@@ -2121,8 +2136,15 @@
                                     admin-token?
                                     bearer-ok?
                                     super-admin-configured?))
+      (define seaside-res
+        (and seaside-reg
+             (seaside-handle-request seaside-reg
+                                     req
+                                     #:authorized? (if admin-token? bearer-ok? #t)
+                                     #:super-admin? (if admin-token? bearer-ok? #t))))
       (define res
         (cond
+        [seaside-res seaside-res]
         [(not (waf-decision-allow? waf-dec))
          (json-response (waf-decision-status waf-dec)
                         (hasheq 'ok #f
@@ -2424,7 +2446,9 @@
                           #:super-admin-emails [super-admin-emails '()]
                           #:waf-mode [waf-mode #f]
                           #:waf-record-path [waf-record-path #f]
-                          #:waf-allowed-scripts [waf-allowed-scripts #f])
+                          #:waf-allowed-scripts [waf-allowed-scripts #f]
+                          #:debug-tickets? [debug-tickets? #f]
+                          #:allow-host-repl? [allow-host-repl? #f])
   (define resolved-static-dir (normalize-static-dir static-dir))
   (define resolved-listen-ip (normalize-listen-ip listen-ip))
   (define conn
@@ -2442,7 +2466,9 @@
                       #:super-admin-emails super-admin-emails
                       #:waf-mode waf-mode
                       #:waf-record-path waf-record-path
-                      #:waf-allowed-scripts waf-allowed-scripts))
+                      #:waf-allowed-scripts waf-allowed-scripts
+                      #:debug-tickets? debug-tickets?
+                      #:allow-host-repl? allow-host-repl?))
   (dynamic-wind
     void
     (lambda ()

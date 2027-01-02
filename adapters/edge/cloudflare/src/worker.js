@@ -65,6 +65,7 @@ import {
   handleMergePatch,
   handleRollbackPatch,
 } from "./edge/patches.js";
+import { handleTicketsRequest } from "./edge/tickets.js";
 import { handleDeploySite, handleListDeployments } from "./edge/deploy.js";
 import { handleRssFetch, handleSiteRssSync, syncScheduledRssSites } from "./edge/rss.js";
 import { handleDeleteOwnedSite, handleDeleteSiteAsset } from "./edge/site-delete.js";
@@ -378,6 +379,30 @@ async function routeEdgeRequest(request, env, ctx = null) {
     }
     if (siteVoPacksMatch && method === "POST") {
       return handleCreateVoiceoverPack(request, env, siteVoPacksMatch[1]);
+    }
+
+    const siteTicketsMatch = pathname.match(/^\/api\/sites\/([^/]+)\/tickets(?:\/|$)/);
+    if (siteTicketsMatch) {
+      const decSiteId = safeDecodeURIComponent(siteTicketsMatch[1]);
+      if (decSiteId === null) {
+        return jsonResponse({ ok: false, status: 400, error: "Malformed URL encoding" }, 400);
+      }
+      const authUser = await getSessionUser(request, env);
+      const isSuperAdmin = Boolean(authUser && authUser.role === "super_admin");
+      const siteRow = await env.DB.prepare("SELECT owner_user_id FROM sites WHERE id = ?")
+        .bind(decSiteId)
+        .first()
+        .catch(() => null);
+      return handleTicketsRequest({
+        request,
+        url,
+        env,
+        db: env.DB,
+        authUser,
+        isSuperAdmin,
+        siteOwnerId: siteRow?.owner_user_id || null,
+        siteId: decSiteId,
+      });
     }
 
     const sitePatchesMatch = pathname.match(/^\/api\/sites\/([^/]+)\/patches$/);

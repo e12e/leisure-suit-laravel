@@ -399,3 +399,20 @@ CREATE TABLE IF NOT EXISTS shop_orders (
 );
 
 CREATE INDEX IF NOT EXISTS idx_shop_orders_user ON shop_orders(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS site_tickets (
+  ticket_id TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  route TEXT NOT NULL DEFAULT '/',
+  action_tuple TEXT NOT NULL DEFAULT '[]',
+  state_snapshot TEXT NOT NULL DEFAULT '{}',
+  rule_trace TEXT NOT NULL DEFAULT '[]',
+  error_message TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'halted' CHECK (status IN ('halted', 'open', 'patched', 'resumed', 'closed')),
+  patched_source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_site_tickets_site_created ON site_tickets(site_id, created_at DESC);

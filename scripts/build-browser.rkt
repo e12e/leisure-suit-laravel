@@ -68,6 +68,7 @@
     "world-picker-controller.js"
     "zengarden-browser.js"
     "author-assistant.js"
+    "tickets-panel.js"
     "modes/browse-article.js"
     "map.js"
     "storage.js"

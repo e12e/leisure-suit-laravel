@@ -345,6 +345,29 @@ export function renderWizardView(ctx) {
     });
   });
   topPanel.append(assistDetails);
+
+  const ticketsDetails = doc.createElement("details");
+  ticketsDetails.id = "wizard-tickets-drawer";
+  ticketsDetails.className = "article-drawer wizard-tickets-drawer";
+  const ticketsSummary = doc.createElement("summary");
+  ticketsSummary.textContent = "Halted Sessions & Remote Repair (Tickets)";
+  ticketsDetails.append(ticketsSummary);
+  const ticketsSlot = doc.createElement("div");
+  ticketsSlot.id = "wizard-tickets-slot";
+  ticketsDetails.append(ticketsSlot);
+  ticketsDetails.addEventListener("toggle", async () => {
+    if (!ticketsDetails.open || ticketsSlot.dataset.mounted === "1") {
+      return;
+    }
+    ticketsSlot.dataset.mounted = "1";
+    const { renderTicketsPanel } = await import("../tickets-panel.js");
+    renderTicketsPanel(ticketsSlot, {
+      doc,
+      tickets: [],
+      onAnnounce: (msg) => announce?.(msg),
+    });
+  });
+  topPanel.append(ticketsDetails);
   blocks.push(topPanel);
 
   // 1.5 Side-by-Side Live Spec Studio
