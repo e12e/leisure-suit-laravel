@@ -65,6 +65,8 @@
     "splash.js"
     "lsl-sandbox.js"
     "world-browser.js"
+    "world-picker-controller.js"
+    "modes/browse-article.js"
     "map.js"
     "storage.js"
     "transport.js"

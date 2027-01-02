@@ -103,6 +103,7 @@
 
 (define OMITTED-GAME-JS-FILES
   '("modes/wizard.js"
+    "modes/browse-article.js"
     "modes/lsl-editor.js"
     "modes/shop-cart.js"
     "modes/shop-view.js"

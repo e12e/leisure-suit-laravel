@@ -81,7 +81,7 @@ import {
 import { fallbackMarkdownExcerpt, fallbackMarkdownToc } from "./modes/markdown.js";
 import { initPwaControls } from "./pwa.js";
 import { loadUserMedia, saveSiteSyncMeta } from "./storage.js";
-import { renderWorldBrowser } from "./world-browser.js";
+import { createWorldPickerController } from "./world-picker-controller.js";
 
 let authModulePromise = null;
 let syncModulePromise = null;
@@ -2804,158 +2804,32 @@ function handleSentenceExecute() {
   dom.parserInput.focus();
 }
 
-function populateWorldPicker(worlds, transport, sceneOverride = null) {
-  if (!dom.worldSelect) {
-    return;
-  }
-  const activeId = transport.getWorldId();
-  const baseList = Array.isArray(worlds) && worlds.length > 0 ? worlds : [];
-  const titleHint = sceneOverride?.title || appState.scene?.title || "Custom Spec";
-  const rawList =
-    activeId && activeId !== "default" && !baseList.some((w) => w.id === activeId)
-      ? [...baseList, { id: activeId, title: titleHint }]
-      : baseList;
-  const seenIds = new Set();
-  const list = rawList.filter((w) => {
-    if (!w?.id || seenIds.has(w.id)) return false;
-    seenIds.add(w.id);
-    return true;
-  });
-  if (list.length > 0) {
-    const opts = list.map((w) => {
-      const opt = document.createElement("option");
-      opt.value = w.id;
-      opt.textContent = w.title || w.id;
-      opt.selected = w.id === activeId;
-      return opt;
-    });
-    dom.worldSelect.replaceChildren(...opts);
-  }
-  dom.worldSelect.value = activeId;
+let worldPickerController = null;
 
-  if (transport.mode === "server") {
-    dom.worldSelect.disabled = true;
-  } else {
-    dom.worldSelect.disabled = false;
-  }
-
-  renderQuickWorldsBar(list, activeId, transport);
-
-  if (dom.worldBrowserSlot) {
-    appState.worldBrowserHandle = renderWorldBrowser(dom.worldBrowserSlot, {
+function ensureWorldPickerController() {
+  if (!worldPickerController) {
+    worldPickerController = createWorldPickerController({
+      dom,
+      appState,
       doc: document,
-      worlds: list,
-      activeWorldId: activeId,
-      disabled: transport.mode === "server",
-      onSelectWorld: (targetWorldId) => {
-        closeWorldsDialogIfOpen();
-        closeUtilityDialogIfOpen();
-        if (targetWorldId && targetWorldId !== transport.getWorldId()) {
-          selectWorld(targetWorldId);
-        }
-      },
-      onPreviewWorld: (worldMeta) => {
-        closeWorldsDialogIfOpen();
-        appState.splashController?.previewWorldMeta?.(worldMeta, {
-          isCurrent: worldMeta.id === transport.getWorldId(),
-          onOpenWorld: (targetWorldId) => {
-            if (targetWorldId && targetWorldId !== transport.getWorldId()) {
-              selectWorld(targetWorldId);
-            }
-          },
-          onDismiss: (info) => {
-            if (
-              info?.reason !== "preview-open" &&
-              info?.reason !== "world-teleport" &&
-              info?.reason !== "replaced" &&
-              info?.reason !== "world-switch"
-            ) {
-              openWorldsDialog({ focusSearch: false });
-            }
-          },
-        });
-      },
+      selectWorld,
+      getActiveWorldIdFallback,
+      closeUtilityDialogIfOpen,
     });
   }
+  return worldPickerController;
 }
 
-function renderQuickWorldsBar(worlds, activeId, transport) {
-  const bar = dom.quickWorldsBar;
-  if (!bar) {
-    return;
-  }
-  const featured = Array.isArray(worlds)
-    ? worlds.filter((w) => w && w.featured === true && typeof w.id === "string" && w.id)
-    : [];
-  const surface =
-    readStandaloneConfig()?.surface ||
-    document.documentElement?.dataset?.surface ||
-    document.body?.dataset?.surface ||
-    "";
-  const hideBar =
-    !transport ||
-    transport.mode === "server" ||
-    surface === "web-only" ||
-    surface === "web" ||
-    surface === "game" ||
-    Boolean(readPublishedSiteFromLocation()) ||
-    featured.length < 2;
-  if (hideBar) {
-    bar.hidden = true;
-    bar.replaceChildren();
-    return;
-  }
-  const items = featured.map((w) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "action-btn quick-world-btn";
-    btn.dataset.worldId = w.id;
-    btn.textContent = w.title || w.id;
-    if (w.id === activeId) {
-      btn.setAttribute("aria-current", "true");
-    }
-    btn.addEventListener("click", () => {
-      if (w.id !== transport.getWorldId()) {
-        selectWorld(w.id);
-      }
-    });
-    return btn;
-  });
-  const browseWorldsBtn = document.createElement("button");
-  browseWorldsBtn.type = "button";
-  browseWorldsBtn.id = "quick-browse-worlds-btn";
-  browseWorldsBtn.className = "action-btn quick-world-btn";
-  browseWorldsBtn.textContent = "Browse Worlds";
-  browseWorldsBtn.addEventListener("click", () => {
-    openWorldsDialog({ focusSearch: true });
-  });
-  bar.replaceChildren(...items, browseWorldsBtn);
-  bar.hidden = false;
+function populateWorldPicker(worlds, transport, sceneOverride = null) {
+  return ensureWorldPickerController().populateWorldPicker(worlds, transport, sceneOverride);
 }
 
 function closeWorldsDialogIfOpen() {
-  if (dom.worldsDialog?.open && typeof dom.worldsDialog.close === "function") {
-    dom.worldsDialog.close("handoff");
-  }
+  return ensureWorldPickerController().closeWorldsDialogIfOpen();
 }
 
-function openWorldsDialog({ focusSearch = true } = {}) {
-  if (!dom.worldsDialog) return false;
-  closeUtilityDialogIfOpen();
-  appState.worldBrowserHandle?.refresh?.();
-  if (typeof dom.worldsDialog.showModal === "function") {
-    if (!dom.worldsDialog.open) {
-      dom.worldsDialog.showModal();
-    }
-  } else {
-    dom.worldsDialog.setAttribute?.("open", "");
-  }
-  if (focusSearch) {
-    setTimeout(() => {
-      document.getElementById("world-browser-search")?.focus?.();
-    }, 30);
-  }
-  return true;
+function openWorldsDialog(opts = {}) {
+  return ensureWorldPickerController().openWorldsDialog(opts);
 }
 
 function closeUtilityDialogIfOpen() {
@@ -3028,41 +2902,7 @@ function resetSplashScreens(opts = {}) {
 }
 
 async function openTutorial(opts = {}) {
-  appState.splashController?.close?.("open-tutorial");
-  const worlds = Array.isArray(appState.worlds) ? appState.worlds : [];
-  const tutorialWorld =
-    worlds.find(
-      (w) =>
-        Array.isArray(w?.kinds) &&
-        w.kinds.some((k) => String(k || "").trim().toLowerCase() === "lesson"),
-    ) || worlds.find((w) => /tutorial/i.test(String(w?.title || w?.id || "")));
-  const targetWorldId = tutorialWorld?.id || "";
-  if (targetWorldId && targetWorldId !== getActiveWorldIdFallback()) {
-    await selectWorld(targetWorldId, { suppressSplash: true });
-  }
-  await appState.modesController?.setMode?.("browse", { instant: true });
-  const explicitSlug = String(opts?.lessonId || "").trim();
-  let targetSlug = explicitSlug;
-  if (!targetSlug) {
-    const things = Array.isArray(appState.scene?.allThings) ? appState.scene.allThings : [];
-    const lessons = things
-      .filter((t) => String(t?.kind || "").toLowerCase() === "lesson" && t?.properties?.slug)
-      .sort((a, b) => {
-        const ao = Number(a?.properties?.["lesson-order"]);
-        const bo = Number(b?.properties?.["lesson-order"]);
-        const aOk = Number.isFinite(ao);
-        const bOk = Number.isFinite(bo);
-        if (aOk && bOk && ao !== bo) return ao - bo;
-        if (aOk && !bOk) return -1;
-        if (!aOk && bOk) return 1;
-        return 0;
-      });
-    targetSlug = String(lessons[0]?.properties?.slug || "").trim();
-  }
-  if (!targetSlug) {
-    return false;
-  }
-  return Boolean(appState.modesController?.openArticle?.(targetSlug));
+  return ensureWorldPickerController().openTutorial(opts);
 }
 
 function setupEventListeners() {
