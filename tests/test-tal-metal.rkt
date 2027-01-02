@@ -8,6 +8,8 @@
          racket/promise
          racket/runtime-path
          racket/string
+         racket/system
+         setup/dirs
          web-server/http
          (submod "../lang/tal.rkt" parse-impl)
          "../core/tal-html-parse.rkt"
@@ -23,6 +25,7 @@
          "../adapters/cli/artisan.rkt")
 
 (define-runtime-path templates-dir "../adapters/browser/web/templates")
+(define-runtime-path lang-tal-path "../lang/tal.rkt")
 
 (define (make-http-get path-str [headers '()])
   (make-request #"GET"
@@ -219,3 +222,65 @@
   (check-true (string-prefix? (string-downcase page-html) "<!doctype html>"))
   (check-true (string-contains? page-html "<p>Built cleanly.</p>"))
   (check-false (string-contains? (string-downcase page-html) "<script")))
+
+(test-case "define-tal-template registers external HTML file with compiler/cm-accomplice"
+  (define tmp-dir (make-temporary-file "lsl-tal-dep-~a" 'directory))
+  (define raco-exe
+    (let ([bin-dir (find-console-bin-dir)])
+      (or (and bin-dir
+               (let ([cand (build-path bin-dir "raco")])
+                 (and (file-exists? cand) cand)))
+          (find-executable-path "raco")
+          (error 'test-tal-metal "Could not locate raco executable"))))
+  (define racket-exe
+    (let ([exec-p (find-system-path 'exec-file)])
+      (or (and (absolute-path? exec-p) (file-exists? exec-p) exec-p)
+          (let ([bin-dir (find-console-bin-dir)])
+            (and bin-dir
+                 (let ([cand (build-path bin-dir "racket")])
+                   (and (file-exists? cand) cand))))
+          (find-executable-path "racket")
+          (error 'test-tal-metal "Could not locate racket executable"))))
+  (dynamic-wind
+    (lambda () (void))
+    (lambda ()
+      (define tpl-file (build-path tmp-dir "sample.html"))
+      (define mod-file (build-path tmp-dir "consumer.rkt"))
+      (define dep-file (build-path tmp-dir "compiled" "consumer_rkt.dep"))
+      (display-to-file "<!doctype html><html><body><p>VERSION_ONE</p></body></html>" tpl-file #:exists 'replace)
+      (display-to-file
+       (format "#lang racket/base\n(require (file ~s))\n(provide tpl-sxml)\n(define-tal-template tpl-sxml \"sample.html\")\n"
+               (path->string (simplify-path (path->complete-path lang-tal-path))))
+       mod-file
+       #:exists 'replace)
+      (check-true (system* raco-exe "make" (path->string mod-file)))
+      (check-true (file-exists? dep-file))
+      (define dep-text (file->string dep-file))
+      (check-true (string-contains? dep-text "sample.html")
+                  (format "Expected consumer_rkt.dep to record sample.html, got: ~a" dep-text))
+
+      (define read-out1 (open-output-string))
+      (parameterize ([current-output-port read-out1])
+        (check-true
+         (system* racket-exe
+                  "-e"
+                  (format "(require (file ~s)) (display (format \"~a\" tpl-sxml))"
+                          (path->string mod-file)
+                          "~s"))))
+      (check-true (string-contains? (get-output-string read-out1) "VERSION_ONE"))
+
+      (sleep 1.1)
+      (display-to-file "<!doctype html><html><body><p>VERSION_TWO</p></body></html>" tpl-file #:exists 'replace)
+      (check-true (system* raco-exe "make" (path->string mod-file)))
+
+      (define read-out2 (open-output-string))
+      (parameterize ([current-output-port read-out2])
+        (check-true
+         (system* racket-exe
+                  "-e"
+                  (format "(require (file ~s)) (display (format \"~a\" tpl-sxml))"
+                          (path->string mod-file)
+                          "~s"))))
+      (check-true (string-contains? (get-output-string read-out2) "VERSION_TWO")))
+    (lambda ()
+      (delete-directory/files tmp-dir))))

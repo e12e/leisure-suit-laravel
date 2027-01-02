@@ -372,6 +372,7 @@
     (normalize-tal-sxml raw-xexp ensure-doctype?)))
 
 (require (for-syntax racket/base
+                     compiler/cm-accomplice
                      racket/file
                      racket/path
                      racket/string
@@ -405,6 +406,7 @@
        (raise-syntax-error 'define-css-literal
                            (format "CSS file not found: ~a" full-path)
                            stx))
+     (register-external-file (path->complete-path full-path))
      (define css-str (file->string full-path))
      #`(define id (quote #,(datum->syntax #'id css-str)))]))
 
@@ -422,6 +424,7 @@
            (raise-syntax-error 'define-css-bundle
                                (format "CSS file not found: ~a" full-path)
                                p-stx))
+         (register-external-file (path->complete-path full-path))
          (file->string full-path)))
      (define bundled (string-join parts "\n"))
      #`(define id (quote #,(datum->syntax #'id bundled)))]))
@@ -435,6 +438,7 @@
        (raise-syntax-error 'define-tal-template
                            (format "TAL template file not found: ~a" full-path)
                            stx))
+     (register-external-file (path->complete-path full-path))
      (define html-str (file->string full-path))
      (define ensure-doctype? (html-template-filename? rel))
      (define sxml-datum (parse-tal-html-string->sxml html-str ensure-doctype?))
@@ -458,7 +462,9 @@
      (define kv-args
        (apply append
               (for/list ([fname (in-list entries)])
-                (define html-str (file->string (build-path full-dir fname)))
+                (define tpl-path (build-path full-dir fname))
+                (register-external-file (path->complete-path tpl-path))
+                (define html-str (file->string tpl-path))
                 (define sxml-datum (parse-tal-html-string->sxml html-str #t))
                 (list (datum->syntax #'id fname)
                       #`(quote #,(datum->syntax #'id sxml-datum))))))
